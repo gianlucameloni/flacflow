@@ -169,6 +169,7 @@ class Changeset(SQLModel, table=True):
     workspace_id: int = Field(foreign_key="workspace.id", index=True)
     seq: int  # 1-based position in the linear history
     label: Any = Field(sa_column=Column(MsgText, nullable=False))
+    review: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     kind: str = "edit"  # Edit category, e.g. edit, restore or rule.
     created_at: datetime = Field(default_factory=utcnow)
 

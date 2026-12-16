@@ -38,6 +38,7 @@ from .api.library_routes import router as library_router
 from .api.library_shared_routes import router as library_shared_router
 from .api.lyrics_routes import router as lyrics_router
 from .api.media_routes import router as media_router
+from .api.metadata_review_routes import router as metadata_review_router
 from .api.notify_routes import router as notify_router
 from .api.online_fill_job_routes import router as online_fill_job_router
 from .api.online_fill_routes import router as online_fill_router
@@ -68,6 +69,7 @@ from .core.integrity import IntegrityManager
 from .core.library import LibraryIndex
 from .core.lyrics_job import LyricsJob
 from .core.media_servers import MediaServerHub, Trigger
+from .core.metadata_review import Offers
 from .core.notifications import Notifier
 from .core.online_fill_job import OnlineFillJob
 from .core.pipeline_service import auto_assign_providers
@@ -373,6 +375,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(library_shared_router)
     app.include_router(intl_router)
     app.include_router(artist_credit_router)
+    app.state.review_offers = Offers()
+    app.include_router(metadata_review_router)
     app.include_router(online_fill_router)
     app.include_router(online_fill_job_router)
     app.include_router(settings_router)

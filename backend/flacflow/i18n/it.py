@@ -1233,6 +1233,8 @@ IT: dict[str, Any] = {
     "versions.changed": "Le copie da rivedere sono cambiate. Riapri il confronto e riprova.",
     "versions.excluded": "Un album selezionato è stato messo da parte. Rivedi la copia per includerla.",
     "versions.pending": "Rivedi le possibili copie degli album selezionati prima di continuare.",
+    "cs.metadata_review": "Revisione metadati · {album}",
+    "intl.detached": "Ricontrolla {tag}. Una modifica all’originale ha lasciato una variante senza corrispondenza univoca.",
     "cs.online_fill": {"one": "Tag compilati da {source} ({n} tag)", "other": "Tag compilati da {source} ({n} tag)"},
     "cs.artist_credit": {"one": "Credito artista «{name}» controllato ({n} brano)", "other": "Credito artista «{name}» controllato ({n} brani)"},
     "artist_credit.changed": "Il workspace o il credito è cambiato. Controlla il credito aggiornato prima di salvare.",

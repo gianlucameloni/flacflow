@@ -12,6 +12,7 @@ from sqlmodel import Session, col, select
 from ..db.models import Album, Track, Workspace
 from ..i18n import LocalizedError, LocalizedLookupError, Msg, join
 from . import overlay
+from . import tags as T
 from .findings import album_findings, dismissed_keys
 from .findings import count_tiers as count_open_tiers
 from .general import get_cover_min_side
@@ -212,7 +213,13 @@ def make_plan(
         )
         for after in res.tracks:
             if after.id in selected:
-                after.tags = overlay.align_alternatives(before[after.id].tags, after.tags)
+                prior = after.tags
+                after.tags = overlay.align_alternatives(before[after.id].tags, prior)
+                for key in T.INTL_KEYS:
+                    if sum(bool(v.strip()) for v in T.get_values(prior, key)) > sum(
+                        bool(v.strip()) for v in T.get_values(after.tags, key)
+                    ):
+                        warnings.append(RuleWarning(after.id, "intl", Msg("intl.detached", tag=key)))
                 d = diff_track(before[after.id], after)
                 if d is not None:
                     plan.diffs.append(d)

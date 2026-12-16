@@ -64,7 +64,7 @@ async function mockLookup(page: Page, body: (q: URLSearchParams) => unknown, see
   await page.route("**/api/albums/*/online-fill/**", handler);
 }
 
-test("«Suggest from online» on a missing tag: the field comes first, only certain values are ticked, one Apply writes them", async ({ page, api }) => {
+test("«Suggest from online» on a missing tag: the field comes first, only the requested tag can be preselected, one Apply writes them", async ({ page, api }) => {
   const { album: a, ids } = await album(api);
   const seen = { gets: [] as URLSearchParams[], posts: [] as unknown[] };
   await mockLookup(page, () => canned(ids), seen);
@@ -96,15 +96,16 @@ test("«Suggest from online» on a missing tag: the field comes first, only cert
   const label = rows.filter({ hasText: "LABEL" });
   await expect(genre.getByTestId("of-check")).not.toBeChecked(); // a genre is a hint: never pre-ticked
   await expect(genre.getByTestId("of-source")).toContainText("MusicBrainz");
-  await expect(label.getByTestId("of-check")).toBeChecked();
+  await expect(label.getByTestId("of-check")).not.toBeChecked();
   await expect(label.getByTestId("of-value")).toHaveText("Moon Records");
   await expect(label.getByTestId("of-source")).toHaveText("MusicBrainz");
   await expect(label.getByTestId("of-current")).toContainText("(vuoto)");
 
   const apply = panel.getByTestId("of-apply");
-  await expect(apply).toHaveText("Applica selezionati (2)");
+  await expect(apply).toHaveText("Applica selezionati (0)");
   await genre.getByTestId("of-check").check();
-  await expect(apply).toHaveText("Applica selezionati (3)");
+  await expect(apply).toHaveText("Applica selezionati (1)");
+  await label.getByTestId("of-check").check();
   await panel.getByTestId("of-row").filter({ hasText: "ORIGINALDATE" }).getByTestId("of-check").uncheck();
   await apply.click();
 
@@ -128,7 +129,7 @@ test("«Suggest from online» on a missing tag: the field comes first, only cert
   }
 });
 
-test("a release that is not certain asks «Is this your album?»; «Use it» asks again from that release and stores it", async ({ page, api }) => {
+test("a release that is not certain asks «Is this your album?»; «Use it» previews that release without a write", async ({ page, api }) => {
   const { album: a, ids } = await album(api);
   const seen = { gets: [] as URLSearchParams[], posts: [] as unknown[] };
   await mockLookup(page, (q) => canned(ids, { confirmed: !!q.get("release") }), seen);
@@ -146,7 +147,8 @@ test("a release that is not certain asks «Is this your album?»; «Use it» ask
   await expect.poll(() => seen.gets.some((g) => g.get("release") === "musicbrainz:11")).toBe(true);
   await expect(panel.getByTestId("of-confirm")).toHaveCount(0);
   await expect(panel.getByTestId("of-row")).toHaveCount(3); // the edition fields appear
-  await expect(panel.getByTestId("of-apply")).toHaveText("Applica selezionati (2)");
+  await expect(panel.getByTestId("of-apply")).toHaveText("Applica selezionati (0)");
+  expect(seen.posts).toHaveLength(0);
 
   // picking another release in the select asks for it
   await panel.getByTestId("of-release-select").selectOption("musicbrainz:22");
@@ -247,7 +249,7 @@ test("comparison opens on the used edition and cancel preserves the tag review",
   await expect(comparison).toContainText("4006381333931");
   await expect(comparison).toContainText("New Publisher");
   const tracklist = comparison.getByTestId("edition-tracklist");
-  const onlineTrack = tracklist.getByRole("row").nth(1).getByRole("cell").nth(1);
+  const onlineTrack = tracklist.getByRole("row").filter({ hasText: longTrackTitle }).getByRole("cell").nth(1);
   await expect(onlineTrack).toContainText(longTrackTitle);
   await expect(onlineTrack).toContainText("Disco 2 · Traccia 1");
   await expect(onlineTrack).toContainText("2:21");
@@ -343,9 +345,9 @@ test("online comparison previews a distinct pair across sources and only uses th
     for (const value of expected) await expect(row).toContainText(value);
   }
   await expect(tracklist.getByRole("row").nth(1)).toContainText("Disco 1 · Traccia 1");
-  await expect(tracklist.getByRole("row").nth(1)).toContainText("Disco 2 · Traccia 1");
+  await expect(tracklist.getByRole("row").nth(3)).toContainText("Disco 2 · Traccia 1");
   await expect(tracklist.getByRole("row").nth(1)).toContainText("2:13");
-  await expect(tracklist.getByRole("row").nth(1)).toContainText("2:21");
+  await expect(tracklist.getByRole("row").nth(3)).toContainText("2:21");
   await expect(tracklist.getByRole("row").nth(2)).toContainText("Nessuna traccia in questa riga");
   for (const table of [facts, tracklist]) {
     await expect.poll(() => table.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -470,4 +472,77 @@ test("choosing an edition lets users tick replacements independently", async ({ 
     release: "musicbrainz:22",
     edits: [{ tag: "LABEL", value: "Edition Records", track_ids: ids, source: "musicbrainz", replace: true, expected }],
   });
+});
+
+test("album draft requires explicit lookups, preserves choices and commits one revision", async ({page, api}) => {
+  const {album: a, ids} = await album(api);
+  const seen = { gets: [] as URLSearchParams[], posts: [] as unknown[] };
+  const snapshot = { review_revision: "revision-1", saved_release: null };
+  await mockLookup(page, (params) => ({
+    ...canned(ids), ...snapshot, chosen: params.get("release") || "musicbrainz:11", errors: [],
+  }), seen);
+  const writes: unknown[] = [];
+  let titles = 0;
+  await page.route("**/api/albums/*/intl-titles?*", (route) => {
+    titles++;
+    return route.fulfill({ json: {
+      ...snapshot, chosen: "musicbrainz:11", release_candidates: canned(ids).release_candidates,
+      fields: [{ tag: "TITLE", intl_tag: "TITLE_INTL", current: "月", existing: null, track_ids: [ids[0]], candidates: [], recommended: null }],
+      errors: [], sources: { discogs: "not_configured" },
+    } });
+  });
+  await page.route("**/api/albums/*/metadata-review/apply", (route) => {
+    writes.push(route.request().postDataJSON());
+    return route.fulfill({ status: 409, json: {detail: "Album changed"} });
+  });
+  await page.goto(`/#/album/${a.id}?review=online_fill&field=LABEL`);
+  await expect(page.getByTestId("review-apply")).toBeEnabled();
+  await page.getByTestId("review-international").click();
+  await page.getByTestId("review-load-intl_titles").click();
+  await page.getByTestId("intl-result").fill("Moon");
+  await page.getByTestId("review-conflicts").click();
+  await page.getByTestId("review-missing").click();
+  await expect(page.getByTestId("of-check").first()).toBeChecked();
+  expect(titles).toBe(1);
+  expect(seen.gets).toHaveLength(1);
+  await page.getByTestId("review-apply").click();
+  await expect(page.getByTestId("review-confirmation")).toContainText("Moon");
+  expect(writes).toHaveLength(0);
+  await page.getByTestId("review-confirm").click();
+  await expect(page.getByTestId("review-confirmation")).toContainText("Album changed");
+  expect(writes).toEqual([{ revision: "revision-1", release: "musicbrainz:11", save_identity: false,
+    edits: [{tag:"LABEL", value:"Moon Records", track_ids:ids, release:"musicbrainz:11", source:"musicbrainz"}],
+    intl_edits: [{ tag:"TITLE", track_ids:[ids[0]], value:"Moon" }] }]);
+  await page.keyboard.press("Escape");
+  await page.getByTestId("of-release-select").selectOption("musicbrainz:22");
+  await page.getByTestId("review-international").click();
+  await expect(page.getByTestId("intl-result")).toHaveValue("Moon");
+  await expect(page.getByTestId("intl-check")).not.toBeChecked();
+  await expect(page.getByTestId("review-apply")).toBeDisabled();
+});
+
+test("album identity is provisional until explicitly saved without edits", async ({page, api}) => {
+  const {album: a, ids} = await album(api);
+  const seen = { gets: [] as URLSearchParams[], posts: [] as unknown[] };
+  const writes: unknown[] = [];
+  await mockLookup(page, (params) => ({
+    ...canned(ids), review_revision: "revision-2", saved_release: null,
+    chosen: params.get("release") || "musicbrainz:11", errors: [],
+  }), seen);
+  await page.route("**/api/albums/*/metadata-review/apply", (route) => {
+    writes.push(route.request().postDataJSON());
+    return route.fulfill({ json: { changeset: null, tags_written: 0, workspace: {} } });
+  });
+  const url = `/#/album/${a.id}?review=online_fill`;
+  await page.goto(url);
+  await page.getByTestId("of-release-select").selectOption("musicbrainz:22");
+  await expect(page.getByTestId("review-save-identity")).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("review-panel")).toBeHidden();
+  expect(writes).toEqual([]);
+  await page.goto(url);
+  await page.getByTestId("of-release-select").selectOption("musicbrainz:22");
+  await page.getByTestId("review-save-identity").click();
+  await expect(page.getByTestId("review-panel")).toBeHidden();
+  expect(writes).toEqual([{ revision: "revision-2", release: "musicbrainz:22", save_identity: true, edits: [], intl_edits: [] }]);
 });

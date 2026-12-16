@@ -8,6 +8,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from ..i18n import Msg
+from . import artist_credits
 from . import tags as T
 
 # Han (and the extension blocks / compatibility ideographs), Hiragana, Katakana (incl. halfwidth), Hangul
@@ -57,8 +58,18 @@ def intl_finding(album_tracks: Iterable[Any]) -> dict[str, Any] | None:
         tags = _tags_of(item)
         for base in FIELDS:
             alternatives = T.get_values(tags, base + T.INTL_SUFFIX)
-            if any(has_cjk(v) and (i >= len(alternatives) or not alternatives[i].strip())
-                   for i, v in enumerate(T.get_values(tags, base))):
+            layouts = artist_credits.layouts(tags, base) if base in T.INTL_ARTIST_BASES else {}
+            for i, v in enumerate(T.get_values(tags, base)):
+                if not has_cjk(v):
+                    continue
+                alternate = alternatives[i] if i < len(alternatives) else ""
+                layout = layouts.get(v)
+                if layout and layout.matches(alternate) and layout.separators:
+                    names = artist_credits.divide(artist_credits.choices(v), layout.separators)[::2]
+                    if all(not has_cjk(name) or alt.strip() for name, alt in zip(names, layout.international, strict=True)):
+                        continue
+                elif alternate.strip() and artist_credits.association_key(v) != artist_credits.association_key(alternate):
+                    continue
                 return {
                     "key": "intl_titles",
                     "tier": "note",

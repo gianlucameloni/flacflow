@@ -163,8 +163,8 @@ def test_international_titles_checks_track_durations_before_preferring_a_differe
         assert releases["itunes:1719047624"]["confidence"] == "low"
         assert all(f["recommended"] is None for f in fields)
 
-    # Edition confidence in online fill still uses the release date and track count.
+    # The verified recording and the commercial edition have independent confidence.
     metadata, _ = online_fill.identify(album, None, None, None, "", "test", itunes=True)
     assert {r.id: r.confidence for r in metadata.releases} == {
-        "1355557274": "full" if wrong_same_day else "low", "1719047624": "low",
+        "1355557274": "low", "1719047624": "low",
     }

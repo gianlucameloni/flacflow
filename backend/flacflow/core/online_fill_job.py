@@ -20,9 +20,10 @@ from sqlmodel import Session, col, select
 from ..db.models import Album, Track
 from ..i18n import LocalizedValueError, Msg
 from ..settings import Settings
-from . import general, overlay, tag_formats, tag_schema
+from . import general, metadata_review, overlay, tag_formats, tag_schema
 from . import online_fill as of
 from . import tags as T
+from .album_context import album_in as _album_in
 from .events import EventBus
 from .online.identity import SOURCE_NAMES
 from .tag_schema import Schema
@@ -80,6 +81,7 @@ class OnlineFillJob:
     _state: str = "idle"  # idle | running | done | cancelled | error
     _error: Any = None
     _last_emit: float = 0.0
+    _generation: int = 0
 
     # -------------------------------------------------------------- queries
 
@@ -90,7 +92,7 @@ class OnlineFillJob:
         with self._lock:
             items = [dict(i) for i in self._items]
             return {
-                "state": self._state, "running": self.is_running(), "done": self._done, "total": self._total,
+                "generation": self._generation, "state": self._state, "running": self.is_running(), "done": self._done, "total": self._total,
                 "current": self._current, "tags": list(self._tags), "error": self._error,
                 "summary": {
                     "matched": sum(1 for i in items if i["status"] == "matched"),
@@ -123,6 +125,7 @@ class OnlineFillJob:
         with self._lock:
             if self._thread is not None:
                 raise OnlineFillJobBusy(Msg("online_fill.job_busy"))
+            self._generation = time.time_ns() // 1000
             self._cancel = threading.Event()
             self._total, self._done, self._current = len(ids), 0, ""
             self._tags, self._items, self._error, self._state = wanted, [], None, "running"
@@ -153,10 +156,12 @@ class OnlineFillJob:
                 self._total = self._done = 0
                 self._current, self._tags, self._items, self._error, self._state = "", [], [], None, "idle"
 
-    def forget_applied(self, written: set[tuple[int, str]]) -> None:
+    def forget_applied(self, written: set[tuple[int, str]], revisions: dict[int, str]) -> None:
         """Drop the proposals that were written (``(album_id, TAG)``), so a second review does not offer them again."""
         with self._lock:
             for item in self._items:
+                if item["album_id"] in revisions:
+                    item["review_revision"] = revisions[item["album_id"]]
                 item["fields"] = [f for f in item["fields"] if (item["album_id"], f["tag"]) not in written]
 
     # -------------------------------------------------------------- internals
@@ -191,15 +196,15 @@ class OnlineFillJob:
             self.bus.publish("onlinefill.finished", self.progress())
 
     def _one(self, album_id: int, tags: list[str]) -> dict[str, Any] | None:
-        from ..api.intl_routes import (
-            _album_in,  # the same album description as the single-album lookup
-        )
-
         with Session(self.engine) as s:
             tracks = list(s.exec(select(Track).where(Track.album_id == album_id).order_by(col(Track.position))).all())
             if not tracks:
                 return None
             name, artist = album_title(tracks)
+            album = s.get(Album, album_id)
+            if album is None:
+                return None
+            snapshot = metadata_review.snapshot(s, album, tracks)
             album_in = _album_in(tracks)
             tags_by_track = {t.id: t.current_tags for t in tracks}  # type: ignore[misc]
             schema = tag_schema.get_schema(s)
@@ -211,7 +216,7 @@ class OnlineFillJob:
             self._current = f"{artist} - {name}".strip(" -")
         item: dict[str, Any] = {
             "album_id": album_id, "album": name, "artist": artist, "status": "needs_look", "reason": NO_MATCH,
-            "release": None, "by_barcode": False, "fields": [], "errors": [],
+            **snapshot, "release": None, "by_barcode": False, "fields": [], "errors": [],
         }
         try:
             res = of.lookup(

@@ -6,12 +6,14 @@ opened and never inside a pipeline rule. Which remote release is the local album
 into *proposed fields*: tags of the tag schema, missing on at least one track, that the sources can fill.
 
 Edition-level fields (DATE, label, catalogue number, barcode, ids...) are only offered for a CONFIRMED release (full
-confidence, or the one the user picked); ORIGINALDATE belongs to the release group and GENRE is a hint, so neither
-needs the edition. Only artist, album, track count and barcode ever leave the machine.
+confidence, or the one the user picked). ORIGINALDATE belongs to the primary release's group.
+GENRE can be an unchecked hint from a different source. Discovery sends allowlisted query fields only.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from typing import Any
 
@@ -23,15 +25,15 @@ from . import cover_search as cs_
 from . import tag_compare, tag_formats
 from . import tags as T
 from .intl_compose import same
+from .online import discovery
 from .online import identity as ident
 from .online import itunes as store
-from .online.http import MUSICBRAINZ_URL, _mb_json, _q
 from .overlay import OverlayError
 from .tag_schema import Schema
 
 # the tags a source can fill, in the order the panel lists them
 ORIGINALDATE = "ORIGINALDATE"
-GROUP_TAGS = (ORIGINALDATE,)  # release-group level: no confirmed edition needed
+GROUP_TAGS = (ORIGINALDATE,)  # release-group level, from the chosen release only
 HINT_TAGS = ("GENRE",)  # a hint: offered, never pre-ticked
 EDITION_TAGS = (
     "DATE", "ALBUMARTIST", "COMPILATION", "LABEL", "CATALOGNUMBER", "BARCODE",
@@ -97,11 +99,9 @@ def missing_tracks(tags_by_track: dict[int, T.Tags], tag: str) -> list[int]:
 
 
 def local_barcode(tags_by_track: dict[int, T.Tags]) -> str | None:
-    for tags in tags_by_track.values():
-        for v in T.get_values(tags, "BARCODE"):
-            if (c := tag_formats.canonical("BARCODE", v)) is not None:
-                return c
-    return None
+    valid = [code for tags in tags_by_track.values() for raw in T.get_values(tags, "BARCODE")
+             if (code := tag_formats.canonical("BARCODE", raw))]
+    return valid[0] if len({code.zfill(13) for code in valid}) == 1 else None
 
 
 # ------------------------------------------------------------------ identity
@@ -111,45 +111,7 @@ def identify(
     album: ident.AlbumIn, barcode: str | None, release: str | None, query: str | None, token: str, ua: str,
     *, itunes: bool = False,
 ) -> tuple[ident.IdentityResult, bool]:
-    """Ask supported sources for the barcode first. A barcode hit also needs the right track count.
-    Use the ordinary search when the barcode has no hits or does not identify the user's chosen release."""
-    errors: list[dict[str, Any]] = []
-    if barcode and not query:
-        lookups = {"musicbrainz": ident.mb_barcode_releases}
-        if itunes:
-            lookups["itunes"] = store.barcode_releases
-        by_source: dict[str, ident.Release | None] = {}
-        found: list[ident.Release] = []
-        for source, fetch in lookups.items():
-            try:
-                hits = fetch(album, barcode, ua)
-            except Exception as exc:  # noqa: BLE001 - a failed barcode query still allows the ordinary search
-                errors.append({"source": source, "error": cs_.provider_error(exc)})
-                hits = []
-            found.extend(hits)
-            by_source[source] = next((r for r in hits if r.ref == release), hits[0] if hits else None)
-        picked = next((r for r in found if r.ref == release), None)
-        if found and (not release or picked):
-            checked = ident.has_date(album)
-            for r in found:
-                r.date_checked = checked
-                r.date_matches = ident.date_matches(album.date, r.date)
-            return ident.IdentityResult(picked or found[0], found, by_source, errors), True
-    res = ident.find_release(
-        album, tuple(s for s in ident.SOURCES if s != "discogs" or token), release, query, token=token, ua=ua, itunes=itunes,
-    )
-    res.errors = [*res.errors, *(e for e in errors if not any(x["source"] == e["source"] for x in res.errors))]
-    return res, False
-
-
-# ------------------------------------------------------------------ what a release gives
-
-
-def _mb_detail(rel: ident.Release, ua: str) -> dict[str, Any]:
-    data = _mb_json(
-        f"{MUSICBRAINZ_URL}/release/{rel.id}?{_q(inc='artist-credits+labels+release-groups', fmt='json')}", ua
-    )
-    return data if isinstance(data, dict) else {}
+    return discovery.discover(album, barcode, release, query, token, ua, enabled=itunes)
 
 
 def _is_various(name: str) -> bool:
@@ -254,7 +216,7 @@ def propose(
             continue
         for rel in releases:
             ok = rel is releases[0] and confirmed(rel, picked)
-            if (tag in GROUP_TAGS and rel.source != "musicbrainz") or (tag in EDITION_TAGS and not ok):
+            if (tag in GROUP_TAGS and (rel.source != "musicbrainz" or not ok)) or (tag in EDITION_TAGS and not ok):
                 continue
             value = tag_formats.canonical(tag, facts[rel.ref].get(tag, ""), precision)
             if value is None:
@@ -262,7 +224,8 @@ def propose(
             others = sorted({v for tags in tags_by_track.values() for v in T.get_values(tags, tag) if v.strip()})
             out.append({
                 "tag": tag, "value": value, "source": rel.source, "release": rel.ref, "level": level_of(tag),
-                "ticked": ok and tag not in HINT_TAGS and (rel.source != "itunes" or rel.confidence == "full"),
+                "ticked": ok and tag not in HINT_TAGS and rel.confidence == "full"
+                          and all(tag_formats.canonical(tag, v, "keep") == value for v in others),
                 "track_ids": ids,
                 "scope": "album" if len(ids) == len(tags_by_track) else "tracks", "current": others,
             })
@@ -275,7 +238,7 @@ def _single_disc(tags_by_track: dict[int, T.Tags]) -> bool:
     for tags in tags_by_track.values():
         for tag in ("DISCNUMBER", "DISCTOTAL"):
             for v in T.get_values(tags, tag):
-                if (n := tag_compare.number_of(v.split("/")[0])) is not None and n > 1:
+                if any((n := tag_compare.number_of(part)) is not None and n > 1 for part in v.split("/")):
                     return False
     return True
 
@@ -387,7 +350,7 @@ def lookup(
     """Ask the sources (one after the other; a failing source only adds an entry to ``errors``). ``release``
     (``<source>:<id>``) is the release the user picked or stored for the album."""
     ua = cs_.user_agent(version)
-    barcode = local_barcode(tags_by_track)
+    barcode = local_barcode(tags_by_track) or album.identifiers.get("BARCODE")
     res, by_barcode = identify(album, barcode, release, query, token, ua, itunes=itunes)
     errors = list(res.errors)
     chosen = res.chosen
@@ -398,17 +361,10 @@ def lookup(
         if r is not None and r not in rels:
             rels.append(r)
     picked = release if any(r.ref == release for r in rels) else None
-    details: dict[str, dict[str, Any]] = {}
-    for r in rels:
-        if r.source == "musicbrainz":
-            try:
-                details[r.ref] = _mb_detail(r, ua)
-            except Exception as exc:  # noqa: BLE001
-                if not any(e["source"] == "musicbrainz" for e in errors):
-                    errors.append({"source": "musicbrainz", "error": cs_.provider_error(exc)})
+    details = {r.ref: r.raw.get("detail", {}) for r in rels if r.source == "musicbrainz"}
     # a match that is neither confirmed nor the user's pick (low confidence) may be ANOTHER album: no field at all
     # until the user says it is theirs
-    unsure = chosen is not None and not confirmed(chosen, picked)
+    unsure = chosen is None or not confirmed(chosen, picked)
     if edition:
         fields, differs = (
             edition_fields(tags_by_track, chosen, details.get(chosen.ref), schema, precision)
@@ -417,8 +373,30 @@ def lookup(
     else:
         fields = [] if unsure else propose(tags_by_track, rels, details, picked, schema, precision)
         differs = differences(tags_by_track, rels[:1], details, picked, schema, precision) if validate and not unsure else []
+    reasons_by_ref = {r.ref: r.info["reasons"] for r in res.releases}
+    for row in fields + differs:
+        tag = row["tag"]
+        reasons = list(reasons_by_ref.get(row["release"], []))
+        if tag in album.removed:
+            reasons.append("removed")
+        if row.get("current") and any(tag_formats.canonical(tag, v, "keep") != row["value"] for v in row["current"]):
+            reasons.append("existing_value")
+        if tag == "DATE" and not album.originals.get("DATE") and album.originals.get("YEAR"):
+            reasons.append("year_only")
+        if any(reason in reasons for reason in ("removed", "existing_value", "year_only")):
+            row["ticked"] = False
+        row["reasons"] = reasons
+        row["expected"] = {tid: T.get_values(tags_by_track[tid], tag) for tid in row["track_ids"]}
+        row["proposal_id"] = hashlib.sha256(json.dumps(
+            [row["release"], tag, row["value"], row["expected"]], sort_keys=True,
+        ).encode()).hexdigest()[:24]
     return {
-        "release_candidates": [r.view() for r in res.releases],
+        "release_candidates": [{**r.view(), "reasons": r.info["reasons"],
+                                "aligned_tracks": r.info["aligned_tracks"], "verified_tracks": r.info["verified_tracks"]}
+                               for r in res.releases],
+        "unavailable_release": release if release and not chosen else None,
+        "observed_tracks": len(album.tracks),
+        "declared_tracks": album.declared_tracks,
         "chosen": chosen.ref if chosen else None,
         "confirmed": bool(chosen and confirmed(chosen, picked)),
         "by_barcode": by_barcode,

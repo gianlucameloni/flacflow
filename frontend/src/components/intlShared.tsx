@@ -1,12 +1,26 @@
 import { Check, X } from "lucide-react";
 import type { IntlCandidate, IntlEdit, IntlField, IntlRelease, IntlTitles } from "../api/types";
 import { hasCjk } from "../grid/intl";
-import { translate, useT } from "../i18n";
+import { hasKey, translate, useT } from "../i18n";
 import { Badge } from "./ui/Badge";
 
 /** Pieces shared by the international titles review panel and the inline lookup of the Suggestions row (DESIGN 18.10). */
 
 export const SOURCE_NAME = { musicbrainz: "MusicBrainz", discogs: "Discogs", itunes: "iTunes" } as const;
+
+export function reasonText(reason: string) {
+  const key = `matchReason.${reason}`;
+  return hasKey(key) ? translate(key) : reason;
+}
+
+export function MatchReasons({ reasons }: { reasons?: string[] }) {
+  const t = useT();
+  if (!reasons?.length) return null;
+  return <details className="text-xs text-zinc-600 dark:text-zinc-400">
+    <summary className="cursor-pointer">{t("metadata.details")} ({reasons.length})</summary>
+    {reasons.map(reasonText).join(" · ")}
+  </details>;
+}
 
 export function titleSources(sources: IntlTitles["sources"] | undefined): string {
   return [
@@ -29,6 +43,10 @@ const CHIPS = {
 } as const;
 
 export function chipText(c: IntlCandidate): string {
+  return [sourceText(c), c.market, c.language, c.script, c.style_only ? translate("metadata.style") : ""].filter(Boolean).join(" · ");
+}
+
+function sourceText(c: IntlCandidate): string {
   if (c.romanized) {
     return translate(c.kind === "official" ? "intlReview.chip.romanized_official" : "intlReview.chip.romanized_community");
   }
@@ -49,6 +67,7 @@ export function SourceChip({ c }: { c: IntlCandidate }) {
 }
 
 export interface RowState {
+  candidate?: IntlCandidate;
   checked: boolean;
   value: string;
 }
@@ -56,8 +75,9 @@ export interface RowState {
 export const rowKey = (f: IntlField) => `${f.tag}|${f.current}|${f.track_ids.join(",")}`;
 
 export function recommendation(f: IntlField): IntlCandidate | undefined {
+  if (f.ambiguous) return undefined;
   const candidate = f.recommended !== null ? f.candidates[f.recommended] : undefined;
-  return candidate?.confidence === "full" ? candidate : undefined;
+  return candidate?.confidence === "full" && !candidate.style_only ? candidate : undefined;
 }
 
 /**
@@ -68,19 +88,23 @@ export function recommendation(f: IntlField): IntlCandidate | undefined {
 export function initial(f: IntlField): RowState {
   const rec = recommendation(f);
   if (f.existing && !(rec?.chosen && rec.value.trim() !== f.existing)) return { checked: false, value: f.existing };
-  return rec ? { checked: true, value: rec.value } : { checked: false, value: "" };
+  return rec ? { checked: true, value: rec.value, candidate: rec } : { checked: false, value: "" };
 }
 
 /** A value already in Latin script has nothing to translate: not listed (unless it has a stored international value). */
-export const listedFields = (fields: IntlField[] | undefined): IntlField[] | undefined => fields?.filter((f) => hasCjk(f.current) || !!f.existing);
+export const listedFields = (fields: IntlField[] | undefined): IntlField[] | undefined => fields?.filter((f) => hasCjk(f.current) || !!f.existing || f.candidates.some((c) => c.style_only));
 
 /** The edit that stores `value` for a field (the artist rows keep their original so the export can pair them). */
-export function toEdit(f: IntlField, value: string): IntlEdit {
+export function toEdit(f: IntlField, value: string, selected?: IntlCandidate): IntlEdit {
   const v = value.trim();
-  const cand = f.candidates.find((c) => c.value === v);
+  const cand = selected ?? f.candidates.find((c) => c.value === v);
   const e: IntlEdit = { tag: f.tag, track_ids: f.track_ids, value: v };
   if (f.tag === "ARTIST" || f.tag === "ALBUMARTIST") e.original = f.current;
-  if (cand) e.source = cand.source;
+  if (cand) {
+    e.source = cand.source;
+    const { market, language, script, status, track_ref, track_date, collection_date, subject, kind, release } = cand;
+    if (release || market || subject || status) e.evidence = { market, language, script, status, track_ref, track_date, collection_date, subject, kind, release };
+  }
   return e;
 }
 
@@ -91,7 +115,7 @@ export function recommendedRows(fields: IntlField[] | undefined): { field: IntlF
     const s = initial(f);
     if (!s.checked || s.value.trim() === "" || s.value.trim() === (f.existing ?? "")) continue;
     const candidate = recommendation(f);
-    if (candidate) out.push({ field: f, candidate, edit: toEdit(f, s.value) });
+    if (candidate) out.push({ field: f, candidate, edit: toEdit(f, s.value, candidate) });
   }
   return out;
 }
@@ -174,9 +198,11 @@ export function ReleaseSummary({ chosen, trackCount, compact }: { chosen: IntlRe
           {t("intlReview.dateNotChecked")}
         </span>
       )}
-      {compact && (chosen.tracks === null || !trackCount) ? (
+      {chosen.tracks === null || !trackCount ? (
         <span className="text-zinc-600 dark:text-zinc-400" data-ok="n/a">{t("intlReview.trackCountUnknown")}</span>
       ) : mark(tracksOk, t(compact ? tracksOk ? "intlReview.trackCountAgrees" : "intlReview.trackCountDiffers" : "intlReview.tracksMatch"))}
+      <MatchReasons reasons={chosen.reasons} />
+      {chosen.aligned_tracks != null && <span>{t("metadata.verified", { aligned: chosen.aligned_tracks, verified: chosen.verified_tracks ?? 0 })}</span>}
       {chosen.tracklist_matches !== undefined && mark(chosen.tracklist_matches, t(compact ? chosen.tracklist_matches ? "intlReview.tracklistAgrees" : "intlReview.tracklistDiffers" : "intlReview.tracklistMatches"))}
     </div>
   );

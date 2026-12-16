@@ -10,8 +10,10 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session
 
 from ..core import general, overlay, tag_formats, tag_schema
+from ..core import metadata_review as review
 from ..core import online_fill as of
 from ..core import tags as T
+from ..core.album_context import album_in as _album_in
 from ..core.events import EventBus
 from ..core.jobslot import JOB_SLOT
 from ..core.online import edition
@@ -22,7 +24,7 @@ from ..i18n import Msg, fail
 from ..settings import Settings
 from .deps import get_bus, get_manager, get_session, get_settings_dep, require_workspace
 from .edit_routes import _bad_request
-from .intl_routes import _album_in, _tracks
+from .intl_routes import _tracks
 from .routes import _get_album, _history_result
 
 router = APIRouter(prefix="/api")
@@ -46,12 +48,16 @@ def lookup(
     also returns ``differs``: the present values that probably disagree with the confirmed release (warnings)."""
     album = _get_album(session, ws, album_id)
     tracks = _tracks(session, album.id)  # type: ignore[arg-type]
+    snapshot = review.snapshot(session, album, tracks)
     itunes = general.itunes_metadata(session)
     picked = release.strip()
     picked = picked if of.valid_ref(picked, itunes=itunes) else ""
     ref = picked or (of.stored_release(session, album.id, itunes=itunes) if mode != "edition" else None) or None  # type: ignore[arg-type]
+    if release == "none":
+        ref = None
     if not tracks:
         return {
+            **snapshot,
             "release_candidates": [], "chosen": None, "confirmed": False, "by_barcode": False, "barcode": None,
             "fields": [], "differs": [], "errors": [], "sources": {"discogs": "ok"}, "asked": [],
         }
@@ -71,8 +77,16 @@ def lookup(
     )
 
     if request.method == "POST" and picked and result["chosen"] == picked:
-        of.store_release(session, ws.id, album.id, picked, itunes=itunes)  # type: ignore[arg-type]
-    return result
+        # Legacy explicit POST. Current clients preview with GET and commit via metadata-review.
+        with JOB_SLOT, overlay.mutation(session):
+            if request.app.state.exporter.is_running() or snapshot != review.snapshot(session, album, _tracks(session, album_id)):
+                raise fail(409, "edition.preview_changed")
+            delta = review.identities(album_id, snapshot["saved_release"], picked)
+            overlay.record_changeset(session, ws, Msg("cs.metadata_review", album=album.folder_rel), [], kind="bulk",
+                                     review={"identities": delta})
+            snapshot = review.snapshot(session, album, _tracks(session, album_id))
+    request.app.state.review_offers.remember(snapshot["review_revision"], result)
+    return {**result, **snapshot}
 
 
 @router.get("/albums/{album_id}/edition-evidence")
@@ -87,7 +101,8 @@ def edition_evidence(
     """Inspect one candidate without choosing or storing it."""
     _get_album(session, ws, album_id)
     token, _origin = general.discogs_token(session)
-    return edition.evidence(release, settings.version, token, itunes=general.itunes_metadata(session), storefront=store)
+    return edition.evidence(release, settings.version, token, itunes=general.itunes_metadata(session), storefront=store,
+                            album=_album_in(_tracks(session, album_id)))
 
 
 class Edit(BaseModel):
@@ -95,6 +110,8 @@ class Edit(BaseModel):
     value: str
     track_ids: list[int] = Field(min_length=1)
     source: str | None = None
+    release: str | None = None
+    proposal_id: str | None = None
     replace: bool = False  # a «looks different» row the user ticked: the present value is replaced
     expected: dict[int, list[str]] | None = None
 

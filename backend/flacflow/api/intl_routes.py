@@ -11,8 +11,10 @@ from sqlmodel import Session, col, select
 from ..core import artist_credits as credits
 from ..core import general, lossy, overlay
 from ..core import intl_titles as it
+from ..core import metadata_review as review
 from ..core import online_fill as of
 from ..core import tags as T
+from ..core.album_context import album_in as _album_in
 from ..core.events import EventBus
 from ..core.export import profiles, tag_preview
 from ..core.intl_compose import OriginalTagConflict, same
@@ -32,33 +34,6 @@ def _tracks(session: Session, album_id: int) -> list[Track]:
     return list(session.exec(select(Track).where(Track.album_id == album_id).order_by(col(Track.position))).all())
 
 
-def _album_in(tracks: list[Track]) -> it.AlbumIn:
-    def first(key: str) -> str:
-        for t in tracks:
-            v = T.get_first(t.current_tags, key)
-            if v and v.strip():
-                return v.strip()
-        return ""
-
-    artist = first("ARTIST")
-    return it.AlbumIn(
-        artist=artist or first("ALBUMARTIST"),
-        albumartist=first("ALBUMARTIST") or artist,
-        album=first("ALBUM"),
-        date=first("DATE") or first("YEAR"),
-        tracks=[
-            it.TrackIn(
-                t.id,  # type: ignore[arg-type]
-                T.leading_int(T.get_first(t.current_tags, "DISCNUMBER")) or t.suggested_disc or 1,
-                T.leading_int(T.get_first(t.current_tags, "TRACKNUMBER")),
-                t.duration or None,
-                T.get_first(t.current_tags, "TITLE") or "",
-            )
-            for t in tracks
-        ],
-    )
-
-
 @router.get("/albums/{album_id}/intl-titles")
 @router.post("/albums/{album_id}/intl-titles")
 def lookup(
@@ -76,12 +51,16 @@ def lookup(
     """
     album = _get_album(session, ws, album_id)
     tracks = _tracks(session, album.id)  # type: ignore[arg-type]
+    snapshot = review.snapshot(session, album, tracks)
     itunes = general.itunes_metadata(session)
     picked = release.strip()
     picked = picked if of.valid_ref(picked, itunes=itunes) else ""
     ref = picked or of.stored_release(session, album.id, itunes=itunes) or ""  # type: ignore[arg-type]
+    if release == "none":
+        ref = None
     if not tracks:
         return {
+            **snapshot,
             "release_candidates": [], "chosen": None, "fields": [], "artist_credits": [],
             "errors": [], "sources": {"discogs": "ok"},
         }
@@ -98,8 +77,16 @@ def lookup(
         itunes=itunes,
     )
     if request.method == "POST" and picked and result["chosen"] == picked:
-        of.store_release(session, ws.id, album.id, picked, itunes=itunes)  # type: ignore[arg-type]
-    return {**result, "artist_credits": credits.review_rows(tags_by_track)}
+        # Legacy explicit POST. Current clients preview with GET and commit via metadata-review.
+        with JOB_SLOT, overlay.mutation(session):
+            if request.app.state.exporter.is_running() or snapshot != review.snapshot(session, album, _tracks(session, album_id)):
+                raise fail(409, "edition.preview_changed")
+            delta = review.identities(album_id, snapshot["saved_release"], picked)
+            overlay.record_changeset(session, ws, Msg("cs.metadata_review", album=album.folder_rel), [], kind="bulk",
+                                     review={"identities": delta})
+            snapshot = review.snapshot(session, album, _tracks(session, album_id))
+    request.app.state.review_offers.remember(snapshot["review_revision"], result)
+    return {**result, **snapshot, "artist_credits": result.get("artist_credits", [])}
 
 
 class Edit(BaseModel):
@@ -109,6 +96,7 @@ class Edit(BaseModel):
     original: str | None = Field(None, description="ARTIST / ALBUMARTIST: only the value equal to this is set")
     credit_separators: list[int] | None = Field(None, description="Confirmed artist boundaries in the original credit")
     source: str | None = None
+    evidence: dict[str, str | None] | None = None
 
 
 class ApplyRequest(BaseModel):
@@ -135,7 +123,13 @@ def new_intl_values(
     want = [value] if isinstance(value, str) else list(value)
     want = [v.strip() for v in want]
     if original is None:
-        return [v for v in want if v]
+        if not any(want):
+            return []
+        if orig and len(want) > len(orig):
+            raise overlay.OverlayError(Msg("intl.credit_invalid"))
+        return [v or (orig[i] if i < len(orig) else "") for i, v in enumerate(want)]
+    if sum(o == original or (not exact and same(o, original)) for o in orig) > 1:
+        raise overlay.OverlayError(Msg("intl.credit_invalid"))
     out = [current[i] if i < len(current) and current[i].strip() else o for i, o in enumerate(orig)]
     new = want[0] if want else ""
     for i, o in enumerate(orig):
@@ -221,17 +215,22 @@ def _project_tags(
     for track in tracks:
         tags: T.Tags = {}
         error = None
+        losses: list[str] = []
         if dest == "mp3" and encoder is None:
             error = Msg("plan.no_mp3_encoder")
         else:
             try:
-                projected, _, _ = tag_preview.planned_tags(track, dest, cfg, fmt, encoder.id3_version if encoder else "2.4")
+                projected, _, report = tag_preview.planned_tags(track, dest, cfg, fmt, encoder.id3_version if encoder else "2.4")
+                losses = report.get("loss_codes", [])
                 tags = {key: values for key in keys if (values := T.get_values(projected, key))}
             except OriginalTagConflict as exc:
                 error = error_msg(exc)
-        group = next((out for out in outputs if out["tags"] == tags and out["error"] == error), None)
+        group = next((out for out in outputs if out["tags"] == tags and out["error"] == error
+                      and out.get("loss_codes", []) == losses), None)
         if group is None:
             group = {"tags": tags, "error": error, "track_ids": []}
+            if losses:
+                group["loss_codes"] = losses
             outputs.append(group)
         group["track_ids"].append(track.id)
     return outputs
@@ -263,6 +262,12 @@ def export_preview(
     keys = (body.tag, body.tag + T.ORIGINAL_SUFFIX, body.tag + T.INTL_SUFFIX)
     if body.tag in T.INTL_ARTIST_BASES:
         keys += (body.tag + "S",)
+    return _destinations(session, projected, keys, lossy_tracks)
+
+
+def _destinations(
+    session: Session, projected: list[Track], keys: tuple[str, ...], lossy_tracks: list[Track],
+) -> dict[str, Any]:
     fmt = profiles.get_intl_format(session)
     destinations: list[dict[str, Any]] = []
     for profile in session.exec(select(ExportProfile).order_by(col(ExportProfile.id))):

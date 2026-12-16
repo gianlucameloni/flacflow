@@ -7,14 +7,13 @@ import { hasCjk } from "../grid/intl";
 import { lookup } from "../grid/tags";
 import { toastUndoable } from "../hooks/useHistory";
 import { tMsg, useT } from "../i18n";
-import type { ReviewBodyProps } from "./ReviewPanel";
+import { type ReviewBodyProps, useDraftPart } from "./reviewDraft";
 import { artistCreditReview, emptyArtistCreditDraft, IntlArtistCredits } from "./IntlArtistCredits";
 import { IntlExportedTags, IntlExportPreview } from "./IntlExportPreview";
 import { SettingsLink } from "./SettingsLink";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
-import { Dialog } from "./ui/Dialog";
 import { SOURCE_NAME, SourceChip, chipText, initial, listedFields, recommendation, ReleaseSummary, releaseLabel, rowKey, titleSources, toEdit, type RowState } from "./intlShared";
 import { Spinner } from "./ui/Spinner";
 import "./IntlTitlesReview.css";
@@ -41,10 +40,11 @@ function hasEdit(field: IntlField, state: RowState): boolean {
   return state.value.trim() !== (field.existing ?? "");
 }
 
-export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: ReviewBodyProps) {
+export function IntlTitlesReview({ albumId, onClose, release, choose: setRelease, setParts, otherEdits, changed: releaseChanged }: ReviewBodyProps) {
   const t = useT();
   const qc = useQueryClient();
-  const [release, setRelease] = useState(initialRelease ?? "");
+  const [previous, setPrevious] = useState(release);
+  const [discFilter, setDiscFilter] = useState("");
   const [qText, setQText] = useState("");
   const [submittedQ, setSubmittedQ] = useState("");
   const [showReleaseControls, setShowReleaseControls] = useState(false);
@@ -54,12 +54,18 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
   const [includeArtistEdits, setIncludeArtistEdits] = useState(true);
   const [openPreviews, setOpenPreviews] = useState<Record<string, boolean>>({});
   const id = useId();
+  if (previous !== release) {
+    setPrevious(release);
+    setRows((current) => Object.fromEntries(Object.entries(current).map(([key, row]) => [key, { ...row, checked: false, candidate: undefined }])));
+    setIncludeArtistEdits(false);
+  }
 
   const q = useQuery({
     queryKey: ["intl-titles", albumId, submittedQ, release],
     queryFn: () => api.intlTitles(albumId, submittedQ, release),
     retry: false,
     gcTime: 0,
+    staleTime: 30_000,
     refetchOnWindowFocus: false,
     placeholderData: keepPreviousData,
   });
@@ -79,10 +85,15 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
   const trackCount = tracks.data?.tracks.length ?? 0;
   const multiDisc = useMemo(() => new Set((tracks.data?.tracks ?? []).map((track) => parseInt(lookup(track.tags, "DISCNUMBER")?.[0] ?? "", 10) || track.suggested_disc || 1)).size > 1, [tracks.data]);
 
-  const stateOf = (field: IntlField): RowState => rows[rowKey(field)] ?? initial(field);
-  const setRow = (field: IntlField, state: RowState) => setRows((current) => ({ ...current, [rowKey(field)]: state }));
-  const selected = visibleFields.filter((field) => stateOf(field).checked && hasEdit(field, stateOf(field)));
-  const edits = [...selected.map((field) => toEdit(field, stateOf(field).value)), ...artistEdits];
+  const stateOf = (field: IntlField): RowState => {
+    const current = rows[rowKey(field)];
+    if (current) return current;
+    const fallback = initial(field);
+    return releaseChanged && data?.review_revision ? { ...fallback, checked: false } : fallback;
+  };
+  const setRow = (field: IntlField, state: RowState) => !field.ambiguous && setRows((current) => ({ ...current, [rowKey(field)]: state }));
+  const selected = visibleFields.filter((field) => !field.ambiguous && stateOf(field).checked && hasEdit(field, stateOf(field)));
+  const edits = [...selected.map((field) => toEdit(field, stateOf(field).value, stateOf(field).candidate)), ...artistEdits];
   const trackLabel = (trackId: number) => {
     const track = trackById.get(trackId);
     if (!track) return `#${trackId}`;
@@ -91,6 +102,17 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
   const previewFor = (tag: IntlField["tag"], track_ids: number[], name: string, hasAlternate: boolean) => (
     <IntlExportPreview albumId={albumId} name={name} body={{ tag, track_ids, edits }} trackLabel={trackLabel} hasAlternate={hasAlternate} />
   );
+
+  const discOf = (field: IntlField) => {
+    const track = trackById.get(field.track_ids[0]!);
+    return String(track && (Number(lookup(track.tags, "DISCNUMBER")?.[0]) || track.suggested_disc || track.disc) || 1);
+  };
+  useDraftPart(setParts, "intl_titles", {
+    hidden: discFilter ? selected.filter((field) => field.tag === "TITLE" && discOf(field) !== discFilter).length : 0,
+    review_revision: data?.review_revision, saved_release: data?.saved_release, chosen: data?.chosen, unavailable_release: data?.unavailable_release,
+    intl_edits: edits, edited: !!Object.keys(rows).length || !!creditReview.edits.length, busy: q.isFetching,
+    replacements: selected.filter((field) => field.existing).length + artistEdits.length,
+  });
 
   const apply = useMutation({
     mutationFn: () => api.intlApply(albumId, edits),
@@ -104,7 +126,7 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
   const keep = useMutation({
     mutationFn: () => api.dismissFinding(albumId, "intl_titles"),
     onSuccess: () => {
-      void qc.invalidateQueries();
+      void qc.invalidateQueries({ predicate: (query) => !["intl-titles", "cover-search", "online-fill"].includes(String(query.queryKey[0])) });
       toast(t("intlReview.kept"));
       onClose();
     },
@@ -114,9 +136,15 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
   const submitSearch = (event: FormEvent) => {
     event.preventDefault();
     const query = qText.trim();
-    if (query === submittedQ && !release) void q.refetch();
+    if (query === submittedQ && (!release || release === "none") && !data?.saved_release) void q.refetch();
     else {
-      setRelease("");
+      const next = data?.saved_release || release || data?.review_revision ? "none" : "";
+      if (next === release && data?.review_revision) {
+        setRows((current) => Object.fromEntries(Object.entries(current).map(([key, row]) => [key, { ...row, checked: false, candidate: undefined }])));
+        setIncludeArtistEdits(false);
+        if (query === submittedQ) void q.refetch();
+      }
+      setRelease(next);
       setSubmittedQ(query);
     }
   };
@@ -139,7 +167,7 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
   const suggestionLabel = suggestionSource ? t("intlReview.sourceSuggestion", { source: SOURCE_NAME[suggestionSource] }) : t("intlReview.colSuggested");
   const busy = q.isFetching;
   const saving = apply.isPending || keep.isPending;
-  const saveDisabled = busy || saving || exporting || runs.isPending;
+  const saveDisabled = busy || saving || exporting || !runs.isSuccess;
   const noLatinTracks = !!chosen && chosen.provides?.tracks === 0 && titleFields.length > 0 && titleFields.every((field) => field.candidates.length === 0);
 
   const fieldRow = (field: IntlField, label: string, index: number) => {
@@ -148,11 +176,11 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
     const open = !!openPreviews[key];
     const previewId = `${id}-${field.tag === "TITLE" ? "track" : "album"}-${index}`;
     const changed = hasEdit(field, state);
-    const selected = changed && state.checked;
+    const selected = !field.ambiguous && changed && state.checked;
     const recommended = recommendation(field);
     const suggestion = primarySuggestion(field);
     const others = field.candidates.filter((candidate) => candidate !== suggestion);
-    const typedCandidate = field.candidates.find((candidate) => candidate.value === state.value.trim());
+    const typedCandidate = state.candidate ?? field.candidates.find((candidate) => candidate.value === state.value.trim());
     const review = typedCandidate && (typedCandidate.confidence === "low" || typedCandidate !== recommended);
     const status = !changed ? (field.existing ? "saved" : "empty")
       : !selected ? "excluded" : !state.value.trim() ? "remove"
@@ -160,13 +188,13 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
     const useSuggestion = suggestion && !(state.value.trim() === suggestion.value && (selected || !changed));
     const fromMatchedRelease = !!chosen && suggestion?.release === chosen.id;
     const showLowNote = suggestion?.confidence === "low" && (suggestion.note || chosen?.confidence !== "low" || !fromMatchedRelease);
-    const showSource = suggestion && !(fromMatchedRelease && suggestionSource === chosen.source && !suggestion.romanized && (suggestion.kind === "official" || suggestion.kind === "translation"));
+    const showSource = suggestion && (suggestion.market || !(fromMatchedRelease && suggestionSource === chosen.source && !suggestion.romanized && (suggestion.kind === "official" || suggestion.kind === "translation")));
     const sourceUrl = suggestion?.release?.startsWith("musicbrainz:") ? `https://musicbrainz.org/release/${encodeURIComponent(suggestion.release.slice(12))}` : undefined;
     return (
       <Fragment key={key}>
-        <div role="row" className="intl-name-grid intl-name-row" data-selected={selected} data-testid="intl-row" data-tag={field.tag} data-current={field.current}>
+        <div role="row" className="intl-name-grid intl-name-row" data-doubt={!recommended && !selected && !field.existing} data-selected={selected} data-testid="intl-row" data-tag={field.tag} data-current={field.current}>
           <div role="cell" className="intl-name-check">
-            <input type="checkbox" checked={selected} disabled={!changed || saving} aria-label={t("intlReview.selectRow", { name: field.current })} data-testid="intl-check" onChange={(event) => setRow(field, { ...state, checked: event.target.checked })} />
+            <input type="checkbox" checked={selected} disabled={!changed || saving || field.ambiguous} aria-label={t("intlReview.selectRow", { name: field.current })} data-testid="intl-check" onChange={(event) => setRow(field, { ...state, checked: event.target.checked })} />
           </div>
           <div role="rowheader" className="intl-name-field text-zinc-600 dark:text-zinc-300">
             {label || t(FIELD_LABELS[field.tag])}
@@ -190,10 +218,10 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
                   <button
                     type="button"
                     className="intl-name-action shrink-0"
-                    disabled={!useSuggestion || saving}
+                    disabled={!useSuggestion || saving || field.ambiguous}
                     aria-label={t(useSuggestion ? "intlReview.useSuggestionFor" : "intlReview.suggestionInWorkspace", { name: suggestion.value, original: field.current })}
                     data-testid="intl-use"
-                    onClick={() => setRow(field, { value: suggestion.value, checked: true })}
+                    onClick={() => setRow(field, { value: suggestion.value, candidate: suggestion, checked: true })}
                   >
                     {useSuggestion ? t("intlReview.useSuggestion") : <Check size={14} aria-hidden />}
                   </button>
@@ -208,10 +236,10 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
                       value=""
                       aria-label={t("intlReview.otherFor", { name: field.current })}
                       data-testid="intl-others"
-                      disabled={saving}
+                      disabled={saving || field.ambiguous}
                       onChange={(event) => {
                         const candidate = others[parseInt(event.target.value, 10)];
-                        if (candidate) setRow(field, { value: candidate.value, checked: true });
+                        if (candidate) setRow(field, { value: candidate.value, candidate, checked: true });
                       }}
                     >
                       <option value="">{t("intlReview.others", { n: others.length })}</option>
@@ -234,11 +262,13 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
           <div role="cell" className="intl-name-workspace">
             <label>
               <span className="intl-name-mobile-label">{t("intlReview.colInternational")}</span>
-              <input className="input h-9 !py-1" value={state.value} disabled={saving} aria-label={t("intlReview.resultFor", { name: field.current })} data-testid="intl-result" onChange={(event) => {
+              <input className="input h-9 !py-1" value={state.value} disabled={saving || field.ambiguous} aria-label={t("intlReview.resultFor", { name: field.current })} data-testid="intl-result" onChange={(event) => {
                 const value = event.target.value;
                 setRow(field, { value, checked: value.trim() !== (field.existing ?? "") });
               }} />
             </label>
+            {field.ambiguous && <span className="text-xs text-amber-700">{t("metadata.loss.ambiguous_credit")}</span>}
+            {typedCandidate && (typedCandidate.track_date || typedCandidate.collection_date) && <span className="text-xs">{[typedCandidate.market, typedCandidate.track_ref, typedCandidate.track_date, typedCandidate.collection_date].filter(Boolean).join(" · ")}</span>}
             {typedCandidate !== suggestion && typedCandidate?.release?.startsWith("musicbrainz:") && (
               <a className="link text-xs" href={`https://musicbrainz.org/release/${encodeURIComponent(typedCandidate.release.slice(12))}`} target="_blank" rel="noreferrer">{chipText(typedCandidate)}</a>
             )}
@@ -271,7 +301,9 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
     );
   };
 
-  const trackRows = titleFields.map((field, index) => fieldRow(field, trackNumber(trackById.get(field.track_ids[0]!), multiDisc), index));
+  const discs = [...new Set(titleFields.map(discOf))];
+  const shown = titleFields.filter((field) => !discFilter || discOf(field) === discFilter);
+  const trackRows = shown.map((field, index) => fieldRow(field, trackNumber(trackById.get(field.track_ids[0]!), multiDisc), index));
   const action = (
     <Button
       className="shrink-0"
@@ -285,25 +317,12 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
   );
 
   return (
-    <Dialog
-      open onClose={onClose} busy={saving} title={t("intlReview.title")} subtitle={t("intlReview.help")}
-      headerAside={hidden > 0 ? <span data-testid="intl-hidden">{t("intlReview.hiddenLatin", { n: hidden })}</span> : undefined}
-      size="full" testId="review-panel" dataKind="intl_titles" className="intl-name-dialog"
-      footer={(
-        <div className="flex w-full flex-wrap items-center gap-3" data-intl-review-footer>
-          {exporting && <p className="flex-1 basis-full text-sm text-amber-700 sm:basis-auto dark:text-amber-300" role="status" data-testid="intl-export-running">{t("intlReview.exportRunning")}</p>}
-          <div className="ml-auto flex flex-wrap justify-end gap-2">
-            <Button disabled={saveDisabled || !data} onClick={() => keep.mutate()} data-testid="intl-keep-original" title={t("intlReview.keepOriginalHint")}>
-              {t("intlReview.keepOriginal")}
-            </Button>
-            <Button onClick={onClose} disabled={saving} data-testid="review-close">{t("common.close")}</Button>
-            <Button variant="primary" disabled={saveDisabled || edits.length === 0} onClick={() => apply.mutate()} data-testid="intl-apply">
-              {t("intlReview.apply", { n: edits.length })}
-            </Button>
-          </div>
-        </div>
-      )}
-    >
+    <>
+      <div className="flex flex-wrap gap-2 text-sm">
+        <p>{t("intlReview.help")}</p>
+        {hidden > 0 && <span data-testid="intl-hidden">{t("intlReview.hiddenLatin", { n: hidden })}</span>}
+        {exporting && <p role="status" data-testid="intl-export-running">{t("intlReview.exportRunning")}</p>}
+      </div>
       <div className="space-y-4" data-testid="intl-review">
         {(data || q.error) && (
           <section aria-label={t("intlReview.matchedRelease")} className="intl-release-card" data-review={chosen?.confidence === "low"}>
@@ -359,6 +378,18 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
               {recommendedFields.length > 0 && (
                 <button type="button" className="intl-name-action" disabled={saving || recommendedFields.every((field) => stateOf(field).checked && stateOf(field).value === initial(field).value)} onClick={acceptAll} data-testid="intl-accept-all">{t("intlReview.acceptAll")}</button>
               )}
+              {multiDisc && <select className="select w-auto" data-testid="intl-disc" aria-label={t("metadata.trackCount")} value={discFilter} onChange={(event) => setDiscFilter(event.target.value)}>
+                <option value="">{t("metadata.all")}</option>
+                {discs.map((disc) => <option key={disc} value={disc}>{t("metadata.disc", { n: disc })}</option>)}
+              </select>}
+              {discFilter && <Button size="sm" onClick={() => setRows((current) => ({ ...current, ...Object.fromEntries(shown.filter((f) => recommendation(f) && !f.existing).map((f) => [rowKey(f), initial(f)])) }))}>{t("intlReview.acceptAll")} · {t("metadata.disc", { n: discFilter })}</Button>}
+              <Button size="sm" onClick={(event) => {
+                const doubts = event.currentTarget.closest("section")?.querySelectorAll<HTMLElement>('[data-doubt="true"] input[type="text"], [data-doubt="true"] [data-testid="intl-result"]');
+                if (!doubts?.length) return;
+                const next = Array.from(doubts).find((element) => element.getBoundingClientRect().top > window.innerHeight * 0.6) ?? doubts[0];
+                next?.scrollIntoView({ block: "center" });
+                next?.focus({ preventScroll: true });
+              }}>{t("metadata.next")}</Button>
               <button type="button" className="intl-name-action" disabled={saving || edits.length === 0} onClick={clearAll} data-testid="intl-clear">{t("intlReview.clearSelection")}</button>
             </div>
             {artistCredits.length > 0 && (
@@ -421,6 +452,10 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
           </section>
         )}
       </div>
-    </Dialog>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button disabled={saveDisabled || !data || otherEdits || !!(data?.review_revision && (creditReview.edits.length || Object.keys(rows).length))} onClick={() => keep.mutate()} data-testid="intl-keep-original" title={t("intlReview.keepOriginalHint")}>{t("intlReview.keepOriginal")}</Button>
+        {!data?.review_revision && <Button variant="primary" disabled={saveDisabled || edits.length === 0} onClick={() => apply.mutate()} data-testid="intl-apply">{t("intlReview.apply", { n: edits.length })}</Button>}
+      </div>
+    </>
   );
 }

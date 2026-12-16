@@ -315,3 +315,53 @@ def test_conflict_check_detects_changes_to_separate_intl_tags(client, settings):
     del meta["TITLE_INTL"]
     meta.save()
     assert json.loads(client.post(url, json=body).text)["state"] == "different"
+
+
+@pytest.mark.parametrize(("codec", "version"), [
+    ("flac", ""), ("flac_lite", ""), ("mp3", "2.3"), ("mp3", "2.4"),
+    pytest.param("opus", "", marks=needs_opus),
+    pytest.param("aac", "", marks=needs_aac),
+    pytest.param("alac", "", marks=needs_alac),
+])
+def test_second_artist_never_slides_to_first_in_preview_or_file(client, settings, codec, version):
+    source = hires(settings)
+    audio = FLAC(source)
+    audio["ARTIST"], audio["ARTIST_INTL"] = ["風"], ["Wind"]
+    audio.save()
+    snapshot = hash_tree(settings.source)
+    open_ws(client)
+    dest = "opus" if codec in ("aac", "alac", "opus") else codec
+    base = settings.export_mp3 if dest in ("mp3", "opus") else settings.export_flac
+    options = {"enabled": True, "base_path": str(base), "intl_titles": "keep"}
+    if dest == "opus":
+        options["codec"] = codec
+    if version:
+        encoder = client.get("/api/encoder-profiles").json()[0]
+        enc_id = encoder.pop("id")
+        assert client.put(f"/api/encoder-profiles/{enc_id}", json={**encoder, "id3_version": version}).is_success
+        options["encoder_profile_id"] = enc_id
+    profile = put(client, **{dest: options})
+    tid = request_for(plan(client, [dest], profile=profile), dest)["track_id"]
+    assert client.patch("/api/tracks/tags", json={"track_ids": [tid], "ops": [
+        {"op": "set", "key": "ARTIST", "values": ["雪", "風"]},
+    ]}).is_success
+    pl = plan(client, [dest], profile=profile)
+    preview = client.post(URL, json=request_for(pl, dest)).json()
+    codes = preview["scrobble"]["loss_codes"]
+    assert "fallback_original" in codes and ("merged_id3" in codes) == (version == "2.3")
+    expected = ["雪/Wind"] if version == "2.3" else ["雪", "Wind"]
+    assert {k.upper(): v for k, v in preview["tags"].items()}["ARTIST_INTL"] == expected
+    run = run_export(client, pl)
+    assert run["totals"]["verified"] == 1, run
+    path = base / pl["items"][0]["path"]
+    if codec in ("flac", "flac_lite"):
+        actual = dict(FLAC(path))
+    elif codec == "mp3":
+        _, actual, _ = read_lossy(path)
+    elif codec == "opus":
+        actual = dict(OggOpus(path))
+    else:
+        actual = _finish(atoms_to_tags(MP4(path).tags))
+    assert {k.upper(): v for k, v in actual.items()}["ARTIST_INTL"] == expected
+    assert not any(k.upper().startswith("FLACFLOW_") for k in actual)
+    assert hash_tree(settings.source) == snapshot

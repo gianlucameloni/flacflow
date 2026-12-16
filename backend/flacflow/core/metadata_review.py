@@ -1,0 +1,109 @@
+"""Album-wide optimistic concurrency for catalog lookups and review commits."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import threading
+import time
+from collections import OrderedDict
+from typing import Any
+
+from sqlmodel import Session, select
+
+from ..db.models import Album, AlbumRelease, EncoderProfile, ExportProfile, Provider, Rule, Track
+from ..i18n import fail
+from . import general, overlay, tag_formats, tag_schema
+
+
+def digest(value: Any) -> str:
+    return hashlib.sha256(json.dumps(value, default=str, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def snapshot(session: Session, album: Album, tracks: list[Track]) -> dict[str, Any]:
+    """Capture all decision inputs before leaving for the network, including adjacent tracks."""
+    saved = session.exec(select(AlbumRelease.release).where(AlbumRelease.album_id == album.id)).first()
+    config = [
+        tag_schema.get_schema(session), tag_formats.get_date_precision(session),
+        general.get_intl_preference(session), general.get_intl_format(session),
+        general.itunes_metadata(session), general.itunes_covers(session),
+        general.discogs_token(session)[1], general.fanart_key(session)[1],
+    ]
+    for model in (Rule, Provider, ExportProfile, EncoderProfile):
+        config.append([row.model_dump() for row in session.exec(select(model).order_by(model.id))])
+    revision = digest([
+        album.workspace_id, album.id, album.provider_id, saved, config,
+        [(t.id, t.duration, t.suggested_disc, overlay.track_digest(t)) for t in sorted(tracks, key=lambda row: row.id or 0)],
+    ])
+    return {"review_revision": revision, "saved_release": saved}
+
+
+def identities(album_id: int, before: str | None, after: str | None) -> dict[str, Any]:
+    return {} if before == after else {str(album_id): {"before": before, "after": after}}
+
+
+def offer_key(field: dict[str, Any], replace: bool) -> str:
+    return digest([field["tag"], field["value"], sorted(field["track_ids"]), field.get("source"), replace])
+
+
+def edition_offer_key(field: dict[str, Any], replace: bool) -> str:
+    # Two editions may offer the same label for exactly the same tracks.
+    return digest([offer_key(field, replace), field.get("release")])
+
+
+class Offers:
+    """Short-lived server-side facts. Never accept a catalog claim supplied only by the browser."""
+
+    _EVIDENCE = (
+        "market", "language", "script", "status", "track_ref", "track_date", "collection_date",
+        "subject", "kind", "release",
+    )
+
+    @staticmethod
+    def _intl_key(edit: dict[str, Any], anchor: str | None) -> str:
+        # A track translation may come from a sibling release. Bind it to the
+        # reviewed anchor as well as to its actual linguistic source.
+        return digest([
+            "intl", anchor, edit["tag"], sorted(edit["track_ids"]), edit.get("original"),
+            edit["value"], edit.get("source"), edit.get("evidence"), edit.get("credit_separators"),
+        ])
+
+    def verify_intl(self, revision: str, edit: dict[str, Any], anchor: str | None) -> None:
+        if edit.get("source") or edit.get("evidence"):
+            self.verify(revision, self._intl_key(edit, anchor))
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._items: OrderedDict[tuple[str, str], tuple[float, str | None]] = OrderedDict()
+
+    def remember(self, revision: str, result: dict[str, Any]) -> None:
+        keys = {r["id"]: r["id"] for r in result["release_candidates"]}
+        for kind in ("fields", "differs"):
+            for f in result.get(kind, []):
+                if "value" in f and "track_ids" in f:
+                    keys[edition_offer_key(f, kind == "differs")] = f.get("release")
+                if "intl_tag" not in f or f.get("ambiguous"):
+                    continue
+                for candidate in f["candidates"]:
+                    edit = {
+                        "tag": f["tag"], "track_ids": f["track_ids"],
+                        "original": f["current"] if f["tag"] in ("ARTIST", "ALBUMARTIST") else None,
+                        "value": candidate["value"].strip(), "source": candidate["source"],
+                        "evidence": {k: candidate[k] for k in self._EVIDENCE if k in candidate},
+                    }
+                    # A standalone language review can have no committed edition.
+                    for anchor in {None, result.get("chosen")}:
+                        keys[self._intl_key(edit, anchor)] = candidate.get("release")
+        with self._lock:
+            for key, ref in keys.items():
+                self._items[revision, key] = (time.monotonic(), ref)
+                self._items.move_to_end((revision, key))
+            while len(self._items) > 8192:
+                self._items.popitem(last=False)
+
+    def verify(self, revision: str, key: str) -> str | None:
+        with self._lock:
+            entry = self._items.get((revision, key))
+        if entry is None or time.monotonic() - entry[0] > 3600:
+            raise fail(409, "edition.preview_changed")
+        return entry[1]

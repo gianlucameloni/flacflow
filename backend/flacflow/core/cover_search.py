@@ -176,6 +176,7 @@ class Query:
     artist: str
     album: str
     text: str | None = None  # free-text override from the UI
+    reference: str | None = None
 
     @property
     def plain(self) -> str:
@@ -436,6 +437,12 @@ def search(
         errors.append({"provider": "musicbrainz", "error": msg})
         releases, groups = [], []
 
+    if q.reference and not q.text and q.reference.startswith("musicbrainz:") and (
+        mbid := _mbid(q.reference.split(":", 1)[1])
+    ):
+        if not any(r.mbid == mbid for r in releases):
+            releases.insert(0, CoverSubject(mbid, "release", q.album, q.artist, None, None))
+        releases.sort(key=lambda r: r.mbid != mbid)
     found: list[dict[str, Any]] = []
     error = None
     seen_urls: set[str] = set()
@@ -476,7 +483,12 @@ def search(
             found.extend(_itunes_covers(q, track_count, ua))
         except Exception as exc:  # noqa: BLE001 - unrelated providers remain available
             errors.append({"provider": "itunes", "error": provider_error(exc)})
-    found.sort(key=lambda c: c["unrelated"])
+    if q.reference:
+        for c in found:
+            c["reference_match"] = c["id"] == q.reference or (
+                q.reference.startswith("musicbrainz:") and c["id"].startswith("caa:release:" + q.reference.removeprefix("musicbrainz:") + ":")
+            )
+    found.sort(key=lambda c: (not c.get("reference_match"), c["unrelated"]))
     return {"candidates": found, "errors": errors}
 
 

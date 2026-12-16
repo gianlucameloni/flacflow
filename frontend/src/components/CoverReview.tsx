@@ -3,6 +3,7 @@ import { ImageUp, Search, ZoomIn } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { api } from "../api/client";
 import type { CoverCandidate, CoverProbe, CoverSearchResult } from "../api/types";
+import { type ReviewBodyProps, useDraftPart } from "./reviewDraft";
 import { toastUndoable } from "../hooks/useHistory";
 import { fmtSize, tMsg, translate, useT } from "../i18n";
 import { toast } from "./Toast";
@@ -26,16 +27,22 @@ const bigger = (a: Real, b: Real) => a.width * a.height - b.width * b.height || 
  * and pick one: it becomes the front cover of the whole album through the overlay, as one undoable change.
  * Thumbnails load straight from the providers' CDNs.
  */
-export function CoverReview({ albumId, onClose }: { albumId: number; onClose: () => void }) {
+export function CoverReview({ albumId, onClose, release, setParts }: ReviewBodyProps) {
   const t = useT();
   const qc = useQueryClient();
+  const [previous, setPrevious] = useState(release);
   const [submitted, setSubmitted] = useState("");
   const [text, setText] = useState<string | null>(null);
   const [picked, setPicked] = useState<CoverCandidate | null>(null);
   const [comparing, setComparing] = useState(false);
+  if (previous !== release) {
+    setPrevious(release);
+    setPicked(null);
+    setComparing(false);
+  }
   const q = useQuery({
-    queryKey: ["cover-search", albumId, submitted],
-    queryFn: () => api.coverSearch(albumId, submitted),
+    queryKey: ["cover-search", albumId, submitted, release],
+    queryFn: () => api.coverSearch(albumId, submitted, release),
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: false,
@@ -70,6 +77,10 @@ export function CoverReview({ albumId, onClose }: { albumId: number; onClose: ()
   const best = measured.reduce<Real | null>((m, r) => (m && bigger(m, r) >= 0 ? m : r), null);
   const isLargest = (r: Real | null) => measured.length > 1 && !!r && !!best && bigger(r, best) === 0;
 
+  useDraftPart(setParts, "cover", {
+    review_revision: data?.review_revision, saved_release: data?.saved_release, busy, nested: comparing, edited: !!picked,
+    cover: picked ? { provider: picked.provider, full_url: picked.full_url } : undefined,
+  });
   const apply = useMutation({
     mutationFn: (c: CoverCandidate) => api.coverSearchApply(albumId, { full_url: c.full_url, provider: c.provider }),
     onSuccess: (r, c) => {
@@ -102,7 +113,7 @@ export function CoverReview({ albumId, onClose }: { albumId: number; onClose: ()
         type="button"
         aria-pressed={picked?.id === c.id}
         className={`rounded-md border p-2 text-left text-xs hover:border-indigo-500 ${picked?.id === c.id ? "border-indigo-600 ring-2 ring-indigo-400" : "border-zinc-200 dark:border-zinc-700"}`}
-        onClick={() => setPicked(c)}
+        onClick={() => setPicked(picked?.id === c.id ? null : c)}
         data-testid="cover-candidate"
         data-section={section}
         data-index={i}
@@ -111,6 +122,7 @@ export function CoverReview({ albumId, onClose }: { albumId: number; onClose: ()
         <div className="mb-1 flex flex-wrap items-center gap-1">
           <Badge tone="info">{providerName(c.provider)}</Badge>
           <Badge>{scopeName(c)}</Badge>
+          {c.reference_match && <Badge tone="ok">{t("metadata.exact")}</Badge>}
           {isLargest(real) && (
             <Badge tone="ok" title={t("coverSearch.largestHint")} data-testid="cover-largest">
               {t("coverSearch.largest")}
@@ -210,12 +222,10 @@ export function CoverReview({ albumId, onClose }: { albumId: number; onClose: ()
         <Button icon={ZoomIn} disabled={!picked || apply.isPending} onClick={() => setComparing(true)} data-testid="cover-compare-open">
           {t("coverSearch.compare")}
         </Button>
-        <Button onClick={onClose} disabled={apply.isPending} data-testid="review-close">
-          {t("common.cancel")}
-        </Button>
-        <Button variant="primary" icon={ImageUp} disabled={!picked || apply.isPending} onClick={() => picked && apply.mutate(picked)} data-testid="cover-search-apply">
+        {data?.review_revision && picked && <Button onClick={() => setPicked(null)}>{t("metadata.clear")}</Button>}
+        {!data?.review_revision && <Button variant="primary" icon={ImageUp} disabled={!picked || apply.isPending} onClick={() => picked && apply.mutate(picked)} data-testid="cover-search-apply">
           {t("coverSearch.apply")}
-        </Button>
+        </Button>}
       </div>
     </div>
   );

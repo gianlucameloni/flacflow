@@ -39,7 +39,7 @@ from flacflow.db.models import Rule
         ("DATE", "keep", "2014-03-07T00:00:00Z", False, "2014-03-07"),
         ("DATE", "keep", "2014-01-01T00:00:00.000Z", False, "2014"),
         ("DATE", "keep", "2014.03.07", False, "2014-03-07"),
-        ("DATE", "keep", "20141301", True, None),  # not a real date: not judged
+        ("DATE", "keep", "20141301", False, None),  # impossible calendar date
         ("DATE", "keep", "unknown", True, None),
         ("DATE", "bogus", "2014-03-07", False, "2014"),  # an unknown precision is the default
         ("ORIGINALDATE", "year", "2013-04-05", True, "2013-04-05"),  # never cut to the year

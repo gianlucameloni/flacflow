@@ -20,7 +20,7 @@ from typing import Any, Literal
 
 from sqlmodel import Session, col, delete, select
 
-from ..db.models import Change, Changeset, ExportItem, ExportRun, Track, Workspace
+from ..db.models import AlbumRelease, Change, Changeset, ExportItem, ExportRun, Track, Workspace
 from ..i18n import LocalizedValueError, Msg, join
 from . import tags as T
 
@@ -105,19 +105,9 @@ def track_digest(track: Track) -> str:
 
 
 def align_alternatives(before: T.Tags, after: T.Tags) -> T.Tags:
-    """Keep automatic positional associations only when the original is unambiguous."""
-    for base in T.INTL_BASES:
-        key = base + T.INTL_SUFFIX
-        old, new = T.get_values(before, base), T.get_values(after, base)
-        alternatives = T.get_values(before, key)
-        if old == new or not alternatives or alternatives != T.get_values(after, key):
-            continue
-        known = {name: alt for name, alt in zip(old, alternatives, strict=False) if old.count(name) == 1}
-        values = [known.get(name, "") if new.count(name) == 1 else "" for name in new]
-        while values and not values[-1]:
-            values.pop()
-        after = T.set_values(after, key, values)
-    return after
+    from .artist_credits import realign
+
+    return realign(before, after)
 
 
 def apply_ops(tags: T.Tags, ops: list[TagOp]) -> T.Tags:
@@ -197,12 +187,45 @@ def _set_edition_exclusions(ws: Workspace, facets: dict[str, Any]) -> None:
         ws.version_review = {**ws.version_review, "excluded": sorted(excluded)}
 
 
+def _restore_refs(session: Session, ws: Workspace, review: dict[str, Any] | None, side: str) -> None:
+    for aid, pair in (review or {}).get("identities", {}).items():
+        album_id = int(aid)
+        row = session.exec(select(AlbumRelease).where(
+            AlbumRelease.workspace_id == ws.id, AlbumRelease.album_id == album_id,
+        )).first()
+        ref = pair[side]
+        if ref is None:
+            if row is not None:
+                session.delete(row)
+        elif row is None:
+            session.add(AlbumRelease(workspace_id=ws.id, album_id=album_id, release=ref))
+        else:
+            row.release = ref
+            session.add(row)
+    if (review or {}).get("identities"):
+        session.flush()
+
+
+def _grouping_changes(session: Session, ws: Workspace, changes: list[TrackChange]) -> dict[str, Any]:
+    # The old mapping no longer describes the new membership or running order.
+    touched = {f["album"]["album_id"] for c in changes for f in (c.before, c.after) if "album" in f}
+    if not touched:
+        return {}
+    rows = session.exec(select(AlbumRelease).where(
+        AlbumRelease.workspace_id == ws.id, col(AlbumRelease.album_id).in_(touched),
+    ))
+    return {str(r.album_id): {"before": r.release, "after": None} for r in rows}
+
+
 @locked
 def record_changeset(
-    session: Session, ws: Workspace, label: Any, changes: list[TrackChange], kind: str = "edit"
+    session: Session, ws: Workspace, label: Any, changes: list[TrackChange], kind: str = "edit",
+    *, review: dict[str, Any] | None = None,
 ) -> Changeset | None:
     """Apply ``changes`` to the tracks and push them as a new changeset (discarding redo tail)."""
-    if not changes:
+    if moved := _grouping_changes(session, ws, changes):
+        review = {**(review or {}), "identities": moved}
+    if not changes and not (review or {}).get("identities"):
         return None
     tracks = {t.id: t for t in load_tracks(session, ws, [c.track_id for c in changes])}
     # discard redo tail
@@ -213,7 +236,8 @@ def record_changeset(
         stale_ids = [c.id for c in stale]
         session.exec(delete(Change).where(col(Change.changeset_id).in_(stale_ids)))  # type: ignore[call-overload]
         session.exec(delete(Changeset).where(col(Changeset.id).in_(stale_ids)))  # type: ignore[call-overload]
-    cs = Changeset(workspace_id=ws.id, seq=ws.undo_cursor + 1, label=label, kind=kind)
+    cs = Changeset(workspace_id=ws.id, seq=ws.undo_cursor + 1, label=label, kind=kind, review=review)
+    _restore_refs(session, ws, review, "after")
     session.add(cs)
     session.flush()
     for c in changes:
@@ -380,6 +404,7 @@ def move_history(
 
 
 def _apply(session: Session, ws: Workspace, cs: Changeset, side: Literal["before", "after"]) -> None:
+    _restore_refs(session, ws, cs.review, side)
     changes = session.exec(select(Change).where(Change.changeset_id == cs.id)).all()
     tracks = {
         t.id: t

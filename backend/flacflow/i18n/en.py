@@ -1233,6 +1233,8 @@ EN: dict[str, Any] = {
     "versions.changed": "The copies available for review have changed. Reopen the comparison and try again.",
     "versions.excluded": "An album in this selection was set aside. Review that copy again to include it.",
     "versions.pending": "Review the possible copies of the selected albums before continuing.",
+    "cs.metadata_review": "Metadata review · {album}",
+    "intl.detached": "Recheck {tag}. A change to the original left an international value without a unique match.",
     "cs.online_fill": {"one": "Tags filled from {source} ({n} tag)", "other": "Tags filled from {source} ({n} tags)"},
     "cs.artist_credit": {"one": "Reviewed artist credit “{name}” ({n} track)", "other": "Reviewed artist credit “{name}” ({n} tracks)"},
     "artist_credit.changed": "The workspace or credit changed. Review the current credit before saving.",

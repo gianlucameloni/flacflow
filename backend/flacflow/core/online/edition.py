@@ -15,7 +15,7 @@ _MB_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECAS
 _NUMERIC_ID = re.compile(r"[0-9]{1,20}")
 
 
-def evidence(ref: str, version: str, token: str, *, itunes: bool = False, storefront: str = "") -> dict[str, Any]:
+def evidence(ref: str, version: str, token: str, *, itunes: bool = False, storefront: str = "", album: ident.AlbumIn | None = None) -> dict[str, Any]:
     source, _, release_id = ref.partition(":")
     if not (
         source == "musicbrainz" and _MB_ID.fullmatch(release_id)
@@ -38,20 +38,30 @@ def evidence(ref: str, version: str, token: str, *, itunes: bool = False, storef
             facts, tracks = {}, store.tracks(release_id, ua, storefront)
     except Exception as exc:  # noqa: BLE001 - failures are returned for the individual candidate
         return {"release": ref, "facts": {}, "tracks": [], "error": cover_search.provider_error(exc)}
-    return {"release": ref, "facts": facts, "tracks": [asdict(track) for track in tracks], "error": None}
+    return {"release": ref, "facts": facts, "tracks": [asdict(track) for track in tracks], "error": None,
+            "alignment": ident.align_tracks(album.tracks, tracks) if album else []}
+
+
+def mb_detail(release_id: str, ua: str) -> dict[str, Any]:
+    params = ident._q(inc="recordings+artist-credits+labels+release-groups", fmt="json")
+    result = ident._mb_json(f"{ident.MUSICBRAINZ_URL}/release/{release_id}?{params}", ua)
+    if not isinstance(result, dict) or result.get("id", release_id) != release_id:
+        raise ValueError("invalid_release")
+    return result
 
 
 def _musicbrainz(release_id: str, ua: str) -> tuple[dict[str, str], list[ident.RemoteTrack]]:
-    query = ident._q(inc="recordings+labels", fmt="json")
-    release = ident._mb_json(f"{ident.MUSICBRAINZ_URL}/release/{release_id}?{query}", ua)
-    if not isinstance(release, dict):
-        return {}, []
+    release = mb_detail(release_id, ua)
     label = next((item for item in release.get("label-info") or [] if isinstance(item, dict)), {})
     facts = {
         "LABEL": ident._clean((label.get("label") or {}).get("name")),
         "CATALOGNUMBER": ident._clean(label.get("catalog-number")),
         "BARCODE": ident._clean(release.get("barcode")),
     }
+    return facts, mb_tracks(release)
+
+
+def mb_tracks(release: dict[str, Any]) -> list[ident.RemoteTrack]:
     tracks = []
     for medium in release.get("media") or []:
         if not isinstance(medium, dict):
@@ -65,9 +75,9 @@ def _musicbrainz(release_id: str, ua: str) -> tuple[dict[str, str], list[ident.R
             tracks.append(ident.RemoteTrack(
                 disc, track.get("position"),
                 millis / 1000 if isinstance(millis, int | float) else None,
-                ident._clean(track.get("title") or recording.get("title")),
+                ident._clean(track.get("title") or recording.get("title")), recording_id=ident._clean(recording.get("id")),
             ))
-    return facts, tracks
+    return tracks
 
 
 def _discogs(release_id: str, token: str, ua: str) -> tuple[dict[str, str], list[ident.RemoteTrack]]:

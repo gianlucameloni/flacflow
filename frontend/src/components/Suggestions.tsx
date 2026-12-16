@@ -46,11 +46,12 @@ function IntlLookup({ album }: { album: AlbumSummary }) {
     enabled: asked,
     retry: false,
     gcTime: 0,
+    staleTime: 30_000,
     refetchOnWindowFocus: false,
     placeholderData: (prev) => prev, // changing the source keeps the summary on screen while it loads
   });
   const tracks = useQuery({ queryKey: ["album-tracks", album.id], queryFn: () => api.albumTracks(album.id), enabled: asked });
-  const runs = useQuery({ queryKey: ["export-runs-busy"], queryFn: api.exportRuns, gcTime: 0, enabled: asked });
+  const runs = useQuery({ queryKey: ["export-runs"], queryFn: api.exportRuns, gcTime: 0, enabled: asked });
   const exporting = (runs.data ?? []).some((r) => r.status === "running");
   const data = q.data;
   const rows = useMemo(() => recommendedRows(data?.fields), [data]);
@@ -62,7 +63,9 @@ function IntlLookup({ album }: { album: AlbumSummary }) {
   const busy = q.isFetching;
 
   const apply = useMutation({
-    mutationFn: () => api.intlApply(album.id, rows.map((r) => r.edit)),
+    mutationFn: () => data?.review_revision
+      ? api.metadataApply(album.id, { revision: data.review_revision, release: release || undefined, save_identity: !!release, edits: [], intl_edits: rows.map((r) => r.edit) })
+      : api.intlApply(album.id, rows.map((r) => r.edit)),
     onSuccess: (r) => {
       void qc.invalidateQueries({ predicate: (x) => x.queryKey[0] !== "intl-titles" });
       void q.refetch();
@@ -148,8 +151,8 @@ function IntlLookup({ album }: { album: AlbumSummary }) {
           )}
           {exporting && <p className="text-xs text-amber-700 dark:text-amber-400">{t("intlReview.exportRunning")}</p>}
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="primary" icon={Languages} disabled={rows.length === 0 || apply.isPending || exporting || busy} data-testid="suggestion-apply" onClick={() => apply.mutate()}>
-              {t("suggestions.applyRecommended", { n: rows.length })}
+            <Button size="sm" variant="primary" icon={Languages} disabled={rows.length === 0 || apply.isPending || exporting || busy || !runs.isSuccess || !!data.unavailable_release || (!!release && data.chosen !== release)} data-testid="suggestion-apply" onClick={() => apply.mutate()}>
+              {t(release && data.review_revision ? "metadata.both" : "suggestions.applyRecommended", { n: rows.length })}
             </Button>
             <Button size="sm" icon={Maximize2} data-testid="suggestion-review-open" onClick={() => review("intl_titles", release || undefined)}>
               {t("suggestions.review")}

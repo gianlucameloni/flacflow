@@ -45,6 +45,16 @@ function startStub(logFile: string): Promise<http.Server> {
       res.writeHead(code, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
+    if (url.pathname.startsWith("/ws/2/")) {
+      const release = {
+        id: "11111111-1111-4111-8111-111111111111",
+        title: "Night Signals", date: "2026-11-20", "track-count": 6,
+        "artist-credit": [{ name: "Yuki Tanaka" }], "label-info": [{ label: { name: "Aurora Records" } }],
+      };
+      if (url.pathname === "/ws/2/release") return send(200, { releases: [release] });
+      if (url.pathname === "/ws/2/release/" + release.id) return send(200, release);
+      return send(200, { artists: [], recordings: [] });
+    }
     const pick = title.includes("opening") ? SYNCED : title.includes("harbor lights") ? PLAIN : null;
     if (url.pathname === "/api/get") return pick ? send(200, pick) : send(404, { code: 404, name: "NotFound" });
     if (url.pathname === "/api/search") return send(200, pick ? [pick] : []);
@@ -113,7 +123,7 @@ export default async function globalSetup() {
   const baseURL = `http://127.0.0.1:${port}`;
   const logFile = d("backend.log");
   const out = fs.openSync(logFile, "w");
-  backend = spawn("uv", ["run", "--project", "backend", "uvicorn", "flacflow.main:app", "--host", "127.0.0.1", "--port", String(port)], {
+  backend = spawn("uv", ["run", "--project", "backend", "uvicorn", "--app-dir", path.join(FRONTEND, "e2e"), "catalog_app:app", "--host", "127.0.0.1", "--port", String(port)], {
     cwd: REPO,
     stdio: ["ignore", out, out],
     env: {
