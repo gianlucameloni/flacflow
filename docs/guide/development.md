@@ -46,7 +46,7 @@ npm --prefix frontend run build
 npm --prefix frontend run e2e
 ```
 
-The Playwright suite runs in Chromium against the built frontend and a real backend, with `ffmpeg`, `flac` and `lame`. It creates a temporary sample library, a small MP3 reference set and a fresh database. A local stub serves lyrics and the browser can only reach the test app. Your `dev/` folder stays untouched. Set `FLACFLOW_E2E_KEEP=1` to keep the temporary files after the run. The tests run serially because the app has one workspace and shared job slots.
+The Playwright suite runs in Chromium against the built frontend and a real backend, with `ffmpeg`, `flac` and `lame`. It creates a temporary sample library, a small MP3 reference set and a fresh database. A local stub serves lyrics and the browser can only reach the test app. Your `dev/` folder stays untouched. Set `FLACFLOW_E2E_KEEP=1` to keep the temporary files after the run. The tests run serially because the app has one workspace and shared job slots. CI splits the spec files across three jobs, each with its own backend. To run one part locally, add `-- --shard=1/3`.
 
 After a failure, look in `frontend/test-results/`. To open a trace, run `npx playwright show-trace path/to/trace.zip` from `frontend/`, substituting the path to the saved trace.
 
@@ -62,7 +62,7 @@ This builds the static site in `_site` and checks its internal links and anchors
 
 - Use the generated sample library for changes that write files. Edits to tags and covers go into the workspace overlay. Keep source writes in cleanup and validate filesystem paths against the configured roots.
 - Reuse shared controls in `frontend/src/components/ui`, including `Dialog`, `Button`, `Field` and `Badge`. Test keyboard focus on new controls. Give icon-only buttons accessible names and use text to explain blocking states.
-- Open a pull request against `main`. Describe what changes for the user and how you checked it. Include a regression test when changing behavior that existing tests do not cover. CI runs backend checks, the frontend build, browser tests and the container build for relevant changes.
+- Open a pull request against `main`. Describe what changes for the user and how you checked it. Include a regression test when changing behavior that existing tests do not cover. CI runs backend checks, the frontend build, browser tests and the container build for relevant changes. The macOS bundle builds on a pull request only when it touches `packaging/`, the dependency files or the CI workflows. Add the `full-ci` label to build it anyway.
 
 ### UI copy and translations
 
@@ -98,7 +98,7 @@ To build just the image, run `podman build -f Containerfile -t flacflow:dev --bu
 
 ## Releases
 
-FlacFlow uses [Conventional Commits](https://www.conventionalcommits.org/). After CI passes on `main`, [semantic-release](https://semantic-release.gitbook.io/) uses the commit messages to choose the next version. Release builds get a `vX.Y.Z` Git tag and a GitHub Release, and CI publishes the container image to GHCR.
+FlacFlow uses [Conventional Commits](https://www.conventionalcommits.org/). After CI passes on `main`, [semantic-release](https://semantic-release.gitbook.io/) uses the commit messages to choose the next version. Release builds get a `vX.Y.Z` Git tag and a GitHub Release, and CI publishes the container image to GHCR. The portable archives for macOS, Windows and Linux are attached to the release when their builds finish, which can be later because macOS runners often queue.
 
 | Commit | Release |
 |---|---|
