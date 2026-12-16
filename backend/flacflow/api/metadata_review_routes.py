@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
 from ..core import (
+    album_credits,
     cover_search,
     covers,
     general,
@@ -41,7 +42,23 @@ class Review(BaseModel):
     save_identity: bool = False
     edits: list[Edit] = Field(default_factory=list)
     intl_edits: list[intl_routes.Edit] = Field(default_factory=list)
+    credit_edits: list[album_credits.CreditEdit] = Field(default_factory=list)
     cover: Artwork | None = None
+
+
+@router.get("/credits")
+def credits(
+    album_id: int,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Read the local album. No provider lookup or implicit confirmation."""
+    album = _get_album(session, ws, album_id)
+    tracks = intl_routes._tracks(session, album_id)
+    return {
+        **metadata_review.snapshot(session, album, tracks),
+        "credits": album_credits.review(album_id, tracks),
+    }
 
 
 def _changes(
@@ -79,11 +96,22 @@ def _changes(
         offers.verify_intl(body.revision, edit.model_dump(), body.release)
         base = intl_routes._base_tag(edit.tag)
         for tid in edit.track_ids:
+            seen.add((tid, base))
             if tid not in projected:
                 raise fail(409, "edition.preview_changed")
             if edit.original and edit.original not in T.get_values(projected[tid].current_tags, base):
                 raise fail(409, "edition.preview_changed")
     for tid, edits in intl_routes._edit_ops(projected, body.intl_edits).items():
+        ops.setdefault(tid, []).extend(edits)
+    for credit in body.credit_edits:
+        for index, proposal in enumerate(credit.variant_sources or []):
+            if proposal:
+                for tid in credit.track_ids:
+                    credit._evidence[index] = offers.verify_variant(
+                        body.revision, proposal, credit.tag, tid, credit.original, credit.names[index],
+                        credit.international[index], body.release,
+                    )
+    for tid, edits in album_credits.edit_ops(projected, body.credit_edits, seen).items():
         ops.setdefault(tid, []).extend(edits)
     return overlay.tag_changes(session, ws, list(ops.items()))
 
@@ -154,6 +182,7 @@ def apply(
                 "reference": body.release, "cover_provider": body.cover.provider if body.cover else None,
                 "edits": [e.model_dump(exclude_none=True, exclude={"expected"}) for e in body.edits],
                 "intl_edits": [e.model_dump(exclude_none=True) for e in body.intl_edits],
+                "credit_edits": [e.history() for e in body.credit_edits],
             }
             cs = overlay.record_changeset(
                 session, ws, Msg("cs.metadata_review", album=album.folder_rel), changes, kind="bulk", review=decision,
@@ -202,12 +231,20 @@ def preview(
         names.update((base, base + T.INTL_SUFFIX, base + T.ORIGINAL_SUFFIX))
         if base in T.INTL_ARTIST_BASES:
             names.add(base + "S")
+    for credit in body.credit_edits:
+        base = credit.tag
+        names.update((base, base + "S", base + T.INTL_SUFFIX, base + T.ORIGINAL_SUFFIX))
     rows = []
     for track, draft in zip(tracks, proposed, strict=True):
         if track.id not in edits:
             continue
         after = overlay.align_alternatives(draft.current_tags, by_id[track.id])
-        for key in overlay.modified_keys(track.current_tags, draft.current_tags):
+        changed = overlay.modified_keys(track.current_tags, draft.current_tags)
+        # A boundary confirmation is an effective change even if the primary text is identical.
+        for base in T.INTL_ARTIST_BASES:
+            if f"FLACFLOW_{base}_CREDIT_LAYOUT" in changed and base not in {k.upper() for k in changed}:
+                changed.append(base)
+        for key in changed:
             if key.upper() in T.UNWRITTEN_KEYS:
                 continue
             names.add(key)

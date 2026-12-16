@@ -1,3 +1,4 @@
+import type { CreditEdit } from "./artistCredits";
 import { msgText, translate, type Msg, type MsgText } from "../i18n/core";
 
 export interface BrowseEntry {
@@ -740,6 +741,7 @@ export interface LinguisticEvidence {
 }
 
 export interface IntlCandidate extends LinguisticEvidence {
+  proposal_id?: string;
   style_only?: boolean;
   value: string;
   source: ReleaseSource;
@@ -813,6 +815,7 @@ export interface ReviewContext {
 }
 
 export interface ReviewCommit {
+  credit_edits?: CreditEdit[];
   revision: string;
   release?: string | null;
   save_identity: boolean;
