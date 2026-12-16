@@ -4,6 +4,7 @@ test("Run pipeline: the wheel scrolls the list of changes, not the page undernea
   await page.setViewportSize({ width: 1280, height: 420 });
   await api.openWorkspace("Acquisti/2026-12 OTOTOY");
   await page.goto("/#/");
+  await page.getByTestId("workspace-guide-menu").click();
   await page.getByTestId("run-pipeline").click();
   const body = page.locator("dialog[open] [data-dialog-body]");
   await expect(body).toBeVisible();

@@ -15,12 +15,18 @@ test("toolbar and flow buttons: same menus in the album view, the tracks view an
   const bar = page.getByTestId("action-bar");
   await expect(bar).toBeVisible();
   for (const id of ["more-button"]) await expect(bar.getByTestId(id)).toBeVisible();
-  for (const id of ["run-pipeline", "go-export"]) {
+  for (const id of ["workspace-guide-next", "go-export"]) {
     await expect(page.getByTestId(id)).toBeVisible();
     await expect(bar.getByTestId(id)).toHaveCount(0);
   }
+  const trigger = page.getByTestId("workspace-guide-menu");
+  await trigger.press("ArrowDown");
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await trigger.click();
   await expect(page.getByTestId("pipeline-pending")).toBeVisible();
-  await expect(page.getByTestId("run-pipeline")).toContainText("Applica regole…");
+  await expect(page.getByTestId("run-pipeline")).toContainText(/regole/i);
   // nothing selected: no "0 selected / Deselect"
   await expect(page.getByTestId("selection-count")).toHaveCount(0);
   await expect(page.getByTestId("deselect")).toHaveCount(0);
@@ -99,4 +105,21 @@ test("global Go to export selects only the albums that are really ready (rules a
   await expect(rows).toHaveCount(albums.length);
   // only the album whose rules were applied (and that nothing blocks) is selected
   await expect(rows.locator("input[type=checkbox]:checked")).toHaveCount(1);
+});
+
+test("Review surfaces the same remaining gaps as the album guide before applying rules", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const { tracks } = await api.json<{ tracks: { id: number }[] }>("get", `/api/albums/${album!.id}/tracks`);
+  await api.json("post", "/api/tracks/edit", {
+    items: tracks.map(track => ({ track_id: track.id, ops: [{ op: "remove", key: "DATE" }, { op: "remove", key: "YEAR" }] })),
+  });
+  await page.goto("/#/");
+  await page.getByRole("tab", { name: /^Revisione/ }).click();
+  const gaps = page.getByTestId("preparation-gaps");
+  await expect(gaps).toContainText("DATE");
+  await expect(gaps).not.toContainText("TRACKTOTAL");
+  await gaps.getByTestId("review-normalize-album").click();
+  await expect(page.getByTestId("norm-rule-baseline")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/album/${album!.id}\\?.*review=normalize`));
 });

@@ -36,7 +36,10 @@ test("Review groups disc-total findings across albums and updates the count afte
     await expect(decisions).toHaveCount(remaining - 1);
   }
   await expect(tab).toHaveText("Revisione");
-  await expect(review.getByText("Nessun blocco o decisione da rivedere")).toBeVisible();
+  // Dismissing disc totals closes that queue, but the pending albums still lack DATE.
+  await expect(review.getByTestId("review-decisions")).toHaveCount(0);
+  await expect(review.getByTestId("preparation-gaps")).toContainText("DATE");
+  await expect(review.getByText("Nessun blocco o decisione da rivedere")).toHaveCount(0);
   await expect(review.getByTestId("review-suggestions")).toBeVisible();
 });
 

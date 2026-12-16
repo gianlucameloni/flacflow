@@ -217,9 +217,11 @@ For disc totals, inconsistent values of the same tag, or formatting findings on 
 
 ### Header
 
-The album header keeps the purchase, history, **Album info**, **Advanced tools** and export together. The **Guided review** card pairs decisions and optional suggestions with **Normalize album**. Open an existing draft from here or from its row in **By album**. In **All tracks**, select tracks from a single album to open its detail page.
+In **By album**, the main action resumes a saved draft first. Select albums to narrow the queue. The menu next to that action lets you pick an album or preview rules separately. To work on one specific album, use its row action or open its title.
 
-The summary distinguishes fields the rules can fill from gaps that still need your attention. Suggestions expand below the summary. To run rules independently, choose **Advanced tools → Rules → Preview and apply…**. This uses confirmed workspace values for the selected tracks or the whole album with no selection. Batch actions remain available in **By album**.
+The album header keeps purchase details, history, **Album info** and export together. **Guided review** distinguishes fields the rules can fill from gaps that still need your attention. Suggestions expand below the summary. Use the arrow beside **Normalize album** to open a particular step or preview rules for the entire album. A separate rules run reads confirmed workspace values and has its own Undo.
+
+**Manual editing** keeps the grid visible. Look for **Advanced tools** in the grid toolbar. To run rules on specific tracks, select them and use the selection toolbar. The guided review always covers the whole album.
 
 ### Normalize album
 
@@ -312,9 +314,9 @@ Prepared images are temporary and private to your workspace. Closing the workspa
 
 ### Toolbar and selection bar
 
-The album list, the *All tracks* view and the album page share one toolbar row under the content header, in the same place.
+In **All tracks**, select tracks from a single album to open its detail page. **Review** groups the issues that need attention across albums. While rules are pending, a separate list shows the fields that preparation would leave blank. Open the guide from that list. These gaps do not count as additional decisions until rules have run.
 
-- In the workspace, **Apply rules…** acts on the selection or the eligible albums in the workspace. **Go to export** starts with ready albums selected. The album page keeps its export link and offers independent rules through **Advanced tools**.
+- In **By album**, the selection limits the guided queue, the rules preview and the export shortcut. The export page lets you inspect the selection before writing files.
 - Keep filtering, columns and editing close to the grid. Use **Advanced tools** for less frequent operations. In **Columns**, temporarily show all populated tags and restore your column layout afterwards.
 
   In *All tracks*, **Album: all ▾** limits the grid to one album and **Show: All ▾** narrows it down: *All (n)*, *Modified (n)* (tracks with at least one changed tag), *Missing required (n)* (a track without one of ALBUMARTIST, ALBUM, DATE, DISCTOTAL, TRACKTOTAL, the tags the *check required* rule checks), *Integrity problems (n)* and *Suspects (n)* (the last two turn their column on while they are active). An option with no tracks is disabled. The choice lasts for the session: it survives the switch to *By album* and back, and is reset when the workspace changes. With grouping on, each album header shows its cover, name, artist and track count, the status pill (click it for the items to fix, like in *By album*) and the suggestion badges; the ▾/▸ chevron collapses the album, and its checkbox selects the album's tracks: when the selection is exactly all the tracks of one album, the side panel switches to *album mode* and writes the album fields to that album only.

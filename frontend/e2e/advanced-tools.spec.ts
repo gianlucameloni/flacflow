@@ -35,8 +35,12 @@ test("filtered tracks keep the selected targets until Visible only is requested"
   await page.getByTestId("deselect").click();
   await page.getByTestId("more-button").click();
   await expect(page.getByTestId("advanced-tags")).toContainText("1 traccia");
-  await expect(page.getByTestId("advanced-rules")).toContainText("6 tracce");
-  await page.getByTestId("advanced-rules").click();
+  await expect(page.getByTestId("advanced-rules")).toHaveCount(0);
+  await expect(page.getByTestId("online-validate-menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByTestId("album-guide-options").press("ArrowDown");
+  await expect(page.getByRole("menu")).toContainText("6 tracce");
+  await expect(page.getByRole("menu")).toContainText("5 tracce nascoste");
   await expect(page.getByRole("menu").getByTestId("provider-select")).toBeVisible();
   await expect(page.getByRole("menu").getByTestId("provider-rules-link")).toBeVisible();
 });

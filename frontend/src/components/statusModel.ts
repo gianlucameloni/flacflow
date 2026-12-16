@@ -103,3 +103,13 @@ export function albumStatus(a: AlbumSummary): AlbumStatusModel {
 
 /** An album that can go to the export (no blocking finding). */
 export const isBlocked = (a: AlbumSummary) => albumStatus(a).level === "block";
+
+/** Pending findings are normally deferred. Show gaps the chosen preparation cannot fill. */
+export function preparationFields(album: AlbumSummary) {
+  const draft = album.normalization_status;
+  const included = album.pipeline_pending && (!draft || draft.include_rules);
+  const filled = included ? album.rules_fill ?? [] : [];
+  const missing = [...new Set(album.findings.filter(f => !f.dismissed && f.key.startsWith("tag_missing:"))
+    .map(f => f.key.slice("tag_missing:".length)).filter(tag => !filled.includes(tag)))];
+  return { included, filled, missing };
+}

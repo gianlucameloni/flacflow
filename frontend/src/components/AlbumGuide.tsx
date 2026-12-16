@@ -1,0 +1,114 @@
+import { Link, useNavigate } from "@tanstack/react-router";
+import { Check, Play, Sparkles } from "lucide-react";
+import type { AlbumSummary } from "../api/types";
+import { useT } from "../i18n";
+import { AlbumStatus } from "./AlbumStatus";
+import { GuideSplit } from "./GuideSplit";
+import { MenuHeading, MenuItem, MenuSep } from "./Popover";
+import { ProviderPicker, ruleProviderOf } from "./ProviderPicker";
+import { guideStages, tagStage } from "./normalize/stages";
+import { preparationFields, albumStatus } from "./statusModel";
+import { Badge } from "./ui/Badge";
+
+export function guideState(album: AlbumSummary) {
+  const model = albumStatus(album);
+  const draft = album.normalization_status;
+  const { included, filled, missing } = preparationFields(album);
+  const ready = !album.version_status && !draft && !missing.length && !album.rule_conflicts && model.level === "ready";
+  return { model, draft, included, filled, missing, ready };
+}
+
+interface Props {
+  album: AlbumSummary;
+  state: ReturnType<typeof guideState>;
+  selectionActive: boolean;
+  hiddenTracks: number;
+  onFocusTag: (key: string) => void;
+  onRules: () => void;
+}
+
+export function AlbumGuide({ album, state, selectionActive, hiddenTracks, onFocusTag, onRules }: Props) {
+  const t = useT();
+  const navigate = useNavigate();
+  const { model, draft, included, filled, missing, ready } = state;
+  const providerId = ruleProviderOf(album);
+  const provider = album.provider_name ?? album.suggested_provider_name;
+  const profile = [
+    album.rules_use_common && t("be.label.pipeline_common"),
+    provider && !album.provider_name ? t("rules.suggestedName", { name: provider }) : provider,
+  ].filter(Boolean).join(" + ");
+  const scope = [t("detail.whole"), t("count.track", { n: album.track_count }), hiddenTracks > 0 && t("advanced.hidden", { n: hiddenTracks })].filter(Boolean).join(" · ");
+  const label = draft ? t(draft.stale ? "guide.compare" : draft.step < 0 ? "guide.resumeStart" : "guide.resume", { n: draft.step + 1 })
+    : t(ready ? "detail.reopen" : "norm.title");
+  const params = { albumId: String(album.id) };
+  const hasFindings = model.block.length + model.decision.length + model.suggestions.length > 0;
+
+  return (
+    <section data-testid="flow-buttons" className={`space-y-3 rounded-xl border bg-linear-to-br to-transparent to-75% px-4 ${ready
+      ? "border-emerald-300 from-emerald-50 py-2 dark:border-emerald-800 dark:from-emerald-950/60"
+      : "border-indigo-300 from-indigo-50 py-4 dark:border-indigo-800 dark:from-indigo-950/60"}`}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3" data-testid="guided-summary">
+        {ready ? (
+          <div className="flex min-w-0 flex-1 basis-72 flex-wrap items-center gap-2 text-sm" data-testid="review-ok" data-status="ready">
+            <Badge tone="ok"><Check size={14} aria-hidden />{t("status.ready")}</Badge>
+            <span className="text-zinc-600 dark:text-zinc-300">{[t("detail.complete"), profile].filter(Boolean).join(" · ")}</span>
+          </div>
+        ) : (
+          <div className="min-w-0 flex-1 basis-96 space-y-1 text-sm [overflow-wrap:anywhere]">
+            <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-indigo-800 dark:text-indigo-300">
+              <Sparkles size={14} aria-hidden />{t("guide.heading")} · {scope}
+            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <strong>{t(draft ? "norm.saved" : "detail.finish")}</strong>
+              {album.pipeline_pending && <Badge tone="accent">{[t(included ? "guide.preparation" : "norm.rulesOut"), profile].filter(Boolean).join(" · ")}</Badge>}
+            </div>
+            {!!filled.length && <p>{t("guide.filled", { tags: filled.join(", ") })}</p>}
+            {!!missing.length && <p>{t("guide.missing", { tags: missing.join(", ") })}{" "}
+              {[...new Map(missing.map(tagStage)).entries()].map(([field, key]) => (
+                <Link key={field} className="link mr-2" to="/album/$albumId" params={params} search={{ review: "normalize", field }}>
+                  {t("detail.openStep", { name: t(key) })} →
+                </Link>
+              ))}
+            </p>}
+            {!!album.rule_conflicts && <Badge tone="warn">{t("guide.overlap", { tags: album.rule_conflict_fields?.join(", ") ?? "" })}</Badge>}
+            <p className="text-xs text-zinc-600 dark:text-zinc-400">{t("detail.confirm")}</p>
+          </div>
+        )}
+        <GuideSplit primary={!ready} testId="album-guide-options" label={t("detail.options")} action={
+          <Link title={t("guide.scope")} className={`btn ${ready ? "btn-ghost btn-sm" : "btn-primary"}`} data-testid="normalize-album" to="/album/$albumId"
+            params={params} search={{ review: "normalize" }}>
+            <Sparkles size={14} aria-hidden />{label}
+          </Link>
+        }>
+          {close => <>
+            <MenuHeading>{scope}</MenuHeading>
+            <MenuItem data-testid="album-rules-only" disabled={album.version_status === "excluded"} onClick={() => { close(); onRules(); }}>
+              <Play size={15} aria-hidden />
+              <span>{t("detail.rulesOnly")}<small className="block text-zinc-600 dark:text-zinc-400">
+                {[profile, t(draft ? "guide.savedOnly" : "advanced.preview")].filter(Boolean).join(" · ")}
+              </small></span>
+            </MenuItem>
+            <MenuSep />
+            <MenuHeading>{t("advanced.direct")} · {t("advanced.draft")}</MenuHeading>
+            {guideStages.map(([field, key], index) => (
+              <MenuItem key={field} data-testid={`guide-step-${field}`} onClick={() => {
+                close();
+                void navigate({ to: "/album/$albumId", params, search: { review: "normalize", field } });
+              }}>{index + 1} · {t(key)}</MenuItem>
+            ))}
+            <MenuSep />
+            <div className="space-y-1 px-3 py-1 text-xs" onKeyDown={event => event.stopPropagation()}>
+              <p>{t("advanced.changeProfile")}</p>
+              <ProviderPicker album={album} hideEdit />
+            </div>
+            <MenuItem data-testid="provider-rules-link" onClick={() => {
+              close();
+              void navigate({ to: "/settings", search: { tab: "albums", section: "rules", provider: providerId == null ? undefined : String(providerId) } });
+            }}>{t("advanced.configure")}</MenuItem>
+          </>}
+        </GuideSplit>
+      </div>
+      {hasFindings && <AlbumStatus album={album} density="strip" onFocusTag={onFocusTag} selectionActive={selectionActive} />}
+    </section>
+  );
+}

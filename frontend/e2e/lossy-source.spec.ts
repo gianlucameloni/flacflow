@@ -18,7 +18,7 @@ test("lossy purchase: Source column, export only to the MP3 destination, no re-e
   await expect(page.getByRole("columnheader", { name: "Sorgente" })).toBeVisible();
 
   // the album header says the same; the spectral analysis is not applicable to a lossy source
-  await row.getByRole("link", { name: "Paper Boats" }).click();
+  await row.getByRole("link", { name: "Paper Boats", exact: true }).click();
   await expect(page.getByTestId("album-meta")).toContainText("Lossy · MP3 320 kbps CBR");
   await page.getByTestId("details-toggle").click();
   await expect(page.getByTestId("album-details")).toContainText("Non applicabile (sorgente lossy)");

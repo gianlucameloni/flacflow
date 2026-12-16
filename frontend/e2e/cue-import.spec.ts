@@ -16,7 +16,7 @@ test("a CUE sheet opens as two tracks and exports without moving the originals",
     await page.getByRole("button", { name: new RegExp(path.basename(source)) }).click();
     await page.getByTestId("cue-entry").getByRole("button", { name: "Apri foglio CUE" }).click();
     await expect(page.getByTestId("cue-badge")).toBeVisible();
-    await expect(page.getByRole("link", { name: "CUE Album" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "CUE Album", exact: true })).toBeVisible();
     const [album] = await api.albums();
     const { tracks } = await api.json<{ tracks: { tags: { TITLE: string[] }; duration: number }[] }>("get", `/api/albums/${album!.id}/tracks`);
     expect(tracks.map((t) => t.tags.TITLE[0])).toEqual(["First part", "Second part"]);

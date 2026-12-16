@@ -26,7 +26,6 @@ test("album artist decisions stay local until the combined review is applied and
   });
   await page.goto(`/#/album/${id}`);
   await page.getByTestId("more-button").click();
-  await page.getByTestId("advanced-direct").click();
   await page.getByTestId("album-artists-menu").click();
   const artists = page.getByTestId("album-artists");
   await expect(artists.getByTestId("album-credit")).toHaveCount(2);
