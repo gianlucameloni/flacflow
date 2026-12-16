@@ -3,12 +3,13 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
 from ..core import (
     album_credits,
+    guided,
     metadata_review,
     normalization_state,
     online_fill,
@@ -49,7 +50,8 @@ class CoverChoice(BaseModel, extra="forbid"):
 
 class Decisions(BaseModel, extra="forbid"):
     format: Literal[1]
-    step: int = Field(ge=0, le=5)
+    step: int = Field(ge=-1, le=5)
+    local_confirmed: bool = False
     reference: str
     visited: list[int]
     choices: dict[str, Choice]
@@ -59,6 +61,7 @@ class Decisions(BaseModel, extra="forbid"):
 
 
 class Draft(BaseModel):
+    include_rules: bool = False
     revision: str
     version: str
     # The browser serializes only decisions. No provider payloads or image data.
@@ -86,14 +89,36 @@ def context(
     album = _get_album(session, ws, album_id)
     tracks = intl_routes._tracks(session, album_id)
     snapshot = metadata_review.snapshot(session, album, tracks, draft=True)
+    from .pipeline_routes import plan_album_view
+
+    rule_preview = None
+    try:
+        base = guided.review(session, ws, album, tracks, True, draft=True, trace=True, snapshot=snapshot)
+    except HTTPException as exc:
+        # A pending workspace edition decision prevents running rules, but must
+        # not make the conventional review or an existing draft inaccessible.
+        if exc.status_code != 409:
+            raise
+    else:
+        assert base.plan is not None
+        rule_preview = {
+            "review_revision": base.snapshot["review_revision"],
+            "decision_revision": base.snapshot["decision_revision"],
+            "plan": plan_album_view(session, base.plan), "provider": base.provider,
+            "tags": {t.id: T.writable(t.current_tags) for t in base.tracks},
+            "removed": {t.id: removed(t) for t in base.tracks},
+            **normalization_state.recovery(album, base.tracks, simulated=True),
+        }
     if "legacy_decision_revision" in snapshot:
         snapshot["decision_revision"] = snapshot.pop("legacy_decision_revision")
     draft = album.normalization_draft
     return {
+        "rule_preview": rule_preview,
+        "online_fillable": list(online_fill.FILLABLE),
         **normalization_state.recovery(album, tracks),
         **snapshot,
         "removed": {t.id: removed(t) for t in tracks},
-        "version": version(album), "draft": {k: v for k, v in draft.items() if k != "fields"} if draft else None,
+        "version": version(album), "draft": {k: v for k, v in draft.items() if k not in {"fields", "simulation"}} if draft else None,
         "schema": tag_schema.get_schema(session), "precision": tag_formats.get_date_precision(session),
         "tags": {t.id: T.writable(t.current_tags) for t in tracks},
     }
@@ -108,7 +133,8 @@ def save(
         guard(album, body.version)
         if body.decisions is not None:
             tracks = intl_routes._tracks(session, album_id)
-            snapshot = metadata_review.snapshot(session, album, tracks, draft=True)
+            base = guided.review(session, ws, album, tracks, body.include_rules, draft=True)
+            snapshot = base.snapshot
             if snapshot["review_revision"] != body.revision:
                 raise fail(409, "edition.preview_changed")
             try:
@@ -118,6 +144,11 @@ def save(
             except (ValueError, RecursionError) as exc:
                 raise fail(422, "edition.preview_changed") from exc
             album.normalization_draft = {
+                "include_rules": body.include_rules,
+                **({"simulation": {
+                    "tracks": metadata_review.track_versions(base.tracks),
+                    "fields": {str(t.id): normalization_state.field_versions(t) for t in base.tracks},
+                }} if body.include_rules else {}),
                 "tracks": metadata_review.track_versions(tracks),
                 "fields": {str(t.id): normalization_state.field_versions(t) for t in tracks},
                 "revision": body.revision, "decisions": body.decisions, "decision_revision": snapshot["decision_revision"],
