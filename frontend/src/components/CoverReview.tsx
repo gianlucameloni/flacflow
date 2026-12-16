@@ -2,6 +2,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 import { ImageUp, Search, ZoomIn } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api/client";
+import type { AlbumContext } from "../api/normalization";
 import type { CoverCandidate, CoverSearchResult, PreparedCover } from "../api/types";
 import { type ReviewBodyProps, useDraftPart } from "./reviewDraft";
 import { toastUndoable } from "../hooks/useHistory";
@@ -14,6 +15,10 @@ import { Field } from "./ui/Field";
 import { Spinner } from "./ui/Spinner";
 
 type Real = PreparedCover;
+type FolderCover = AlbumContext["current_cover"];
+function coverSize(pic: NonNullable<FolderCover>) {
+  return `${pic.width}×${pic.height} · ${fmtSize(pic.size)}`;
+}
 const PAGE = 8;
 
 const providerName = (p: CoverSearchResult["errors"][number]["provider"]) => translate(`coverSearch.provider.${p}`);
@@ -26,7 +31,7 @@ const bigger = (a: Real, b: Real) => a.width * a.height - b.width * b.height || 
  * and pick one: it becomes the front cover of the whole album through the overlay, as one undoable change.
  * Only local previews of complete, verified originals can be selected.
  */
-export function CoverReview({ albumId, onClose, release, setParts, includeRules }: ReviewBodyProps & { includeRules?: boolean }) {
+export function CoverReview({ albumId, onClose, release, setParts, includeRules, folderCover }: ReviewBodyProps & { includeRules?: boolean; folderCover?: FolderCover }) {
   const t = useT();
   const qc = useQueryClient();
   const [previous, setPrevious] = useState(release);
@@ -76,6 +81,7 @@ export function CoverReview({ albumId, onClose, release, setParts, includeRules 
     refetchOnWindowFocus: false,
   });
   const data = q.data;
+  const existing = data?.current ?? folderCover;
   const busy = q.isFetching;
   const allMain = (data?.candidates ?? []).filter((c) => !c.unrelated);
   const others = (data?.candidates ?? []).filter((c) => c.unrelated);
@@ -201,6 +207,7 @@ export function CoverReview({ albumId, onClose, release, setParts, includeRules 
       <CoverComparison
         albumId={albumId}
         current={data?.current ?? null}
+        folderCover={folderCover}
         candidate={picked}
         candidateSize={realLabel(picked)}
         onClose={() => setComparing(false)}
@@ -229,9 +236,9 @@ export function CoverReview({ albumId, onClose, release, setParts, includeRules 
             {data.current ? <img src={api.pictureUrl(data.current.hash, 128)} alt="" className="h-12 w-12 rounded object-cover" /> : null}
             <span>
               {t("coverSearch.current")}:{" "}
-              {data.current ? `${data.current.width}×${data.current.height} · ${fmtSize(data.current.size)}` : t("coverSearch.currentNone")}
+              {existing ? coverSize(existing) : t("coverSearch.currentNone")}
             </span>
-            {data.current && data.current.width !== data.current.height && <Badge tone="warn">{t("coverSearch.notSquare")}</Badge>}
+            {existing && existing.width !== existing.height && <Badge tone="warn">{t("coverSearch.notSquare")}</Badge>}
           </div>
         )}
         {busy && (
@@ -272,19 +279,21 @@ export function CoverReview({ albumId, onClose, release, setParts, includeRules 
   );
 }
 
-function CoverComparison({ albumId, current, candidate, candidateSize, onClose }: {
+function CoverComparison({ albumId, current, folderCover, candidate, candidateSize, onClose }: {
   albumId: number;
   current: CoverSearchResult["current"];
+  folderCover?: FolderCover;
   candidate: CoverCandidate & Real;
   candidateSize: string;
   onClose: () => void;
 }) {
   const t = useT();
   const [zoom, setZoom] = useState(100);
-  const album = useQuery({ queryKey: ["album-tracks", albumId], queryFn: () => api.albumTracks(albumId), enabled: !current });
-  const folder = !current && album.data?.album.cover === "file";
+  const album = useQuery({ queryKey: ["album-tracks", albumId], queryFn: () => api.albumTracks(albumId), enabled: !current && !folderCover });
+  const folder = !current && (folderCover || album.data?.album.cover === "file");
   const currentUrl = current ? api.pictureUrl(current.hash, 0) : folder ? api.coverUrl(albumId, 0) : undefined;
-  const currentSize = current ? `${current.width}×${current.height} · ${fmtSize(current.size)}` : undefined;
+  const existing = current ?? folderCover;
+  const currentSize = existing ? coverSize(existing) : undefined;
 
   return (
     <section className="space-y-4" data-testid="cover-comparison">

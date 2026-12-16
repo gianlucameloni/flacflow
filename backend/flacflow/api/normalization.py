@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
+from PIL import Image
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
@@ -20,9 +21,10 @@ from ..core import (
 from ..core import tags as T
 from ..db.models import Album, Track, Workspace
 from ..i18n import Msg, fail
+from ..settings import Settings
 from . import intl_routes
-from .deps import get_session, require_workspace
-from .routes import _get_album
+from .deps import get_session, get_settings_dep, require_workspace
+from .routes import _cover_source, _get_album
 
 router = APIRouter(prefix="/api/albums/{album_id}/normalization")
 
@@ -82,9 +84,24 @@ def removed(track: Track) -> list[str]:
                    if not online_fill.blank(track.original_tags, key) and online_fill.blank(track.current_tags, key)})
 
 
+def _current_cover(
+    session: Session, settings: Settings, album: Album, tracks: list[Track],
+) -> dict[str, int] | None:
+    try:
+        path, pic = _cover_source(session, settings, album, tracks)
+        if pic and pic.width and pic.height and pic.size:
+            return {"width": pic.width, "height": pic.height, "size": pic.size}
+        with Image.open(path) as image:
+            return {"width": image.width, "height": image.height, "size": path.stat().st_size}
+    except (HTTPException, OSError, Image.DecompressionBombError):
+        # Missing or unreadable artwork must not block metadata review.
+        return None
+
+
 @router.get("")
 def context(
     album_id: int, ws: Workspace = Depends(require_workspace), session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
     album = _get_album(session, ws, album_id)
     tracks = intl_routes._tracks(session, album_id)
@@ -113,6 +130,7 @@ def context(
         snapshot["decision_revision"] = snapshot.pop("legacy_decision_revision")
     draft = album.normalization_draft
     return {
+        "current_cover": _current_cover(session, settings, album, tracks),
         "rule_preview": rule_preview,
         "online_fillable": list(online_fill.FILLABLE),
         **normalization_state.recovery(album, tracks),
