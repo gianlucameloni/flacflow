@@ -142,6 +142,7 @@ class AlbumPlan:
     suggested_reason: Any = None
     rule_trace: list[RuleTrace] | None = None
     impact: dict[str, Any] = field(default_factory=dict)
+    use_common: bool = True
 
 
 @dataclass
@@ -221,6 +222,7 @@ def make_plan(
             selected=selected,  # type: ignore[arg-type]
             warnings=warnings,
             provider_id=eff,
+            use_common=book.uses_common(eff),
             provider_source=source,
             suggested_provider_id=sug,
             suggested_reason=sug_reason,
@@ -353,7 +355,7 @@ def album_extras(
     ws = session.get(Workspace, albums[0].workspace_id) if albums else None
     protect_originals = ws is not None and ws.intl_import_status != "done"
     out: dict[int, dict[str, Any]] = {}
-    statuses = normalization_state.statuses(session, albums, by_album)
+    simulations = {}
     normalized = normalization_state.latest_edits(session, ws, albums) if ws else {}
     dismissed = dismissed_keys(session, [a.id for a in albums])  # type: ignore[misc]
     for a in albums:
@@ -379,6 +381,8 @@ def album_extras(
                 diffs.append(diff)
                 if not check_impact:
                     break
+        if (a.normalization_draft or {}).get("include_rules"):
+            simulations[a.id] = (eff, normalization_state.project(tracks, full.tracks))
         missing = {f["key"].split(":")[1] for f in findings if not f["dismissed"] and f["key"].startswith("tag_missing:")}
         filled = sorted(
             key for key in missing
@@ -388,7 +392,6 @@ def album_extras(
             "rules_fill": filled,
             "pipeline_pending": bool(diffs),
             "rules_use_common": book.uses_common(eff),
-            "normalization_status": statuses.get(a.id),
             **normalization_state.conflicts(a, diffs, normalized, precision),
             "provider_id": a.provider_id,
             "provider_name": prov.name if prov else None,
@@ -401,6 +404,9 @@ def album_extras(
             "findings": findings,
             "tiers": count_open_tiers(findings),
         }
+    statuses = normalization_state.statuses(session, albums, by_album, simulations, protect_originals)
+    for aid, extra in out.items():
+        extra["normalization_status"] = statuses.get(aid)
     return out
 
 

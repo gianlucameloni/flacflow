@@ -11,6 +11,18 @@ from sqlmodel import Session, col, select
 from ..db.models import Album, AlbumRelease, Change, Changeset, Track, Workspace
 from . import metadata_review, overlay, tag_formats
 from . import tags as T
+from .rules import TrackState
+
+
+def project(tracks: list[Track], result: list[TrackState]) -> list[Track]:
+    after = {t.id: t for t in result}
+    return [t.model_copy(update={
+        "current_tags": after[t.id].tags, "current_pictures": after[t.id].pictures,
+    }) for t in tracks]
+
+
+def rule_signature(provider_id: int | None, protect_originals: bool, tracks: list[Track]) -> str:
+    return metadata_review.digest(["rules", provider_id, protect_originals, metadata_review.track_versions(tracks)])
 
 
 def field_versions(track: Track) -> dict[str, Any]:
@@ -29,8 +41,10 @@ def changed_tracks(draft: dict[str, Any], current: dict[str, str]) -> list[int]:
     return sorted(int(k) for k in current.keys() | previous.keys() if previous.get(k) != current.get(k))
 
 
-def recovery(album: Album, tracks: list[Track]) -> dict[str, Any]:
+def recovery(album: Album, tracks: list[Track], *, simulated: bool = False) -> dict[str, Any]:
     draft = album.normalization_draft
+    if draft and simulated:
+        draft = draft.get("simulation", draft)
     changed = changed_tracks(draft, metadata_review.track_versions(tracks)) if draft else []
     changes: dict[int, list[str]] = {}
     if draft and changed:
@@ -45,7 +59,10 @@ def recovery(album: Album, tracks: list[Track]) -> dict[str, Any]:
     return {"changed_tracks": changed, "changed_fields": changes}
 
 
-def statuses(session: Session, albums: list[Album], by_album: dict[int, list[Track]]) -> dict[int, dict[str, Any]]:
+def statuses(
+    session: Session, albums: list[Album], by_album: dict[int, list[Track]],
+    simulations: dict[int, tuple[int | None, list[Track]]], protect_originals: bool,
+) -> dict[int, dict[str, Any]]:
     """One shared settings read and one release query, only for albums with a draft."""
     drafts = {a.id: a for a in albums if a.normalization_draft and a.id is not None}
     if not drafts:
@@ -66,7 +83,13 @@ def statuses(session: Session, albums: list[Album], by_album: dict[int, list[Tra
         else:
             legacy = legacy or metadata_review.review_config(session, config)
             revision = metadata_review.review_base(album, saved.get(aid), legacy, by_album.get(aid, []))
+        if draft.get("include_rules"):
+            pid, simulated = simulations[aid]
+            signature = rule_signature(pid, protect_originals, simulated)
+            revision = metadata_review.digest([revision, signature])
+            changed = sorted(set(changed) | set(changed_tracks(draft["simulation"], metadata_review.track_versions(simulated))))
         out[aid] = {
+            **({"include_rules": True} if draft.get("include_rules") else {}),
             "step": json.loads(draft["decisions"])["step"],
             "stale": draft.get("decision_revision") != revision,
             "changed_tracks": changed,

@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
 from ..core import artist_credits as credits
-from ..core import general, lossy, overlay
+from ..core import general, guided, lossy, overlay
 from ..core import intl_titles as it
 from ..core import metadata_review as review
 from ..core import online_fill as of
@@ -41,6 +41,7 @@ def lookup(
     album_id: int,
     q: str = "",
     release: str = "",
+    include_rules: bool = False,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
@@ -51,7 +52,8 @@ def lookup(
     """
     album = _get_album(session, ws, album_id)
     tracks = _tracks(session, album.id)  # type: ignore[arg-type]
-    snapshot = review.snapshot(session, album, tracks)
+    base = guided.review(session, ws, album, tracks, include_rules)
+    tracks, snapshot = base.tracks, base.snapshot
     itunes = general.itunes_metadata(session)
     picked = release.strip()
     picked = picked if of.valid_ref(picked, itunes=itunes) else ""
@@ -76,7 +78,7 @@ def lookup(
         preference=general.get_intl_preference(session),
         itunes=itunes,
     )
-    if request.method == "POST" and picked and result["chosen"] == picked:
+    if request.method == "POST" and not include_rules and picked and result["chosen"] == picked:
         # Legacy explicit POST. Current clients preview with GET and commit via metadata-review.
         with JOB_SLOT, overlay.mutation(session):
             if request.app.state.exporter.is_running() or snapshot != review.snapshot(session, album, _tracks(session, album_id)):

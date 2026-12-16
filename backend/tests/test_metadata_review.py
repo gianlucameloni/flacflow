@@ -335,3 +335,130 @@ def test_legacy_draft_remains_resumable_and_uses_conservative_recovery(client, d
     assert not client.get(path).json()["normalization_status"]["stale"]
     current = client.get(url).json(raw=True)
     assert current["decision_revision"] == current["draft"]["decision_revision"]
+
+
+def test_guided_base_revisions_draft_and_selection_are_isolated(client, draft, night_album):
+    import json
+
+    url, _, ids = draft
+    _date_rule(client, night_album)
+    path = f"/api/albums/{night_album}"
+    context = path + "/normalization"
+    initial = client.get(context).json(raw=True)
+    rules = initial["rule_preview"]
+    assert "DATE" in initial["online_fillable"]
+    assert rules["review_revision"] != initial["review_revision"]
+    assert rules["provider"] == {"name": "OTOTOY", "source": "suggested", "use_common": True}
+    assert rules["plan"]["rule_trace"] and len(rules["plan"]["tracks"]) == len(ids)
+    assert all("DATE" not in tags for tags in initial["tags"].values())
+    assert all(tags["DATE"] == ["2021"] for tags in rules["tags"].values())
+    decision = {"include_rules": True, "revision": rules["review_revision"], "matrix": True}
+    for bad in ({**decision, "include_rules": False}, {**decision, "revision": initial["review_revision"]}):
+        for endpoint in ("/preview", "/apply"):
+            assert client.post(url + endpoint, json=bad).status_code == 409
+    decisions = json.dumps({
+        "format": 1, "step": -1, "reference": "none", "local_confirmed": True,
+        "credits": [], "choices": {}, "visited": [],
+    })
+    put = {**decision, "version": initial["version"], "decisions": decisions}
+    assert client.put(context, json={**put, "include_rules": False}).status_code == 409
+    saved = client.put(context, json=put)
+    assert saved.is_success, saved.text
+    now = client.get(context).json(raw=True)
+    assert now["draft"]["include_rules"] and "simulation" not in now["draft"]
+    assert now["rule_preview"]["decision_revision"] == now["draft"]["decision_revision"]
+    assert now["rule_preview"]["review_revision"] == decision["revision"]
+    assert client.get(path).json()["normalization_status"] == {
+        "step": -1, "stale": False, "changed_tracks": [], "include_rules": True,
+    }
+    assert client.post(url + "/preview", json={**decision, "draft_version": initial["version"]}).status_code == 409
+    assert "DATE" not in tags_of(client, ids[0])
+    from flacflow.db.models import Rule
+
+    with Session(client.app.state.engine) as s:
+        rule = s.exec(select(Rule).where(Rule.type == "tag_set")).one()
+        rule.params = {**rule.params, "value": "2023"}
+        s.commit()
+    assert client.post(url + "/apply", json=decision).status_code == 409
+    assert client.post(url + "/preview", json=decision).status_code == 409
+    assert client.get(path).json()["normalization_status"]["stale"]
+    changed = client.get(context).json(raw=True)
+    assert changed["rule_preview"]["changed_fields"] == {str(tid): ["DATE"] for tid in ids}
+    assert changed["rule_preview"]["decision_revision"] != changed["draft"]["decision_revision"]
+    assert "DATE" not in tags_of(client, ids[0])
+
+
+def test_guided_rules_cover_and_overrides_are_one_reversible_change(client, draft, night_album):
+    from flacflow.db.models import Rule
+
+    url, _, ids = draft
+    _date_rule(client, night_album)
+    path = f"/api/albums/{night_album}"
+    with Session(client.app.state.engine) as s:
+        s.add(Rule(type="picture_policy", pipeline="common", position=99, params={"mode": "remove_all"}))
+        s.commit()
+        before = {i: (s.get(Track, i).current_tags, s.get(Track, i).current_pictures) for i in ids}
+        assert all(pictures for _, pictures in before.values())
+        seq = s.exec(select(Changeset.seq).order_by(Changeset.seq.desc())).first() or 0
+    state = client.get(path + "/normalization").json(raw=True)
+    preview = state["rule_preview"]
+    assert all(row["pictures"]["after"] == [] for row in preview["plan"]["tracks"])
+    body = {
+        "include_rules": True, "revision": preview["review_revision"], "draft_version": state["version"],
+        "matrix": True, "local_edits": [{"tag": "DATE", "value": "2022", "track_ids": ids[:2], "source": "manual"}],
+    }
+    matrix = client.post(url + "/preview", json=body).json(raw=True)
+    assert all(t["rules"]["DATE"] == ["2021"] and "DATE" not in t["before"] for t in matrix["tracks"])
+    assert "DATE" not in tags_of(client, ids[0])
+    committed = client.post(url + "/apply", json=body)
+    assert committed.is_success, committed.text
+    assert committed.json()["changeset"]["seq"] == seq + 1
+    assert client.post(url + "/apply", json=body).json()["changeset"] == committed.json()["changeset"]
+    assert client.get(path).json()["provider_id"] is None
+    for action in (None, "undo", "redo"):
+        if action:
+            assert client.post("/api/workspace/" + action).is_success
+        with Session(client.app.state.engine) as s:
+            for row in matrix["tracks"]:
+                tid = row["id"]
+                track = s.get(Track, tid)
+                if action == "undo":
+                    assert (track.current_tags, track.current_pictures) == before[tid]
+                else:
+                    assert track.current_tags["DATE"] == (["2022"] if tid in ids[:2] else ["2021"])
+                    assert track.current_tags == row["after"]
+                    assert track.current_pictures == []
+
+
+def test_guided_rule_only_and_read_only_lookups_share_a_single_base(client, draft, night_album, monkeypatch):
+    from flacflow.core import intl_titles, online_fill
+
+    url, _, ids = draft
+    _date_rule(client, night_album)
+    path = f"/api/albums/{night_album}"
+    state = client.get(path + "/normalization").json(raw=True)
+    preview = state["rule_preview"]
+    seen = []
+
+    def result(album, tags, *args, **kwargs):
+        seen.append((album.date, tags[ids[0]].get("DATE")))
+        return {"chosen": MB_REF, "release_candidates": [{"id": MB_REF}], "confirmed": True, "fields": [], "differs": []}
+
+    monkeypatch.setattr(online_fill, "lookup", result)
+    monkeypatch.setattr(intl_titles, "search", result)
+    for endpoint in ("/online-fill", "/intl-titles"):
+        response = client.post(path + endpoint, params={"release": MB_REF, "include_rules": True})
+        assert response.json(raw=True)["review_revision"] == preview["review_revision"]
+        assert seen[-1] == ("2021", ["2021"])
+        assert reference(client) is None
+        assert client.get(path + endpoint).json(raw=True)["review_revision"] == state["review_revision"]
+        assert seen[-1] == ("", None)
+    assert "DATE" not in tags_of(client, ids[0])
+    credits = client.get(url + "/credits?include_rules=true").json(raw=True)
+    assert credits["review_revision"] == preview["review_revision"]
+    body = {"include_rules": True, "revision": preview["review_revision"]}
+    applied = client.post(url + "/apply", json=body)
+    assert applied.is_success and applied.json()["tags_written"] > 0
+    assert all(tags_of(client, i)["DATE"] == ["2021"] for i in ids)
+    assert client.post("/api/workspace/undo").is_success
+    assert "DATE" not in tags_of(client, ids[0])
