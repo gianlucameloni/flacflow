@@ -26,7 +26,7 @@ from . import artist_credits
 from . import cover_search as cs_
 from . import tags as T
 from .general import IntlPreference
-from .intl_compose import same
+from .intl_compose import same, same_variant
 from .online import identity as ident
 from .online import itunes as store
 from .online.http import (  # noqa: F401 - re-exported: the callers and the tests use these names from here
@@ -574,7 +574,7 @@ def build_fields(
             for c in cands if _applies(c, row) and (
                 usable(c.value, row["current"])
                 or (c.source == "itunes" and c.scope == "TITLE" and is_latin_script(c.value)
-                    and c.value != row["current"] and same(c.value, row["current"]))
+                    and not same_variant(c.scope, c.value, row["current"]) and same(c.value, row["current"]))
             )
         ], preference)
         out.append({

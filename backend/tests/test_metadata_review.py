@@ -38,6 +38,42 @@ def reference(client):
         return s.exec(select(AlbumRelease.release)).first()
 
 
+def test_explicit_title_spelling_from_guided_preview_to_file(client, draft, night_album, settings):
+    from test_export import plan, run_export
+    from test_export_opus_aac_playlists import put_profile
+    from test_intl_titles import STD, flac_of
+
+    url, _, ids = draft
+    tid = ids[0]
+    edit(client, tid, [{"op": "set", "key": "TITLE", "values": ["pure circle"]}])
+    profile = put_profile(client, flac={"template": STD, "intl_titles": "intl_keep"})
+    state = client.get(f"/api/albums/{night_album}/normalization").json(raw=True)
+    body = {
+        "revision": state["review_revision"], "matrix": True, "draft_version": state["version"],
+        "intl_edits": [{"tag": "TITLE", "track_ids": [tid], "original": "pure circle", "value": "Pure Circle"}],
+    }
+    preview = client.post(url + "/preview", json=body)
+    assert preview.is_success, preview.text
+    matrix = preview.json(raw=True)
+    after = next(t["after"] for t in matrix["tracks"] if t["id"] == tid)
+    assert after["TITLE"] == ["pure circle"] and after["TITLE_INTL"] == ["Pure Circle"]
+    flac = next(d for d in matrix["destinations"] if d["format"] == "flac")
+    projected = next(row["tags"] for row in flac["outputs"] if tid in row["track_ids"])
+    assert projected["TITLE"] == ["Pure Circle"] and projected["TITLE_ORIGINAL"] == ["pure circle"]
+    assert "TITLE_INTL" not in tags_of(client, tid)
+    assert client.post(url + "/apply", json=body).is_success
+    assert tags_of(client, tid)["TITLE_INTL"] == ["Pure Circle"]
+    assert client.post("/api/workspace/undo").is_success
+    assert "TITLE_INTL" not in tags_of(client, tid)
+    assert client.post("/api/workspace/redo").is_success
+    export = plan(client, ("flac",), [night_album], profile=profile)
+    assert export["ok"], export
+    assert any(item["path"].endswith("Pure Circle.flac") for item in export["items"])
+    assert run_export(client, export)["totals"]["error"] == 0
+    file = flac_of(settings.export_flac, "Pure Circle.flac")
+    assert file["TITLE"] == ["Pure Circle"] and file["TITLE_ORIGINAL"] == ["pure circle"]
+
+
 def test_identity_without_track_edits_replays_and_branches(client, draft):
     url, body, ids = draft
     body.update(edits=[], intl_edits=[])

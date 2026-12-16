@@ -1530,7 +1530,8 @@ def test_jyocho_regional_names_are_track_scoped_and_dates_are_separate(monkeypat
     fields = it.build_fields(it.rows_of(album, tags), it._itunes_cands(album, rel, "test"))
     selected = [r["candidates"][r["recommended"]] for r in fields if r["recommended"] is not None]
     assert [c["value"] for c in selected] == ([us[-1]] if partial else [rel.title, us[1], *us[4:]])
-    assert sum(c.get("style_only", False) for r in fields for c in r["candidates"]) == (0 if partial else 2)
+    styles = [(r["track_ids"], c["value"], c["release"]) for r in fields for c in r["candidates"] if c.get("style_only")]
+    assert styles == ([] if partial else [([3], "Hills", rel.ref), ([4], "Tree, Stone", rel.ref)])
     last = selected[-1]
     assert last["market"] == "US" and last["track_ref"] == "1273975266"
     assert last["track_date"] == "2017-08-30" and last["collection_date"] == "2017-09-13"
@@ -1547,3 +1548,17 @@ def test_unavailable_release_does_not_preselect_another_market(monkeypatch):
     assert result["release_candidates"] and result["chosen"] is None
     assert result["unavailable_release"] == "discogs:7001"
     assert all(not row["candidates"] and row["recommended"] is None for row in result["fields"])
+
+
+def test_title_only_capitalization_is_rendered_once_and_round_trips():
+    from flacflow.core.intl_compose import source_names
+
+    tags = {"TITLE": ["pure circle"], "TITLE_INTL": ["Pure Circle"], "ARTIST": ["JYOCHO"], "ARTIST_INTL": ["Jyocho"]}
+    for mode in ("intl_keep", "compose_both"):
+        out = export_tags(tags, mode, DEFAULT_FORMAT)
+        assert out["TITLE"] == ["Pure Circle"] and out["TITLE_ORIGINAL"] == ["pure circle"]
+        assert out["ARTIST"] == ["JYOCHO"] and "ARTIST_ORIGINAL" not in out
+        restored = source_names(out, mode, DEFAULT_FORMAT)
+        assert restored["TITLE"] == ["pure circle"] and restored["TITLE_INTL"] == ["Pure Circle"]
+    assert export_tags(tags, "off", DEFAULT_FORMAT) == {"TITLE": ["pure circle"], "ARTIST": ["JYOCHO"]}
+    assert export_tags(tags, "compose", DEFAULT_FORMAT)["TITLE"] == ["Pure Circle"]
