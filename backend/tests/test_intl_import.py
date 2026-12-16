@@ -154,3 +154,10 @@ def test_cue_track_titles_cannot_be_paired_with_the_disc_images_original_title(c
     assert [row["reason"] for row in preview(client, ws)["rows"]] == ["cue", "cue"]
     tracks = client.get("/api/tracks").json()["tracks"]
     assert [track["tags"]["TITLE"] for track in tracks] == [["First"], ["Second"]]
+
+
+def test_restore_international_title_capitalization(client, settings, make_flac):
+    make_flac(settings.source / "Imported" / "01.flac", [("TITLE", "Pure Circle"), ("TITLE_ORIGINAL", "pure circle")])
+    ws = open_import(client)
+    plan = preview(client, ws)
+    assert plan["rows"][0]["restored_intl"] == ["Pure Circle"]

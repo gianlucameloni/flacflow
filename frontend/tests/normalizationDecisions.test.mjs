@@ -102,3 +102,30 @@ test("missing track totals group by known disc and never assume the purchase is 
   assert.deepEqual(compile(rows,{[rows[0].key]:{value:"12",checked:true,manual:true}}).local_edits,
     [{tag:"TRACKTOTAL",track_ids:[1,2],value:"12",source:"manual"}]);
 });
+
+test("edition capitalization requires explicit consent and preserves the selected source",()=>{
+  const base={...ctx,schema:{...schema,required:["TITLE"]},tags:{1:{TITLE:["pure circle"]}}};
+  const chosen="itunes:123";
+  const candidate={release:chosen,source:"itunes",kind:"official",value:"Pure Circle",confidence:"full",
+    market:"US",track_ref:"456",style_only:true};
+  const title={tag:"TITLE",intl_tag:"TITLE_INTL",track_ids:[1],current:"pure circle",existing:null,recommended:null};
+  const review=(candidates,context=base)=>propose(context,[tracks[0]],undefined,{chosen,fields:[{...title,candidates}]}).filter(p=>p.tag==="TITLE_INTL");
+  const rows=review([{...candidate,release:"itunes:other",market:"GB"},candidate]);
+  assert.equal(rows.length,1);
+  const [row]=rows;
+  assert.equal(row.bulkCase,true);
+  assert.equal(selection(row,{}).checked,false);
+  assert.deepEqual(compile(rows,{}).intl_edits,[]);
+  assert.deepEqual(optionalOffers(rows,{}),[]);
+  const choices={[row.key]:{...selection(row,{}),checked:true}};
+  const [edit]=compile(rows,choices).intl_edits;
+  assert.equal(edit.value,"Pure Circle");
+  assert.equal(edit.evidence.market,"US");
+  assert.equal(edit.evidence.release,chosen);
+  assert.equal(edit.evidence.track_ref,"456");
+  assert.equal(review([candidate,{...candidate,value:"PURE CIRCLE"}])[0].bulkCase,false);
+  assert.equal(review([candidate],{...base,removed:{1:["TITLE_INTL"]}})[0].bulkCase,false);
+  for(const patch of [{confidence:"low"},{note:"different version"},{release:"itunes:other"},{value:"Pure Circle!"},{value:"pure circle"}]){
+    assert.deepEqual(review([{...candidate,...patch}]),[]);
+  }
+});

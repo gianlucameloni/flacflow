@@ -42,6 +42,11 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
     return !pick.checked && (p.conflict || (p.ids.length > 0 && (!p.current || p.current !== pick.value)));
   });
   const optional = optionalOffers(fields, choices);
+  const casing = fields.filter(p => p.bulkCase && !choices[p.key]);
+  const check = (offers: Proposal[]) => setChoices({
+    ...choices,
+    ...Object.fromEntries(offers.map(p => [p.key, { ...selection(p, choices), checked: true }])),
+  });
   const positions = new Map(tracks.map((track) => [track.id, numberOf(track)]));
   const displayed = album ? rows : trackRows(tracks, rows, pending);
   return (
@@ -52,20 +57,20 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
           <input type="checkbox" checked={pending} onChange={(e) => setPending(e.target.checked)} /> {t("norm.pending")}
         </label>
         {!!optional.length && (
-          <Button
-            size="sm"
-            onClick={() =>
-              setChoices({
-                ...choices,
-                ...Object.fromEntries(optional.map((p) => [p.key, { ...selection(p, choices), checked: true }])),
-              })
-            }
-          >
+          <Button size="sm" onClick={() => check(optional)}>
             {t("norm.optional", { n: optional.length })}
           </Button>
         )}
       </div>
       <p>{t("norm.defaults")}</p>
+      {fields.some(p => p.editionCase !== undefined) && (
+        <div className="norm-card flex flex-wrap items-center justify-between gap-2">
+          <span>{t("norm.caseHint")}</span>
+          {casing.length > 1 && (
+            <Button size="sm" onClick={() => check(casing)}>{t("norm.useCase", { n: casing.length })}</Button>
+          )}
+        </div>
+      )}
       {!rows.length && (pending || album) && <p role="status">{t("norm.empty")}</p>}
       {(!!rows.length || (!album && !pending)) && (
         <div className="norm-table">

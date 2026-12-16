@@ -17,7 +17,7 @@ from ..core import tags as T
 from ..core.album_context import album_in as _album_in
 from ..core.events import EventBus
 from ..core.export import profiles, tag_preview
-from ..core.intl_compose import OriginalTagConflict, same
+from ..core.intl_compose import OriginalTagConflict, same, same_variant
 from ..core.jobslot import JOB_SLOT
 from ..core.workspace import WorkspaceManager
 from ..db.models import EncoderProfile, ExportProfile, Track, Workspace
@@ -114,7 +114,8 @@ def _base_tag(tag: str) -> str:
 
 
 def new_intl_values(
-    orig: list[str], current: list[str], value: str | list[str], original: str | None, *, exact: bool = False,
+    orig: list[str], current: list[str], value: str | list[str], original: str | None, *,
+    exact: bool = False, base: str = "ARTIST",
 ) -> list[str]:
     """The ``*_INTL`` values of a track after an edit: value by value, in the order of the base tag.
 
@@ -137,7 +138,7 @@ def new_intl_values(
     for i, o in enumerate(orig):
         if o == original or (not exact and same(o, original)):
             out[i] = new or o
-    return [] if all(same(v, o) for v, o in zip(out, orig, strict=True)) else out
+    return [] if all(same_variant(base, v, o) for v, o in zip(out, orig, strict=True)) else out
 
 
 def _update_credit(
@@ -200,7 +201,7 @@ def _edit_ops(tracks: dict[int, Track], edits: list[Edit]) -> dict[int, list[ove
                 working[(tid, key)] = _update_credit(edit, orig, current, layouts)
                 working[(tid, layout_key)] = [c.serialized() for c in layouts.values()]
             else:
-                working[(tid, key)] = new_intl_values(orig, current, edit.value, edit.original)
+                working[(tid, key)] = new_intl_values(orig, current, edit.value, edit.original, base=base)
     ops: dict[int, list[overlay.TagOp]] = {}
     for (tid, key), values in working.items():
         ops.setdefault(tid, []).append(overlay.TagOp("set", key, values) if values else overlay.TagOp("remove", key))

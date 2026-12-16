@@ -82,6 +82,8 @@ export const it = {
   "norm.back": "Indietro",
   "norm.next": "Avanti",
   "norm.pending": "Solo da rivedere",
+  "norm.caseHint": "Le differenze di maiuscole e minuscole sono facoltative. Selezionale per usare la grafia dell’edizione in TITLE_INTL e conservare TITLE.",
+  "norm.useCase": "Usa la grafia dell’edizione ({n})",
   "norm.optional": "Seleziona anche i facoltativi ({n})",
   "norm.defaults": "Preselezione per i campi obbligatori mancanti con proposte affidabili e per le varianti ufficiali verificate.",
   "norm.use": "Usa",

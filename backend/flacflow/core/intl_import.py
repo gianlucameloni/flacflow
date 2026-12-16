@@ -105,7 +105,7 @@ def _propose(row: FieldPreview, primary: list[str], fmt: str) -> str | None:
         result.append(alternate if international else value)
 
     row.restored_intl = result if international or any(
-        not intl_compose.same(value, native) for value, native in zip(primary, original, strict=True)
+        not intl_compose.same_variant(row.tag, value, native) for value, native in zip(primary, original, strict=True)
     ) else []
     return None
 
