@@ -3,6 +3,7 @@ import type { IntlExportProjection, ReviewCommit, Tags } from "./types";
 export interface AlbumContext {
   review_revision: string;
   decision_revision?: string;
+  changed_fields?: Record<string, string[]>;
   changed_tracks?: number[];
   removed?: Record<number, string[]>;
   saved_release: string | null;
@@ -19,6 +20,7 @@ export type Decision = ReviewCommit & {
 };
 
 export type Matrix = IntlExportProjection & {
+  rules_provider?: { use_common: boolean; name: string | null; source: "assigned" | "suggested" | "none" };
   tracks: { id: number; before: Tags; after: Tags; rules: Tags }[];
   before: IntlExportProjection["destinations"];
 };

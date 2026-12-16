@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { TrackRow } from "../api/types";
-import { COMMON_KEYS, FIXED_LABELS, isTextEntry, isValidKey, unionKeys } from "../grid/tags";
+import { COMMON_KEYS, FIXED_LABELS, FIXED_TAGS, REQUIRED_TAGS, isTextEntry, isValidKey, unionKeys } from "../grid/tags";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useTrackActions } from "../hooks/useTrackActions";
 import { GridLayouts, useGridLayouts } from "./GridLayouts";
@@ -63,8 +63,8 @@ function useMediaQuery(q: string): boolean {
 }
 
 /**
- * The tag-grid workbench shared by the album page and the all-tracks view: the one toolbar (filter, count | tag tools,
- * more, columns, edit panel) that turns into the selection bar, the editable grid with its hint bar and the
+ * The tag-grid workbench shared by the album page and the all-tracks view: the one toolbar (filter, count | advanced tools,
+ * columns, edit panel) that turns into the selection bar, the editable grid with its hint bar and the
  * selection side panel. The pages own the
  * selection and the data; everything else (layout persistence, dialogs, edits) lives here.
  */
@@ -83,7 +83,8 @@ export function TrackWorkbench({
   onRunPipeline,
   checkRequest,
   focusRequest,
-  forceColumns,
+  forceColumns: requiredColumns,
+  onQualityReport,
 }: {
   tracks: TrackRow[];
   /** unfiltered data (selection pruning, known tag keys) */
@@ -109,12 +110,20 @@ export function TrackWorkbench({
   focusRequest?: { tag: string; id: number } | null;
   /** columns the page wants visible right now (e.g. Integrity while filtering on its problems); not saved */
   forceColumns?: string[];
+  onQualityReport?: () => void;
 }) {
   const t = useT();
   const actions = useTrackActions();
   const gridLayouts = useGridLayouts(mode);
   const { layout: savedLayout, edit: setLayout } = gridLayouts;
   const [layoutsOpen, setLayoutsOpen] = useState(false);
+  const knownKeys = useMemo(() => unionKeys(allTracks), [allTracks]);
+  const [allTags, setAllTags] = useState(false);
+  const forceColumns = useMemo(() => {
+    if (!allTags) return requiredColumns;
+    const tags = [...FIXED_TAGS, ...REQUIRED_TAGS, ...knownKeys];
+    return [...new Set([...(requiredColumns ?? []), ...tags.map(tagColId)])];
+  }, [allTags, requiredColumns, knownKeys]);
   const layout = useMemo<GridLayout>(
     () =>
       forceColumns && forceColumns.length > 0
@@ -124,7 +133,7 @@ export function TrackWorkbench({
   );
   const workbenchRef = useRef<HTMLDivElement>(null);
   const [filterOnSelection, setFilterOnSelection] = useState(false);
-  const orderRef = useRef<number[]>([]);
+  const [visibleIds, setVisibleIds] = useState<number[]>(() => tracks.map(track => track.id));
   const [bulk, setBulk] = useState<{ spec: BulkSpec; selectedIds: number[]; visibleIds: number[] } | null>(null);
   const [menu, setMenu] = useState<{ kind: "columns" | "add" | "view"; anchor: Anchor } | null>(null);
   // side panel: inline from 1280 px (open by default, the user's choice is remembered), overlay drawer below.
@@ -148,7 +157,6 @@ export function TrackWorkbench({
   const selectedProfile = workspace.data?.assisted?.profile_id ?? profileId;
   const profile = profiles.data?.find(p => p.id === selectedProfile) ?? profiles.data?.[0];
   const originals = useMemo(() => originalColumns(profile, allTracks), [profile, allTracks]);
-  const knownKeys = useMemo(() => unionKeys(allTracks), [allTracks]);
 
   const changeGridSelection = (next: Set<number>, explicit?: boolean) => {
     onSelectionChange(next);
@@ -242,11 +250,17 @@ export function TrackWorkbench({
     if (kept.length !== selection.size) onSelectionChange(new Set(kept));
   }, [allTracks, selection, onSelectionChange]);
 
-  const selectedOrdered = (): number[] => {
-    const order = orderRef.current.length ? orderRef.current : tracks.map((t) => t.id);
-    return order.filter((id) => selection.has(id));
-  };
-  const visibleOrdered = (): number[] => (orderRef.current.length ? orderRef.current : tracks.map((t) => t.id));
+  // Keep the grid order for visible tracks. Append filtered or collapsed selections in album order.
+  // An empty grid must remain empty, including when every group is collapsed.
+  const hidden = useMemo(() => {
+    const visible = new Set(visibleIds);
+    return new Set(allTracks.filter(track => !visible.has(track.id)).map(track => track.id));
+  }, [visibleIds, allTracks]);
+  const selectedOrdered = (): number[] => [
+    ...visibleIds.filter(id => selection.has(id)),
+    ...[...hidden].filter(id => selection.has(id)),
+  ];
+  const visibleOrdered = () => visibleIds;
   const openBulk = (spec: BulkSpec) =>
     setBulk({ spec, selectedIds: selectedOrdered(), visibleIds: visibleOrdered() });
 
@@ -317,6 +331,11 @@ export function TrackWorkbench({
   }, [mode, selection, allTracks]);
   const sidePanel = <SelectionPanel tracks={fullAlbum ?? allTracks} selection={fullAlbum ? NO_SELECTION : selection} actions={actions} knownKeys={knownKeys} focusRequest={focusRequest ?? null} albumView={mode === "album" || fullAlbum !== null} onSpectrogram={setSpectroId} onPlay={onPlay} />;
   const idsForRun = selectedOrdered();
+  const album = mode === "album" ? albumList.data?.find(a => a.id === allTracks[0]?.album_id) : undefined;
+  const eligible = new Set(albumList.data?.filter(a => !a.version_status).map(a => a.id));
+  const rulesTrackIds = mode === "all"
+    ? allTracks.filter(track => (!nSel || selection.has(track.id)) && eligible.has(track.album_id)).map(track => track.id)
+    : undefined;
   const menuAt = (kind: "columns" | "view") => (e: { currentTarget: Element }) =>
     setMenu({ kind, anchor: anchorOf(e.currentTarget) });
 
@@ -340,6 +359,7 @@ export function TrackWorkbench({
           {t("workspace.groupMenu")} <ChevronDown size={14} aria-hidden />
         </Button>
       )}
+      {allTags && <Button size="sm" icon={X} data-testid="restore-columns" onClick={() => setAllTags(false)}>{t("advanced.restore")}</Button>}
       <Button icon={Columns3} data-testid="columns-button" aria-haspopup="menu" onClick={menuAt("columns")}>
         {t("workspace.columns")} <ChevronDown size={14} aria-hidden />
       </Button>
@@ -359,6 +379,13 @@ export function TrackWorkbench({
   return (
     <div className="space-y-3" ref={workbenchRef}>
       <WorkspaceActionBar
+        mode={mode}
+        album={album}
+        onQualityReport={onQualityReport}
+        onSpectrogram={setSpectroId}
+        rulesTrackIds={rulesTrackIds}
+        hiddenTrackIds={hidden}
+        onVisibleOnly={() => onSelectionChange(new Set(visibleIds.filter(id => selection.has(id))))}
         idle={idle}
         trailing={trailing}
         selectionLabel={t("workspace.tracksSelectedN", { n: nSel })}
@@ -374,7 +401,7 @@ export function TrackWorkbench({
         checkRequest={() => checkRequest(idsForRun)}
         lyrics={{ albumIds: checkRequest([]).album_ids, albumLabel: t("lyrics.scopeThisAlbum"), trackIds: nSel > 0 ? idsForRun : undefined }}
         onRunPipeline={() => onRunPipeline(idsForRun)}
-        rulesLabel={t("workspace.applyRulesToN", { n: nSel })}
+        rulesLabel={t("workspace.applyRulesToN", { n: rulesTrackIds?.length ?? nSel })}
         autoOpen={{ value: autoOpen, set: setAutoOpen }}
         onShowHint={() => setHintDismissed(false)}
       />
@@ -384,6 +411,7 @@ export function TrackWorkbench({
         <div className="min-w-0 flex-1">
           <TrackGrid
             originals={originals}
+            knownKeys={knownKeys}
             tracks={tracks}
             mode={mode}
             groupByAlbum={groupByAlbum}
@@ -398,9 +426,7 @@ export function TrackWorkbench({
             onRowAction={(a) => a === "move" && setMoveIds(selectedOrdered())}
             onSpectrogram={setSpectroId}
             onPlay={onPlay}
-            onOrder={(ids) => {
-              orderRef.current = ids;
-            }}
+            onOrder={setVisibleIds}
           />
           {!hintDismissed && (
             <p className="mt-2 flex items-start gap-2 rounded-md bg-zinc-100 px-3 py-1.5 text-xs text-zinc-600 dark:bg-zinc-800/60 dark:text-zinc-400" data-testid="edit-hint">
@@ -435,6 +461,10 @@ export function TrackWorkbench({
 
       {menu?.kind === "columns" && (
         <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="w-64 py-1" label={t("workspace.columns")}>
+          <MenuItem data-testid="show-all-tags" onClick={() => { setAllTags(!allTags); setMenu(null); }}>
+            {t(allTags ? "advanced.restore" : "advanced.allTags")}
+          </MenuItem>
+          <MenuSep />
           {order.map((id) => {
             const d = defById.get(id);
             const hidden = isColumnHidden(layout, id, isMultiDisc(tracks));
@@ -514,6 +544,7 @@ export function TrackWorkbench({
         spec={bulk?.spec ?? null}
         selectedIds={bulk?.selectedIds ?? []}
         visibleIds={bulk?.visibleIds ?? []}
+        hiddenTrackIds={hidden}
         keys={[...new Set(["TITLE", "ARTIST", "ALBUM", "ALBUMARTIST", ...knownKeys])]}
         actions={actions}
         onClose={() => setBulk(null)}

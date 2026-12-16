@@ -7,7 +7,15 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
-from ..core import album_credits, metadata_review, online_fill, overlay, tag_formats, tag_schema
+from ..core import (
+    album_credits,
+    metadata_review,
+    normalization_state,
+    online_fill,
+    overlay,
+    tag_formats,
+    tag_schema,
+)
 from ..core import tags as T
 from ..db.models import Album, Track, Workspace
 from ..i18n import Msg, fail
@@ -66,10 +74,6 @@ def guard(album: Album, expected: str) -> None:
         raise fail(409, "edition.preview_changed")
 
 
-def track_versions(tracks: list[Track]) -> dict[str, str]:
-    return {str(t.id): metadata_review.digest([t.duration, t.suggested_disc, overlay.track_digest(t)]) for t in tracks}
-
-
 def removed(track: Track) -> list[str]:
     return sorted({key.upper() for key in track.original_tags
                    if not online_fill.blank(track.original_tags, key) and online_fill.blank(track.current_tags, key)})
@@ -81,13 +85,15 @@ def context(
 ) -> dict[str, Any]:
     album = _get_album(session, ws, album_id)
     tracks = intl_routes._tracks(session, album_id)
-    previous = (album.normalization_draft or {}).get("tracks", {})
-    current = track_versions(tracks) if album.normalization_draft else {}
+    snapshot = metadata_review.snapshot(session, album, tracks, draft=True)
+    if "legacy_decision_revision" in snapshot:
+        snapshot["decision_revision"] = snapshot.pop("legacy_decision_revision")
+    draft = album.normalization_draft
     return {
-        "changed_tracks": sorted(int(k) for k in current.keys() | previous.keys() if previous.get(k) != current.get(k)),
-        **metadata_review.snapshot(session, album, tracks, draft=True),
+        **normalization_state.recovery(album, tracks),
+        **snapshot,
         "removed": {t.id: removed(t) for t in tracks},
-        "version": version(album), "draft": album.normalization_draft,
+        "version": version(album), "draft": {k: v for k, v in draft.items() if k != "fields"} if draft else None,
         "schema": tag_schema.get_schema(session), "precision": tag_formats.get_date_precision(session),
         "tags": {t.id: T.writable(t.current_tags) for t in tracks},
     }
@@ -112,7 +118,8 @@ def save(
             except (ValueError, RecursionError) as exc:
                 raise fail(422, "edition.preview_changed") from exc
             album.normalization_draft = {
-                "tracks": track_versions(tracks),
+                "tracks": metadata_review.track_versions(tracks),
+                "fields": {str(t.id): normalization_state.field_versions(t) for t in tracks},
                 "revision": body.revision, "decisions": body.decisions, "decision_revision": snapshot["decision_revision"],
             }
         else:

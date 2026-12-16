@@ -1,7 +1,8 @@
+import { createPortal } from "react-dom";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowRight, AudioLines, Check, ChevronDown, CloudDownload, Languages, Mic2, MoreHorizontal, PanelRight, Play, ShieldCheck, Wrench, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, PanelRight, Play, Wrench, X } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { TrackRow } from "../api/types";
+import type { AlbumSummary, TrackRow } from "../api/types";
 import { hasCjk, INTL_BASES } from "../grid/intl";
 import { isTextEntry, lookup, unionKeys } from "../grid/tags";
 import { useAnalysisRun } from "../hooks/useAnalysis";
@@ -12,7 +13,8 @@ import { MergeDialog, MoveDialog } from "./AlbumDialogs";
 import { BulkDialog, type BulkSpec } from "./BulkDialog";
 import { useWorkspaceCommands } from "../hooks/useCommands";
 import { LyricsDialog } from "./LyricsDialog";
-import { MenuHeading, MenuItem, MenuSep, Popover, anchorOf, type Anchor } from "./Popover";
+import { AdvancedTools } from "./AdvancedTools";
+import { MenuItem, anchorOf, type Anchor } from "./Popover";
 import { SHORTCUTS_EVENT } from "./ShortcutSheet";
 import { Button } from "./ui/Button";
 
@@ -34,14 +36,8 @@ export interface CheckRequest {
   track_ids?: number[];
 }
 
-/**
- * The one toolbar row of the Workspace views and its contextual selection bar (DESIGN 18.11). Nothing selected:
- * `idle` (filter, count) on the left, "Tag tools ▾" and "⋯" then `trailing` (columns, edit panel) on the right.
- * With a selection the left part turns into the selection bar (same row, same height): ✕, the count, "Edit in
- * the panel →", "Tag tools ▾", "Move to another album…", "Apply rules to n", "⋯". The pages own the selection and tell
- * the bar what the selection and the whole page scope are; the bar owns the menus and the dialogs they open.
- * Scope rule everywhere: the selection, else the whole page.
- */
+/** Shared selection actions. Transforms default to visible rows in grids, whereas rules and
+ * checks default to the full scope. Explicit selections include rows hidden by filters. */
 export function WorkspaceActionBar({
   idle,
   trailing,
@@ -65,6 +61,8 @@ export function WorkspaceActionBar({
   autoOpen,
   onShowHint,
   tracksReady = true,
+  album, mode, onQualityReport, onSpectrogram,
+  hiddenTrackIds, onVisibleOnly, rulesTrackIds,
 }: {
   /** left part while nothing is selected: filters, count, legend */
   idle: ReactNode;
@@ -96,12 +94,19 @@ export function WorkspaceActionBar({
   onRunPipeline: () => void;
   /** label of the selection bar's "Apply rules to n" */
   rulesLabel: string;
-  /** "Open the panel on selection" option of the ⋯ menu (views with a side panel) */
+  /** "Open the panel on selection" option of the help menu (views with a side panel) */
   autoOpen?: { value: boolean; set: (v: boolean) => void };
-  /** "How to edit" of the ⋯ menu (views with the hint bar) */
+  /** "How to edit" of the help menu (views with the hint bar) */
   onShowHint?: () => void;
   /** false while the tracks the actions need are still loading: Tag tools waits instead of running on nothing */
   tracksReady?: boolean;
+  album?: AlbumSummary;
+  mode?: "all" | "album";
+  onQualityReport?: () => void;
+  onSpectrogram?: (id: number) => void;
+  hiddenTrackIds?: ReadonlySet<number>;
+  onVisibleOnly?: () => void;
+  rulesTrackIds?: number[];
 }) {
   const t = useT();
   const actions = useTrackActions();
@@ -114,23 +119,43 @@ export function WorkspaceActionBar({
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const knownKeys = useMemo(() => unionKeys(allTracks), [allTracks]);
   const navigate = useNavigate();
-  // «International titles…»: the one album of the scope (the selection, else the page) with CJK text, dismissed suggestion or not
-  const intlAlbumId = (): number | null => {
-    const picked = selectedAlbumIds();
-    const ids = picked.length > 0 ? picked : [...new Set(allTracks.map((x) => x.album_id))];
-    const only = ids.length === 1 ? ids[0] : undefined;
-    const cjk = only !== undefined && allTracks.some((x) => x.album_id === only && INTL_BASES.some((b) => (lookup(x.tags, b) ?? []).some(hasCjk)));
-    return cjk ? (only as number) : null;
+  const picked = selectedAlbumIds();
+  const ids = picked.length ? picked : [...new Set(allTracks.map(track => track.album_id))];
+  const singleAlbum = ids.length === 1 ? ids[0]! : null;
+  const reviewAlbum = mode === "all" ? null : singleAlbum;
+  const intl = singleAlbum !== null && allTracks.some(track =>
+    track.album_id === singleAlbum && INTL_BASES.some(base => (lookup(track.tags, base) ?? []).some(hasCjk))
+  ) ? singleAlbum : null;
+  // Keep the command palette's existing standalone reviews available for one album.
+  useWorkspaceCommands(onRunPipeline, singleAlbum, intl);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const target = mode === "album" ? document.getElementById("album-advanced-slot") : null;
+    if (target !== slot) setSlot(target);
+  });
+  const selected = selectedTrackIds();
+  const hidden = (ids: number[]) => hiddenTrackIds?.size ? ids.filter(id => hiddenTrackIds.has(id)).length : 0;
+  const selectedHidden = hidden(selected);
+  const scope = (ids: number[]) => {
+    const count = hidden(ids);
+    return t("count.track", { n: ids.length }) + (count ? " · " + t("advanced.hidden", { n: count }) : "");
   };
-
-  // «Check against online databases»: the one album of the scope (the selection, else the page)
-  const onlineAlbumId = (): number | null => {
-    const picked = selectedAlbumIds();
-    const ids = picked.length > 0 ? picked : [...new Set(allTracks.map((x) => x.album_id))];
-    return ids.length === 1 ? (ids[0] as number) : null;
+  const full = nSelected ? selected : allTracks.map(track => track.id);
+  const rules = rulesTrackIds ?? full;
+  const transform = nSelected ? selected : visibleTrackIds();
+  const describe = (heading: string, targets: number[]) => {
+    if (mode && nSelected && targets.length === selected.length) {
+      return heading + (selectedHidden ? " · " + t("advanced.hidden", { n: selectedHidden }) : "");
+    }
+    return heading + " · " + scope(targets);
   };
-
-  useWorkspaceCommands(onRunPipeline, onlineAlbumId(), intlAlbumId());
+  const review = (panel: string, validate = false) => {
+    setMenu(null);
+    if (reviewAlbum !== null) void navigate({
+      to: "/album/$albumId", params: { albumId: String(reviewAlbum) },
+      search: { review: panel, ...(validate ? { mode: "validate" } : {}) },
+    });
+  };
 
   // Esc deselects (the grid handles it itself while it has the focus; this covers the rest of the page)
   useEffect(() => {
@@ -163,12 +188,14 @@ export function WorkspaceActionBar({
   }, [selecting, hasGrid]);
 
   const toolsButton = (
-    <Button icon={Wrench} data-testid="tools-button" aria-haspopup="menu" disabled={!tracksReady} title={tracksReady ? undefined : t("common.loading")} onClick={menuAt("tools")}>
+    <Button size="sm" data-testid="tools-button" aria-haspopup="menu" aria-expanded={menu?.kind === "tools"} disabled={!tracksReady || !transform.length} title={tracksReady ? undefined : t("common.loading")} onClick={menuAt("tools")}>
       {t("workspace.tagTools")} <ChevronDown size={14} aria-hidden />
     </Button>
   );
   const moreButton = (
-    <Button iconOnly icon={MoreHorizontal} label={t("workspace.more")} data-testid="more-button" aria-haspopup="menu" onClick={menuAt("more")} />
+    <Button icon={Wrench} title={t("workspace.more")} aria-label={t("workspace.more")} data-testid="more-button" aria-haspopup="menu" aria-expanded={menu?.kind === "more"} onClick={menuAt("more")}>
+      <span className={mode === "all" && selecting ? "max-xl:hidden" : ""}>{t("workspace.more")}</span> <ChevronDown size={14} aria-hidden />
+    </Button>
   );
 
   return (
@@ -176,6 +203,7 @@ export function WorkspaceActionBar({
       <div ref={bar} style={selecting ? { minHeight: "var(--idle-height, 3rem)" } : undefined} className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2" data-testid="action-bar" data-selecting={selecting ? "1" : undefined}>
         {selecting ? (
           <div
+            style={hasGrid ? { maxHeight: "var(--idle-height)", overflowY: "auto" } : undefined}
             className="flex min-h-12 min-w-0 flex-1 flex-wrap items-center gap-2 rounded-lg bg-indigo-50 px-2 py-1 text-sm ring-1 ring-indigo-200 dark:bg-indigo-950/40 dark:ring-indigo-900"
             data-zone="selection"
           >
@@ -183,6 +211,13 @@ export function WorkspaceActionBar({
             <span className="whitespace-nowrap font-medium tabular-nums" data-testid="selection-count">
               {selectionLabel}
             </span>
+            {selectedHidden > 0 && <>
+              <span className="text-xs" data-testid="hidden-selection">{t("advanced.hidden", { n: selectedHidden })}</span>
+              {onVisibleOnly && <Button size="sm" onClick={onVisibleOnly} data-testid="selection-visible">{t("advanced.visibleOnly")}</Button>}
+            </>}
+            {mode === "all" && singleAlbum !== null && <Button size="sm" data-testid="selection-album" onClick={() =>
+              void navigate({ to: "/album/$albumId", params: { albumId: String(singleAlbum) } })
+            }>{t("export.openAlbum")}</Button>}
             <span aria-hidden className="h-5 w-px bg-indigo-200 dark:bg-indigo-800" />
             {onOpenPanel && (
               <Button size="sm" data-testid="selection-edit" onClick={onOpenPanel}>
@@ -191,14 +226,13 @@ export function WorkspaceActionBar({
             )}
             {toolsButton}
             {selectionExtra}
-            {/* Move is also in More. Avoid wrapping between the two clicks of a cell edit. */}
+            {/* Move is also in Advanced tools. Avoid wrapping between the two clicks of a cell edit. */}
             <Button size="sm" className={onOpenPanel ? "max-xl:!hidden" : ""} data-testid="selection-move" onClick={() => setMoveIds(selectedTrackIds())}>
               {t("workspace.moveToAlbum")}
             </Button>
-            <Button size="sm" icon={Play} data-testid="selection-rules" onClick={onRunPipeline}>
+            <Button size="sm" icon={Play} data-testid="selection-rules" disabled={!rules.length} onClick={onRunPipeline}>
               {rulesLabel}
             </Button>
-            {moreButton}
           </div>
         ) : (
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2" data-zone="idle">
@@ -206,188 +240,83 @@ export function WorkspaceActionBar({
           </div>
         )}
         <div className="ml-auto flex max-w-full flex-wrap items-center gap-2" data-zone="trailing">
-          {!selecting && (
-            <>
-              {toolsButton}
-              {moreButton}
-            </>
-          )}
+          {slot ? createPortal(moreButton, slot) : moreButton}
           {trailing}
         </div>
       </div>
 
-      {menu?.kind === "tools" && (
-        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="min-w-64 py-1" label={t("workspace.tagTools")}>
-          <MenuHeading>{actionsHeading}</MenuHeading>
-          {(
-            [
-              ["renumber", t("workspace.renumberTracks")],
-              ["from_filename", t("workspace.tagsFromFile")],
-              ["case", t("workspace.changeCase")],
-              ["totals", t("workspace.computeTotals")],
-            ] as const
-          ).map(([action, text]) => (
-            <MenuItem
-              key={action}
-              onClick={() => {
-                setMenu(null);
-                openBulk({ action });
-              }}
-            >
-              {text}
-            </MenuItem>
-          ))}
-          <MenuSep />
-          <MenuItem
-            onClick={() => {
-              setMenu(null);
-              openBulk({ action: "find_replace" });
-            }}
-          >
-            {t("workspace.findAndReplace")}
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              setMenu(null);
-              openBulk({ action: "set_value" });
-            }}
-          >
-            {t("workspace.setValue")}
-          </MenuItem>
-        </Popover>
-      )}
-
-      {menu?.kind === "more" && (
-        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="min-w-72 py-1" label={t("workspace.more")}>
-          <MenuHeading>{controlsHeading}</MenuHeading>
-          <MenuItem
-            onClick={() => {
-              setMenu(null);
-              integrity.mutate(checkRequest());
-            }}
-          >
-            <ShieldCheck size={14} aria-hidden /> {t("common.startIntegrityCheck")}
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              setMenu(null);
-              analysis.mutate(checkRequest());
-            }}
-          >
-            <AudioLines size={14} aria-hidden /> {t("common.startAnalysis")}
-          </MenuItem>
-          <p className="max-w-72 px-3 py-1 text-xs text-zinc-500 dark:text-zinc-400">{t("workspace.readOnlyThe")}</p>
-          <MenuSep />
-          <MenuHeading>{t("common.album")}</MenuHeading>
-          <MenuItem
-            data-testid="merge-albums"
-            onClick={() => {
-              setMenu(null);
-              setMergeIds(selectedAlbumIds());
-            }}
-          >
-            {t("workspace.mergeAlbums2")}
-          </MenuItem>
-          {onGroupAlbums && (
-            <MenuItem onClick={() => { setMenu(null); onGroupAlbums(); }}>
-              {t("albumGrouping.menu")}
-            </MenuItem>
-          )}
-          <MenuItem
-            disabled={nSelected === 0}
-            onClick={() => {
-              setMenu(null);
-              setMoveIds(selectedTrackIds());
-            }}
-          >
-            {t("workspace.moveTracks")}
-          </MenuItem>
-          {(() => {
-            const id = intlAlbumId();
-            return id === null ? null : (
+      {menu && (
+        <AdvancedTools
+          anchor={menu.anchor} quick={menu.kind === "tools"} close={() => setMenu(null)}
+          album={album} albumId={reviewAlbum}
+          albumScope={t("workspace.onThisAlbum") + " · " + scope(allTracks.filter(track => track.album_id === reviewAlbum).map(track => track.id))}
+          tagsScope={describe(actionsHeading, transform)}
+          controlsScope={describe(controlsHeading, full)}
+          rulesScope={describe(rules.length < full.length ? t("advanced.eligible") : controlsHeading, rules)}
+          canTransform={tracksReady && transform.length > 0}
+          run={rules.length ? onRunPipeline : undefined}
+          bulk={openBulk}
+          check={() => integrity.mutate(checkRequest())}
+          analyze={() => analysis.mutate(checkRequest())}
+          report={onQualityReport}
+          spectrum={selected.length === 1 && onSpectrogram ? () => onSpectrogram(selected[0]!) : undefined}
+          move={selected.length ? () => setMoveIds(selected) : undefined}
+          group={onGroupAlbums}
+          merge={() => setMergeIds(selectedAlbumIds())}
+          lyrics={() => setLyricsOpen(true)}
+          manual={<>
+            <MenuItem data-testid="album-artists-menu" onClick={() => review("artists")}>{t("credits.menu")}</MenuItem>
+            <MenuItem onClick={() => review("online_fill")}>{t("onlineFill.title")}</MenuItem>
+            <MenuItem data-testid="online-validate-menu" onClick={() => review("online_fill", true)}>{t("onlineFill.validateMenu")}</MenuItem>
+            {intl !== null && <MenuItem data-testid="intl-titles-menu" onClick={() => review("intl_titles")}>{t("intlReview.menu")}</MenuItem>}
+          </>}
+          preferences={<>
+            {autoOpen && (
               <MenuItem
-                data-testid="intl-titles-menu"
+                data-testid="auto-open-panel"
                 onClick={() => {
+                  autoOpen.set(!autoOpen.value);
                   setMenu(null);
-                  void navigate({ to: "/album/$albumId", params: { albumId: String(id) }, search: { review: "intl_titles" } });
                 }}
               >
-                <Languages size={14} aria-hidden /> {t("intlReview.menu")}
-              </MenuItem>
-            );
-          })()}
-          {(() => {
-            const id = onlineAlbumId();
-            return id === null ? null : (
-              <>
-                <MenuItem data-testid="album-artists-menu" onClick={() => {
-                  setMenu(null);
-                  void navigate({ to: "/album/$albumId", params: { albumId: String(id) }, search: { review: "artists" } });
-                }}>{t("credits.menu")}</MenuItem>
-                <MenuItem
-                  data-testid="online-validate-menu"
-                  onClick={() => {
-                    setMenu(null);
-                    void navigate({ to: "/album/$albumId", params: { albumId: String(id) }, search: { review: "online_fill", mode: "validate" } });
-                  }}
-                >
-                  <CloudDownload size={14} aria-hidden /> {t("onlineFill.validateMenu")}
-                </MenuItem>
-              </>
-            );
-          })()}
-          <MenuItem
-            onClick={() => {
-              setMenu(null);
-              setLyricsOpen(true);
-            }}
-          >
-            <Mic2 size={14} aria-hidden /> {t("lyrics.menu")}
-          </MenuItem>
-          <MenuSep />
-          {autoOpen && (
-            <MenuItem
-              data-testid="auto-open-panel"
-              onClick={() => {
-                autoOpen.set(!autoOpen.value);
-                setMenu(null);
-              }}
-            >
-              <span className="flex items-center gap-2">
-                <span className="inline-flex w-4 justify-center" aria-hidden>
-                  {autoOpen.value && <Check size={14} />}
+                <span className="flex items-center gap-2">
+                  <span className="inline-flex w-4 justify-center" aria-hidden>
+                    {autoOpen.value && <Check size={14} />}
+                  </span>
+                  <PanelRight size={14} aria-hidden /> {t("workspace.openWhenYou")}
                 </span>
-                <PanelRight size={14} aria-hidden /> {t("workspace.openWhenYou")}
-              </span>
-            </MenuItem>
-          )}
-          {onShowHint && (
+              </MenuItem>
+            )}
+            {onShowHint && (
+              <MenuItem
+                data-testid="how-to-edit"
+                onClick={() => {
+                  setMenu(null);
+                  onShowHint();
+                }}
+              >
+                {t("workspace.howToEdit")}
+              </MenuItem>
+            )}
             <MenuItem
-              data-testid="how-to-edit"
+              data-testid="menu-shortcuts"
               onClick={() => {
                 setMenu(null);
-                onShowHint();
+                window.dispatchEvent(new Event(SHORTCUTS_EVENT));
               }}
             >
-              {t("workspace.howToEdit")}
+              {t("common.keyboardShortcuts")}
             </MenuItem>
-          )}
-          <MenuItem
-            data-testid="menu-shortcuts"
-            onClick={() => {
-              setMenu(null);
-              window.dispatchEvent(new Event(SHORTCUTS_EVENT));
-            }}
-          >
-            {t("common.keyboardShortcuts")}
-          </MenuItem>
-        </Popover>
+          </>}
+        />
       )}
 
       <BulkDialog
         spec={bulk?.spec ?? null}
         selectedIds={bulk?.selectedIds ?? []}
         visibleIds={bulk?.visibleIds ?? []}
+        hiddenTrackIds={hiddenTrackIds}
+        wholeWorkspace={mode === undefined}
         keys={[...new Set(["TITLE", "ARTIST", "ALBUM", "ALBUMARTIST", ...knownKeys])]}
         actions={actions}
         onClose={() => setBulk(null)}

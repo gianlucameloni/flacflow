@@ -149,7 +149,7 @@ export function AlbumQualityReport({ album, tracks, showAccurateRip, open, onClo
             {t("qualityReport.integrityCoverage", { checked, total: tracks.length })}{" "}
             {eligible > 0 ? t("qualityReport.analysisCoverage", { analysed, eligible }) : t("analysisStatus.na")}
             {tracks.some((track) => !track.lossy && track.analysis.status === "pending") && (
-              <span className="block">{t("qualityReport.howToMeasure", { menu: t("workspace.more"), action: t("common.startAnalysis") })}</span>
+              <span className="block">{t("qualityReport.howToMeasure", { menu: [t("workspace.more"), t("advanced.check")].join(" › "), action: t("common.startAnalysis") })}</span>
             )}
           </p>
           {notes.isFetching ? <p role="status">{t("common.loading")}</p>

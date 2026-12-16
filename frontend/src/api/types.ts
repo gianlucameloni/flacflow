@@ -203,6 +203,11 @@ export interface LyricsRequest {
 export type SourceKind = "lossless" | "lossy" | "mixed";
 
 export interface AlbumSummary {
+  rules_fill?: string[];
+  rules_use_common?: boolean;
+  normalization_status?: { step: number; stale: boolean; changed_tracks: number[] } | null;
+  rule_conflicts?: number;
+  rule_conflict_fields?: string[];
   has_liner_notes?: boolean;
   version_status?: "pending" | "excluded" | null;
   id: number;
@@ -553,6 +558,8 @@ export interface RuleTrace {
 }
 
 export interface AlbumDiff {
+  rule_conflicts?: number;
+  rule_conflict_fields?: string[];
   album_id: number;
   album_name: string;
   folder_rel: string;

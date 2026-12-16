@@ -102,7 +102,7 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
         </div>
         <div className="mt-1 text-xs">
           <Link to="/album/$albumId" params={{ albumId: String(a.id) }} search={{review:"normalize"}} className="link" onClick={remember}>
-            {t("norm.title")}
+            {a.normalization_status ? t(a.normalization_status.stale ? "guide.compare" : "guide.resume", { n: a.normalization_status.step + 1 }) : t("norm.title")}
           </Link>
         </div>
         {(multiArtist || reviewCredits) && (
@@ -184,6 +184,7 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
   const allPicked = list.length > 0 && list.every((a) => picked.has(a.id));
   // scope of "Applica regole": the picked albums, else every album
   const ruleAlbums = all.filter((a) => !a.version_status && (picked.size === 0 || picked.has(a.id)));
+  const ruleIds = new Set(ruleAlbums.map(album => album.id));
   const albumToReview = all.find((a) => compare.has(a.id) && (picked.size === 0 || picked.has(a.id)));
   const runRules = () => {
     if (albumToReview && (picked.size > 0 || ruleAlbums.length === 0)) compare.get(albumToReview.id)?.();
@@ -192,6 +193,9 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
   return (
     <div className="space-y-3">
       <WorkspaceActionBar
+        hiddenTrackIds={todo ? new Set(tracks.filter(track => !todo.has(track.album_id)).map(track => track.id)) : undefined}
+        onVisibleOnly={() => setPicked(new Set(list.filter(album => picked.has(album.id)).map(album => album.id)))}
+        rulesTrackIds={tracks.filter(track => ruleIds.has(track.album_id)).map(track => track.id)}
         idle={
           <>
             <span className="text-sm text-zinc-500 dark:text-zinc-400" data-testid="album-count">

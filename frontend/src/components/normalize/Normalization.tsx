@@ -20,7 +20,7 @@ import { Dialog } from "../ui/Dialog";
 import { Spinner } from "../ui/Spinner";
 import { FieldReview } from "./FieldReview";
 import { Identify } from "./Identify";
-import { MatrixReview } from "./MatrixReview";
+import { MatrixReview, ruleImpact } from "./MatrixReview";
 import { type Choices, compile, propose, selection } from "./decisions";
 import "./normalize.css";
 
@@ -40,11 +40,13 @@ interface Props {
   nextId?: number;
   close: () => void;
   start?: string;
+  onRules?: () => void;
 }
 function restore(ctx: AlbumContext, start?: string): Draft {
+  const requested = ["identity", "artists", "fields", "names", "art", "summary"].indexOf(start ?? "");
   const fallback: Draft = {
     format: 1,
-    step: start === "art" ? 4 : start === "names" ? 3 : start === "artists" ? 1 : start === "fields" ? 2 : 0,
+    step: Math.max(0, requested),
     reference: ctx.saved_release ?? "none",
     choices: {},
     credits: [],
@@ -62,7 +64,7 @@ function restore(ctx: AlbumContext, start?: string): Draft {
         Array.isArray(value.visited) &&
         value.choices
       )
-        return value;
+        return requested < 0 ? value : { ...value, step: requested };
     } catch {
       /* Incompatible drafts can be discarded. */
     }
@@ -95,7 +97,7 @@ export function Normalization(props: Props) {
   return <Session {...props} context={context.data} />;
 }
 
-function Session({ data, nextId, close, context, start }: Props & { context: AlbumContext }) {
+function Session({ data, nextId, close, context, start, onRules }: Props & { context: AlbumContext }) {
   const t = useT(),
     qc = useQueryClient(),
     navigate = useNavigate();
@@ -208,6 +210,8 @@ function Session({ data, nextId, close, context, start }: Props & { context: Alb
         action === "discard" || action === "restart" ? null : JSON.stringify(state),
       ),
     onSuccess: (result, action) => {
+      void qc.invalidateQueries({ queryKey: ["albums"] });
+      void qc.invalidateQueries({ queryKey: ["album-tracks", id] });
       setVersion(result.version);
       setSaved(action !== "restart");
       setDirty(false);
@@ -226,11 +230,13 @@ function Session({ data, nextId, close, context, start }: Props & { context: Alb
       else setDraft(state);
     },
   });
+  const [pendingRules, setPendingRules] = useState(false);
   const apply = useMutation({
     mutationFn: () => api.metadataApply(id, body),
     onSuccess: (result) => {
       setModal(null);
       if (!result.changeset) return;
+      setPendingRules(!!matrix.data && ruleImpact(matrix.data).length > 0);
       setRevision(result.changeset.revision);
       setDirty(false);
       applyHistoryResult(qc, result);
@@ -301,7 +307,10 @@ function Session({ data, nextId, close, context, start }: Props & { context: Alb
     const intact = (id: number) => !changedTracks.has(id) && !!ctx.tags[id];
     const fields = Object.entries(choices).filter(([key, choice]) => {
       const ids = key.split(":").slice(2).map(Number);
-      return (choice.manual || !choice.checked) && ids.length > 0 && ids.every(intact);
+      const tag = key.split(":")[0]!.toUpperCase();
+      return (choice.manual || !choice.checked) && ids.length > 0 && ids.every(id =>
+        intact(id) || (!!ctx.tags[id] && ctx.changed_fields?.[id]?.includes(tag) === false)
+      );
     });
     const retained = credits.filter((c) => !c.variant_sources?.some(Boolean) && c.track_ids.every(intact));
     const next = restore({ ...ctx, draft: null });
@@ -456,7 +465,12 @@ function Session({ data, nextId, close, context, start }: Props & { context: Alb
           </p>
           {error && <Alert tone="error">{error.message}</Alert>}
           {revision ? (
-            <Alert tone="info">{t("norm.done")}</Alert>
+            <div className="space-y-3">
+              <Alert tone="info">{t("norm.done")}</Alert>
+              {pendingRules && onRules && (
+                <Button onClick={onRules} disabled={locked} data-testid="norm-review-rules">{t("guide.review")}</Button>
+              )}
+            </div>
           ) : (
             <>
               {editing && <p role="status">{t("norm.editing")}</p>}
@@ -468,7 +482,7 @@ function Session({ data, nextId, close, context, start }: Props & { context: Alb
                   {data.tracks
                     .filter((tr) => changedTracks.has(tr.id))
                     .map((tr) => (
-                      <p key={tr.id}>{tr.filename}</p>
+                      <p key={tr.id}>{tr.filename} {ctx.changed_fields?.[tr.id]?.join(", ")}</p>
                     ))}
                   <Button onClick={recover}>{t("norm.recover")}</Button>{" "}
                   <Button onClick={() => setModal("restart")}>{t("norm.restart")}</Button>

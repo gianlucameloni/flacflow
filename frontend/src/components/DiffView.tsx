@@ -1,5 +1,6 @@
 import { AlertTriangle, Info, XCircle } from "lucide-react";
 import type { AlbumDiff, PlanWarning, TagDiffEntry } from "../api/types";
+import { DiffTable } from "./DiffTable";
 import { ruleTypeLabel } from "../lib";
 import { tMsg, useT } from "../i18n";
 
@@ -7,10 +8,11 @@ const join = (v: string[]) => v.join(" ; ");
 
 function Entry({ e, showRemoval }: { e: TagDiffEntry; showRemoval?: boolean }) {
   const t = useT();
+  const equal = JSON.stringify(e.old) === JSON.stringify(e.new);
   const respelled = e.old_key !== null && e.old_key !== e.key;
   return (
     <div className="flex flex-wrap items-center gap-x-2 font-mono text-xs">
-      <span className="w-40 shrink-0 truncate font-semibold" title={respelled ? `${e.old_key} → ${e.key}` : e.key}>
+      <span className="w-40 max-w-full font-semibold" title={respelled ? `${e.old_key} → ${e.key}` : e.key}>
         {respelled ? (
           <>
             <span className="text-red-700 line-through dark:text-red-400">{e.old_key}</span> → {e.key}
@@ -30,7 +32,7 @@ function Entry({ e, showRemoval }: { e: TagDiffEntry; showRemoval?: boolean }) {
           {showRemoval && <span className="text-zinc-500 dark:text-zinc-400">→ {t("rules.traceRemoved")}</span>}
         </>
       )}
-      {e.kind === "changed" && join(e.old) !== join(e.new) && (
+      {e.kind === "changed" && !equal && (
         <>
           <span className="text-red-700 line-through dark:text-red-400">{join(e.old) || t("workspace.emptyParen")}</span>
           <span className="text-zinc-500 dark:text-zinc-400">→</span>
@@ -39,7 +41,7 @@ function Entry({ e, showRemoval }: { e: TagDiffEntry; showRemoval?: boolean }) {
           </span>
         </>
       )}
-      {e.kind === "changed" && join(e.old) === join(e.new) && <span className="text-zinc-500 dark:text-zinc-400">{join(e.new)}</span>}
+      {e.kind === "changed" && equal && <span className="text-zinc-500 dark:text-zinc-400">{join(e.new)}</span>}
     </div>
   );
 }
@@ -115,29 +117,42 @@ export function DiffView({
   albums: AlbumDiff[];
   showTrace?: boolean;
   /** the provider each album's pipeline runs with, changeable per album (the pipeline dialog) */
-  providers?: { list: { id: number; name: string }[]; onChange: (albumId: number, providerId: number | null) => void };
+  providers?: {
+    disabled?: boolean;
+    list: { id: number; name: string; use_common?: boolean }[];
+    onChange: (albumId: number, providerId: number | null) => void;
+  };
 }) {
   const t = useT();
   return (
     <div className="space-y-4">
       {albums.map((a) => (
-        <section key={a.album_id} className="rounded-md border border-zinc-200 dark:border-zinc-700">
-          <header className="flex flex-wrap items-center gap-2 border-b border-zinc-200 bg-zinc-50 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-800/50">
-            <h3 className="font-medium">{a.album_name}</h3>
+        <section
+          key={a.album_id}
+          className="min-w-0 rounded-xl border border-zinc-200 [overflow-wrap:anywhere] dark:border-zinc-700"
+        >
+          <header className="flex flex-wrap items-center gap-2 border-b border-zinc-200 rounded-t-xl bg-indigo-50/60 px-3 py-3 dark:border-zinc-700 dark:bg-indigo-950/30">
+            <h3 className="mr-auto font-semibold">{a.album_name}</h3>
             {providers ? (
-              <label className="flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-300">
+              <label className="flex min-w-0 max-w-full items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-300">
                 {t("common.provider")}
                 <select
-                  className="select !py-0.5 text-xs"
+                  disabled={providers.disabled}
+                  className="select min-w-0 !py-0.5 text-xs"
                   value={a.provider_id ?? ""}
                   onChange={(e) => providers.onChange(a.album_id, e.target.value === "" ? null : Number(e.target.value))}
                   data-testid="pipeline-provider"
                   title={a.provider_source === "suggested" && a.suggestion_reason ? t.msg(a.suggestion_reason) : undefined}
                 >
                   <option value="">{t("common.none")}</option>
+                  {a.provider_id !== null && !providers.list.some((p) => p.id === a.provider_id) && (
+                    <option value={a.provider_id}>{a.provider_name}</option>
+                  )}
                   {providers.list.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {a.provider_source === "suggested" && p.id === a.provider_id ? t("rules.suggestedName", { name: p.name }) : p.name}
+                      {a.provider_source === "suggested" && p.id === a.provider_id
+                        ? t("rules.suggestedName", { name: p.name })
+                        : p.name}
                     </option>
                   ))}
                 </select>
@@ -145,33 +160,42 @@ export function DiffView({
             ) : (
               <span className="text-xs text-zinc-500 dark:text-zinc-400">{a.provider_name ?? t("common.noProvider")}</span>
             )}
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">{t("workspace.tracksToChange", { n: a.tracks.length, total: a.track_count })}</span>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">
+              {t("workspace.tracksToChange", { n: a.tracks.length, total: a.track_count })}
+            </span>
           </header>
           <div className="space-y-3 p-3">
-            {a.tracks.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("common.noChanges")}</p>}
-            {a.tracks.map((tr) => (
-              <div key={tr.track_id}>
-                <div className="mb-1 text-sm">
-                  <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">{tr.filename}</span>
-                  {tr.title && <span className="ml-2 text-zinc-700 dark:text-zinc-300">{tr.title}</span>}
-                </div>
-                <div className="space-y-0.5 border-l-2 border-zinc-200 pl-3 dark:border-zinc-700">
-                  {tr.tags.map((e) => (
-                    <Entry key={e.key} e={e} />
-                  ))}
-                  {tr.pictures && (
-                    <div className="font-mono text-xs">
-                      <span className="inline-block w-40 font-semibold">{t("workspace.covers")}</span>
-                      <span className="text-red-700 line-through dark:text-red-400">{tr.pictures.before.length}</span>
-                      <span className="text-zinc-500 dark:text-zinc-400"> → </span>
-                      <span className="rounded bg-emerald-100 px-1 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
-                        {tr.pictures.after.length}
-                      </span>
-                    </div>
-                  )}
-                </div>
+            {providers && (
+              <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-zinc-600 dark:text-zinc-300">
+                <strong>
+                  {[
+                    a.provider_name,
+                    (a.provider_id === null || providers.list.find((p) => p.id === a.provider_id)?.use_common) &&
+                      t("be.label.pipeline_common"),
+                  ]
+                    .filter(Boolean)
+                    .join(" + ")}
+                </strong>
+                {a.provider_source !== "none" && <span>{t(`pipeDiff.${a.provider_source}`)}</span>}
+                {a.provider_source === "suggested" && a.suggestion_reason && <span>{t.msg(a.suggestion_reason)}</span>}
+                {a.provider_id !== a.assigned_provider_id && (
+                  <span className="font-medium text-amber-800 dark:text-amber-300">{t("pipeDiff.assign")}</span>
+                )}
               </div>
-            ))}
+            )}
+            {!!a.rule_conflicts && (
+              <p
+                role="status"
+                data-testid="pipeline-conflicts"
+                className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+              >
+                <strong>{t("pipeDiff.conflicts", { n: a.rule_conflicts })}</strong>
+                {!!a.rule_conflict_fields?.length && (
+                  <span className="ml-2 font-mono">{a.rule_conflict_fields.join(", ")}</span>
+                )}
+              </p>
+            )}
+            <DiffTable album={a} showTrace={showTrace} />
             {showTrace && a.rule_trace && <Trace album={a} />}
             <Warnings warnings={a.warnings} names={a.track_names} />
           </div>
@@ -190,11 +214,15 @@ function Trace({ album }: { album: AlbumDiff }) {
       <ol className="space-y-2">
         {album.rule_trace?.map((rule) => (
           <li key={rule.position} className="space-y-1">
-            <h5 className="text-sm font-medium">{rule.position}. {ruleTypeLabel({ type: rule.rule_type, label: rule.rule_type })}</h5>
+            <h5 className="text-sm font-medium">
+              {rule.position}. {ruleTypeLabel({ type: rule.rule_type, label: rule.rule_type })}
+            </h5>
             {rule.tracks.map((track) => (
               <div key={track.track_id} className="border-l-2 border-zinc-200 pl-3 dark:border-zinc-700">
                 <p className="text-xs text-zinc-500 dark:text-zinc-400">{album.track_names[track.track_id]}</p>
-                {track.tags.map((entry) => <Entry key={entry.key} e={entry} showRemoval />)}
+                {track.tags.map((entry) => (
+                  <Entry key={entry.key} e={entry} showRemoval />
+                ))}
               </div>
             ))}
           </li>

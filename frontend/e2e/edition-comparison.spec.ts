@@ -36,7 +36,9 @@ test("edition comparison shows real measurements, tentative pairs and unresolved
       if (request.url().endsWith("/analysis/run")) requests.push(request.url());
     });
     await page.goto(`/#/album/${left.id}`);
-    await page.getByRole("button", { name: "Report qualità album" }).click();
+    await page.getByTestId("more-button").click();
+    await page.getByTestId("advanced-check").click();
+    await page.getByRole("menuitem", { name: "Report qualità album" }).click();
     await page.getByText("Confronta edizioni", { exact: true }).click();
     await page.getByRole("combobox", { name: "Altra edizione dell’album" }).selectOption(String(right.id));
     const result = page.getByTestId("edition-results");

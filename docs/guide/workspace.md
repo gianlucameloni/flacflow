@@ -217,7 +217,9 @@ For disc totals, inconsistent values of the same tag, or formatting findings on 
 
 ### Header
 
-The album page starts with a compact header: the breadcrumb (*Workspace › album*) with *Undo* and *Redo*, the three flow steps, then one block with the 64 px cover, the title, one meta line (artist · year · tracks · format · duration, and *n to export* when tags changed since the last export) with **ⓘ Album info**, and on the right *Rules* (the provider select), *Apply rules…* (the selected tracks, else the whole album) and *Export →*.
+The album header keeps the purchase, history, **Album info**, **Advanced tools** and export together. The **Guided review** card pairs decisions and optional suggestions with **Normalize album**. Open an existing draft from here or from its row in **By album**. In **All tracks**, select tracks from a single album to open its detail page.
+
+The rules row identifies the effective profile, including a suggested profile and any shared rules. **Apply rules…** here previews the entire album even when the grid has a filter or selection. For a subset use the selection bar. You can run rules before or after normalization. They read confirmed workspace values. An unfinished draft stays separate.
 
 ### Normalize album
 
@@ -230,9 +232,13 @@ Select **Normalize album** in the workspace or in the album header. You can move
 5. **Cover** keeps the existing artwork unless you select another. Start a search to prepare full images. A saved choice can expire. Prepare it again or keep the current cover.
 6. **Summary** opens on Workspace. Compare shared fields, inspect individual tracks and switch between destination previews. The preview shows what each export profile would write. Switching views does not edit the profile or the draft.
 
-**Save draft** stores the decisions for this album in the workspace. Reopen Normalize album to resume. Changing the edition clears dependent catalog choices and artwork after confirmation. A changed workspace can make a draft obsolete. Review the affected tracks and recover manual corrections and rejections on unchanged tracks, or discard the draft. Export profile changes alone refresh the previews on reopening.
+**Save draft** stores the decisions for this album in the workspace. Reopen Normalize album to resume. Changing the edition clears dependent catalog choices and artwork after confirmation. A changed workspace can make a draft obsolete. Review the affected tracks and recover manual corrections and rejections on unchanged fields when the saved information allows it, or discard the draft. Changing rule definitions or export profiles refreshes the previews on reopening. Changing the assigned provider can require review. Use **Advanced tools → Open a step** to reach a specific step in the same draft.
 
 **Apply to workspace** confirms the edition and selected changes together. One Undo restores the previous state. Run **Export** separately when you are ready to create files. The individual review tools and bulk operations remain available.
+
+In the Workspace summary, expand the rules preview to compare the proposed values with the effect of running the rules separately. Check warnings about fields that would change again. After confirmation, **Review rules…** opens a fresh preview when rules would still change the album. Applying rules creates its own undo step.
+
+In a rules preview, compare before and after values. Expand grouped changes to see the affected files. Filters only change what you see. **Apply** covers the full preview, including hidden rows. Cancel and change the selection to change the scope.
 
 ### To review
 
@@ -305,13 +311,13 @@ Prepared images are temporary and private to your workspace. Closing the workspa
 
 The album list, the *All tracks* view and the album page share one toolbar row under the content header, in the same place.
 
-- *Apply rules…* and *Go to export* are not in the toolbar: they sit at page level, next to the *By album | All tracks* switcher in the Workspace views and in the album card on the album page. *Apply rules…* covers the selection, else every album (the whole album on the album page). A *N pending* badge tells how many albums have never had the rules applied. The button is the primary one while some album is still pending; after that *Go to export* is. *Go to export* has the same label in every view: *Go to export (N ready)*, or *Export N ready* when some albums are blocked (they are left out).
-- Nothing selected: the left part is the filter (`/` focuses it), the track count and, when tracks differ from their files, the legend *● n changed* (n is the number of tracks with at least one changed tag). On the right: *Tag tools ▾*, *⋯*, *Columns ▾* and the *Edit* button of the side panel (the *By album* list shows *n albums · ● n changed*, the albums with at least one changed track; the *All tracks* view also has *Group ▾*, with the album grouping options, and two selects in the left part).
+- In the workspace, **Apply rules…** acts on the selection or the eligible albums in the workspace. **Go to export** starts with ready albums selected. The album detail page has its own whole-album rules row and export link.
+- Keep filtering, columns and editing close to the grid. Use **Advanced tools** for less frequent operations. In **Columns**, temporarily show all populated tags and restore your column layout afterwards.
 
   In *All tracks*, **Album: all ▾** limits the grid to one album and **Show: All ▾** narrows it down: *All (n)*, *Modified (n)* (tracks with at least one changed tag), *Missing required (n)* (a track without one of ALBUMARTIST, ALBUM, DATE, DISCTOTAL, TRACKTOTAL, the tags the *check required* rule checks), *Integrity problems (n)* and *Suspects (n)* (the last two turn their column on while they are active). An option with no tracks is disabled. The choice lasts for the session: it survives the switch to *By album* and back, and is reset when the workspace changes. With grouping on, each album header shows its cover, name, artist and track count, the status pill (click it for the items to fix, like in *By album*) and the suggestion badges; the ▾/▸ chevron collapses the album, and its checkbox selects the album's tracks: when the selection is exactly all the tracks of one album, the side panel switches to *album mode* and writes the album fields to that album only.
-- *Tag tools ▾*: renumber, tags from file name, change case, compute totals, *Find and replace…* and *Set a value…* (these two are also in each column menu). In the album list the track actions apply to all the tracks of the picked albums, or to all the tracks of the workspace when no album is picked.
-- *⋯* (More): *Verify integrity*, *Spectral analysis*, *Merge albums…*, *Move tracks…* (needs a selection), *Fetch lyrics…*, *Check against online databases* for a single album, *International titles…* (when the album has such text), *Open the panel on selection*, *How to edit* and *Keyboard shortcuts*.
-- With at least one row selected the left part of the same row becomes the selection bar (same height, nothing below it moves, indigo tint): ✕, *n tracks selected*, *Edit in the panel →*, *Tag tools ▾*, *Move to another album…*, *Apply rules to n* and *⋯*. In the album list it reads *n albums selected*, with *Assign provider…* and no panel button. *Columns* and *Edit* stay on the right. Esc or ✕ deselects; with nothing selected no count or *Deselect* is shown.
+- **Advanced tools → Transform tags**: renumber, tags from file name, change case, compute totals, *Find and replace…* and *Set a value…* (these two are also in each column menu). In the album list the track actions apply to all the tracks of the picked albums, or to all the tracks of the workspace when no album is picked.
+- **Advanced tools** also groups profile configuration, analysis and integrity, organization, lyrics and editor preferences. On an album, **Open a step** distinguishes guided steps from independent reviews.
+- Select rows for shortcuts to transform tags, move tracks and preview rules for that selection. Check the hidden count when filtering or collapsing groups. **Visible only** drops hidden rows from the selection. In **By album** you can assign a provider to selected albums. Esc clears the selection.
 
 ### Columns
 

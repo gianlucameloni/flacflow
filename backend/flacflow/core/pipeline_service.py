@@ -11,7 +11,7 @@ from sqlmodel import Session, col, select
 
 from ..db.models import Album, Track, Workspace
 from ..i18n import LocalizedError, LocalizedLookupError, Msg, join
-from . import overlay
+from . import normalization_state, overlay
 from . import tags as T
 from .findings import album_findings, dismissed_keys
 from .findings import count_tiers as count_open_tiers
@@ -59,6 +59,23 @@ def album_context(album: Album, tracks: list[Track], book: PipelineBook) -> Albu
         tracks=[track_state(t) for t in tracks],
         zip_name=_zip_name(album.folder_rel),
     )
+
+
+def effective_provider(
+    album: Album, ctx: AlbumContext, book: PipelineBook, suggestion: int | None,
+    choices: dict[int, int | None] | None = None,
+) -> tuple[int | None, str]:
+    """Resolve and set the profile seen by rules in every interactive preview."""
+    pid, source = album.provider_id, "assigned"
+    if choices and album.id in choices:
+        pid, source = choices[album.id], "chosen"
+    elif pid is None:
+        pid, source = suggestion, "suggested"
+    if pid is None or pid not in book.providers:
+        ctx.provider_name = None
+        return None, "none"
+    ctx.provider_name = book.providers[pid].name
+    return pid, source
 
 
 def _zip_name(folder_rel: str) -> str | None:
@@ -124,6 +141,7 @@ class AlbumPlan:
     suggested_provider_id: int | None = None
     suggested_reason: Any = None
     rule_trace: list[RuleTrace] | None = None
+    impact: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -148,6 +166,7 @@ def make_plan(
     effective: bool = False,
     *,
     trace: bool = False,
+    impact: bool = False,
 ) -> Plan:
     """Run each affected album's pipeline; keep only the changes of the selected tracks.
 
@@ -174,6 +193,8 @@ def make_plan(
     threshold, margin = get_detect_params(session)
     providers = providers or {}
     by_album = tracks_by_album(session, ws, [a.id for a in albums])  # type: ignore[misc]
+    normalized = normalization_state.latest_edits(session, ws, albums) if impact else {}
+    precision = get_date_precision(session) if impact else None
     plans: list[AlbumPlan] = []
     state: list[Any] = []
     for album in albums:
@@ -183,13 +204,7 @@ def make_plan(
         if effective:
             det = detect(ctx, book, threshold, margin)
             sug, sug_reason = det.provider_id, det.reason or None
-            if album.id in providers:
-                eff, source = providers[album.id], ("chosen" if providers[album.id] is not None else "none")
-            elif album.provider_id is None and sug is not None:
-                eff, source = sug, "suggested"
-            if eff is not None and eff not in book.providers:
-                eff, source = None, "none"
-            ctx.provider_name = book.providers[eff].name if eff is not None else None
+            eff, source = effective_provider(album, ctx, book, sug, providers)
         selected = {t.id for t in tracks if album.id in set(album_ids) or t.id in wanted_tracks}
         rules = book.pipeline_for(eff)
         res = run_pipeline(
@@ -223,11 +238,14 @@ def make_plan(
                 d = diff_track(before[after.id], after)
                 if d is not None:
                     plan.diffs.append(d)
+        if precision is not None:
+            plan.impact = normalization_state.conflicts(album, plan.diffs, normalized, precision)
         plans.append(plan)
         state.append(
             [
                 album.id,
                 album.provider_id,
+                album.normalization_draft if effective else None,
                 eff,
                 sorted(selected),  # type: ignore[type-var]
                 [[t.id, t.tags, t.pictures] for t in ctx.tracks],
@@ -335,6 +353,8 @@ def album_extras(
     ws = session.get(Workspace, albums[0].workspace_id) if albums else None
     protect_originals = ws is not None and ws.intl_import_status != "done"
     out: dict[int, dict[str, Any]] = {}
+    statuses = normalization_state.statuses(session, albums, by_album)
+    normalized = normalization_state.latest_edits(session, ws, albums) if ws else {}
     dismissed = dismissed_keys(session, [a.id for a in albums])  # type: ignore[misc]
     for a in albums:
         ctx = album_context(a, by_album.get(a.id, []), book)  # type: ignore[arg-type]
@@ -347,13 +367,29 @@ def album_extras(
             precision, schema,
         )
         prov = book.providers.get(a.provider_id) if a.provider_id is not None else None
-        eff = a.provider_id if a.provider_id is not None else sid
-        ctx.provider_name = book.providers[eff].name if eff in book.providers else None
+        eff, _ = effective_provider(a, ctx, book, sid)
         full = run_pipeline(ctx, book.pipeline_for(eff), protect_originals=protect_originals)
         before = {t.id: t for t in ctx.tracks}
+        diffs = []
+        check_impact = a.normalization_draft or any(t.id in normalized for t in ctx.tracks)
+        for t in full.tracks:
+            if check_impact:
+                t.tags = overlay.align_alternatives(before[t.id].tags, t.tags)
+            if (diff := diff_track(before[t.id], t)) is not None:
+                diffs.append(diff)
+                if not check_impact:
+                    break
+        missing = {f["key"].split(":")[1] for f in findings if not f["dismissed"] and f["key"].startswith("tag_missing:")}
+        filled = sorted(
+            key for key in missing
+            if diffs and full.tracks and all(any(v.strip() for v in T.get_values(t.tags, key)) for t in full.tracks)
+        )
         out[a.id] = {  # type: ignore[index]
-            # the pipeline (with the provider it would run with) would still change tags of this album
-            "pipeline_pending": any(diff_track(before[t.id], t) is not None for t in full.tracks),
+            "rules_fill": filled,
+            "pipeline_pending": bool(diffs),
+            "rules_use_common": book.uses_common(eff),
+            "normalization_status": statuses.get(a.id),
+            **normalization_state.conflicts(a, diffs, normalized, precision),
             "provider_id": a.provider_id,
             "provider_name": prov.name if prov else None,
             "suggested_provider_id": sid,

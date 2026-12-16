@@ -123,6 +123,8 @@ export type GridMode = "album" | "all";
 export interface TrackGridProps {
   originals: OriginalColumns;
   tracks: TrackRow[];
+  /** Includes fields present only on rows hidden by filters. */
+  knownKeys?: string[];
   mode: GridMode;
   groupByAlbum?: boolean;
   /** with grouping on: render album header rows (default) or only the ordered track rows */
@@ -431,6 +433,7 @@ interface CellPos {
 export function TrackGrid({
   originals,
   tracks,
+  knownKeys,
   mode,
   groupByAlbum,
   showAlbumHeaders = true,
@@ -447,7 +450,7 @@ export function TrackGrid({
   onOrder,
 }: TrackGridProps) {
   const t = useT();
-  const keysSig = unionKeys(tracks).join("\u0001");
+  const keysSig = (knownKeys ?? unionKeys(tracks)).join("\u0001");
   const { custom, pathAfterTitle } = layout;
   const defs = useMemo(
     () => defaultColumnIds(mode, keysSig ? keysSig.split("\u0001") : [], { custom, pathAfterTitle }, { grouped: groupByAlbum, headers: showAlbumHeaders }, originals),

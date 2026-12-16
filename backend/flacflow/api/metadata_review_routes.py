@@ -213,9 +213,9 @@ def preview(
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
-    """Project the draft, and show separately what running the assigned rules would change."""
-    from ..core.pipeline_service import album_context
-    from ..core.providers import load_book
+    """Project the draft, and show separately what running the effective rules would change."""
+    from ..core.pipeline_service import album_context, effective_provider
+    from ..core.providers import detect, get_detect_params, load_book
     from ..core.rules.pipeline import run_pipeline
 
     album = _get_album(session, ws, album_id)
@@ -229,14 +229,18 @@ def preview(
     edits = {c.track_id: overlay.align_alternatives(c.before["tags"], c.after["tags"]) for c in changes}
     proposed = [t.model_copy(update={"current_tags": edits.get(t.id, t.current_tags)}) for t in tracks]
     book = load_book(session)
+    ctx = album_context(album, proposed, book)
+    suggestion = detect(ctx, book, *get_detect_params(session))
+    pid, source = effective_provider(album, ctx, book, suggestion.provider_id)
     result = run_pipeline(
-        album_context(album, proposed, book), book.pipeline_for(album.provider_id),
+        ctx, book.pipeline_for(pid),
         protect_originals=ws.intl_import_status != "done",
     )
     by_id = {t.id: t.tags for t in result.tracks}
     if body.matrix:
         lossy = [t for t in tracks if t.lossy]
         return {
+            "rules_provider": {"name": ctx.provider_name, "source": source, "use_common": book.uses_common(pid)},
             "tracks": [{
                 "id": t.id,
                 "before": T.writable(t.current_tags),

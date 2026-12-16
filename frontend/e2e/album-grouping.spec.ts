@@ -17,6 +17,7 @@ test("preview tag grouping, apply it, then undo", async ({ page, api }) => {
   await page.getByRole("tab", { name: "By album" }).click();
   await expect(page.getByTestId("album-count")).toHaveText("1 album");
   await page.getByTestId("more-button").click();
+  await page.getByTestId("advanced-structure").click();
   await page.getByRole("menuitem", { name: "Group workspace albums…" }).click();
   const dialog = page.getByTestId("album-grouping-dialog");
   await expect(dialog.getByRole("radio", { name: "Original folders" })).toBeChecked();
