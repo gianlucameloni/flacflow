@@ -51,6 +51,7 @@ from .api.subsonic_routes import access_filter
 from .api.subsonic_routes import router as subsonic_router
 from .core.accuraterip import DECODERS as ACCURATERIP_DECODERS
 from .core.analysis_job import AnalysisManager
+from .core.artwork import Artwork
 from .core.audit_schedule import AuditSchedule
 from .core.automatic import AutoManager
 from .core.backup import BackupManager
@@ -196,6 +197,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         bus = EventBus()
         manager = WorkspaceManager(settings=settings, engine=engine, bus=bus)
         manager.recover()
+        app.state.artwork = Artwork(settings.config / "cache" / "artwork", settings.version)
         gate = ProcessGate(settings.max_encoders)  # one limit for exports and integrity checks
         integrity = IntegrityManager(settings=settings, engine=engine, bus=bus, gate=gate)
         analysis = AnalysisManager(settings=settings, engine=engine, bus=bus, gate=gate)
@@ -232,6 +234,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             online_fill_job.cancel(wait=True, discard=True)
             dest_check.reset()
             compare.discard()
+            app.state.artwork.clear()
 
         manager.on_loaded = after_load
         manager.on_close = before_close
@@ -316,6 +319,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.audits = AuditSchedule(app.state)
         app.state.audits.thread.start()
         yield
+        app.state.artwork.shutdown()
         app.state.audits.stop()
         backups.stop()
         purchases.stop()
