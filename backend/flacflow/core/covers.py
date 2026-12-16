@@ -65,7 +65,7 @@ def inspect_image(data: bytes) -> ImageInfo:
     return ImageInfo(mime, ext, width, height)
 
 
-def ingest_image(session: Session, pictures_dir: Path, data: bytes) -> Picture:
+def ingest_image(session: Session, pictures_dir: Path, data: bytes, *, commit: bool = True) -> Picture:
     """Store the blob (idempotent, by sha256) and make sure a ``Picture`` row exists."""
     info = inspect_image(data)
     digest = hashlib.sha256(data).hexdigest()
@@ -86,8 +86,11 @@ def ingest_image(session: Session, pictures_dir: Path, data: bytes) -> Picture:
             size=len(data),
         )
         session.add(pic)
-        session.commit()
-        session.refresh(pic)
+        if commit:
+            session.commit()
+            session.refresh(pic)
+        else:
+            session.flush()
     return pic
 
 

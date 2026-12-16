@@ -100,7 +100,8 @@ def date_is_valid(value: str, precision: str = DEFAULT_PRECISION) -> bool:
     A value that is not a recognised date is not judged (valid): it is not clearly a malformed date."""
     p = _parse_date(value)
     if p is None:
-        return True
+        # A calendar-shaped value is judgeable even if its month or day is impossible.
+        return not any(pattern.fullmatch(value.strip()) for pattern in (_PLAIN, _ISO, _SEPARATED, _COMPACT))
     _y, mo, d, plain = p
     if not plain:
         return False

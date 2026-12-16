@@ -5,6 +5,7 @@ per minute."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 import time
@@ -13,9 +14,11 @@ import urllib.parse
 import urllib.request
 from collections import OrderedDict, deque
 from collections.abc import Callable
+from concurrent.futures import Future
 from typing import Any
 
 from .. import cover_search as cs_
+from .. import http_policy
 
 DISCOGS_URL = "https://api.discogs.com"
 MUSICBRAINZ_URL = "https://musicbrainz.org/ws/2"
@@ -27,17 +30,29 @@ DISCOGS_PER_MINUTE = 60
 MB_RETRIES = 3
 
 
+class ResponseTooLarge(ValueError):
+    """Truncating a large JSON response could turn it into a different valid document."""
+
+
 def _open(url: str, headers: dict[str, str]) -> bytes:
     """One GET; raises ``urllib.error.HTTPError`` / ``URLError`` / ``TimeoutError`` on failure."""
     req = urllib.request.Request(url, headers=headers)  # noqa: S310 - https URLs built from constants
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:  # noqa: S310
-        return resp.read(MAX_BYTES + 1)[:MAX_BYTES]
+    opener = http_policy.OPENER.open if req.has_header("Authorization") else urllib.request.urlopen
+    with opener(req, timeout=TIMEOUT) as resp:
+        data = resp.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            raise ResponseTooLarge("Online metadata exceeds size limit")
+        return data
 
 
 _sleep: Callable[[float], None] = time.sleep
 _monotonic: Callable[[], float] = time.monotonic
 
-_cache: OrderedDict[str, Any] = OrderedDict()
+_Key = tuple[str, bytes]
+_cache: OrderedDict[_Key, tuple[float, Any]] = OrderedDict()
+_pending: dict[_Key, Future[Any]] = {}
+POSITIVE_TTL = 3600
+NEGATIVE_TTL = 90
 _cache_lock = threading.Lock()
 
 
@@ -72,30 +87,52 @@ _discogs_window = _Window(DISCOGS_PER_MINUTE, 60.0)
 
 def _json(url: str, ua: str, headers: dict[str, str] | None = None, gate: Callable[[], None] | None = None) -> Any:
     """GET + JSON with the per-query cache. ``gate`` is the politeness limiter, called only for a real request."""
+    # URL already includes the endpoint, market and language. Never retain credentials.
+    key = (url, hashlib.sha256(json.dumps(headers or {}, sort_keys=True).encode()).digest())
     with _cache_lock:
-        if url in _cache:
-            _cache.move_to_end(url)
-            return _cache[url]
-    if gate is not None:
-        gate()
-    data = json.loads(_open(url, {"User-Agent": ua, "Accept": "application/json", **(headers or {})}))
-    with _cache_lock:  # reached only on success: an error is never cached
-        _cache[url] = data
-        while len(_cache) > CACHE_SIZE:
-            _cache.popitem(last=False)
-    return data
+        if key in _cache:
+            expires, cached = _cache[key]
+            if expires > _monotonic():
+                _cache.move_to_end(key)
+                return cached
+            del _cache[key]
+        leader = key not in _pending
+        future = _pending.setdefault(key, Future())
+    if not leader:
+        return future.result()
+    try:
+        for attempt in range(MB_RETRIES):
+            if gate is not None:
+                gate()
+            try:
+                data = json.loads(_open(url, {"User-Agent": ua, "Accept": "application/json", **(headers or {})}))
+                break
+            except urllib.error.HTTPError as exc:
+                if exc.code not in (429, 503) or attempt == MB_RETRIES - 1:
+                    raise
+                delay = (exc.headers or {}).get("Retry-After")
+                if delay and (not delay.isdecimal() or int(delay) > 10):
+                    raise  # do not retry before the server allows it, or block the worker indefinitely
+                _sleep(float(delay) if delay else 1.0 + attempt)
+        empty = not data or (isinstance(data, dict) and any(
+            data.get(k) == [] for k in ("results", "releases", "artists", "recordings", "versions")
+        ))
+        with _cache_lock:
+            _cache[key] = (_monotonic() + (NEGATIVE_TTL if empty else POSITIVE_TTL), data)
+            while len(_cache) > CACHE_SIZE:
+                _cache.popitem(last=False)
+        future.set_result(data)
+        return data
+    except BaseException as exc:
+        future.set_exception(exc)
+        raise
+    finally:
+        with _cache_lock:
+            _pending.pop(key, None)
 
 
 def _mb_json(url: str, ua: str) -> Any:
-    """MusicBrainz: one request per second (shared with the cover search), a few retries when it is busy (503)."""
-    for attempt in range(MB_RETRIES):
-        try:
-            return _json(url, ua, gate=cs_._throttle_musicbrainz)
-        except urllib.error.HTTPError as exc:
-            if exc.code != 503 or attempt == MB_RETRIES - 1:
-                raise
-            _sleep(1.0 + attempt)
-    raise AssertionError("unreachable")  # pragma: no cover
+    return _json(url, ua, gate=cs_._throttle_musicbrainz)
 
 
 def _q(**params: Any) -> str:

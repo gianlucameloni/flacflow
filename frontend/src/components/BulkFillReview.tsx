@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CloudDownload } from "lucide-react";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { BulkFillItem } from "../api/types";
 import { useBulkFillState } from "../hooks/useBulkFill";
@@ -10,7 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useT } from "../i18n";
 import { RT } from "./reviewTable";
 import { toast } from "./Toast";
-import { SOURCE_NAME } from "./intlShared";
+import { SOURCE_NAME, releaseLabel } from "./intlShared";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -26,26 +26,30 @@ const key = (albumId: number, tag: string) => `${albumId}:${tag}`;
  * «Apply selected»: one click, one undo.
  */
 export function BulkFillReview({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const q = useBulkFillState();
+  return <BulkDialog key={q.data?.generation} q={q} open={open} onClose={onClose} />;
+}
+
+function BulkDialog({ q, open, onClose }: { q: ReturnType<typeof useBulkFillState>; open: boolean; onClose: () => void }) {
   const t = useT();
   const qc = useQueryClient();
-  const q = useBulkFillState();
-  const runs = useQuery({ queryKey: ["export-runs-busy"], queryFn: api.exportRuns, gcTime: 0, enabled: open });
+  const runs = useQuery({ queryKey: ["export-runs"], queryFn: api.exportRuns, gcTime: 0, enabled: open });
   const exporting = (runs.data ?? []).some((r) => r.status === "running");
   const data = q.data;
   const matched = useMemo(() => (data?.items ?? []).filter((i) => i.fields.length > 0), [data]);
   const needsLook = useMemo(() => (data?.items ?? []).filter((i) => i.status === "needs_look"), [data]);
   const recommended = useMemo(() => matched.flatMap((i) => i.fields.filter((f) => f.ticked).map((f) => key(i.album_id, f.tag))), [matched]);
-  const [checked, setChecked] = useState<Record<string, boolean>>({});
-
-  // the ticks start from what the server says is certain; a finished job gives a new set
-  useEffect(() => {
-    setChecked(Object.fromEntries(recommended.map((k) => [k, true])));
-  }, [recommended]);
-
-  const selected = matched.flatMap((i) => i.fields.filter((f) => checked[key(i.album_id, f.tag)]).map((f) => ({ item: i, f })));
+  // Keep explicit decisions across progress events and the round-trip to an individual album.
+  const choiceKey = ["bulk-fill-choices", data?.generation] as const;
+  const [checked, updateChecked] = useState<Record<string, boolean>>(() => qc.getQueryData(choiceKey) ?? {});
+  const setChecked = (values: Record<string, boolean>) => {
+    updateChecked(values);
+    qc.setQueryData(choiceKey, values);
+  };
+  const selected = matched.flatMap((i) => i.fields.filter((f) => checked[key(i.album_id, f.tag)] ?? f.ticked).map((f) => ({ item: i, f })));
   const apply = useMutation({
     mutationFn: () =>
-      api.bulkFillApply(selected.map(({ item, f }) => ({ album_id: item.album_id, tag: f.tag, value: f.value, track_ids: f.track_ids, source: f.source }))),
+      api.bulkFillApply(selected.map(({ item, f }) => ({ album_id: item.album_id, review_revision: item.review_revision, tag: f.tag, value: f.value, track_ids: f.track_ids, source: f.source }))),
     onSuccess: (r) => {
       void qc.invalidateQueries();
       toastUndoable(qc, r, t("bulkFill.applied", { n: r.tags_written }));
@@ -102,7 +106,7 @@ export function BulkFillReview({ open, onClose }: { open: boolean; onClose: () =
             <Button size="sm" onClick={() => setChecked(Object.fromEntries(recommended.map((k) => [k, true])))} data-testid="bf-select-recommended">
               {t("bulkFill.selectRecommended")}
             </Button>
-            <Button size="sm" onClick={() => setChecked({})} data-testid="bf-clear">
+            <Button size="sm" onClick={() => setChecked(Object.fromEntries(matched.flatMap(i => i.fields.map(f => [key(i.album_id, f.tag), false]))))} data-testid="bf-clear">
               {t("bulkFill.clear")}
             </Button>
           </div>
@@ -113,7 +117,7 @@ export function BulkFillReview({ open, onClose }: { open: boolean; onClose: () =
                 <col className="w-28" />
                 <col className="w-[20%]" />
                 <col />
-                <col className="w-36" />
+                <col className="w-40" />
                 <col className="w-16" />
               </colgroup>
               <thead className={RT.thead}>
@@ -136,6 +140,7 @@ export function BulkFillReview({ open, onClose }: { open: boolean; onClose: () =
                             <>
                               <div className="font-medium" data-testid="bf-album">{item.album}</div>
                               <div className="text-xs text-zinc-500 dark:text-zinc-400">{item.artist}</div>
+                              <Evidence item={item} />
                             </>
                           )}
                         </td>
@@ -145,7 +150,7 @@ export function BulkFillReview({ open, onClose }: { open: boolean; onClose: () =
                         </td>
                         <td className={`${RT.td} font-medium`} data-testid="bf-value">{f.value}</td>
                         <td className={RT.td}>
-                          <Badge tone={f.level === "hint" ? "neutral" : "info"} data-source={f.source}>
+                          <Badge className="!whitespace-normal [overflow-wrap:anywhere]" tone={f.level === "hint" ? "neutral" : "info"} data-source={f.source}>
                             {SOURCE_NAME[f.source]}
                             {f.level === "hint" ? ` · ${t("onlineFill.hint")}` : ""}
                           </Badge>
@@ -153,10 +158,10 @@ export function BulkFillReview({ open, onClose }: { open: boolean; onClose: () =
                         <td className={RT.td}>
                           <input
                             type="checkbox"
-                            checked={!!checked[key(item.album_id, f.tag)]}
+                            checked={checked[key(item.album_id, f.tag)] ?? f.ticked}
                             aria-label={t("bulkFill.selectRow", { album: item.album, tag: f.tag })}
                             data-testid="bf-check"
-                            onChange={(e) => setChecked((c) => ({ ...c, [key(item.album_id, f.tag)]: e.target.checked }))}
+                            onChange={(e) => setChecked({ ...checked, [key(item.album_id, f.tag)]: e.target.checked })}
                           />
                         </td>
                       </tr>
@@ -190,6 +195,7 @@ function NeedsLookRow({ item, onNavigate }: { item: BulkFillItem; onNavigate: ()
       <span className="min-w-0 flex-1">
         <span className="font-medium">{item.album || `#${item.album_id}`}</span>
         {item.artist && <span className="text-zinc-500 dark:text-zinc-400"> · {item.artist}</span>}
+        <Evidence item={item} />
         <span className="block text-xs text-zinc-500 dark:text-zinc-400">{t.dyn("bulkFill.reason", item.reason ?? "no_match")}</span>
       </span>
       <Link to="/album/$albumId" params={{ albumId: String(item.album_id) }} search={{ review: "online_fill" }} className="link text-xs" onClick={onNavigate} data-testid="bf-open-album">
@@ -197,4 +203,12 @@ function NeedsLookRow({ item, onNavigate }: { item: BulkFillItem; onNavigate: ()
       </Link>
     </li>
   );
+}
+
+function Evidence({ item }: { item: BulkFillItem }) {
+  const t = useT();
+  return <span className="block text-xs [overflow-wrap:anywhere]">
+    {item.release && <span className="block text-zinc-600 dark:text-zinc-300">{releaseLabel(item.release, true)}</span>}
+    {item.errors.map((e, i) => <span key={e.source + i} className="block text-amber-700 dark:text-amber-300">{e.source} {t.msg(e.error)}</span>)}
+  </span>;
 }

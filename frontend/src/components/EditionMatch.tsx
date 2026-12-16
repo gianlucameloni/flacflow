@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { editionRows } from "./editionRows";
 import { api } from "../api/client";
 import type { AlbumTracks, EditionEvidence, IntlRelease, TrackView } from "../api/types";
 import { lookup } from "../grid/tags";
 import { useT } from "../i18n";
 import { albumTitle, formatDuration } from "../lib";
-import { releaseFacts, releaseFormats, releaseLabel, SOURCE_NAME } from "./intlShared";
+import { reasonText, releaseFacts, releaseFormats, releaseLabel, SOURCE_NAME } from "./intlShared";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -34,8 +35,9 @@ const DIFFERENT = "font-semibold text-amber-800 dark:text-amber-300";
 type EvidenceTrack = EditionEvidence["tracks"][number];
 export type EditionComparison = "workspace" | "online";
 
-function localTrack(track: TrackView): EvidenceTrack {
+function localTrack(track: TrackView): EvidenceTrack & { id: number } {
   return {
+    id: track.id,
     disc: track.disc,
     number: parseInt(lookup(track.tags, "TRACKNUMBER")?.[0] ?? "", 10) || null,
     duration: track.duration || null,
@@ -47,7 +49,8 @@ function comparable(value: string) {
   return value.trim().normalize("NFC").toLowerCase().replace(/\s+/gu, " ");
 }
 
-function TrackCell({ track, other, right, unavailable }: {
+function TrackCell({ track, other, right, unavailable, reason }: {
+  reason?: string;
   track: EvidenceTrack | undefined;
   other: EvidenceTrack | undefined;
   right?: boolean;
@@ -75,6 +78,7 @@ function TrackCell({ track, other, right, unavailable }: {
         {duration && <span className={durationDiffers ? DIFFERENT : ""}>{duration}</span>}
       </div>
       <div className={titleDiffers ? DIFFERENT : ""}>{track.title || "—"}</div>
+      {reason && <div className={reason.endsWith("_conflict") ? DIFFERENT : MUTED}>{reasonText(reason)}</div>}
     </td>
   );
 }
@@ -98,6 +102,7 @@ function useEditionEvidence(albumId: number, candidate: IntlRelease | undefined)
   return {
     facts,
     tracks: evidence.data?.tracks ?? [],
+    alignment: evidence.data?.alignment,
     loading: evidence.isFetching,
     error: evidence.error?.message ?? (evidence.data?.error ? t.msg(evidence.data.error) : null),
   };
@@ -176,7 +181,8 @@ function FactRow({ label, left, right, identifier }: {
   );
 }
 
-function TrackLists({ left, right, leftLabel, rightLabel }: {
+function TrackLists({ left, right, leftLabel, rightLabel, alignment }: {
+  alignment?: EditionEvidence["alignment"];
   left: EvidenceTrack[];
   right: EvidenceTrack[];
   leftLabel: string;
@@ -184,9 +190,11 @@ function TrackLists({ left, right, leftLabel, rightLabel }: {
 }) {
   const t = useT();
   if (left.length === 0 && right.length === 0) return null;
+  const rows = editionRows(left, right, alignment);
+  const unmatched = rows.filter((row) => !row.left || !row.right).length;
   return (
     <div className="space-y-1">
-      <p className={MUTED}>{t("edition.tracklistHelp")}</p>
+      <p className={MUTED}>{t("edition.tracklistHelp")}{unmatched > 0 && ` · ${t("metadata.noAlignment")} (${unmatched})`}</p>
       <div role="region" tabIndex={0} aria-label={t("edition.tracklist")} className="max-h-72 overflow-auto rounded-md border border-zinc-200 dark:border-zinc-700">
         <table className={TABLE} data-testid="edition-tracklist">
           <thead className={`sticky top-0 ${HEADER} dark:bg-zinc-800`}>
@@ -196,10 +204,10 @@ function TrackLists({ left, right, leftLabel, rightLabel }: {
             </tr>
           </thead>
           <tbody className={ROWS}>
-            {Array.from({ length: Math.max(left.length, right.length) }, (_, index) => (
-              <tr key={index}>
-                <TrackCell track={left[index]} other={right[index]} unavailable={left.length === 0} />
-                <TrackCell track={right[index]} other={left[index]} unavailable={right.length === 0} right />
+            {rows.map(({ left: a, right: b, verified, reason }, index) => (
+              <tr key={index} data-verified={verified}>
+                <TrackCell track={a} other={b} reason={reason} unavailable={left.length === 0} />
+                <TrackCell track={b} other={a} unavailable={right.length === 0} right />
               </tr>
             ))}
           </tbody>
@@ -309,6 +317,7 @@ export function EditionMatch({ albumId, comparison, candidates, matched, confirm
           )}
           {(onlinePair || (workspace && rightTracks.length > 0)) && (
             <TrackLists
+              alignment={onlinePair ? undefined : rightEvidence.alignment}
               left={leftTracks}
               right={rightTracks}
               leftLabel={onlinePair ? trackLabel(leftLabel, leftTracks.length) : t("edition.localTracks", { n: leftTracks.length })}

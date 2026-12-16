@@ -215,8 +215,9 @@ def test_radwimps_musicbrainz_release_and_recording_aliases(monkeypatch):
     ]
     assert album_row["recommended"] == 0
     t1 = field(res, "TITLE", "夢灯籠")
-    assert values(t1) == [("Yumetourou", "musicbrainz", "alias", "full")]
-    assert t1["recommended"] == 0 and t1["track_ids"] == [1] and t1["intl_tag"] == "TITLE_INTL"
+    assert values(t1) == [("Yumetourou", "musicbrainz", "alias", "low")]
+    # The recorded first track differs by 2.479 s. Identical name, unverified recording.
+    assert t1["recommended"] is None and t1["track_ids"] == [1] and t1["intl_tag"] == "TITLE_INTL"
     assert len([f for f in res["fields"] if f["tag"] == "TITLE"]) == 27
     assert field(res, "ARTIST", "RADWIMPS")["candidates"] == []
     assert field(res, "ALBUMARTIST", "RADWIMPS")["recommended"] is None
@@ -592,7 +593,8 @@ def test_musicbrainz_latin_tracklists_match_recordings_and_preserve_explicit_cho
     assert [v[0] for v in values(window)] == ["Night Window", "Evening Window"]
     assert values(morning) == [("Owari no Asa", "musicbrainz", "pseudo_release", "full")]
     assert morning["recommended"] is None
-    assert values(field(result, "ALBUM", album.album))[0] == ("Happy Becoming", "musicbrainz", "official", "full")
+    assert values(field(result, "ALBUM", album.album))[0] == ("Happy Becoming", "musicbrainz", "official", "low")
+    assert field(result, "ALBUM", album.album)["recommended"] is None
     assert len(net.calls) == 6 and net.calls == net.hosts("musicbrainz.org")
     browse = next(_q(c) for c in net.calls if "release-group=" in c)
     assert browse == {"release-group": mb_id(90), "fmt": "json", "limit": str(it.MB_BROWSE_LIMIT)}
@@ -669,7 +671,8 @@ def test_api_lookup_returns_the_documented_shape(client, library, monkeypatch):
     r = client.get(f"/api/albums/{aid}/intl-titles")
     assert r.status_code == 200, r.text
     body = r.json(raw=True)
-    assert set(body) == {"release_candidates", "chosen", "fields", "errors", "sources", "artist_credits"}
+    assert set(body) == {"release_candidates", "chosen", "fields", "errors", "sources", "artist_credits",
+                         "saved_release", "review_revision", "unavailable_release"}
     assert body["sources"] == {"discogs": "not_configured"} and body["errors"] == []
     assert body["chosen"] == f"musicbrainz:{mb_id(77)}"
     rel = body["release_candidates"][0]
@@ -683,7 +686,8 @@ def test_api_lookup_returns_the_documented_shape(client, library, monkeypatch):
     assert [f["tag"] for f in rows] == ["ARTIST", "ALBUM", "TITLE", "TITLE", "TITLE", "TITLE"]  # ALBUMARTIST: none tagged
     title = next(f for f in rows if f["current"] == "三")
     assert title["track_ids"] == [ids["三"]] and title["candidates"][0]["value"] == "Three" and title["recommended"] == 0
-    assert set(title["candidates"][0]) == {"value", "source", "kind", "confidence", "detail", "release"}
+    assert set(title["candidates"][0]) == {"value", "source", "kind", "confidence", "detail", "release",
+                                          "status", "script", "subject", "track_ref"}
     artist = rows[0]
     assert artist["track_ids"] == sorted(ids.values()) and artist["candidates"][0]["value"] == "Yuki"
     assert net.calls and net.calls == net.hosts("musicbrainz.org")
@@ -1353,12 +1357,12 @@ def test_combined_album_and_artist_titles(monkeypatch):
     assert values(field(res, "ALBUM", album.album)) == [("Let's Be Happy", "discogs", "translation", "full")]
 
 
-def test_album_without_date_is_full_when_tracks_and_title_or_artist_match():
+def test_album_without_date_requires_more_than_artist_and_count():
     tr = [it.TrackIn(i, 1, i, None, "t") for i in range(1, 4)]
     nodate = it.AlbumIn("toe", "toe", "For Long Tomorrow", "", tr)
     assert not it.has_date(nodate) and it.has_date(it.AlbumIn("a", "a", "b", "2013", tr))
     assert it.confidence(nodate, "2013-10-16", 3, title="For Long Tomorrow") == "full"
-    assert it.confidence(nodate, "2013-10-16", 3, artist="TOE") == "full"
+    assert it.confidence(nodate, "2013-10-16", 3, artist="TOE") == "low"
     assert it.confidence(nodate, "2013-10-16", 3, title="Other", artist="Other") == "low"  # tracks only
     assert it.confidence(nodate, "2013-10-16", 4, title="For Long Tomorrow") is None
     # CJK local text: provider ranking alone cannot establish identity
@@ -1410,6 +1414,8 @@ def test_toe_latin_album_with_japanese_tracks_recommends_every_track(monkeypatch
     titles_jp = ["回想増えた", "昨夜", "去る"]
     titles_en = ["New Reminiscences", "Last Night", "Leave"]
     direct = mb_release(9, "For Long Tomorrow", [list(enumerate(titles_en, 1))], date="2013-10-16")
+    for track in direct["media"][0]["tracks"]:
+        track["length"] = 300000
     use(monkeypatch, mb_releases([direct]))
     tr = [it.TrackIn(i, 1, i, 300.0, t) for i, t in enumerate(titles_jp, 1)]
     album = it.AlbumIn("toe", "toe", "For Long Tomorrow", "2013-10-16", tr)
@@ -1460,8 +1466,84 @@ def test_musicbrainz_recording_credit_alias_stays_with_its_track(monkeypatch):
         {"artist": {"name": "秋", "aliases": [{"name": "Autumn Singer", "locale": "en-GB"}]}}
     ]
     use(monkeypatch, mb_releases([release]))
-    tracks = [it.TrackIn(1, 1, 1, 2, "一"), it.TrackIn(2, 1, 2, 3, "二")]
+    tracks = [it.TrackIn(1, 1, 1, 0.3, "一"), it.TrackIn(2, 1, 2, 0.3, "二")]
     album = it.AlbumIn("春", "Various Artists", "Season", "2020", tracks)
     result = go(album, {1: {"ARTIST": ["春"]}, 2: {"ARTIST": ["秋"]}})
     assert values(field(result, "ARTIST", "秋")) == [("Autumn Singer", "musicbrainz", "alias", "full")]
     assert field(result, "ARTIST", "春")["candidates"] == []
+
+
+def test_common_normalization_preserves_variants_but_never_invents_credit_links():
+    from flacflow.core import artist_credits as credits
+    from flacflow.core.overlay import align_alternatives
+
+    credit = credits.Credit("雪  feat.  風", [1], ["Yuki", "Wind"])
+    key = credits.layout_key("ARTIST")
+    original = {"ARTIST": [credit.original], "ARTIST_INTL": [credit.alternate], key: [credit.serialized()],
+                "TITLE": ["曲  一"], "TITLE_INTL": ["Song"]}
+    normalized = align_alternatives(original, {**original, "TITLE": ["曲 一"], "ARTIST": ["雪 feat. 風"]})
+    assert normalized["TITLE_INTL"] == ["Song"]
+    assert normalized["ARTIST_INTL"] == ["Yuki feat. Wind"]
+    assert credits.layouts(normalized, "ARTIST")["雪 feat. 風"].international == ["Yuki", "Wind"]
+    for names in (["雪", "風"], ["雪 with 風"], ["雪 feat. 風", "雪 feat. 風"]):
+        detached = align_alternatives(original, {**original, "ARTIST": names})
+        assert "ARTIST_INTL" not in detached and key not in detached
+    assert intl_finding([{"ARTIST": ["雪", "風"], "ARTIST_INTL": ["Yuki", "風"]}])
+    partial = credits.Credit(credit.original, [1], ["Yuki", ""])
+    assert intl_finding([{**original, "ARTIST_INTL": [partial.alternate], key: [partial.serialized()]}])
+
+
+def test_repeated_credit_variants_and_missing_values_are_separate():
+    album, _ = jyocho_album()
+    tags = {i: {"ARTIST": ["秋"], "ARTIST_INTL": [v]} for i, v in enumerate(["Aki", "Autumn", "秋"], 1)}
+    rows = [r for r in it.rows_of(album, tags) if r["tag"] == "ARTIST"]
+    assert [(r["track_ids"], r["existing"]) for r in rows] == [([1], "Aki"), ([2], "Autumn"), ([3], None)]
+    tags[1] = {"ARTIST": ["秋", "秋"]}
+    assert it.rows_of(album, tags)[0]["ambiguous"] is True
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_jyocho_regional_names_are_track_scoped_and_dates_are_separate(monkeypatch, partial):
+    from flacflow.i18n import Msg
+
+    jp = ["Lucky Mother", "碧い家", "hills", "tree, stone", "ほんとうのかたち", "三つに分けること", "グラスの底は、夜"]
+    us = ["Lucky Mother", "The Bluish House", "Hills", "Tree, Stone", "A True Figure Of",
+          "Becoming One-third", "A Glass of Night"]
+    durations = [112360, 353893, 298360, 69240, 233360, 258507, 367907]
+    tracks = [it.TrackIn(i, 1, i, ms / 1000, name) for i, (name, ms) in enumerate(zip(jp, durations, strict=True), 1)]
+    album = it.AlbumIn("JYOCHO", "JYOCHO", "碧い家で僕ら暮らす", "2017", tracks[-1:] if partial else tracks)
+    tags = {t.id: {"TITLE": [t.title], "ALBUM": [album.album]} for t in album.tracks}
+
+    def regional(names):
+        return [
+            it.RemoteTrack(1, t.id, t.duration, names[t.id - 1], store_track_id=str(1273975259 + t.id),
+                           store_date="2017-08-30" if t.id == 7 else "2017-09-13")
+            for t in tracks
+        ]
+
+    rel = it.Release("itunes", "1273975257", "Days in the Bluish House", "JYOCHO", "2017-09-13", 7,
+                     "low" if partial else "full", Msg("intl.detail_bare"), info={"store": "US"}, tracklist=regional(us))
+    regional_jp = regional(jp)
+    monkeypatch.setattr(it.store, "regional_tracks", lambda rid, ua, country: (
+        {"collectionId": rid, "collectionName": album.album, "releaseDate": "2017-09-13"}, regional_jp,
+    ))
+    fields = it.build_fields(it.rows_of(album, tags), it._itunes_cands(album, rel, "test"))
+    selected = [r["candidates"][r["recommended"]] for r in fields if r["recommended"] is not None]
+    assert [c["value"] for c in selected] == ([us[-1]] if partial else [rel.title, us[1], *us[4:]])
+    assert sum(c.get("style_only", False) for r in fields for c in r["candidates"]) == (0 if partial else 2)
+    last = selected[-1]
+    assert last["market"] == "US" and last["track_ref"] == "1273975266"
+    assert last["track_date"] == "2017-08-30" and last["collection_date"] == "2017-09-13"
+    if partial:
+        assert all(r["track_ids"] == [7] for r in fields)
+        regional_jp[-1].store_track_id = "1234"
+        assert not any(c.confidence == "full" for c in it._itunes_cands(album, rel, "test"))
+
+
+def test_unavailable_release_does_not_preselect_another_market(monkeypatch):
+    use(monkeypatch, mb_jyocho())
+    album, tags = jyocho_album("2016")
+    result = go(album, tags, release="discogs:7001")
+    assert result["release_candidates"] and result["chosen"] is None
+    assert result["unavailable_release"] == "discogs:7001"
+    assert all(not row["candidates"] and row["recommended"] is None for row in result["fields"])

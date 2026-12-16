@@ -58,6 +58,7 @@ def _compose_value(original: str, intl: str | None, fmt: str) -> str:
 
 def primary_tags(tags: T.Tags, mode: IntlMode, fmt: str = DEFAULT_FORMAT) -> T.Tags:
     """Set the primary names while retaining ``*_INTL`` for explicit template variables."""
+    tags = T.paired_alternatives(tags)
     if mode in INTERNATIONAL_MODES:
         out = {k: list(v) for k, v in tags.items()}
         for base in T.INTL_BASES:
@@ -133,6 +134,7 @@ def original_conflicts(tags: T.Tags, mode: IntlMode) -> list[Msg]:
 
 def export_tags(tags: T.Tags, mode: IntlMode, fmt: str) -> T.Tags:
     """Apply the destination's primary names and separate tag choices to the overlay."""
+    tags = T.paired_alternatives(tags)
     errors = original_conflicts(tags, mode)
     if errors:
         raise OriginalTagConflict(errors[0])

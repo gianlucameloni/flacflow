@@ -70,6 +70,7 @@ import type {
   EditionEvidence,
   OnlineFill,
   OnlineFillEdit,
+  ReviewCommit,
   BulkFillEdit,
   BulkFillState,
   MediaServer,
@@ -402,18 +403,23 @@ export const api = {
   },
   importPicture: (path: string) =>
     request<UploadedPicture>("api/pictures/import", { method: "POST", ...json({ path }) }),
-  coverSearch: (albumId: number, q: string) =>
-    request<CoverSearchResult>(`api/albums/${albumId}/cover-search?q=${encodeURIComponent(q)}`),
+  metadataPreview: (albumId: number, body: ReviewCommit, signal: AbortSignal) =>
+    request<IntlExportProjection & { fronts: number; rows: { track_id: number; position: number; tag: string; before: string[]; draft: string[]; rules: string[] }[] }>(
+      `api/albums/${albumId}/metadata-review/preview`, { method: "POST", ...json(body), signal }),
+  metadataApply: (albumId: number, body: ReviewCommit) =>
+    writeHistory<HistoryResult & { tags_written: number }>(`api/albums/${albumId}/metadata-review/apply`, { method: "POST", ...json(body) }),
+  coverSearch: (albumId: number, q: string, release = "") =>
+    request<CoverSearchResult>(`api/albums/${albumId}/cover-search?q=${encodeURIComponent(q)}${release ? `&release=${encodeURIComponent(release)}` : ""}`),
   coverProbe: (items: { provider: string; full_url: string }[]) =>
     request<{ results: CoverProbe[] }>("api/cover-search/probe", { method: "POST", ...json({ items }) }),
   intlTitles: (albumId: number, q: string, release: string) =>
-    request<IntlTitles>(`api/albums/${albumId}/intl-titles?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}`, { method: release ? "POST" : "GET" }),
+    request<IntlTitles>(`api/albums/${albumId}/intl-titles?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}`),
   intlExportPreview: (albumId: number, body: IntlExportPreviewRequest, signal: AbortSignal) =>
     request<IntlExportProjection>(`api/albums/${albumId}/intl-titles/export-preview`, { method: "POST", ...json(body), signal }),
   intlApply: (albumId: number, edits: (IntlEdit | IntlCreditEdit)[]) =>
     writeHistory<HistoryResult & { tags_written: number }>(`api/albums/${albumId}/intl-titles/apply`, { method: "POST", ...json({ edits }) }),
   onlineFill: (albumId: number, q: string, release: string, mode: "fill" | "validate" | "edition" = "fill") =>
-    request<OnlineFill>(`api/albums/${albumId}/online-fill?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}&mode=${mode}`, { method: release ? "POST" : "GET" }),
+    request<OnlineFill>(`api/albums/${albumId}/online-fill?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}&mode=${mode}`),
   editionEvidence: (albumId: number, release: string, store?: string) =>
     request<EditionEvidence>(`api/albums/${albumId}/edition-evidence?${new URLSearchParams({ release, ...(store ? { store } : {}) })}`),
   onlineFillApply: (albumId: number, edits: OnlineFillEdit[], release?: string) =>

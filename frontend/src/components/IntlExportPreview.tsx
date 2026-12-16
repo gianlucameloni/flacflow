@@ -96,9 +96,10 @@ function DestinationTags({ destinations, tag, trackLabel }: {
             </th>
             <td className="space-y-1 py-1.5 align-top">
               {outputs.length === 0 && <p>{t("intlReview.exportIncompatible")}</p>}
-              {outputs.map(({ track_ids, tags, error }) => (
+              {outputs.map(({ track_ids, tags, error, loss_codes }) => (
                 <div key={track_ids.join(",")}>
                   {outputs.length > 1 && <p>{track_ids.map(trackLabel).join(" · ")}</p>}
+                  {loss_codes?.map((code) => <p key={code} className="text-amber-700 dark:text-amber-300">{t(`metadata.loss.${code}`)}</p>)}
                   {error ? (
                     <p className="text-amber-700 dark:text-amber-300">{tMsg(error)}</p>
                   ) : (

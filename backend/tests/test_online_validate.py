@@ -34,10 +34,10 @@ def diffs(body: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 
 def test_a_confirmed_release_lists_what_looks_different_and_never_ticks_it(client, night, monkeypatch):
-    ids = english(client, night, date="2015", barcode=BARCODE)  # a barcode hit is the same edition: confirmed
+    ids = english(client, night, date="2015", barcode=BARCODE)
     put(client, ids, LABEL=["Other Label"], ALBUMARTIST=["Yuki"])
     use(monkeypatch, mb_night())
-    body = lookup(client, night, mode="validate")
+    body = lookup(client, night, mode="validate", release=MB_REF)
     assert body["confirmed"] is True
     r = diffs(body)
     assert set(r) == {"DATE", "LABEL"}  # ALBUMARTIST is equal; nothing else is present
@@ -52,9 +52,9 @@ def test_a_reissue_is_not_flagged_and_genre_is_never_compared(client, night, mon
     ids = english(client, night, date="2019", barcode=BARCODE)  # 2019 = the original year at MusicBrainz
     put(client, ids, GENRE=["Rock"])
     use(monkeypatch, mb_night())
-    assert lookup(client, night, mode="validate")["differs"] == []
+    assert lookup(client, night, mode="validate", release=MB_REF)["differs"] == []
     put(client, ids, DATE=["2012"], ORIGINALDATE=["2012"])  # the album's own original year: a reissue is fine
-    r = diffs(lookup(client, night, mode="validate"))
+    r = diffs(lookup(client, night, mode="validate", release=MB_REF))
     assert set(r) == {"ORIGINALDATE"} and r["ORIGINALDATE"]["value"] == "2019-12-24"
 
 
@@ -70,7 +70,7 @@ def test_a_missing_remote_value_is_never_a_difference(client, night, monkeypatch
         return out
 
     use(monkeypatch, no_label)
-    assert "LABEL" not in diffs(lookup(client, night, mode="validate"))
+    assert "LABEL" not in diffs(lookup(client, night, mode="validate", release=MB_REF))
 
 
 def test_an_unconfirmed_low_confidence_match_shows_no_field_rows_at_all(client, night, monkeypatch):

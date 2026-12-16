@@ -473,9 +473,9 @@ Coverage reads the workspace's effective tags and groups them by album. For each
 
 ### 18.19 Online fill and edition comparison
 
-An on-demand lookup uses release identity to propose missing schema fields. It tries a usable barcode, then metadata such as album, artist and track count. A low-confidence release needs user confirmation before it contributes values. The selected edition belongs to the album in this workspace. The proposal identifies the field, source, target tracks and value. The apply step validates the field against the schema and format registry. A normal fill skips existing values.
+An on-demand lookup uses release identity to propose missing schema fields. Discovery uses source IDs, barcode, catalogue and recording evidence alongside name and track count searches. The alignment evaluates position and duration. A low-confidence release needs user confirmation before it contributes values. The selected edition belongs to the album in this workspace. The proposal identifies the field, source, target tracks and value. The apply step validates the field against the schema and format registry. A normal fill skips existing values.
 
-A separate validation or edition comparison can show existing values that differ, including dates and label. Replacing them requires an explicit selection. The edition preview checks for stale edits on apply. Confirmed changes form one undo step. See [Compare online editions](guide/workspace.md#compare-online-editions).
+A separate validation or edition comparison can show existing values that differ, including dates and label. Replacing them requires an explicit selection. The edition preview checks for stale edits on apply. The review API binds offers to a workspace snapshot in a bounded process-local cache. Expired offers require a new lookup. The server projects the draft through export settings before commit on request. The changeset stores the previous and next album reference with the accepted evidence. Identity alone or identity, tags, language variants and cover together form one undo step. See [Compare online editions](guide/workspace.md#compare-online-editions).
 
 ### 18.20 Bulk online fill
 

@@ -155,7 +155,7 @@ def test_proposed_fields_are_in_the_schema_missing_and_ticked_by_confidence(clie
     configure_discogs(client)
     net = use(monkeypatch, mb_night(), discogs_night())
     body = lookup(client, night)
-    assert set(body) == {"release_candidates", "chosen", "confirmed", "by_barcode", "barcode", "fields", "differs", "errors", "sources", "asked"}
+    assert set(body) == {"release_candidates", "chosen", "confirmed", "by_barcode", "barcode", "fields", "differs", "errors", "sources", "asked", "review_revision", "saved_release", "observed_tracks", "declared_tracks", "unavailable_release"}
     assert body["chosen"] == MB_REF and body["confirmed"] is True and body["by_barcode"] is False
     assert body["asked"] == ["MusicBrainz", "Discogs"] and body["errors"] == []
     f = by_tag(body)
@@ -199,7 +199,9 @@ def test_only_what_is_missing_on_at_least_one_track_is_offered(client, night, mo
     use(monkeypatch, mb_night())
     first = ids["T11"]
     edit(client, first, [{"op": "set", "key": "LABEL", "values": ["Mine"]}])
-    f = by_tag(lookup(client, night))
+    assert not lookup(client, night)["confirmed"]
+    f = by_tag(lookup(client, night, release=MB_REF))
+    assert f["LABEL"]["ticked"] is False
     assert f["LABEL"]["track_ids"] == sorted(v for k, v in ids.items() if k != "T11")
     assert f["LABEL"]["scope"] == "tracks" and f["LABEL"]["current"] == ["Mine"]
     for tid in ids.values():
@@ -207,7 +209,7 @@ def test_only_what_is_missing_on_at_least_one_track_is_offered(client, night, mo
     assert "LABEL" not in by_tag(lookup(client, night))
 
 
-def test_edition_fields_need_a_confirmed_release_group_fields_do_not(client, night, monkeypatch):
+def test_group_and_edition_fields_need_a_confirmed_release(client, night, monkeypatch):
     english(client, night, date="1999-01-01")  # the stores date the album 2020: only the track count agrees (low)
     set_schema(client, ["TITLE"], ["GENRE", "ORIGINALDATE", "LABEL", "ALBUMARTIST", "BARCODE"])
     configure_discogs(client)
@@ -219,16 +221,15 @@ def test_edition_fields_need_a_confirmed_release_group_fields_do_not(client, nig
     # a low-confidence match that is not the user's pick may be another album: NO field at all (not even the release
     # group date; deliberate change of the first version, which still offered ORIGINALDATE and GENRE unticked)
     assert f == {} and body["differs"] == []
-    # Picking Discogs confirms its fields. The MusicBrainz group date is still only a suggestion.
+    # Picking Discogs confirms its fields. The MusicBrainz group is unrelated.
     f = by_tag(lookup(client, night, release=DISCOGS_REF))
-    assert list(f) == ["ORIGINALDATE", "ALBUMARTIST", "LABEL", "GENRE"]
-    assert f["LABEL"]["value"] == "Night Label" and f["LABEL"]["ticked"] is True
-    assert f["ALBUMARTIST"]["ticked"] is True and f["ORIGINALDATE"]["ticked"] is False
+    assert list(f) == ["ALBUMARTIST", "LABEL", "GENRE"]
+    assert f["LABEL"]["value"] == "Night Label" and not any(row["ticked"] for row in f.values())
     # picking the MusicBrainz edition confirms it
     body = lookup(client, night, release=f"musicbrainz:{MB_ID}")
     f = by_tag(body)
     assert body["chosen"] == f"musicbrainz:{MB_ID}" and body["confirmed"] is True
-    assert (f["LABEL"]["source"], f["LABEL"]["ticked"], f["BARCODE"]["value"], f["ORIGINALDATE"]["ticked"]) == ("musicbrainz", True, BARCODE, True)
+    assert (f["LABEL"]["source"], f["LABEL"]["ticked"], f["BARCODE"]["value"], f["ORIGINALDATE"]["ticked"]) == ("musicbrainz", False, BARCODE, False)
     assert f["GENRE"]["ticked"] is False
 
 
@@ -259,16 +260,16 @@ def test_an_unusable_remote_value_is_dropped(client, night, monkeypatch):
 # ------------------------------------------------------------------ identity
 
 
-def test_a_barcode_tag_is_looked_up_first_and_a_hit_is_full_confidence(client, night, monkeypatch):
+def test_a_barcode_hit_does_not_override_a_date_conflict(client, night, monkeypatch):
     english(client, night, date="1999-01-01", barcode=BARCODE)  # the date does not agree: a search would say "low"
     net = use(monkeypatch, mb_night())
     body = lookup(client, night)
-    assert body["by_barcode"] is True and body["barcode"] == BARCODE and body["confirmed"] is True
-    assert {r["confidence"] for r in body["release_candidates"]} == {"full"}
+    assert body["by_barcode"] is True and body["barcode"] == BARCODE and body["confirmed"] is False
+    assert {r["confidence"] for r in body["release_candidates"]} == {"low"}
     assert body["chosen"] == f"musicbrainz:{MB_ID}"
     assert any("barcode%3A" + BARCODE in c for c in net.hosts("musicbrainz.org"))
-    assert not any("release%3A" in c for c in net.calls)
-    assert by_tag(body)["LABEL"]["ticked"] is True
+    assert any("release%3A" in c for c in net.calls)
+    assert body["fields"] == []
 
 
 def test_no_barcode_hit_falls_back_to_the_search(client, night, monkeypatch):
@@ -285,7 +286,7 @@ def test_a_release_the_barcode_did_not_find_is_looked_up_by_search(client, night
     use(monkeypatch, mb_night(), discogs_night())
     body = lookup(client, night, release=MB_REF)
     assert body["by_barcode"] is True and body["chosen"] == MB_REF
-    assert body["asked"] == ["MusicBrainz"]
+    assert body["asked"] == ["MusicBrainz", "Discogs"]
     body = lookup(client, night, release=DISCOGS_REF)
     assert body["by_barcode"] is False and body["chosen"] == DISCOGS_REF
     assert body["asked"] == ["MusicBrainz", "Discogs"]

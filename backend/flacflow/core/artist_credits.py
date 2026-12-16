@@ -176,6 +176,45 @@ def review_rows(tags_by_track: dict[int, T.Tags]) -> list[dict[str, Any]]:
                     "tag": base, "original": original, "parts": choices(original), "separators": separators,
                     "international": values, "track_ids": [],
                 })
+                if sum(association_key(name) == association_key(original) for name in current) > 1:
+                    row["ambiguous"] = True
                 if tid not in row["track_ids"]:
                     row["track_ids"].append(tid)
     return list(rows.values())
+
+
+def association_key(value: str) -> str:
+    """Conservative equality for a credit, preserving punctuation, roles and order."""
+    return _name(re.sub(r"[^\S\r\n]+", " ", value))
+
+
+def realign(before: T.Tags, after: T.Tags) -> T.Tags:
+    """Carry each variant only to its unique subject, including confirmed join phrases."""
+    for base in T.INTL_BASES:
+        key = base + T.INTL_SUFFIX
+        old, new = T.get_values(before, base), T.get_values(after, base)
+        alternatives = T.get_values(before, key)
+        if old == new or alternatives != T.get_values(after, key):
+            continue
+        saved = layouts(before, base) if base in T.INTL_ARTIST_BASES else {}
+        if not alternatives and not saved:
+            continue
+        old_keys, new_keys = [association_key(v) for v in old], [association_key(v) for v in new]
+        known = {k: i for i, k in enumerate(old_keys) if k and old_keys.count(k) == 1 and new_keys.count(k) == 1}
+        values, updated = [], []
+        for original, normalized in zip(new, new_keys, strict=True):
+            index = known.get(normalized)
+            alt = alternatives[index] if index is not None and index < len(alternatives) else ""
+            layout = saved.get(old[index]) if index is not None else None
+            if layout and valid_separators(choices(original), layout.separators):
+                mapped = Credit(original, layout.separators, layout.international)
+                updated.append(mapped.serialized())
+                if layout.matches(alt) and alt:
+                    alt = mapped.alternate
+            values.append(alt)
+        while values and not values[-1]:
+            values.pop()
+        after = T.set_values(after, key, values)
+        if saved and T.get_values(before, layout_key(base)) == T.get_values(after, layout_key(base)):
+            after = T.set_values(after, layout_key(base), updated)
+    return after

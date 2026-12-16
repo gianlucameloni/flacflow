@@ -963,12 +963,43 @@ test("a low-confidence release offers explicit choices during export and saves o
   await expect(row.getByTestId("intl-result")).toHaveValue("A Parallel Universe");
   await panel.getByTestId("intl-query").fill("Jyocho");
   await panel.getByTestId("intl-query").press("Enter");
-  await expect.poll(() => seen.gets.some((query) => new URLSearchParams(query).get("q") === "Jyocho" && !new URLSearchParams(query).get("release"))).toBe(true);
+  await expect.poll(() => seen.gets.some((query) => new URLSearchParams(query).get("q") === "Jyocho" && new URLSearchParams(query).get("release") === "none")).toBe(true);
   expect(seen.posts).toHaveLength(0);
   await row.getByTestId("intl-check").check();
   exporting = false;
   await expect(apply).toBeEnabled();
   await apply.click();
   await expect(panel).toBeHidden();
-  expect(seen.posts).toEqual([{ edits: [{ tag: "TITLE", track_ids: [ids[0]], value: "A Parallel Universe", source: "itunes" }] }]);
+  expect(seen.posts).toEqual([{ edits: [{ tag: "TITLE", track_ids: [ids[0]], value: "A Parallel Universe", source: "itunes", evidence: { kind: "official", release: "itunes:101" } }] }]);
 });
+
+for (const n of [100, 300]) {
+  test(`album review retains off-disc changes on ${n} tracks and distinguishes stylistic variants`, async ({page, api}) => {
+    const {album, ids} = await japaneseAlbum(api);
+    const res = await api.json<{tracks: Trk[]}>("get", `/api/albums/${album.id}/tracks`);
+    const tracks = Array.from({length: n}, (_, i) => ({
+      ...res.tracks[0], id: 1000+i, disc: 1+Math.floor(i/25),
+      tags: { ...res.tracks[0]!.tags, TRACKNUMBER: [String(i%25+1)], DISCNUMBER: [String(1+Math.floor(i/25))],
+        TITLE: [i === 0 ? "Sky" : `楽章 ${i+1}`], ARTIST: [`歌手 ${i}`], ALBUMARTIST: ["Various Artists"] },
+    }));
+    await page.route("**/api/albums/*/tracks*", (route) => route.fulfill({ json: { ...res, tracks } }));
+    const seen = { gets: [] as string[], posts: [] as unknown[] };
+    await mockLookup(page, { ...canned(ids), review_revision: "large-test", saved_release: null, errors: [],
+      fields: tracks.map((track, i) => fld("TITLE", [track.id], track.tags.TITLE[0]!,
+        [cand(i === 0 ? "SKY" : `Part ${i+1}`, "itunes", "official", {market:"US", style_only: i === 0})], 0)) }, seen);
+    await page.setViewportSize({width:390,height:844});
+    const panel = await openReviewFromNote(page, album.id, true);
+    await expect(panel.getByTestId("intl-row")).toHaveCount(n);
+    await expect(panel.getByTestId("intl-check").first()).not.toBeChecked();
+    await expect(panel.getByTestId("intl-chip").first()).toContainText("US · Solo stile");
+    await panel.getByTestId("intl-clear").click();
+    await panel.getByTestId("intl-result").first().fill("My sky");
+    await panel.getByTestId("intl-disc").selectOption("2");
+    await expect(panel.getByTestId("intl-row")).toHaveCount(25);
+    await expect(panel.getByTestId("review-apply")).toContainText("Verifica selezione (1)");
+    await panel.getByTestId("intl-disc").selectOption("1");
+    await expect(panel.getByTestId("intl-result").first()).toHaveValue("My sky");
+    expect(seen.gets).toHaveLength(1);
+    expect(seen.posts).toHaveLength(0);
+  });
+}

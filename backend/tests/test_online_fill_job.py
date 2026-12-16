@@ -107,14 +107,14 @@ def test_unconfirmed_match_needs_a_look(lib, monkeypatch):
     assert item["release"]["id"] == MB_REF
 
 
-def test_a_barcode_hit_is_confirmed(lib, monkeypatch):
+def test_barcode_hit_with_conflicting_date_needs_review(lib, monkeypatch):
     client = lib
     night = album_id(client, "Night")
     english(client, night, date="1999-01-01", barcode=BARCODE)
     use(monkeypatch, mb_night())
     start(client, tags=["LABEL"], album_ids=[night])
     item = wait_job(client)["items"][0]
-    assert item["status"] == "matched" and item["by_barcode"] is True
+    assert item["status"] == "needs_look" and item["by_barcode"] is True and item["fields"] == []
 
 
 def test_source_errors_do_not_stop_the_job(lib, monkeypatch):

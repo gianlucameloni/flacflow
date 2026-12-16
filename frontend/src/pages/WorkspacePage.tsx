@@ -13,6 +13,7 @@ import { AutoSimulation } from "../components/AutoSimulation";
 import { AlbumStatus } from "../components/AlbumStatus";
 import { SourceBadge } from "../components/SourceBadge";
 import { MenuHeading, MenuItem, Popover, anchorOf, type Anchor } from "../components/Popover";
+import { useBulkFillState } from "../hooks/useBulkFill";
 import { BulkFillReview } from "../components/BulkFillReview";
 import { TagCoverageDialog } from "../components/TagCoverageDialog";
 import { PipelineDialog } from "../components/PipelineDialog";
@@ -350,6 +351,7 @@ export function WorkspacePage() {
   type View = "albums" | "tracks" | "review";
   const [savedView, saveView] = usePersistentState<{ workspaceId: number; view: View } | null>("flacflow.workspaceView", null);
   const workspaceId = ws.data?.id;
+  const bulkJob = useBulkFillState();
   const credits = useQuery({
     queryKey: ["albums", "artist-credits", workspaceId],
     queryFn: api.workspaceArtistCredits,
@@ -474,6 +476,11 @@ export function WorkspacePage() {
             ))}
           </ul>
         </Alert>
+      )}
+      {!!bulkJob.data?.items.length && !bulkJob.data.running && (bulkJob.data.summary.proposals > 0 || bulkJob.data.summary.needs_look > 0) && (
+        <Button size="sm" onClick={() => setSearch({ bulkfill: "1" })} data-testid="reopen-bulk-results">
+          {t("bulkFill.reviewResults")} · {bulkJob.data.summary.proposals}
+        </Button>
       )}
       {w.id != null && <LibraryNotice key={w.id} workspaceId={w.id} albums={albums.data ?? []} />}
       {versions.error && <Alert tone="warn">{t("versions.failed")}</Alert>}

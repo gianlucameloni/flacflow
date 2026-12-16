@@ -1,0 +1,236 @@
+"""One album decision, including optional artwork and name variants, in one history step."""
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlmodel import Session, select
+
+from ..core import (
+    cover_search,
+    covers,
+    fanart,
+    general,
+    metadata_review,
+    online_fill,
+    overlay,
+    tag_formats,
+    tag_schema,
+)
+from ..core import tags as T
+from ..core.events import EventBus
+from ..core.jobslot import JOB_SLOT
+from ..core.workspace import WorkspaceManager
+from ..db.models import Changeset, Track, Workspace
+from ..i18n import Msg, detail, fail
+from ..settings import Settings
+from . import intl_routes
+from .cover_search_routes import ApplyRequest as Artwork
+from .deps import get_bus, get_manager, get_session, get_settings_dep, require_workspace
+from .edit_routes import _bad_request
+from .online_fill_routes import Edit
+from .routes import _get_album, _history_result
+
+router = APIRouter(prefix="/api/albums/{album_id}/metadata-review")
+
+
+class Review(BaseModel):
+    revision: str
+    release: str | None = None
+    save_identity: bool = False
+    edits: list[Edit] = Field(default_factory=list)
+    intl_edits: list[intl_routes.Edit] = Field(default_factory=list)
+    cover: Artwork | None = None
+
+
+def _download(art: Artwork, session: Session, settings: Settings) -> bytes:
+    if art.provider == "itunes" and not general.itunes_covers(session):
+        raise fail(422, "cover_search.unknown_provider")
+    if art.provider == "fanart" and not fanart.authorized(
+        general.fanart_key(session)[0], cover_search.user_agent(settings.version)
+    ):
+        raise fail(403, "fanart.unavailable")
+    data = cover_search.download(art.provider, art.full_url, settings.version, covers.MAX_IMAGE_BYTES)
+    covers.inspect_image(data)
+    return data
+
+
+def _changes(
+    session: Session, ws: Workspace, tracks: list[Track], body: Review, offers: metadata_review.Offers,
+) -> list[overlay.TrackChange]:
+    schema = tag_schema.get_schema(session)
+    precision = tag_formats.get_date_precision(session)
+    mine = {t.id: t for t in tracks if t.id is not None}
+    ops: dict[int, list[overlay.TagOp]] = {}
+    seen: set[tuple[int, str]] = set()
+    for e in body.edits:
+        tag, value = online_fill.check_edit(
+            e.tag, e.value, schema, precision, e.replace, edition=e.tag.upper() not in online_fill.REPLACEABLE,
+        )
+        ref = offers.verify(body.revision, metadata_review.edition_offer_key(e.model_dump(), e.replace))
+        if tag not in online_fill.HINT_TAGS and ref != body.release:
+            raise fail(409, "edition.preview_changed")
+        e.release = ref
+        for tid in dict.fromkeys(e.track_ids):
+            t = mine.get(tid)
+            if t is None or (tid, tag) in seen:
+                raise fail(409, "edition.preview_changed")
+            seen.add((tid, tag))
+            if e.expected is not None and e.expected.get(tid) != T.get_values(t.current_tags, tag):
+                raise fail(409, "edition.preview_changed")
+            if not e.replace and not online_fill.blank(t.current_tags, tag):
+                raise fail(409, "edition.preview_changed")
+            ops.setdefault(tid, []).append(overlay.TagOp("set", T.find_key(t.current_tags, tag) or tag, [value]))
+    # An edited credit must still point at an actual person on the proposed base.
+    projected = {
+        tid: t.model_copy(update={"current_tags": overlay.apply_ops(t.current_tags, ops[tid])}) if tid in ops else t
+        for tid, t in mine.items()
+    }
+    for edit in body.intl_edits:
+        offers.verify_intl(body.revision, edit.model_dump(), body.release)
+        base = intl_routes._base_tag(edit.tag)
+        for tid in edit.track_ids:
+            if tid not in projected:
+                raise fail(409, "edition.preview_changed")
+            if edit.original and edit.original not in T.get_values(projected[tid].current_tags, base):
+                raise fail(409, "edition.preview_changed")
+    for tid, edits in intl_routes._edit_ops(projected, body.intl_edits).items():
+        ops.setdefault(tid, []).extend(edits)
+    return overlay.tag_changes(session, ws, list(ops.items()))
+
+
+def _merge_cover(changes: list[overlay.TrackChange], tracks: list[Track], image_hash: str) -> None:
+    by_track = {change.track_id: change for change in changes}
+    for track in tracks:
+        delta = covers._picture_change(track, "set_front", image_hash, T.FRONT_COVER, "")
+        if delta is not None:
+            current = by_track.get(delta.track_id)
+            if current is None:
+                changes.append(delta)
+            else:
+                current.before.update(delta.before)
+                current.after.update(delta.after)
+
+
+@router.post("/apply")
+def apply(
+    album_id: int,
+    body: Review,
+    request: Request,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    bus: EventBus = Depends(get_bus),
+    manager: WorkspaceManager = Depends(get_manager),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    album = _get_album(session, ws, album_id)
+    offers = request.app.state.review_offers
+    operation = metadata_review.digest([album_id, body.model_dump(mode="json")])
+    try:
+        # Only the current history head may be replayed.
+        head = session.exec(select(Changeset).where(
+            Changeset.workspace_id == ws.id, Changeset.seq == ws.undo_cursor,
+        )).first()
+        if head and head.review and head.review.get("operation") == operation:
+            return {**_history_result(head, session, ws, bus, manager), "tags_written": head.review["tags_written"]}
+        if body.release:
+            offers.verify(body.revision, body.release)
+        if body.cover and metadata_review.snapshot(session, album, intl_routes._tracks(session, album_id))[
+            "review_revision"
+        ] != body.revision:
+            raise fail(409, "edition.preview_changed")
+        # No network access inside the mutation lock.
+        data = _download(body.cover, session, settings) if body.cover else None
+        with JOB_SLOT, overlay.mutation(session):
+            if request.app.state.exporter.is_running() or request.app.state.cleanup.is_running():
+                raise fail(409, "online_fill.export_running")
+            album = _get_album(session, ws, album_id)
+            tracks = intl_routes._tracks(session, album_id)
+            state = metadata_review.snapshot(session, album, tracks)
+            if not tracks or body.revision != state["review_revision"]:
+                raise fail(409, "edition.preview_changed")
+            saved = state["saved_release"]
+            if body.release and not online_fill.valid_ref(body.release, itunes=general.itunes_metadata(session)):
+                raise fail(422, "edition.invalid_release")
+            if body.release and saved and saved != body.release and not body.save_identity:
+                raise fail(409, "edition.preview_changed")
+            changes = _changes(session, ws, tracks, body, offers)
+            count = sum(len(overlay.modified_keys(c.before["tags"], c.after["tags"])) for c in changes)
+            if data is not None:
+                pic = covers.ingest_image(session, settings.pictures_dir, data, commit=False)
+                _merge_cover(changes, tracks, pic.hash)
+            decision = {
+                "album_id": album_id, "operation": operation, "tags_written": count,
+                "identities": metadata_review.identities(album_id, saved, body.release) if body.save_identity else {},
+                "reference": body.release, "cover_provider": body.cover.provider if body.cover else None,
+                "edits": [e.model_dump(exclude_none=True, exclude={"expected"}) for e in body.edits],
+                "intl_edits": [e.model_dump(exclude_none=True) for e in body.intl_edits],
+            }
+            cs = overlay.record_changeset(
+                session, ws, Msg("cs.metadata_review", album=album.folder_rel), changes, kind="bulk", review=decision,
+            )
+    except cover_search.CoverSearchError as exc:
+        raise HTTPException(exc.status, detail(exc)) from exc
+    except covers.CoverError as exc:
+        raise HTTPException(422, detail(exc)) from exc
+    except overlay.OverlayError as exc:
+        raise _bad_request(exc) from exc
+    return {**_history_result(cs, session, ws, bus, manager), "tags_written": count}
+
+
+@router.post("/preview")
+def preview(
+    album_id: int,
+    body: Review,
+    request: Request,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Project the draft, and show separately what running the assigned rules would change."""
+    from ..core.pipeline_service import album_context
+    from ..core.providers import load_book
+    from ..core.rules.pipeline import run_pipeline
+
+    album = _get_album(session, ws, album_id)
+    tracks = intl_routes._tracks(session, album_id)
+    if body.revision != metadata_review.snapshot(session, album, tracks)["review_revision"]:
+        raise fail(409, "edition.preview_changed")
+    try:
+        changes = _changes(session, ws, tracks, body, request.app.state.review_offers)
+    except overlay.OverlayError as exc:
+        raise _bad_request(exc) from exc
+    edits = {c.track_id: overlay.align_alternatives(c.before["tags"], c.after["tags"]) for c in changes}
+    proposed = [t.model_copy(update={"current_tags": edits.get(t.id, t.current_tags)}) for t in tracks]
+    book = load_book(session)
+    result = run_pipeline(
+        album_context(album, proposed, book), book.pipeline_for(album.provider_id),
+        protect_originals=ws.intl_import_status != "done",
+    )
+    by_id = {t.id: t.tags for t in result.tracks}
+    names = {e.tag.upper() for e in body.edits}
+    for e in body.intl_edits:
+        base = intl_routes._base_tag(e.tag)
+        names.update((base, base + T.INTL_SUFFIX, base + T.ORIGINAL_SUFFIX))
+        if base in T.INTL_ARTIST_BASES:
+            names.add(base + "S")
+    rows = []
+    for track, draft in zip(tracks, proposed, strict=True):
+        if track.id not in edits:
+            continue
+        after = overlay.align_alternatives(draft.current_tags, by_id[track.id])
+        for key in overlay.modified_keys(track.current_tags, draft.current_tags):
+            if key.upper() in T.UNWRITTEN_KEYS:
+                continue
+            names.add(key)
+            rows.append({
+                "track_id": track.id, "position": track.position, "tag": key,
+                "before": T.get_values(track.current_tags, key), "draft": T.get_values(draft.current_tags, key),
+                "rules": T.get_values(after, key),
+            })
+    projected = [t for t in proposed if t.id in edits]
+    return {
+        "rows": rows,
+        "fronts": len({p["hash"] for t in tracks for p in t.current_pictures if p.get("type") == T.FRONT_COVER}),
+        **intl_routes._destinations(session, projected, tuple(sorted(names)), [t for t in tracks if t.lossy]),
+    }

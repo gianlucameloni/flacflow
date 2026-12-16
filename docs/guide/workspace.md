@@ -258,7 +258,7 @@ cleaned up: the next time you open the folder, everything is shown again.
 
 ### Review panel
 
-A review opens a dialog over the album page. Close it or press Esc to return to the grid. A finding in Workspace or Export can take you directly to the dialog, for example `#/album/<id>?review=cover`. The available reviews are cover search, [international titles](#international-titles) and online fill.
+Online fill, validation, international titles and cover search share a draft over the album page. Switching sections keeps your selections. Choosing an edition for comparison is provisional. Save just the identity to reuse it later or apply the identity and selected changes together. Review the export preview before applying. Undo restores the previous decision and values together. Close it or press Esc to return to the grid. A finding in Workspace or Export can take you directly to the dialog, for example `#/album/<id>?review=cover`. The available reviews are cover search, [international titles](#international-titles) and online fill.
 
 ### Tag coverage and online fill
 
@@ -267,7 +267,7 @@ A review opens a dialog over the album page. Close it or press Esc to return to 
 3. For one album, use the command palette to open online fill. To compare existing values too, choose **⋯ › Check against online databases**. Check the track list and edition before accepting a suggested replacement.
 4. Use **Guided review** to step through findings with J and K. The workspace holds the edits until you export. You can undo them from the edit history.
 
-An automatic match needs a matching track count plus title or artist evidence and the tagged date when available. A barcode lookup also checks the track count. Edition-specific values come from the selected edition only. Check the source, year, country and catalogue number shown beside each field when available. A release artist ID belongs to `MUSICBRAINZ_ALBUMARTISTID`. It never populates the individual track artist ID.
+On demand, catalog searches may send album and artist names, track count, barcode, catalogue number, label, provider IDs or a recording identifier such as ISRC. Source links are parsed locally for supported identifiers. No audio is uploaded by this search. Check the match reasons, track positions and durations. A recording can appear on many releases. Edition-specific values come from the selected edition only. Check the source, year, country and catalogue number shown beside each field when available. A release artist ID belongs to `MUSICBRAINZ_ALBUMARTISTID`. It never populates the individual track artist ID.
 
 The album list shows the artist, year, tracks, format ("from ALAC") and *N unexported changes* under the album name; the
 provider evidence ("why suggested") is the tooltip of the provider select.
@@ -538,8 +538,7 @@ writes the tags you checked.
 
 When the search returns at least two releases, choose *Compare two online editions* to see them
 side by side. For example, compare a Japanese digital release on MusicBrainz with a US vinyl
-pressing on Discogs. Each list disables the release selected on the other side. The tracks
-appear in each source’s order, so check the positions if a bonus track shifts the rows.
+pressing on Discogs. Each list disables the release selected on the other side. Check disc and track positions and any unmatched rows, especially around bonus tracks.
 Choose *Use first edition* or *Use second edition* to review tags from that release, or
 *Cancel* to keep your current selection.
 

@@ -249,3 +249,24 @@ def store_picture(pictures_dir: Path, pic: PictureData) -> Path:
         tmp.write_bytes(pic.data)
         tmp.replace(dest)  # atomic; identical content if another thread won
     return dest
+
+
+def paired_alternatives(tags: Tags) -> Tags:
+    """Replace legacy empty slots before codecs collapse them. Never invent a primary.
+
+    The output is a projection. The overlay retains its empty slots for review.
+    """
+    for base in INTL_BASES:
+        key = base + INTL_SUFFIX
+        variants = get_values(tags, key)
+        if not variants:
+            continue
+        originals = get_values(tags, base)
+        if len(variants) > len(originals) or not all(v.strip() for v in originals):
+            tags = remove_key(tags, key)
+        elif len(variants) != len(originals) or not all(v.strip() for v in variants):
+            tags = set_values(tags, key, [
+                variants[i] if i < len(variants) and variants[i].strip() else original
+                for i, original in enumerate(originals)
+            ])
+    return tags

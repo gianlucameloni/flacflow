@@ -612,6 +612,11 @@ function OnlineForm({ d }: { d: GeneralSettings }) {
         <h3 className="text-base font-semibold">{t("settingsSec.otherServicesTitle")}</h3>
         <p className={hint}>{t("settingsSec.otherServicesHelp")}</p>
         <ul className="space-y-1 text-sm">
+          <li data-testid="status-itunes">
+            <SettingsLink group="system" section="experimental">{t("settingsSec.itunes")}</SettingsLink>
+            <div>{t("settingsSec.itunesMetadata")} · {t(d.itunes_metadata ? "common.yes" : "common.no")}</div>
+            <div>{t("settingsSec.itunesCovers")} · {t(d.itunes_covers ? "common.yes" : "common.no")}</div>
+          </li>
           <li data-testid="status-lrclib">
             <span className="font-medium">{LRCLIB}</span> · {t("settingsSec.lrclibStatus")} <code>{cfg.data?.lrclib_url ?? "…"}</code>
           </li>

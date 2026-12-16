@@ -689,6 +689,7 @@ export interface UploadedPicture {
 }
 
 export interface CoverCandidate {
+  reference_match?: boolean;
   id: string;
   provider: "caa" | "fanart" | "itunes";
   store_url?: string;
@@ -718,7 +719,19 @@ export type CoverProbe = { full_url: string } & (
 export type IntlPreference = "automatic" | "prefer_official" | "prefer_transliteration";
 export type ReleaseSource = "discogs" | "musicbrainz" | "itunes";
 
-export interface IntlCandidate {
+export interface LinguisticEvidence {
+  market?: string;
+  language?: string;
+  script?: string;
+  status?: string;
+  track_ref?: string;
+  track_date?: string;
+  collection_date?: string;
+  subject?: string;
+}
+
+export interface IntlCandidate extends LinguisticEvidence {
+  style_only?: boolean;
   value: string;
   source: ReleaseSource;
   release?: string;
@@ -732,6 +745,7 @@ export interface IntlCandidate {
   chosen?: boolean;
 }
 export interface IntlField {
+  ambiguous?: boolean;
   tag: "ARTIST" | "ALBUMARTIST" | "ALBUM" | "TITLE";
   intl_tag: string;
   track_ids: number[];
@@ -743,6 +757,9 @@ export interface IntlField {
   recommended: number | null;
 }
 export interface IntlRelease {
+  reasons?: string[];
+  aligned_tracks?: number;
+  verified_tracks?: number;
   source: ReleaseSource;
   id: string;
   title: string;
@@ -768,6 +785,8 @@ export interface IntlRelease {
   tracklist_matches?: boolean;
 }
 export interface IntlArtistCredit {
+  ambiguous?: boolean;
+  suggestions?: Record<string, IntlCandidate[]>;
   tag: "ARTIST" | "ALBUMARTIST";
   original: string;
   track_ids: number[];
@@ -776,7 +795,24 @@ export interface IntlArtistCredit {
   separators: number[];
   international: string[];
 }
-export interface IntlTitles {
+export interface ReviewContext {
+  review_revision?: string;
+  saved_release?: string | null;
+  unavailable_release?: string | null;
+  observed_tracks?: number;
+  declared_tracks?: number | null;
+}
+
+export interface ReviewCommit {
+  revision: string;
+  release?: string | null;
+  save_identity: boolean;
+  edits: OnlineFillEdit[];
+  intl_edits: (IntlEdit | IntlCreditEdit)[];
+  cover?: Pick<CoverCandidate, "full_url" | "provider">;
+}
+
+export interface IntlTitles extends ReviewContext {
   release_candidates: IntlRelease[];
   chosen: string | null;
   fields: IntlField[];
@@ -786,6 +822,7 @@ export interface IntlTitles {
 }
 /** Online fill of missing tags (backend api/online_fill_routes.py, DESIGN 18.19). */
 export interface EditionEvidence {
+  alignment?: { local_id: number; remote_index: number | null; reason: string; verified: boolean }[];
   release: string;
   facts: Partial<Record<"BARCODE" | "LABEL" | "PUBLISHER" | "CATALOGNUMBER", string>>;
   tracks: { disc: number | null; number: number | null; duration: number | null; title: string }[];
@@ -793,6 +830,8 @@ export interface EditionEvidence {
 }
 
 export interface OnlineFillField {
+  proposal_id?: string;
+  reasons?: string[];
   tag: string;
   value: string;
   source: ReleaseSource;
@@ -813,7 +852,7 @@ export interface OnlineFillDiff extends OnlineFillField {
   severity: "info" | "warn";
   reason: "year_differs" | "value_differs" | "count_differs";
 }
-export interface OnlineFill {
+export interface OnlineFill extends ReviewContext {
   release_candidates: IntlRelease[];
   chosen: string | null;
   /** the match is full confidence or the user's pick: edition fields are offered */
@@ -829,6 +868,8 @@ export interface OnlineFill {
   asked: string[];
 }
 export interface OnlineFillEdit {
+  proposal_id?: string;
+  release?: string;
   tag: string;
   value: string;
   track_ids: number[];
@@ -838,7 +879,7 @@ export interface OnlineFillEdit {
   expected?: Record<number, string[]>;
 }
 /** Bulk online fill (backend api/online_fill_job_routes.py, DESIGN 18.20). */
-export interface BulkFillItem {
+export interface BulkFillItem extends ReviewContext {
   album_id: number;
   album: string;
   artist: string;
@@ -850,6 +891,7 @@ export interface BulkFillItem {
   errors: { source: string; error: MsgText }[];
 }
 export interface BulkFillState {
+  generation?: number;
   state: "idle" | "running" | "done" | "cancelled" | "error";
   running: boolean;
   done: number;
@@ -861,9 +903,11 @@ export interface BulkFillState {
   items: BulkFillItem[];
 }
 export interface BulkFillEdit extends OnlineFillEdit {
+  review_revision?: string;
   album_id: number;
 }
 export interface IntlEdit {
+  evidence?: LinguisticEvidence & { kind?: string; release?: string };
   tag: string;
   track_ids: number[];
   value: string;
@@ -892,11 +936,11 @@ export interface IntlExportProjection {
     format: Destination;
     label: MsgText;
     enabled: boolean;
-    outputs: { track_ids: number[]; tags: Tags; error: MsgText | null }[];
+    outputs: { track_ids: number[]; tags: Tags; loss_codes?: ("fallback_original" | "merged_id3" | "work_title" | "ambiguous_credit")[]; error: MsgText | null }[];
   }[];
 }
 
-export interface CoverSearchResult {
+export interface CoverSearchResult extends ReviewContext {
   candidates: CoverCandidate[];
   errors: { provider: CoverCandidate["provider"] | "musicbrainz"; error: MsgText }[];
   query: string;

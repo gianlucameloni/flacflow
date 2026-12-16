@@ -46,6 +46,9 @@ class TrackIn:
     number: int | None
     duration: float | None
     title: str
+    original_title: str = ""
+    isrc: str = ""
+    recording_id: str = ""
 
 
 @dataclass
@@ -55,6 +58,15 @@ class AlbumIn:
     album: str
     date: str  # DATE / YEAR as tagged ("2016-08-24", "2016", "")
     tracks: list[TrackIn]
+    store: str = ""
+    product_id: str = ""
+    declared_tracks: int | None = None
+    declared_discs: int | None = None
+    identifiers: dict[str, str] = field(default_factory=dict)
+    originals: dict[str, list[str]] = field(default_factory=dict)
+    removed: set[str] = field(default_factory=set)
+    conflicts: set[str] = field(default_factory=set)
+    aliases: list[str] = field(default_factory=list)
 
     def artist_names(self) -> list[str]:
         name = self.albumartist.strip() or self.artist.strip()
@@ -69,6 +81,10 @@ class RemoteTrack:
     title: str
     artist: str = ""
     aliases: list[str] = field(default_factory=list)
+    store_track_id: str = ""
+    store_date: str = ""
+    recording_id: str = ""
+    isrc: str = ""
 
 
 @dataclass
@@ -124,7 +140,12 @@ def _parse_date(text: Any) -> tuple[int, int | None, int | None] | None:
     m = _DATE.search(str(text or ""))
     if not m:
         return None
-    return int(m.group(1)), int(m.group(2)) if m.group(2) else None, int(m.group(3)) if m.group(3) else None
+    year, month, day = (int(v) if v else None for v in m.groups())
+    try:
+        date(year, month if month is not None else 1, day if day is not None else 1)
+    except ValueError:
+        return None
+    return year, month, day
 
 
 def date_matches(album_date: str, other: Any) -> bool:
@@ -201,35 +222,84 @@ def confidence(
     if not has_date(album):
         if not tracks_ok:
             return None
-        return "full" if identity_matches(album, title, artist, best_hit) else "low"
+        return "full" if identity_matches(album, title, "", best_hit) else "low"
     ok = int(date_matches(album.date, rel_date)) + int(tracks_ok)
     return "full" if ok == 2 and identity_matches(album, title, artist, best_hit) else "low" if ok else None
 
 
-def match_tracks(local: list[TrackIn], remote: list[RemoteTrack]) -> dict[int, RemoteTrack]:
-    """Local track id -> remote track: by disc + track number, then by duration within 2 seconds."""
-    by_pos = {(r.disc or 1, r.number): r for r in remote if r.number is not None}
-    used: set[int] = set()
-    out: dict[int, RemoteTrack] = {}
-    leftover: list[TrackIn] = []
+_VARIANT = re.compile(r"\b(live|demo|instrumental|remix|karaoke|acoustic|radio edit)\b", re.I)
+
+
+def align_tracks(local: list[TrackIn], remote: list[RemoteTrack]) -> list[dict[str, Any]]:
+    """One row per local occurrence. A conflict at a known position cannot transfer a title.
+
+    A unique duration is a fallback only for missing positions. Equal-duration songs never
+    consume one another's matches. Keep remote indices for the UI, including rejected pairs.
+    """
+    loc = Counter((t.disc, t.number) for t in local if t.number)
+    positions: dict[tuple[int, int], list[int]] = {}
+    for n, r in enumerate(remote):
+        if r.number:
+            positions.setdefault((r.disc or 1, r.number), []).append(n)
+    titles = {_loose(r.title) for r in remote if r.title}
+    rows = []
     for t in local:
-        r = by_pos.get((t.disc, t.number)) if t.number is not None else None
-        if r is not None and id(r) not in used:
-            out[t.id] = r
-            used.add(id(r))
-        else:
-            leftover.append(t)
-    for t in leftover:
-        if t.duration is None:
-            continue
-        near = [
-            r for r in remote
-            if id(r) not in used and r.duration is not None and abs(r.duration - t.duration) <= DURATION_TOLERANCE
-        ]
-        if len(near) == 1:
-            out[t.id] = near[0]
-            used.add(id(near[0]))
-    return out
+        pos = (t.disc, t.number)
+        hits = positions.get(pos, [])
+        idx = None
+        reason = "unmatched"
+        verified = False
+        if loc[pos] > 1 or len(hits) > 1:
+            reason = "ambiguous_position"
+        elif hits:
+            idx = hits[0]
+            r = remote[idx]
+            title = t.original_title or t.title
+            variants = {x.casefold() for x in _VARIANT.findall(title)}
+            other = {x.casefold() for x in _VARIANT.findall(r.title)}
+            if (t.recording_id and r.recording_id and t.recording_id != r.recording_id) or (
+                t.isrc and r.isrc and t.isrc != r.isrc
+            ):
+                reason = "recording_conflict"
+            elif t.duration and r.duration and abs(r.duration - t.duration) > DURATION_TOLERANCE:
+                reason = "duration_conflict"
+            elif variants != other and (variants or other) and title and r.title:
+                reason = "version_conflict"
+            elif t.title and _loose(t.title) != _loose(r.title) and _loose(t.title) in titles:
+                reason = "order_conflict"
+            else:
+                verified = bool((t.duration and r.duration) or (t.recording_id and r.recording_id)
+                                or (t.isrc and r.isrc) or (t.title and _loose(t.title) == _loose(r.title)))
+                reason = "corroborated" if verified else "position"
+        elif t.duration:
+            near = [n for n, r in enumerate(remote)
+                    if (r.disc or 1) == t.disc and not loc[(r.disc or 1, r.number)]
+                    and r.duration and abs(r.duration - t.duration) <= DURATION_TOLERANCE]
+            if len(near) == 1 and sum(
+                1 for track in local if track.disc == t.disc and track.duration
+                and abs(track.duration - remote[near[0]].duration) <= DURATION_TOLERANCE
+            ) == 1:
+                idx = near[0]
+                other_track = remote[idx]
+                if (t.recording_id and other_track.recording_id and t.recording_id != other_track.recording_id) or (
+                    t.isrc and other_track.isrc and t.isrc != other_track.isrc
+                ):
+                    reason = "recording_conflict"
+                elif t.title and other_track.title and (
+                    _VARIANT.findall((t.original_title or t.title).casefold()) != _VARIANT.findall(other_track.title.casefold())
+                ):
+                    reason = "version_conflict"
+                else:
+                    reason = "unique_duration"
+            elif near:
+                reason = "ambiguous_duration"
+        rows.append({"local_id": t.id, "remote_index": idx, "reason": reason, "verified": verified})
+    return rows
+
+
+def match_tracks(local: list[TrackIn], remote: list[RemoteTrack]) -> dict[int, RemoteTrack]:
+    return {row["local_id"]: remote[row["remote_index"]] for row in align_tracks(local, remote)
+            if row["reason"] in ("corroborated", "position", "unique_duration")}
 
 
 def positioned_durations(tracks: Sequence[TrackIn | RemoteTrack]) -> dict[tuple[int, int], float]:
@@ -343,6 +413,10 @@ def _discogs_releases(album: AlbumIn, query: str | None, token: str, ua: str) ->
     attempts: list[str] = []
     if names and not query:  # the exact search first, the free text when it finds nothing
         attempts.append(_q(type="release", artist=names[0], release_title=album.album, per_page=10))
+    if manual := filters(query):
+        query = " ".join(manual.get(k, "") for k in ("artist", "album")).strip()
+        if not query:
+            return []
     free = query or " ".join(x for x in (names[0] if names else "", album.album) if x)
     attempts.append(_q(type="release", q=free, per_page=10))
     hits: list[dict[str, Any]] = []
@@ -362,6 +436,12 @@ def _discogs_releases(album: AlbumIn, query: str | None, token: str, ua: str) ->
         editions.sort(key=lambda v: not date_matches(album.date, v.get("released") or v.get("year")))
     else:
         editions = [hit]
+    return discogs_editions(album, editions, token, ua)
+
+
+def discogs_editions(
+    album: AlbumIn, editions: list[dict[str, Any]], token: str, ua: str, *, direct: bool = False,
+) -> list[Release]:
     out: list[Release] = []
     failures = []
     for v in editions[:MAX_EDITIONS]:
@@ -370,7 +450,7 @@ def _discogs_releases(album: AlbumIn, query: str | None, token: str, ua: str) ->
         except Exception as exc:  # noqa: BLE001 - other editions may still be available
             failures.append(exc)
             continue
-        if not isinstance(rec, dict):
+        if not isinstance(rec, dict) or not rec.get("title") or str(rec.get("id", v["id"])) != str(v["id"]):
             continue
         tracks = len(_discogs_tracks(rec))
         year = rec.get("released") or rec.get("year") or v.get("released") or v.get("year")
@@ -381,7 +461,7 @@ def _discogs_releases(album: AlbumIn, query: str | None, token: str, ua: str) ->
             if part
         )
         title = _clean(rec.get("title"))
-        conf = confidence(album, year, tracks, title, name)
+        conf = confidence(album, year, tracks, title, name) or ("low" if direct or album.declared_tracks else None)
         if conf is None:
             continue
         country = _clean(v.get("country") or rec.get("country"))
@@ -406,6 +486,13 @@ def _discogs_releases(album: AlbumIn, query: str | None, token: str, ua: str) ->
     return out
 
 
+def filters(query: str | None) -> dict[str, str]:
+    if not query or not query.startswith(("artist:", "album:", "tracks:", "id:")):
+        return {}
+    return {key: value.strip() for part in query.split("|")
+            for key, _, value in [part.partition(":")] if key in {"artist", "album", "tracks", "id"}}
+
+
 def _lucene(s: str) -> str:
     return s.replace("\\", "\\\\").replace('"', '\\"')
 
@@ -413,8 +500,10 @@ def _lucene(s: str) -> str:
 def _mb_release(album: AlbumIn, r: dict[str, Any], conf: str | None, best_hit: bool = False) -> Release | None:
     """One MusicBrainz search hit as a release; ``conf`` forces the confidence (barcode match checked separately)."""
     tracks = r.get("track-count") if isinstance(r.get("track-count"), int) else None
-    credit = (r.get("artist-credit") or [{}])[0]
-    artist = _clean(credit.get("name") or (credit.get("artist") or {}).get("name") or "")
+    artist = _clean("".join(
+        str(c.get("name") or (c.get("artist") or {}).get("name") or "") + str(c.get("joinphrase") or "")
+        for c in r.get("artist-credit") or [] if isinstance(c, dict)
+    ))
     title = _clean(r.get("title"))
     conf = conf or confidence(album, r.get("date"), tracks, title, artist, best_hit=best_hit)
     if conf is None or not r.get("id"):
@@ -425,7 +514,7 @@ def _mb_release(album: AlbumIn, r: dict[str, Any], conf: str | None, best_hit: b
         tracks, conf, _detail("MusicBrainz", r.get("date"), tracks), {},
         {
             "country": _clean(r.get("country")), "barcode": _clean(r.get("barcode")),
-            "formats": _formats([(m.get("format"), m.get("disc-count")) for m in r.get("media") or [] if isinstance(m, dict) and m.get("format")]),
+            "formats": _formats([(m.get("format"), 1) for m in r.get("media") or [] if isinstance(m, dict) and m.get("format")]),
             "label": _clean((info_label.get("label") or {}).get("name")),
             "catno": _clean(info_label.get("catalog-number")),
         },
@@ -443,7 +532,7 @@ def mb_barcode_releases(album: AlbumIn, barcode: str, ua: str) -> list[Release]:
     for value in variants:
         data = _mb_json(f"{MUSICBRAINZ_URL}/release?{_q(query=f'barcode:{value}', fmt='json', limit=5)}", ua)
         out = [_mb_release(album, r, "full" if r.get("track-count") == len(album.tracks) else "low")
-               for r in data.get("releases", []) if isinstance(r, dict) and r.get("barcode", value) in variants]
+               for r in data.get("releases", []) if isinstance(r, dict) and r.get("barcode") in variants]
         if out:
             break
     return sorted((r for r in out if r is not None), key=_release_order)
@@ -451,15 +540,24 @@ def mb_barcode_releases(album: AlbumIn, barcode: str, ua: str) -> list[Release]:
 
 def _mb_releases(album: AlbumIn, query: str | None, ua: str) -> list[Release]:
     names = album.artist_names()
-    parts = [f'release:"{_lucene(album.album)}"'] if album.album.strip() else []
-    if artist := query or (names[0] if names else ""):
+    manual = filters(query)
+    title = manual.get("album", "") if manual else album.album
+    parts = [f'release:"{_lucene(title)}"'] if title.strip() else []
+    if artist := (manual.get("artist") if manual else query or (names[0] if names else "")):
         parts.append(f'artist:"{_lucene(artist)}"')
-    parts.append(f"tracks:{len(album.tracks)}")
+    if not manual:
+        parts.append(f"tracks:{album.declared_tracks or len(album.tracks)}")
+    elif manual.get("tracks", "").isdecimal():
+        parts.append("tracks:" + manual["tracks"])
+    if not parts:
+        return []
     term = " AND ".join(parts)
     data = _mb_json(f"{MUSICBRAINZ_URL}/release?{_q(query=term, fmt='json', limit=5)}", ua)
     out: list[Release] = []
     for n, r in enumerate(x for x in data.get("releases", []) if isinstance(x, dict) and x.get("id")):
         rel = _mb_release(album, r, None, best_hit=n == 0)  # the search's first hit
+        if not rel and (manual or album.declared_tracks):
+            rel = _mb_release(album, r, "low")
         if rel is not None:
             out.append(rel)
     out.sort(key=_release_order)
@@ -529,6 +627,12 @@ def find_release(
             return None
 
     def pick(source: str, found: list[Release]) -> None:
+        if on_source and release and release.startswith(source + ":") and not any(r.ref == release for r in found):
+            from .discovery import direct
+
+            raw = attempt(source, lambda: direct(album, release, token, ua, itunes))
+            if raw:
+                found = [*raw, *found]
         unique: dict[str, Release] = {}
         for r in found:  # the same release twice (same source, same id) is listed once
             unique.setdefault(r.ref, r)
@@ -548,8 +652,13 @@ def find_release(
         from . import itunes as store
 
         known_names = [*album.artist_names(), *extra_artist_names]
-        names = [query.strip()] if query and query.strip() else known_names
-        found = attempt("itunes", lambda: store.releases(album, names, ua)) or []
+        manual = filters(query)
+        names = [manual.get("artist", "")] if manual else [query.strip()] if query and query.strip() else known_names
+        names = [n for n in names if n]
+        failures = []
+        found = attempt("itunes", lambda: store.releases(album, names, ua, failures=failures)) or []
+        if failures:
+            errors.append({"source": "itunes", "error": cs_.provider_error(failures[0])})
         if verify_itunes_tracks:
             def read_tracks(r: Release) -> list[RemoteTrack] | None:
                 return attempt("itunes", lambda: store.tracks(r.id, ua, r.info["store"]))
@@ -566,4 +675,6 @@ def find_release(
     main = next((r for r in ordered if r.ref == release), None) or next(
         (c for s in SOURCE_NAMES if (c := chosen_by_source.get(s)) is not None and c.confidence == "full"), None
     ) or next((c for s in SOURCE_NAMES if (c := chosen_by_source.get(s)) is not None), None)
+    if release and main and main.ref != release:
+        main = None
     return IdentityResult(main, ordered, chosen_by_source, errors)

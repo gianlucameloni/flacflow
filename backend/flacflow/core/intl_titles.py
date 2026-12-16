@@ -18,10 +18,11 @@ import re
 import unicodedata
 import urllib.parse
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
 from ..i18n import Msg
+from . import artist_credits
 from . import cover_search as cs_
 from . import tags as T
 from .general import IntlPreference
@@ -95,11 +96,25 @@ class Cand:
     release: str | None = None
     romanized: bool = False  # Latin-script edition in the same language as the original edition
 
+    market: str = ""
+    language: str = ""
+    track_ref: str = ""
+    track_date: str = ""
+    collection_date: str = ""
+    style_only: bool = False
+
     def view(self) -> dict[str, Any]:
         out: dict[str, Any] = {
             "value": self.value, "source": self.source, "kind": self.kind,
             "confidence": self.confidence, "detail": self.detail,
         }
+        out["subject"] = {"ARTIST": "artist", "ALBUM": "release", "TITLE": "track"}[self.scope]
+        out["status"] = "commercial" if self.source == "itunes" else self.kind
+        if is_latin_script(self.value):
+            out["script"] = "Latn"
+        for key in ("market", "language", "track_ref", "track_date", "collection_date", "style_only"):
+            if value := getattr(self, key):
+                out[key] = value
         if self.note is not None:
             out["note"] = self.note
         if self.confirmed:
@@ -130,21 +145,82 @@ _QUALIFIER = re.compile(
 )
 
 
-def _itunes_cands(album: AlbumIn, rel: Release, ua: str) -> list[Cand]:
-    title, kind = _val(rel.title, [album.album], "official")
-    out = [Cand("ALBUM", title, "itunes", kind, rel.confidence, rel.detail, release=rel.ref)]
-    names = [album.albumartist or album.artist]
-    if rel.artist and rel.artist.casefold() not in ("various", "various artists"):
-        artist, kind = _val(rel.artist, names, "official")
-        out.append(Cand("ARTIST", artist, "itunes", kind, rel.confidence, rel.detail, names=tuple(names), release=rel.ref))
+def _title_pairs(album: AlbumIn, tracks: list[RemoteTrack]) -> dict[int, RemoteTrack]:
+    """A variant with an explicit version marker can only appear as an unselected warning."""
+    return {
+        row["local_id"]: tracks[row["remote_index"]]
+        for row in ident.align_tracks(album.tracks, tracks)
+        if row["reason"] in ("corroborated", "position", "unique_duration")
+        or (row["reason"] == "version_conflict" and _QUALIFIER.search(tracks[row["remote_index"]].title))
+    }
+
+
+def _itunes_cands(
+    album: AlbumIn, rel: Release, ua: str, on_error: Callable[[Exception], None] | None = None,
+) -> list[Cand]:
+    market = rel.info.get("store", "US")
+    tracks = rel.tracklist if rel.tracklist is not None else store.tracks(rel.id, ua, market)
+    paired = _title_pairs(album, tracks)
     local = {t.id: t.title for t in album.tracks}
-    tracklist = rel.tracklist if rel.tracklist is not None else store.tracks(rel.id, ua, rel.info["store"])
-    for tid, remote in match_tracks(album.tracks, tracklist).items():
-        value, kind = _val(remote.title, [local[tid]], "official")
-        conf, note = rel.confidence, None
-        if _QUALIFIER.search(value) and not _QUALIFIER.search(local[tid]):
-            value, conf, note = _QUALIFIER.sub("", value).strip(), "low", Msg("intl.note_version")
-        out.append(Cand("TITLE", value, "itunes", kind, conf, rel.detail, note, tid, release=rel.ref))
+    names = [album.albumartist or album.artist]
+    out: list[Cand] = []
+
+    def add(country: str, title: str, artist: str, date: str, matches: dict[int, RemoteTrack], certainty: str) -> None:
+        value, kind = _val(title, [album.album], "official")
+        out.append(Cand("ALBUM", value, "itunes", kind, certainty, rel.detail, release=rel.ref,
+                        market=country, collection_date=date))
+        if artist and artist.casefold() not in ("various", "various artists"):
+            name, kind = _val(artist, names, "official")
+            out.append(Cand("ARTIST", name, "itunes", kind, certainty, rel.detail, names=tuple(names),
+                            release=rel.ref, market=country, collection_date=date))
+        for tid, remote in matches.items():
+            value, kind = _val(remote.title, [local[tid]], "official")
+            conf, note = certainty, None
+            if _QUALIFIER.search(value) and not _QUALIFIER.search(local[tid]):
+                value, conf, note = _QUALIFIER.sub("", value).strip(), "low", Msg("intl.note_version")
+            out.append(Cand("TITLE", value, "itunes", kind, conf, rel.detail, note, tid, release=rel.ref,
+                            market=country, collection_date=date, track_ref=remote.store_track_id,
+                            track_date=remote.store_date))
+
+    add(market, rel.title, rel.artist, rel.date, paired, rel.confidence)
+    # The market alone is not a language. Require matching store track IDs, positions and
+    # durations before attaching another storefront's commercial titles to local tracks.
+    if not any(t.store_track_id for t in paired.values()):
+        return out
+    other = "JP" if market == "US" else "US"
+    try:
+        record, remote = store.regional_tracks(rel.id, ua, other)
+    except Exception as exc:  # noqa: BLE001 - a regional failure preserves the first market
+        if on_error:
+            on_error(exc)
+        return out
+    if str(record.get("collectionId")) != rel.id:
+        return out
+    linked: dict[int, RemoteTrack] = {}
+    for tid, track in paired.items():
+        matches = [r for r in remote if r.store_track_id and r.store_track_id == track.store_track_id]
+        if len(matches) != 1 or sum(t.store_track_id == track.store_track_id for t in tracks) != 1:
+            continue
+        alternate = matches[0]
+        if (track.number and (track.disc or 1, track.number) == (alternate.disc or 1, alternate.number)
+                and track.duration and alternate.duration
+                and abs(track.duration - alternate.duration) <= ident.DURATION_TOLERANCE):
+            linked[tid] = alternate
+    # For a partial purchase, an exact native title, duration, artist and the
+    # shared storefront track ID can verify a song without upgrading the album.
+    native = {t.id: t for t in album.tracks}
+    for c in out:
+        if c.track_id is None or c.track_id not in linked or c.note:
+            continue
+        track = native[c.track_id]
+        other_track = linked[c.track_id]
+        if (same(other_track.title, track.title) and same(rel.artist, names[0]) and track.duration
+                and other_track.duration and abs(other_track.duration - track.duration) <= ident.DURATION_TOLERANCE):
+            c.confidence = "full"
+    if linked:
+        complete = len(linked) == len(album.tracks) == len(tracks) == len(remote)
+        add(other, _clean(record.get("collectionName")), _clean(record.get("collectionArtistName") or record.get("artistName")),
+            str(record.get("releaseDate") or "")[:10], linked, rel.confidence if complete else "low")
     return out
 
 
@@ -163,7 +239,7 @@ def _discogs_cands(album: AlbumIn, rel: Release, remote: list[RemoteTrack]) -> l
         name, kind = _val(rel.artist, album.artist_names(), "translation")
         cands.append(Cand("ARTIST", name, "discogs", kind, rel.confidence, rel.detail, names=(album.albumartist or album.artist,)))
     local = {t.id: t for t in album.tracks}
-    for tid, r in match_tracks(album.tracks, remote).items():
+    for tid, r in _title_pairs(album, remote).items():
         value, conf, note = r.title, rel.confidence, None
         combined = split_combined(value, local[tid].title)
         if combined:  # "回想増えた (New Reminiscences)": the Latin part is the translation
@@ -172,6 +248,8 @@ def _discogs_cands(album: AlbumIn, rel: Release, remote: list[RemoteTrack]) -> l
             # "(English Version)", "(Instrumental)"...: another recording, not the same title in another language
             value, conf, note = _QUALIFIER.sub("", value).strip(), "low", Msg("intl.note_version")
         cands.append(Cand("TITLE", value, "discogs", "translation", conf, rel.detail, note, tid))
+    for c in cands:
+        c.release = rel.ref
     return cands
 
 
@@ -195,7 +273,7 @@ def _mb_artist_cands(album: AlbumIn, names: list[str], ua: str) -> list[Cand]:
                 continue
             detail_alias, detail_sort = Msg("intl.detail_mb_alias"), Msg("intl.detail_mb_sort")
             for v in _en_aliases(a):
-                out.append(Cand("ARTIST", v, "musicbrainz", "alias", "full", detail_alias, names=(name,)))
+                out.append(Cand("ARTIST", v, "musicbrainz", "alias", "full", detail_alias, names=(name,), language="en"))
             sort = _clean(a.get("sort-name"))
             if sort and not same(sort, _clean(a.get("name"))):
                 confidence = "low" if "," in sort else "full"
@@ -296,12 +374,15 @@ def _mb_tracklist_cands(
         if len(names) == 1:
             title = _val(next(iter(names)), [local[tid]], kind)[0]
             cands.append(Cand("TITLE", title, "musicbrainz", kind, rel.confidence, detail,
-                              track_id=tid, release=ref, romanized=romanized))
+                              track_id=tid, release=ref, romanized=romanized, track_ref=t.recording_id,
+                              language=_clean(representation.get("language"))))
     if release_id == rel.id or any(t.recording_id in titles for t in matched.values()):
         title = _val(_clean(rec.get("title")), [album.album], kind)[0]
         if title:
-            cands.append(Cand("ALBUM", title, "musicbrainz", kind, rel.confidence, detail,
-                              release=ref, romanized=romanized))
+            # Shared recordings attest to songs, not the commercial name of a sibling release.
+            confidence = rel.confidence if release_id == rel.id else "low"
+            cands.append(Cand("ALBUM", title, "musicbrainz", kind, confidence, detail,
+                              release=ref, romanized=romanized, language=_clean(representation.get("language"))))
     return cands
 
 
@@ -315,14 +396,23 @@ def _mb_release_cands(
     native_language = _native_language(rec)
     group = rec.get("release-group") or {}
     detail = Msg("intl.detail_mb_alias")
-    cands = [Cand("ALBUM", v, "musicbrainz", "alias", rel.confidence, detail) for v in _en_aliases(group)]
+    cands = [Cand("ALBUM", v, "musicbrainz", "alias", rel.confidence, detail, release=rel.ref, language="en") for v in _en_aliases(group)]
     matched = {tid: cast(_MBTrack, t) for tid, t in match_tracks(album.tracks, remote).items()}
     for tid, r in matched.items():
-        cands.extend(Cand("TITLE", v, "musicbrainz", "alias", rel.confidence, detail, track_id=tid) for v in r.aliases)
+        cands.extend(Cand("TITLE", v, "musicbrainz", "alias", rel.confidence, detail, track_id=tid, release=rel.ref, language="en") for v in r.aliases)
         for original, value in r.artist_aliases:
             cands.append(Cand("ARTIST", value, "musicbrainz", "alias", rel.confidence, detail,
-                              track_id=tid, names=(original,), release=rel.ref))
+                              track_id=tid, names=(original,), release=rel.ref, language="en"))
 
+    # Same title and position but a different duration can explain an alias. It
+    # must not validate the recording or transfer titles through sibling editions.
+    for row, local_track in zip(ident.align_tracks(album.tracks, list(remote)), album.tracks, strict=True):
+        if row["reason"] != "duration_conflict":
+            continue
+        candidate = remote[row["remote_index"]]
+        if same(candidate.title, local_track.title):
+            cands.extend(Cand("TITLE", v, "musicbrainz", "alias", "low", detail, track_id=local_track.id,
+                              release=rel.ref, language="en") for v in candidate.aliases)
     group_id = _mb_id(group.get("id"))
     alternatives: list[Cand] = []
     anchor_kind = _mb_tracklist_kind(rec)
@@ -395,7 +485,7 @@ def recommend(cands: list[Cand], explicit: bool = False, preference: IntlPrefere
     user selects a preference. The legacy sort-name fallback avoids competing with a weak edition title or alias.
     """
     for i, c in enumerate(cands):
-        if not is_latin_script(c.value) or c.confidence != "full" or (explicit and not c.confirmed):
+        if c.style_only or not is_latin_script(c.value) or c.confidence != "full" or (explicit and not c.confirmed):
             continue
         if not explicit and c.kind == "pseudo_release" and (preference == "automatic" or not c.romanized):
             continue
@@ -413,9 +503,9 @@ def order(cands: list[Cand], preference: IntlPreference = "automatic") -> list[C
     """Recommendation order (the picked release's candidates first); identical values of the same source and
     kind are listed once."""
     out: list[Cand] = []
-    seen: set[tuple[str, str, str]] = set()
+    seen: set[tuple[str, str, str, str, str]] = set()
     for c in sorted(cands, key=lambda c: (not c.confirmed, _rank(c, preference))):
-        key = (c.source, c.kind, c.value.casefold())
+        key = (c.source, c.kind, c.value.casefold(), c.market, c.release or "")
         if key not in seen:
             seen.add(key)
             out.append(c)
@@ -426,23 +516,33 @@ def rows_of(album: AlbumIn, tags_by_track: dict[int, T.Tags]) -> list[dict[str, 
     """The editable rows: ARTIST / ALBUMARTIST / ALBUM grouped by distinct value, TITLE one per track."""
     rows: list[dict[str, Any]] = []
     for base in ("ARTIST", "ALBUMARTIST", "ALBUM"):
-        groups: dict[str, dict[str, Any]] = {}
+        groups: dict[tuple[str, str | None, bool], dict[str, Any]] = {}
         for t in album.tracks:
             tags = tags_by_track[t.id]
             intl = T.get_values(tags, base + T.INTL_SUFFIX)
-            for i, v in enumerate(T.get_values(tags, base)):
+            values = T.get_values(tags, base)
+            keys = [artist_credits.association_key(v) for v in values]
+            for i, v in enumerate(values):
                 if not v.strip():
                     continue
-                g = groups.setdefault(v, {"tag": base, "track_ids": [], "current": v, "existing": None})
-                g["track_ids"].append(t.id)
-                if g["existing"] is None and i < len(intl) and intl[i].strip():
-                    g["existing"] = intl[i]
+                existing = intl[i] if i < len(intl) and intl[i].strip() and not same(v, intl[i]) else None
+                ambiguous = keys.count(keys[i]) > 1 or (base == "ALBUM" and len(values) > 1)
+                g = groups.setdefault((v, existing, ambiguous), {
+                    "tag": base, "track_ids": [], "current": v, "existing": existing,
+                })
+                if ambiguous:
+                    g["ambiguous"] = True
+                if t.id not in g["track_ids"]:
+                    g["track_ids"].append(t.id)
         rows.extend(groups.values())
     for t in album.tracks:
         tags = tags_by_track[t.id]
         title = T.get_first(tags, "TITLE") or ""
         intl_title = T.get_first(tags, "TITLE_INTL")
-        rows.append({"tag": "TITLE", "track_ids": [t.id], "current": title, "existing": intl_title or None})
+        row: dict[str, Any] = {"tag": "TITLE", "track_ids": [t.id], "current": title, "existing": intl_title or None}
+        if len(T.get_values(tags, "TITLE")) > 1:
+            row["ambiguous"] = True
+        rows.append(row)
     return rows
 
 
@@ -450,10 +550,14 @@ def _applies(c: Cand, row: dict[str, Any]) -> bool:
     if c.scope == "ALBUM":
         return row["tag"] == "ALBUM"
     if c.scope == "ARTIST":
-        if c.track_id is not None and (row["tag"] != "ARTIST" or c.track_id not in row["track_ids"]):
+        if c.track_id is not None and (row["tag"] != "ARTIST" or row["track_ids"] != [c.track_id]):
             return False
         return row["tag"] in ("ARTIST", "ALBUMARTIST") and any(same(row["current"], n) for n in c.names)
     return row["tag"] == "TITLE" and c.track_id in row["track_ids"]
+
+
+def _style_key(value: str) -> str:
+    return "".join(ch for ch in unicodedata.normalize("NFC", value).casefold() if ch.isalnum())
 
 
 def build_fields(
@@ -461,10 +565,18 @@ def build_fields(
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for row in rows:
-        mine = order([c for c in cands if _applies(c, row) and usable(c.value, row["current"])], preference)
+        mine = order([
+            replace(c, style_only=True) if _style_key(c.value) == _style_key(row["current"]) else c
+            for c in cands if _applies(c, row) and (
+                usable(c.value, row["current"])
+                or (c.source == "itunes" and c.scope == "TITLE" and is_latin_script(c.value)
+                    and c.value != row["current"] and same(c.value, row["current"]))
+            )
+        ], preference)
         out.append({
             **row, "intl_tag": row["tag"] + T.INTL_SUFFIX,
-            "candidates": [c.view() for c in mine], "recommended": recommend(mine, explicit, preference),
+            "candidates": [c.view() for c in mine],
+            "recommended": None if row.get("ambiguous") else recommend(mine, explicit, preference),
         })
     return out
 
@@ -541,7 +653,9 @@ def search(
                 else:
                     r.provides = provides_of(album, r, _discogs_cands(album, r, remote))
         elif source == "itunes":
-            add(chosen, _itunes_cands(album, chosen, ua))
+            add(chosen, _itunes_cands(album, chosen, ua, lambda exc: errors.append({
+                "source": "itunes", "error": cs_.provider_error(exc),
+            })))
         else:
             direct, alternatives = _mb_release_cands(album, chosen, ua, known_names, mb_error)
             add(chosen, direct)
@@ -570,11 +684,29 @@ def search(
         if r.provides is None:
             r.provides = provides_of(album, r, None)
 
+    unavailable = release if release and not any(r.ref == release for r in result.releases) else None
+    if unavailable:
+        cands.clear()
+    credits = artist_credits.review_rows(tags_by_track)
+    for credit in credits:
+        suggestions = {}
+        for name in credit["parts"][::2]:
+            person_aliases = [
+                c for c in cands if c.scope == "ARTIST" and c.kind == "alias" and c.track_id is not None
+                and credit["tag"] == "ARTIST" and credit["track_ids"] == [c.track_id]
+                and any(same(name, n) for n in c.names) and usable(c.value, name)
+            ]
+            if person_aliases and not credit.get("ambiguous"):
+                suggestions[name.strip()] = [c.view() for c in order(person_aliases, preference)]
+        if suggestions:
+            credit["suggestions"] = suggestions
     return {
+        "artist_credits": credits,
         "release_candidates": [r.view() for r in result.releases],
-        "chosen": result.chosen.ref if result.chosen else None,
+        "chosen": result.chosen.ref if result.chosen and not unavailable else None,
+        "unavailable_release": unavailable,
         "fields": build_fields(
-            rows_of(album, tags_by_track), cands, explicit=any(r.ref == release for r in result.releases),
+            rows_of(album, tags_by_track), cands, explicit=bool(release),
             preference=preference,
         ),
         "errors": errors,

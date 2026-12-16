@@ -82,5 +82,6 @@ def project_artists(
 
 
 def destination_tags(tags: T.Tags, cfg: DestinationConfig, fmt: str, id3_version: str = "2.4") -> T.Tags:
+    tags = T.paired_alternatives(tags)
     projected = project_artists(tags, export_tags(tags, cfg.intl_titles, fmt), cfg, fmt, id3_version)
     return project_title(projected) if cfg.compose_work_title else projected

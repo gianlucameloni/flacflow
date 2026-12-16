@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
 from ..core import cover_search as cs_
-from ..core import covers, fanart, general, overlay
+from ..core import covers, fanart, general, metadata_review, overlay
 from ..core import tags as T
 from ..core.events import EventBus
 from ..core.quality import front_hash
@@ -42,6 +42,7 @@ def _default_query(tracks: list[Track]) -> cs_.Query:
 def cover_search(
     album_id: int,
     q: str = "",
+    release: str = "",
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
@@ -49,7 +50,9 @@ def cover_search(
     """Cover Art Archive candidates found through MusicBrainz (the server asks, nothing is stored)."""
     album = _get_album(session, ws, album_id)
     tracks = _album_tracks(session, album.id)  # type: ignore[arg-type]
+    snapshot = metadata_review.snapshot(session, album, tracks)
     query = _default_query(tracks)
+    query.reference = (release or snapshot["saved_release"]) if release != "none" else None
     if q.strip():
         query.text = q.strip()
     current = None
@@ -61,12 +64,12 @@ def cover_search(
             break
     query_text = query.plain
     if not query_text:
-        return {"candidates": [], "errors": [], "query": "", "current": current, "album_tracks": len(tracks)}
+        return {**snapshot, "candidates": [], "errors": [], "query": "", "current": current, "album_tracks": len(tracks)}
     result = cs_.search(
         query, len(tracks), settings.version, fanart_key=general.fanart_key(session)[0],
         itunes=general.itunes_covers(session),
     )
-    return {**result, "query": query_text, "current": current, "album_tracks": len(tracks)}
+    return {**result, **snapshot, "query": query_text, "current": current, "album_tracks": len(tracks)}
 
 
 class ProbeItem(BaseModel):
