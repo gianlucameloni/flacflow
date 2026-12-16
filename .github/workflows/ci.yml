@@ -220,10 +220,17 @@ jobs:
           path: stable-channels.patch
           retention-days: 14
 
+  # The suite runs serially against one backend (one workspace, process-wide job slots), so it is split by spec
+  # file across jobs instead: each shard starts its own backend on its own temp folder. Every test leaves a clean
+  # slate (the cleanSlate fixture), so a file does not depend on the ones that ran before it.
   e2e:
-    name: End-to-end (Playwright)
+    name: End-to-end (Playwright ${{ matrix.shard }}/3)
     needs: changes
     if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     runs-on: ubuntu-24.04
     # same Debian container as the backend job (the runner's Ubuntu apt mirrors are too slow)
     container: mirror.gcr.io/library/python:3.12-trixie
@@ -268,13 +275,13 @@ jobs:
         run: |
           setpriv --reuid=1001 --regid=1001 --init-groups env HOME=/home/ci sh -euc '
             npm run build
-            npm run e2e
+            npm run e2e -- --shard=${{ matrix.shard }}/3
           '
       - name: Playwright report and traces
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             frontend/playwright-report
             frontend/test-results
