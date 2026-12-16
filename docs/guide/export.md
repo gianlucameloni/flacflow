@@ -139,7 +139,19 @@ Nothing is written twice: a tag with its own frame never gets a `TXXX` copy as w
 export depends on the rules; with the seeded common rules, the `tag_whitelist` keeps the required tags
 plus `ARTISTSORT`, `ALBUMARTISTSORT` and `COMPILATION`.
 
-The *JPEG quality* field only matters when a cover is re-encoded: when the cover is resized (*Maximum size*), and when *Also write
+### USB and portable audio players
+
+In *Settings › Export › Export profiles*, enable *USB / DAP compatibility* on each destination that needs it. Existing profiles keep their original settings until you opt in. Choose the codec, sample rate, tag format and artwork limits from the player's documentation. The checks describe the files FlacFlow will write. They cannot predict how a particular player will display them.
+
+- **Embedded images** become baseline RGB JPEGs. Defaults are 800 px on the longest side and 250 KiB (256,000 bytes) per image. FlacFlow respects orientation, flattens transparency on white and never enlarges artwork. It reduces JPEG quality first, then dimensions if needed. FLAC retains all images, each with its own limit. MP3, Opus, AAC and ALAC use the front cover or the first available image.
+- **Folder artwork** remains optional. With USB mode on, *Also write cover.jpg* preserves the full-size JPEG or converts other formats to JPEG at full resolution. Use *Separate cover.jpg settings* to choose a different maximum size or conversion quality, even with USB mode off. For instance, keep a 2000 px folder image while limiting embedded artwork to 500 px and 100 KiB. If destinations share a folder, use matching folder artwork settings.
+- **Paths** include all folders, separators and the filename with extension relative to the destination base. The defaults warn beyond 240 UTF-8 bytes or eight folder levels. The check also flags reserved device names such as `CON` and names ending in spaces or dots. Warnings leave filenames unchanged. Shorten the template or adjust the limits before export if needed.
+
+Open the output filename in the export preview to see the projected tags, image sizes in pixels and bytes, and whether verification is enabled. The `cover.jpg` row shows its own measurements. These values come from the encoded images. Warnings call out missing, tiny or multiple embedded pictures. An unreadable image blocks that output. Keep verification enabled to check the files after writing. Choosing *Skip* preserves existing files, which may have different artwork.
+
+### Standard artwork settings
+
+Outside USB mode, with no separate folder settings, the *JPEG quality* field only matters when a cover is re-encoded: when the cover is resized (*Maximum size*), and when *Also write
 `cover.jpg`* is on and the source cover is not already a JPEG (it is converted). With *Same as source* and no `cover.jpg`, covers
 are embedded byte for byte and the field is disabled. The Export settings show a help line under the cover row with this rule.
 
@@ -195,7 +207,7 @@ are embedded byte for byte and the field is disabled. The Export settings show a
 - Shared destinations: FLAC and MP3 can have the same base folder (or nested folders);
   the templates stay separate. The same full path for the two destinations is a blocking
   error (in practice it does not happen, since the extensions differ); if both want `cover.jpg`
-  in the same folder it is written only once (the second row is *shared*).
+  in the same folder it is written only once (the second row is *shared*). When USB or separate folder settings are in use, conflicting folder artwork settings block the export.
 - History and temporary file cleanup: the history stores the absolute path and the base folder of each
   file, as information only. Changing the base folder or the template of a profile does not touch the files
   already exported, which stay where they are. At startup, leftover temporary files from interrupted exports are cleaned up in

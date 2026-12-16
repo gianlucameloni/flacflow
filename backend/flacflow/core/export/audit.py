@@ -311,7 +311,7 @@ def _audit_one(
         values = replaygain.strip_replaygain(values)
         ignore = set(replaygain.RG_KEYS[: 4 if cfg.replaygain == "album" else 2])
     pictures = _picture_specs(session, settings, track)
-    cover = CoverOptions(cfg.cover_mode, cfg.cover_max_px, cfg.jpeg_quality)
+    cover = cfg.embedded_options()
     reasons = []
     if item.destination == "flac":
         file = FLAC(path)

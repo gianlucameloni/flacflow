@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { AAC_DEFAULT_BITRATE, type ChecksumMode, EXTRA_EXTENSIONS, type ExtraExtension, OPUS_DEFAULT_BITRATE, destLabel } from "../api/types";
 import type { DestinationConfig, EncoderProfile, ExportProfile, FlacConfig, FlacLiteConfig, ExportProfileInput, ExportSettings as Settings, IntlTitleMode, Mp3Config, OpusConfig } from "../api/types";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { FolderArtwork, TargetSettings, folderValid, targetValid } from "./TargetSettings";
 import { ExportFolderPicker } from "./ExportFolderPicker";
 import { NamingPresets } from "./NamingPresets";
 import { StarterExportProfiles } from "./StarterExportProfiles";
@@ -264,6 +265,8 @@ function DestinationEditor<T extends DestinationConfig>({
       </Field>
       <NamingPresets ext={ext} value={value.template} onChange={(template) => set({ template })} />
       <TemplatePreviewList template={value.template} ext={ext === "flac_lite" ? "flac" : ext} prefix={base} intlTitles={intlTitles} intlFormat={intlFormat} />
+      <TargetSettings value={value} onChange={set} ext={ext} />
+      {!value.usb && <>
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label={t("common.cover")}>
           <select className="input" value={value.cover_mode} onChange={(e) => set({ cover_mode: e.target.value as "source" | "max" })}>
@@ -287,7 +290,7 @@ function DestinationEditor<T extends DestinationConfig>({
             max={100}
             className="input"
             data-testid={`jpeg-quality-${ext}`}
-            disabled={value.cover_mode === "source" && !value.cover_jpg}
+            disabled={value.cover_mode === "source" && (!value.cover_jpg || !!value.folder_cover)}
             value={value.jpeg_quality}
             onChange={(e) => set({ jpeg_quality: Math.max(1, Math.min(100, Number(e.target.value) || 90)) })}
           />
@@ -296,10 +299,13 @@ function DestinationEditor<T extends DestinationConfig>({
       <p className="-mt-1 text-xs text-zinc-500 dark:text-zinc-400" data-testid={`jpeg-quality-help-${ext}`}>
         {t("exportSettings.jpegQualityHelp")}
       </p>
+      </>}
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={value.cover_jpg} onChange={(e) => set({ cover_jpg: e.target.checked })} />
+        <input type="checkbox" data-testid={`cover-jpg-${ext}`} checked={value.cover_jpg} onChange={(e) => set({ cover_jpg: e.target.checked,
+          folder_cover: folderValid(value.folder_cover) ? value.folder_cover : null })} />
         {t.rich("exportSettings.writeCoverJpg", { name: <code>cover.jpg</code> })}
       </label>
+      {value.cover_jpg && <FolderArtwork value={value} onChange={set} ext={ext} />}
       {extra}
       <details open={advOpen} onToggle={(e) => setAdvOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid={`advanced-${ext}`} className="group rounded-md border border-zinc-200 dark:border-zinc-700">
         <summary className="flex cursor-pointer select-none items-center gap-1 rounded px-3 py-2 text-sm font-medium" aria-label={t("exportSettings.advancedOf", { title })}>
@@ -563,7 +569,7 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
     label: t("exportSettings.exportProfileNamed", { name: profile.name }),
     dirty,
     saving: save.isPending,
-    valid: !!draft.name.trim(),
+    valid: !!draft.name.trim() && [draft.flac, draft.mp3, draft.opus, draft.flac_lite].every(targetValid),
     save: () => save.mutateAsync(),
     discard: () => setDraft(input()),
   });

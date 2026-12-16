@@ -484,7 +484,7 @@ def preview_tags(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
-    track, profile, _ = _plan_track(session, ws, settings, body)
+    track, profile, item = _plan_track(session, ws, settings, body)
     cfg = prof.load_configs(profile)[body.destination]
     enc_id = profile.mp3.get("encoder_profile_id")
     enc = session.get(EncoderProfile, enc_id) if enc_id and body.destination == "mp3" else None
@@ -497,6 +497,7 @@ def preview_tags(
         raise fail(409, error_msg(exc)) from exc
     return {
         "tags": values, "gain_pending": pending, "scrobble": scrobble,
+        **({"usb": item.usb} if item.usb is not None else {}),
         "artist_mode": cfg.artist_mode, "artist_separator": cfg.artist_separator,
         "id3_version": id3_version if body.destination == "mp3" else None,
     }

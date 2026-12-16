@@ -85,7 +85,7 @@ class DestSpec:
 
     @property
     def cover(self) -> CoverOptions:
-        return CoverOptions(self.cfg.cover_mode, self.cfg.cover_max_px, self.cfg.jpeg_quality)
+        return self.cfg.embedded_options()
 
 
 @dataclass

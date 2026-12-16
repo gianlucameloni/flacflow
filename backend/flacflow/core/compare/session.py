@@ -30,7 +30,7 @@ from ..events import EventBus
 from ..export import destinations as dst
 from ..export.artist_tags import destination_tags
 from ..export.flac_writer import Cancelled, PictureSpec, write_flac
-from ..export.images import CoverOptions, prepare
+from ..export.images import prepare
 from ..export.lossy_encoder import write_lossy
 from ..export.mp3_encoder import ProcessRegistry, write_mp3
 from ..export.profiles import DestinationConfig, Mp3Config, OpusConfig, get_intl_format
@@ -621,7 +621,7 @@ class CompareManager:
                 tags = rgm.apply_r128(tags, dcfg.replaygain, res.tracks.get(t.id), res.album)
             else:
                 tags = rgm.apply_replaygain(tags, dcfg.replaygain, res.tracks.get(t.id), res.album)
-        opts = CoverOptions(dcfg.cover_mode, dcfg.cover_max_px, dcfg.jpeg_quality)
+        opts = dcfg.embedded_options()
         specs = []
         for r in t.current_pictures:
             p = pics.get(r["hash"])

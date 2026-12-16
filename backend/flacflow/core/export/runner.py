@@ -59,7 +59,7 @@ from .flac_writer import (
     tmp_path_for,
     write_flac,
 )
-from .images import CoverOptions, PreparedImage, prepare, prepare_cover_jpg
+from .images import PreparedImage, prepare, prepare_cover_jpg
 from .lossy_copy import strip_gain_tags, write_lossy_copy
 from .lossy_encoder import alac_decision, write_lossy
 from .lrc import lrc_bytes
@@ -76,6 +76,7 @@ from .profiles import (
 )
 from .publication import publish, recovery_write
 from .recovery import Recovery
+from .targets import read_image
 from .verify import (
     VerifyCancelled,
     verify_alac,
@@ -156,6 +157,8 @@ class CoverJob:
     pictures: list[PicRef]
     fallback_file: Path | None
     album: AlbumRef = field(default_factory=AlbumRef)
+    expected_artwork: dict[str, Any] | None = None
+    projected: bool = False
     fp: tuple[int, int, str] | None = None
     status: str = ""
     message: str | None = None
@@ -608,6 +611,8 @@ class ExportManager:
                     front,
                     fb,
                     album_refs[c.album_id],
+                    expected_artwork=c.artwork,
+                    projected=bool(cfgs[c.destination].usb or cfgs[c.destination].folder_cover),
                 )
             )
             rows[row.id] = (c.album_id, name, c.destination, "cover", "pending")  # type: ignore[index]
@@ -1253,22 +1258,23 @@ class ExportManager:
                 status="verified" if status == "verified" else "written",
             )
 
-    def _specs(self, refs: list[PicRef], cfg: RunConfig) -> list[PictureSpec]:
+    def _specs(self, refs: list[PicRef], cfg: RunConfig, *, projected: bool = False) -> list[PictureSpec]:
         out = []
         for r in refs:
-            data = (cfg.pictures_dir / f"{r.hash}.{r.ext}").read_bytes()
+            path = cfg.pictures_dir / f"{r.hash}.{r.ext}"
+            data = read_image(path, r.hash) if projected else path.read_bytes()
             out.append(PictureSpec(data, r.mime, r.pic_type, r.description, r.hash))
         return out
 
     def _export_track(self, job: TrackJob, cfg: RunConfig) -> PreparedImage | None:
         """Write the file; returns the prepared MP3 cover (None for FLAC / no cover)."""
         dcfg = cfg.cfgs[job.destination]
-        opts = CoverOptions(dcfg.cover_mode, dcfg.cover_max_px, dcfg.jpeg_quality)
+        opts = dcfg.embedded_options()
         def filled(md5: int) -> None:
             job.filled_md5 = md5
 
+        specs = self._specs(job.pictures, cfg, projected=dcfg.usb is not None)
         if job.lossy:  # copied as it is: only the tags and the cover are written (DESIGN 18.15)
-            specs = self._specs(job.pictures, cfg)
             front = next((s for s in specs if s.pic_type == T.FRONT_COVER), specs[0] if specs else None)
             prepared = prepare(front.data, front.mime, opts, front.cache_key) if front else None
             enc = cfg.encoder if job.codec == "mp3" else None
@@ -1282,7 +1288,7 @@ class ExportManager:
             fcfg = cfg.cfgs["flac"]
             assert isinstance(fcfg, FlacConfig)
             write_flac(
-                job.src, job.dest, job.tags, self._specs(job.pictures, cfg), opts,
+                job.src, job.dest, job.tags, specs, opts,
                 register_tmp=self._reg, unregister_tmp=self._unreg, check_cancel=self._check_cancel,
                 fill_md5=fcfg.fill_md5 and not job.forced, registry=self.registry, on_filled=filled,
             )
@@ -1293,13 +1299,12 @@ class ExportManager:
             if job.forced:  # a source known to be corrupt is never re-encoded just for its MD5
                 lcfg = lcfg.model_copy(update={"fill_md5": False})
             write_flac_lite(
-                job.src, job.dest, job.tags, self._specs(job.pictures, cfg), opts, lcfg,
+                job.src, job.dest, job.tags, specs, opts, lcfg,
                 job.sample_rate, job.bit_depth, registry=self.registry,
                 register_tmp=self._reg, unregister_tmp=self._unreg, check_cancel=self._check_cancel,
                 on_filled=filled,
             )
             return None
-        specs = self._specs(job.pictures, cfg)
         front = next((s for s in specs if s.pic_type == T.FRONT_COVER), specs[0] if specs else None)
         prepared = prepare(front.data, front.mime, opts, front.cache_key) if front else None
         if job.destination == "opus":
@@ -1339,7 +1344,7 @@ class ExportManager:
                 registry=self.registry, cancel=self._cancel,
             )
         elif job.destination == "flac":
-            opts = CoverOptions(dcfg.cover_mode, dcfg.cover_max_px, dcfg.jpeg_quality)
+            opts = dcfg.embedded_options()
             ok, msg = verify_flac(
                 job.src, job.dest, job.tags, self._specs(job.pictures, cfg), opts,
                 forced=job.forced, registry=self.registry, cancel=self._cancel,
@@ -1348,7 +1353,7 @@ class ExportManager:
         elif job.destination == "flac_lite":
             lcfg = cfg.cfgs["flac_lite"]
             assert isinstance(lcfg, FlacLiteConfig)
-            opts = CoverOptions(dcfg.cover_mode, dcfg.cover_max_px, dcfg.jpeg_quality)
+            opts = dcfg.embedded_options()
             ok, msg = verify_flac_lite(
                 job.src, job.dest, job.tags, self._specs(job.pictures, cfg), opts,
                 lite_decide(lcfg, job.sample_rate, job.bit_depth), job.duration, job.channels,
@@ -1381,18 +1386,22 @@ class ExportManager:
 
     def _export_cover(self, job: CoverJob, cfg: RunConfig) -> tuple[str, str | None]:
         dcfg = cfg.cfgs[job.destination]
-        opts = CoverOptions(dcfg.cover_mode, dcfg.cover_max_px, dcfg.jpeg_quality)
+        opts = dcfg.folder_options()
         data = mime = None
-        specs = self._specs(job.pictures, cfg)
+        specs = self._specs(job.pictures, cfg, projected=job.projected)
         if specs:
             front = next((s for s in specs if s.pic_type == T.FRONT_COVER), specs[0])
             data, mime = front.data, front.mime
         elif job.fallback_file is not None and job.fallback_file.is_file():
-            data = job.fallback_file.read_bytes()
+            data = read_image(job.fallback_file) if job.projected else job.fallback_file.read_bytes()
             mime = None  # unknown: prepare_cover_jpg detects the real format from the bytes
         if data is None:
+            if job.expected_artwork is not None:
+                return "verify_failed", Msg("export.cover_reread_differs")
             return "skipped", Msg("export.no_cover")
         out = prepare_cover_jpg(data, mime or "image/jpeg", opts)
+        if job.projected and (not job.expected_artwork or job.expected_artwork["sha256"] != hashlib.sha256(out).hexdigest()):
+            return "verify_failed", Msg("export.cover_reread_differs")
         job.dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = tmp_path_for(job.dest)
         self._reg(tmp)

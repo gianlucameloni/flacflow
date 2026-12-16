@@ -16,6 +16,7 @@ from ..intl_compose import SETTING_FORMAT as SETTING_INTL_FORMAT
 from ..intl_compose import IntlMode
 from ..intl_compose import validate_format as validate_intl_format
 from ..template import DEFAULT_REPLACEMENTS, SanitizeConfig
+from .images import CoverOptions
 
 COVER_PRESETS = (500, 600, 800, 1000, 1200, 1400, 1600, 3000)
 LAME_BITRATES = (8, 16, 24, 32, 40, 48, 64, 80, 96, 112, 128, 144, 160, 192, 224, 256, 320)
@@ -82,6 +83,20 @@ class EncoderProfileIn(BaseModel):
         return self
 
 
+class UsbTarget(BaseModel):
+    """Limits for one destination. Paths are relative to its configured base."""
+    max_px: int = Field(800, ge=100, le=4096)
+    max_kib: int = Field(250, ge=8, le=4096)
+    path_bytes: int = Field(240, ge=32, le=4096)
+    depth: int = Field(8, ge=1, le=64)
+
+
+class FolderCover(BaseModel):
+    mode: Literal["source", "max"] = "source"
+    max_px: int = Field(2000, ge=100, le=10000)
+    jpeg_quality: int = Field(95, ge=1, le=100)
+
+
 class DestinationConfig(BaseModel):
     enabled: bool = True
     # absolute container path inside an allowed export root (DESIGN 12.6); "" = the default
@@ -91,6 +106,8 @@ class DestinationConfig(BaseModel):
     cover_max_px: int = 1000
     jpeg_quality: int = Field(90, ge=1, le=100)
     cover_jpg: bool = False
+    usb: UsbTarget | None = None
+    folder_cover: FolderCover | None = None
     replaygain: Literal["off", "track", "album"] = "off"  # DESIGN 12.3 ("album" = track + album)
     verify: bool = True  # re-read and check every file after writing it (DESIGN 12.4-A)
     playlist: bool = False  # one <album>.m3u8 per album folder (DESIGN 13.11)
@@ -98,6 +115,20 @@ class DestinationConfig(BaseModel):
     intl_titles: IntlMode = "compose"
     artist_mode: ArtistMode = "credit_list"
     artist_separator: str = ""  # optional separator for the plural artist tags in ID3v2.3
+
+    def embedded_options(self) -> CoverOptions:
+        if self.usb is not None:
+            return CoverOptions("usb", self.usb.max_px, self.jpeg_quality, self.usb.max_kib)
+        return CoverOptions(self.cover_mode, self.cover_max_px, self.jpeg_quality)
+
+    def folder_options(self) -> CoverOptions:
+        if self.folder_cover is not None:
+            c = self.folder_cover
+            return CoverOptions(c.mode, c.max_px if c.mode == "max" else 1000, c.jpeg_quality)
+        # Preserve the old linked behavior, but never apply the player's size budget to cover.jpg.
+        if self.usb is not None:
+            return CoverOptions("source", jpeg_quality=95)
+        return self.embedded_options()
 
     @field_validator("artist_separator")
     @classmethod
