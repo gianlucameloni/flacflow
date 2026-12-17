@@ -522,6 +522,7 @@ export const api = {
     detect_margin?: number;
     intl_format?: string;
     intl_import_mode?: IntlImportMode;
+    edition_duration_percent?: number;
     intl_preference?: IntlPreference;
     album_fields?: string[];
     date_precision?: string;

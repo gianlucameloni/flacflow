@@ -128,7 +128,7 @@ def verify_tracklists(
         if verified and r.confidence == "low":
             break
         r.tracklist = read_tracks(r)
-        r.tracklist_matches = ident.track_durations_match(local, r.tracklist or [])
+        r.tracklist_matches = ident.track_durations_match(local, r.tracklist or [], album.duration_percent)
         if r.tracklist_matches is not None:
             verified |= r.tracklist_matches
             r.confidence = "full" if r.tracklist_matches else "low"

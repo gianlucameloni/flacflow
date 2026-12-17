@@ -175,3 +175,42 @@ test("archive only requires choosing the excluded folder and shows its destinati
     fs.rmSync(path.join(state.archive, workspace), { recursive: true, force: true });
   }
 });
+
+test("all unverified albums can be reviewed for archive without enabling deletion", async ({ api, page }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/HDtracks");
+  await api.applyPipeline();
+  await page.goto("/#/export");
+  await page.getByTestId("start-export").click();
+  await expect(page.getByTestId("cleanup-open")).toBeVisible({ timeout: 60_000 });
+  await page.route("**/cleanup?include_unverified=*", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    const included = new URL(route.request().url()).searchParams.get("include_unverified") === "true";
+    const unverified = data.albums.map((a: {album_id:number;name:string}) => ({
+      ...a, reason: { code: "cleanup.unverifiable", params: {n: 1} }, files: ["track.mp3"],
+    }));
+    data.unverified = data.archive.unverified = unverified;
+    data.blocked = unverified.map((a: {album_id:number}) => ({
+      ...a, kind: "output_unavailable", reason: { code: "cleanup.output_no_digest", params: {path: "track.mp3"} },
+    }));
+    data.delete_allowed = false;
+    data.album_ids = [];
+    if (!included) Object.assign(data.archive, {allowed:false, album_ids:[], groups:[], token:""});
+    await route.fulfill({ response, json: data });
+  });
+  await page.getByTestId("cleanup-open").click();
+  const archive = page.getByRole("radio", { name: /Archive originals/ });
+  await expect(archive).toBeEnabled();
+  await archive.check();
+  const run = page.getByTestId("cleanup-run");
+  await expect(run).toBeDisabled();
+  await expect(page.getByTestId("cleanup-delete-blocked")).toHaveCount(0);
+  await page.getByTestId("cleanup-unverified").getByRole("checkbox").check();
+  await expect(run).toBeEnabled();
+  await expect(page.getByRole("radio", {name: /Delete source/})).toBeDisabled();
+  await page.getByTestId("cleanup-unverified").getByRole("checkbox").uncheck();
+  await expect(archive).toBeEnabled();
+  await expect(page.getByTestId("cleanup-unverified").getByRole("checkbox")).toBeEnabled();
+  await expect(run).toBeDisabled();
+});

@@ -18,6 +18,7 @@ from typing import Any
 from ...i18n import Msg
 from .. import cover_search as cs_
 from ..scripts import has_cjk, is_latin_script
+from . import DEFAULT_DURATION_PERCENT
 from .http import (
     DISCOGS_URL,
     MUSICBRAINZ_URL,
@@ -67,6 +68,7 @@ class AlbumIn:
     removed: set[str] = field(default_factory=set)
     conflicts: set[str] = field(default_factory=set)
     aliases: list[str] = field(default_factory=list)
+    duration_percent: float = DEFAULT_DURATION_PERCENT
 
     def artist_names(self) -> list[str]:
         name = self.albumartist.strip() or self.artist.strip()
@@ -230,7 +232,14 @@ def confidence(
 _VARIANT = re.compile(r"\b(live|demo|instrumental|remix|karaoke|acoustic|radio edit|remaster(?:ed)?)\b", re.I)
 
 
-def align_tracks(local: list[TrackIn], remote: list[RemoteTrack]) -> list[dict[str, Any]]:
+def duration_matches(local: float, remote: float, percent: float) -> bool:
+    """Inclusive bounds relative to the local length, only for matching disc and track positions."""
+    return abs(local - remote) <= local * percent / 100 + 1e-9
+
+
+def align_tracks(
+    local: list[TrackIn], remote: list[RemoteTrack], percent: float = DEFAULT_DURATION_PERCENT,
+) -> list[dict[str, Any]]:
     """One row per local occurrence. A conflict at a known position cannot transfer a title.
 
     A unique duration is a fallback only for missing positions. Equal-duration songs never
@@ -261,7 +270,7 @@ def align_tracks(local: list[TrackIn], remote: list[RemoteTrack]) -> list[dict[s
                 t.isrc and r.isrc and t.isrc != r.isrc
             ):
                 reason = "recording_conflict"
-            elif t.duration and r.duration and abs(r.duration - t.duration) > DURATION_TOLERANCE:
+            elif t.duration and r.duration and not duration_matches(t.duration, r.duration, percent):
                 reason = "duration_conflict"
             elif variants != other and (variants or other) and title and r.title:
                 reason = "version_conflict"
@@ -297,8 +306,10 @@ def align_tracks(local: list[TrackIn], remote: list[RemoteTrack]) -> list[dict[s
     return rows
 
 
-def match_tracks(local: list[TrackIn], remote: list[RemoteTrack]) -> dict[int, RemoteTrack]:
-    return {row["local_id"]: remote[row["remote_index"]] for row in align_tracks(local, remote)
+def match_tracks(
+    local: list[TrackIn], remote: list[RemoteTrack], percent: float = DEFAULT_DURATION_PERCENT,
+) -> dict[int, RemoteTrack]:
+    return {row["local_id"]: remote[row["remote_index"]] for row in align_tracks(local, remote, percent)
             if row["reason"] in ("corroborated", "position", "unique_duration")}
 
 
@@ -313,11 +324,13 @@ def positioned_durations(tracks: Sequence[TrackIn | RemoteTrack]) -> dict[tuple[
     return positions if len(positions) == len(tracks) and len(positions) >= 2 else {}
 
 
-def track_durations_match(local: dict[tuple[int, int], float], remote: Sequence[RemoteTrack]) -> bool | None:
+def track_durations_match(
+    local: dict[tuple[int, int], float], remote: Sequence[RemoteTrack], percent: float = DEFAULT_DURATION_PERCENT,
+) -> bool | None:
     lengths = positioned_durations(remote)
     if not local or lengths.keys() != local.keys():
         return None
-    return all(abs(duration - lengths[position]) <= DURATION_TOLERANCE for position, duration in local.items())
+    return all(duration_matches(duration, lengths[position], percent) for position, duration in local.items())
 
 
 def _clean(value: Any) -> str:

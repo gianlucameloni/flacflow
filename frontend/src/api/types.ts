@@ -1537,6 +1537,7 @@ export interface ArchiveGroupChoice {
   do_not_move?: boolean;
 }
 export interface ArchivePreview {
+  unverified: CleanupPreview["unverified"];
   copy_only: boolean;
   groups: ArchiveGroup[];
   conflicts: ArchiveConflict[];
@@ -1698,6 +1699,7 @@ export interface GeneralSettings {
   intl_format: string;
   intl_import_mode: IntlImportMode;
   default_intl_format: string;
+  edition_duration_percent: number;
   intl_preference: IntlPreference;
   /** Discogs token: never the value, only where it comes from */
   fanart_api_key: "env" | "setting" | "none";

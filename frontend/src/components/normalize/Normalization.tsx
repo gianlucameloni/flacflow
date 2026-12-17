@@ -375,29 +375,30 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
       setModal("local");
     } else setModal("apply");
   };
-  const prepare = (next: number) => {
-    if (selected === "none") return change(next, selected, true);
+  const prepare = (next: number, ref = selected) => {
+    if (ref === "none") return change(next, ref, true);
     setTarget(next);
     setModal("prepare");
   };
-  const move = (next: number) => {
+  const move = (next: number, ref = selected) => {
     if (editing || locked || revision || invalid) return;
-    if (step === 0 && next > 0 && selected === "none" && reference === "none" &&
+    if (step === 0 && ref !== selected) setSelected(ref);
+    if (step === 0 && next > 0 && ref === "none" && reference === "none" &&
         shouldConfirmLocal(localFields, !!draft.local_confirmed, found, !!lookup.error || lookup.isPaused || lookup.isFetching)) {
       setTarget(next);
       setModal("local");
       return;
     }
     if (step === 0 && next === 0) return;
-    if (step === 0 && selected !== reference && next > 0) {
+    if (step === 0 && ref !== reference && next > 0) {
       if (draft.visited.some(i => i > 0) || credits.length || Object.keys(choices).length || cover || saved) {
         setTarget(next);
         setModal("change");
         return;
       }
-      return prepare(next);
+      return prepare(next, ref);
     }
-    if (step === 0 && next > 0 && remote && (!draft.visited.includes(0) || unavailable)) return prepare(next);
+    if (step === 0 && next > 0 && remote && (!draft.visited.includes(0) || unavailable)) return prepare(next, ref);
     change(next);
   };
   const dismiss = () => {
@@ -649,6 +650,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                       result={found ?? album}
                       selected={selected}
                       select={setSelected}
+                      onLocal={() => move(1, "none")}
                       search={(term) => {
                         if (term === search) void lookup.refetch();
                         else setSearch(term);

@@ -71,7 +71,7 @@ def lookup(
     token, _origin = general.discogs_token(session)
     tags_by_track = {t.id: t.current_tags for t in tracks if t.id is not None}
     result = it.search(
-        _album_in(tracks),
+        _album_in(tracks, duration_percent=general.duration_percent(session)),
         tags_by_track,
         settings.version,
         token=token,

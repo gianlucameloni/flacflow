@@ -122,7 +122,7 @@ test("identification recommends online lookup for missing dates without starting
   await page.goto("/#/album/"+album!.id+"?review=normalize");
   await page.getByTestId("norm-next").click();
   await expect(page.getByTestId("norm-missing")).toContainText("DATE (6 tracks)");
-  await page.getByTestId("norm-next").click();
+  await page.getByTestId("norm-use-local").click();
   await page.getByTestId("norm-local-continue").click();
   await page.getByTestId("norm-step-0").click();
   await page.getByTestId("norm-next").click();
@@ -395,4 +395,25 @@ test("switching editions regenerates titles and keeps manual edits, with duratio
   await page.getByTestId("norm-deselect-all").click();
   await expect(row.getByRole("checkbox")).not.toBeChecked();
   await expect(page.locator('input[value="My title"]')).toBeVisible();
+});
+
+test("continue with local metadata advances immediately and overrides a pending edition choice", async ({ page, api }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const calls: string[] = [];
+  page.on("request", r => { if (/\/(online-fill|intl-titles)(\?|$)/.test(r.url())) calls.push(r.url()); });
+  await page.goto("/#/album/" + album!.id + "?review=normalize");
+  await page.getByTestId("norm-next").click();
+  const local = page.getByTestId("norm-use-local");
+  await expect(local).toHaveText("Continue with local metadata");
+  await local.click();
+  await expect(page.getByTestId("album-artists")).toBeVisible();
+  expect(calls).toEqual([]);
+  await page.getByTestId("norm-step-0").click();
+  await page.getByTestId("norm-lookup").click();
+  await page.getByTestId("norm-candidate").first().click();
+  await local.click();
+  await expect(page.getByTestId("album-artists")).toBeVisible();
+  expect(calls).toHaveLength(1);
 });

@@ -742,6 +742,9 @@ test("the saved title preference keeps alternate forms available for manual revi
   try {
     await page.goto("/#/settings?tab=albums&section=online");
     const preference = page.getByTestId("intl-preference");
+    const percent = page.getByTestId("edition-duration-percent");
+    await expect(percent).toHaveValue("5");
+    await percent.fill("2.5");
     await expect(preference).toHaveValue("automatic");
     await preference.selectOption("prefer_transliteration");
     await expect(page.getByTestId("intl-settings")).toContainText("Haru no Uta");
@@ -749,6 +752,7 @@ test("the saved title preference keeps alternate forms available for manual revi
     await expect(page.getByTestId("unsaved-bar")).toHaveCount(0);
     await page.reload();
     await expect(preference).toHaveValue("prefer_transliteration");
+    await expect(percent).toHaveValue("2.5");
 
     const romanized = cand("Haru no Uta", "musicbrainz", "pseudo_release", { romanized: true });
     const official = cand("Spring Song", "musicbrainz", "official");
@@ -772,7 +776,7 @@ test("the saved title preference keeps alternate forms available for manual revi
     await rows.first().getByTestId("intl-others").selectOption({ label: "Spring Song — MusicBrainz · titolo ufficiale" });
     await expect(rows.first().getByTestId("intl-result")).toHaveValue("Spring Song");
   } finally {
-    await api.json("put", "/api/settings/general", { intl_preference: "automatic" });
+    await api.json("put", "/api/settings/general", { intl_preference: "automatic", edition_duration_percent: 5 });
   }
 });
 

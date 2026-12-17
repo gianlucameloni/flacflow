@@ -372,6 +372,9 @@ def test_run_end_to_end_existing_skip_overwrite_stale(client, library, settings)
     pl3 = plan(client)
     ow = run_export(client, pl3, "overwrite")
     assert ow["totals"]["verified"] == pl3["item_count"]
+    cleanup = client.get(f"/api/export/runs/{ow['id']}/cleanup").json()
+    assert cleanup["archive"]["album_ids"] and not cleanup["archive"]["unverified"]
+    assert not any(row["kind"] == "output_unavailable" for row in cleanup["blocked"])
     tid = pl3["items"][0]["track_id"]
     item = next(i for i in pl3["items"] if i["track_id"] == tid and i["destination"] == "flac")
     assert FLAC(settings.export_flac / item["path"]).tags["GENRE"] == ["Jazz"]
@@ -759,6 +762,7 @@ def test_retry_failed_export_only_rewrites_failed_file_and_deferred_sidecars(cli
     # A missing output that succeeded in the original run is outside the retry.
     good = next(item for item in preview["items"] if item["destination"] == "mp3")
     unrelated = settings.export_mp3 / good["path"]
+    saved_mp3 = unrelated.read_bytes()
     unrelated.unlink()
     before_flac = hash_tree(settings.export_flac)
     before_mp3 = hash_tree(settings.export_mp3)
@@ -783,6 +787,19 @@ def test_retry_failed_export_only_rewrites_failed_file_and_deferred_sidecars(cli
     assert good["album_id"] not in cleanup["album_ids"]
     assert any(row["kind"] == "output_unavailable" and str(unrelated) in row["files"]
                for row in cleanup["blocked"])
+    url = f"/api/export/runs/{final['id']}/cleanup"
+    missing = client.get(url).json(raw=True)
+    assert any(b["reason"]["code"] == "cleanup.output_missing" for b in missing["blocked"])
+    assert good["album_id"] not in missing["archive"]["album_ids"]
+    unrelated.write_bytes(b"changed")
+    changed = client.get(url).json(raw=True)
+    assert any(b["reason"]["code"] == "cleanup.output_changed" for b in changed["blocked"])
+    assert good["album_id"] not in changed["archive"]["album_ids"]
+    unrelated.write_bytes(saved_mp3)
+    restored = client.get(url).json(raw=True)
+    assert not restored["archive"]["unverified"]
+    assert good["album_id"] in restored["archive"]["album_ids"]
+    assert not any(b["kind"] == "output_unavailable" for b in restored["blocked"])
     assert client.post(retry).status_code == 409
     assert client.post(f"/api/export/runs/{final['id']}/retry").status_code == 409
 

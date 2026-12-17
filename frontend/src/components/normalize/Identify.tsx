@@ -1,3 +1,4 @@
+import { ArrowRight, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AlbumTracks, IntlRelease, OnlineFill, TrackView } from "../../api/types";
 import { lookup } from "../../grid/tags";
@@ -68,6 +69,7 @@ interface Props {
   busy: boolean;
   selected: string;
   select: (ref: string) => void;
+  onLocal: () => void;
   search: (term: string) => void;
 }
 
@@ -316,7 +318,7 @@ function Comparison({
   );
 }
 
-export function Identify({ album, result, busy, selected, select, search, required, includeRules }: Props) {
+export function Identify({ album, result, busy, selected, select, onLocal, search, required, includeRules }: Props) {
   const t = useT();
   const [comparison, setComparison] = useState<{ mode: EditionComparison; other?: string }>();
   const opener = useRef<HTMLElement | null>(null);
@@ -414,6 +416,7 @@ export function Identify({ album, result, busy, selected, select, search, requir
           <Button
             variant="primary"
             aria-describedby={missing.length ? "norm-missing" : undefined}
+            icon={Search}
             data-testid="norm-lookup"
             disabled={busy}
             onClick={() => {
@@ -423,9 +426,11 @@ export function Identify({ album, result, busy, selected, select, search, requir
           >
             {t("metadata.lookup")}
           </Button>
-          <Button aria-pressed={selected === "none"} onClick={() => choose("none")}>
-            {selected === "none" ? "✓ " : ""}
-            {t("norm.local")}
+          <Button data-testid="norm-use-local" onClick={() => {
+            explicit.current = true;
+            onLocal();
+          }}>
+            {t("norm.continueLocal")} <ArrowRight size={16} aria-hidden />
           </Button>
           {!!options.length && <Button onClick={() => open("workspace")}>{t("norm.compare")}</Button>}
           {options.length > 1 && <Button onClick={() => open("online")}>{t("norm.compareTwo")}</Button>}

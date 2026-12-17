@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, StrictBool, ValidationError
+from pydantic import BaseModel, StrictBool, StrictFloat, ValidationError
 from sqlmodel import Session
 
 from ..core import (
@@ -54,6 +54,7 @@ class GeneralIn(BaseModel):
     detect_margin: float | None = None
     intl_format: str | None = None
     intl_import_mode: str | None = None
+    edition_duration_percent: StrictFloat | None = None
     intl_preference: str | None = None
     album_fields: list[str] | None = None
     date_precision: str | None = None
@@ -129,6 +130,9 @@ def put_general(
         new_dsd = None if body.dsd_rate is None else general.validate_dsd_rate(body.dsd_rate)
         new_intl = None if body.intl_format is None else intl_compose.validate_format(body.intl_format)
         new_intl_import = None if body.intl_import_mode is None else intl_import.validate_mode(body.intl_import_mode)
+        percent = body.edition_duration_percent
+        if percent is not None:
+            general.validate_duration_percent(percent)
         new_preference = None if body.intl_preference is None else general.validate_intl_preference(body.intl_preference)
         new_album_fields = None if body.album_fields is None else general.validate_album_fields(body.album_fields)
         new_precision = None if body.date_precision is None else tag_formats.validate_precision(body.date_precision)
@@ -172,6 +176,8 @@ def put_general(
         prof.set_setting(session, general.SETTING_FANART_KEY, new_fanart)
     if new_token is not None:
         prof.set_setting(session, general.SETTING_DISCOGS_TOKEN, new_token)
+    if percent is not None:
+        prof.set_setting(session, general.SETTING_DURATION_PERCENT, percent)
     if body.itunes_metadata is not None:
         prof.set_setting(session, "itunes_metadata", body.itunes_metadata)
     if body.itunes_covers is not None:

@@ -154,6 +154,7 @@ def export_document(
             "dsd_rate": general.get_dsd_rate(session),
             "intl_format": general.get_intl_format(session),
             "intl_import_mode": intl_import.get_mode(session),
+            "edition_duration_percent": general.duration_percent(session),
             "intl_preference": general.get_intl_preference(session),
             "album_fields": general.get_album_fields(session),
             "date_precision": tag_formats.get_date_precision(session),
@@ -308,6 +309,8 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     out["intl_format"] = intl_compose.validate_format(g["intl_format"])
                 if "intl_import_mode" in g:
                     out["intl_import_mode"] = intl_import.validate_mode(g["intl_import_mode"])
+                if "edition_duration_percent" in g:
+                    out["edition_duration_percent"] = general.validate_duration_percent(g["edition_duration_percent"])
                 if "intl_preference" in g:
                     out["intl_preference"] = general.validate_intl_preference(g["intl_preference"])
                 if "album_fields" in g:
@@ -872,6 +875,7 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
             "dsd_rate": general.SETTING_DSD_RATE,
             "intl_format": intl_compose.SETTING_FORMAT,
             "intl_import_mode": intl_import.SETTING,
+            "edition_duration_percent": general.SETTING_DURATION_PERCENT,
             "intl_preference": general.SETTING_INTL_PREFERENCE,
             "date_precision": tag_formats.SETTING_DATE_PRECISION,
             "tag_schema": tag_schema.SETTING_TAG_SCHEMA,

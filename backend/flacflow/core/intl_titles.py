@@ -155,7 +155,7 @@ def _title_pairs(album: AlbumIn, tracks: list[RemoteTrack]) -> dict[int, RemoteT
     """A variant with an explicit version marker can only appear as an unselected warning."""
     return {
         row["local_id"]: tracks[row["remote_index"]]
-        for row in ident.align_tracks(album.tracks, tracks)
+        for row in ident.align_tracks(album.tracks, tracks, album.duration_percent)
         if row["reason"] in ("corroborated", "position", "unique_duration")
         or (row["reason"] == "version_conflict" and _QUALIFIER.search(tracks[row["remote_index"]].title))
     }
@@ -222,7 +222,7 @@ def _itunes_cands(
         track = native[c.track_id]
         other_track = linked[c.track_id]
         if (same(other_track.title, track.title) and same(rel.artist, names[0]) and track.duration
-                and other_track.duration and abs(other_track.duration - track.duration) <= ident.DURATION_TOLERANCE):
+                and other_track.duration and ident.duration_matches(track.duration, other_track.duration, album.duration_percent)):
             c.confidence = "full"
     if linked:
         complete = len(linked) == len(album.tracks) == len(tracks) == len(remote)
@@ -234,7 +234,7 @@ def _itunes_cands(
 def _confirm_tracklist(album: AlbumIn, rel: Release, remote: Sequence[RemoteTrack], names: list[str]) -> None:
     if rel.confidence == "full" or rel.tracks != len(album.tracks) or not any(same(rel.artist, name) for name in names):
         return
-    if ident.track_durations_match(ident.positioned_durations(album.tracks), remote):
+    if ident.track_durations_match(ident.positioned_durations(album.tracks), remote, album.duration_percent):
         rel.tracklist_matches = True
         rel.confidence = "full"
 
@@ -405,7 +405,7 @@ def _mb_release_cands(
     group = rec.get("release-group") or {}
     detail = Msg("intl.detail_mb_alias")
     cands = [Cand("ALBUM", v, "musicbrainz", "alias", rel.confidence, detail, release=rel.ref, language="en") for v in _en_aliases(group)]
-    matched = {tid: cast(_MBTrack, t) for tid, t in match_tracks(album.tracks, remote).items()}
+    matched = {tid: cast(_MBTrack, t) for tid, t in match_tracks(album.tracks, remote, album.duration_percent).items()}
     for tid, r in matched.items():
         cands.extend(Cand("TITLE", v, "musicbrainz", "alias", rel.confidence, detail, track_id=tid, release=rel.ref, language="en") for v in r.aliases)
         for original, value, artist_id in r.artist_aliases:
@@ -415,7 +415,7 @@ def _mb_release_cands(
 
     # Same title and position but a different duration can explain an alias. It
     # must not validate the recording or transfer titles through sibling editions.
-    for row, local_track in zip(ident.align_tracks(album.tracks, list(remote)), album.tracks, strict=True):
+    for row, local_track in zip(ident.align_tracks(album.tracks, list(remote), album.duration_percent), album.tracks, strict=True):
         if row["reason"] != "duration_conflict":
             continue
         candidate = remote[row["remote_index"]]
@@ -644,7 +644,7 @@ def _duration_options(album: AlbumIn, rel: Release) -> list[Cand]:
     options = []
     for track, row in zip(album.tracks, rows, strict=True):
         song = remote[row["remote_index"]]
-        if not track.duration or not song.duration or abs(track.duration - song.duration) <= ident.DURATION_TOLERANCE:
+        if not track.duration or not song.duration or ident.duration_matches(track.duration, song.duration, album.duration_percent):
             continue
         if _QUALIFIER.search(song.title) and not _QUALIFIER.search(track.title):
             continue

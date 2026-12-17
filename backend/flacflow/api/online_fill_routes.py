@@ -66,7 +66,7 @@ def lookup(
         }
     token, _origin = general.discogs_token(session)
     result = of.lookup(
-        _album_in(tracks),
+        _album_in(tracks, duration_percent=general.duration_percent(session)),
         {t.id: t.current_tags for t in tracks},  # type: ignore[misc]
         settings.version,
         tag_schema.get_schema(session),
@@ -110,7 +110,7 @@ def edition_evidence(
         tracks = guided.review(session, ws, album, tracks, True).tracks
     token, _origin = general.discogs_token(session)
     return edition.evidence(release, settings.version, token, itunes=general.itunes_metadata(session), storefront=store,
-                            album=_album_in(tracks))
+                            album=_album_in(tracks, duration_percent=general.duration_percent(session)))
 
 
 class Edit(BaseModel):

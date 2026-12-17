@@ -224,21 +224,26 @@ def counts_as_exported(item: ExportItem) -> bool:
     return item.status == "written" and not item.verify_enabled
 
 
-def _unavailable_output(settings: Settings, item: ExportItem) -> str | None:
-    """Return the expected path when the audio cannot be read at the base recorded by this run."""
+def _output_issue(settings: Settings, item: ExportItem) -> Msg | None:
+    """Check the current bytes at the original destination and explain any deletion block."""
     path = Path(item.base_path) / item.path
     try:
         base = Path(item.base_path) if item.base_path else settings.default_base(item.destination)
         path = base / item.path
         dest = resolve_inside(base, item.path)
-        if dest.is_file() and not dest.is_relative_to(settings.source.resolve()):
-            if item.output_sha256 and dest.stat().st_size and _sha256(dest) == item.output_sha256:
+        if dest.is_relative_to(settings.source.resolve()):
+            return Msg("cleanup.output_unavailable", path=str(path))
+        if not dest.is_file():
+            return Msg("cleanup.output_missing", path=str(path))
+        if item.output_sha256:
+            if dest.stat().st_size and _sha256(dest) == item.output_sha256:
                 return None
-            if item.status == "skipped" and _skipped_verified(settings, item, item.src_rel):
-                return None
+            return Msg("cleanup.output_changed", path=str(path))
+        if item.status == "skipped" and _skipped_verified(settings, item, item.src_rel):
+            return None
+        return Msg("cleanup.output_no_digest", path=str(path))
     except (OSError, ValueError, RuntimeError):
-        pass
-    return str(path)
+        return Msg("cleanup.output_unavailable", path=str(path))
 
 
 def _full_quality(settings: Settings, item: ExportItem, track: Track) -> bool:
@@ -302,16 +307,18 @@ def _quality_blocks(session: Session, settings: Settings, ws: Workspace, items: 
 
 def _unavailable_outputs(settings: Settings, items: list[ExportItem], album_ids: set[int]) -> list[dict[str, Any]]:
     missing: dict[int, list[str]] = {}
+    reasons: dict[int, Msg] = {}
     names: dict[int, str] = {}
     for item in items:
         if item.kind == "track" and item.album_id is not None and item.album_id in album_ids:
-            path = _unavailable_output(settings, item)
-            if path is not None:
-                missing.setdefault(item.album_id, []).append(path)
+            issue = _output_issue(settings, item)
+            if issue is not None:
+                reasons.setdefault(item.album_id, issue)
+                missing.setdefault(item.album_id, []).append(issue.params["path"])
                 names[item.album_id] = item.album_name
     return [
         {"album_id": aid, "name": names[aid], "kind": "output_unavailable",
-         "reason": Msg("cleanup.output_unavailable", path=paths[0]), "files": paths[:20]}
+         "reason": reasons[aid], "files": paths[:20]}
         for aid, paths in missing.items()
     ]
 
@@ -320,7 +327,7 @@ MODIFIED_REASON = Msg("cleanup.modified")
 
 
 def classify_albums(
-    session: Session, settings: Settings, ws: Workspace, run: ExportRun
+    session: Session, settings: Settings, ws: Workspace, run: ExportRun, *, archive: bool = False,
 ) -> tuple[list[int], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     """``(ok, unverified, modified, failed)``: albums fully exported / skipped-unverified /
     changed since the run / with failed items."""
@@ -352,7 +359,10 @@ def classify_albums(
             continue
         skipped = [
             r for r in track_rows
-            if r.status == "skipped" and not _skipped_verified(settings, r, tracks[r.track_id].rel_path)  # type: ignore[index]
+            if r.status == "skipped" and not (
+                _output_issue(settings, r) is None if archive and r.output_sha256
+                else _skipped_verified(settings, r, r.src_rel)
+            )
         ]
         if skipped:
             unverified.append(
@@ -495,7 +505,7 @@ def plan_cleanup(
     review_archive_only: bool = False,
 ) -> CleanupPlan:
     """Plan filesystem targets for the requested mode. The primary preview shows delete targets."""
-    ok, unverified, modified, failed = classify_albums(session, settings, ws, run)
+    ok, unverified, modified, failed = classify_albums(session, settings, ws, run, archive=mode == "archive")
     root = _ws_root(settings, ws)
     items = list(session.exec(select(ExportItem).where(ExportItem.run_id == run.id)).all())
     forced_rows = [item for item in items if item.forced]
@@ -508,7 +518,7 @@ def plan_cleanup(
     unavailable_ids = {row["album_id"] for row in unavailable}
     fs_albums = [
         a
-        for a in [*ok, *([u["album_id"] for u in unverified] if include_unverified else [])]
+        for a in [*ok, *([u["album_id"] for u in unverified] if mode == "archive" and include_unverified else [])]
         if a not in unavailable_ids and (mode == "archive" or a not in forced_ids)
     ]
     plan = CleanupPlan(
@@ -648,9 +658,9 @@ def _previous_zip_outputs(
         if not outputs:
             return Msg("cleanup.zip_unexported_audio", path=member)
         for item in outputs:
-            path = _unavailable_output(settings, item)
-            if path is not None:
-                return Msg("cleanup.output_unavailable", path=path)
+            issue = _output_issue(settings, item)
+            if issue is not None:
+                return issue
             verified_skip = item.status == "skipped" and _skipped_verified(settings, item, item.src_rel)
             if item.forced or not (counts_as_exported(item) or verified_skip):
                 return Msg("cleanup.zip_unexported_audio", path=member)
@@ -1127,6 +1137,7 @@ def archive_preview(
         "allowed": configured and bool(plan.album_ids),
         "copy_only": copy_only,
         "archive_only_candidates": plan.archive_only_candidates,
+        "unverified": plan.unverified,
         "album_ids": plan.album_ids,
         "track_count": plan.track_count,
         "file_count": plan.file_count,

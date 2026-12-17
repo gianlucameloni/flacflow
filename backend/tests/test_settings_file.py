@@ -394,3 +394,20 @@ def test_album_fields_setting(client: TestClient):
     assert client.get("/api/settings/general").json()["album_fields"] == ["LABEL", "ALBUM"]
     doc["general"]["album_fields"] = ["A=B"]
     assert client.post("/api/settings/file/preview", json={"document": doc, "mode": "merge"}).json()["valid"] is False
+
+
+def test_duration_percent_round_trip(client: TestClient):
+    url = "/api/settings/general"
+    key = "edition_duration_percent"
+    assert client.get(url).json()[key] == 5
+    for invalid in (-1, 101, True, "5"):
+        assert client.put(url, json={key: invalid}).status_code in (400, 422)
+    assert client.put(url, json={key: 2.5}).json()[key] == 2.5
+    document = client.get("/api/settings/file").json()
+    assert document["general"][key] == 2.5
+    assert client.put(url, json={key: 0}).json()[key] == 0
+    payload = {"document": document, "mode": "merge"}
+    assert client.post("/api/settings/file/import", json=payload).status_code == 200
+    assert client.get(url).json()[key] == 2.5
+    document["general"][key] = -1
+    assert not client.post("/api/settings/file/preview", json=payload).json()["valid"]

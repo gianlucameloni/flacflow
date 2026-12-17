@@ -39,7 +39,7 @@ def evidence(ref: str, version: str, token: str, *, itunes: bool = False, storef
     except Exception as exc:  # noqa: BLE001 - failures are returned for the individual candidate
         return {"release": ref, "facts": {}, "tracks": [], "error": cover_search.provider_error(exc)}
     return {"release": ref, "facts": facts, "tracks": [asdict(track) for track in tracks], "error": None,
-            "alignment": ident.align_tracks(album.tracks, tracks) if album else []}
+            "alignment": ident.align_tracks(album.tracks, tracks, album.duration_percent) if album else []}
 
 
 def mb_detail(release_id: str, ua: str) -> dict[str, Any]:

@@ -190,7 +190,7 @@ def discover(
 
 
 def assess(album: ident.AlbumIn, rel: ident.Release, barcode: str | None) -> None:
-    rows = ident.align_tracks(album.tracks, rel.tracklist or [])
+    rows = ident.align_tracks(album.tracks, rel.tracklist or [], album.duration_percent)
     reasons = []
     verified = sum(row["verified"] for row in rows)
     aligned = sum(row["reason"] in ("position", "unique_duration", "corroborated") for row in rows)
