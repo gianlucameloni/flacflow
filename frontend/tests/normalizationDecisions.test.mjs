@@ -183,3 +183,21 @@ test("a single edition translation is preselected even when a different track re
   assert.equal(row(candidate,{...candidate,value:"Tokyo City"}).selected,false);
   assert.equal(row({...candidate,release:"other"}).selected,false);
 });
+
+test("selected Discogs spellings retain translation evidence and duration warnings", () => {
+  const chosen = "discogs:38754273";
+  const base = {...ctx,schema:{...schema,required:["TITLE"]},tags:{2:{TITLE:["EverythingChanges"]}}};
+  const candidate = {release:chosen,source:"discogs",kind:"translation",value:"Everything Changes",
+    confidence:"low",style_only:true,edition_style:true};
+  const rows = patch => propose(base,[tracks[1]],undefined,{chosen,fields:[
+    {tag:"TITLE",intl_tag:"TITLE_INTL",track_ids:[2],current:"EverythingChanges",existing:null,
+      recommended:null,candidates:[{...candidate,...patch}]}
+  ]}).filter(p=>p.intl);
+  const [edit] = compile(rows({}),{}).intl_edits;
+  assert.equal(edit.value,"Everything Changes");
+  assert.equal(edit.evidence.release,chosen);
+  assert.equal(edit.evidence.kind,"translation");
+  assert.equal(rows({note:{code:"intl.note_duration"}})[0].selected,false);
+  assert.deepEqual(rows({edition_style:false}),[]);
+  assert.deepEqual(rows({release:"discogs:1"}),[]);
+});

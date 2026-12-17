@@ -242,8 +242,10 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
     // Only the chosen edition can supply a spelling change.
     const styleOptions = intl?.chosen && (f.tag === "ALBUM" || f.track_ids.length === 1)
       ? f.candidates.flatMap((c, i) =>
-          c.style_only && !c.note && c.kind === "official" && c.confidence === "full" && c.release === intl.chosen &&
-          c.value !== f.current && (c.edition_style ?? (c.value.normalize().toLowerCase() === f.current.normalize().toLowerCase()))
+          c.style_only && c.release === intl.chosen && c.value !== f.current &&
+          (c.source === "discogs" ? c.edition_style :
+            !c.note && c.kind === "official" && c.confidence === "full" &&
+            (c.edition_style ?? (c.value.normalize().toLowerCase() === f.current.normalize().toLowerCase())))
             ? [i] : [])
       : [];
     if (!styleOptions.length && !hasCjk(f.current) && !f.existing && !f.candidates.some((c) => !c.style_only)) return;

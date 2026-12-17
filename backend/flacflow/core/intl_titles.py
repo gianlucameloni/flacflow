@@ -572,8 +572,13 @@ def _style_key(value: str) -> str:
 def _edition_style(c: Cand, original: str) -> bool:
     # _style_key also strips significant punctuation. That blocks automatic translations,
     # but is too permissive for applying an edition's spelling in bulk.
-    return bool(c.release and c.kind == "official" and c.confidence == "full" and not c.note
-                and is_latin_script(c.value) and editorial_variant(original, c.value))
+    # Discogs labels even the selected release's own track names as translations.
+    # A different pressing can reduce album confidence without changing the spelling.
+    official = c.kind == "official" and c.confidence == "full" and not c.note
+    discogs = (c.source == "discogs" and c.kind == "translation" and c.confirmed
+               and (not c.note or c.note.code == "intl.note_duration"))
+    return bool(c.release and (official or discogs) and is_latin_script(c.value)
+                and editorial_variant(original, c.value))
 
 
 def build_fields(
