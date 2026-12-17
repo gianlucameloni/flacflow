@@ -55,6 +55,29 @@ WALK_LIMIT = 5000  # entries looked at per candidate
 PENDING, CONTAINER = "pending", "container"
 
 
+HELD = ("ignored", "deferred")
+
+
+def inbox_entry(states: dict[str, Any], path: str) -> dict[str, Any]:
+    """The nearest decision wins, including an explicit restore under a held parent."""
+    while True:
+        if path in states:
+            return states[path]
+        if "/" not in path:
+            return {}
+        path = path.rsplit("/", 1)[0]
+
+
+def automation_held(session: Session, path: str) -> bool:
+    """An automatic job processes its entire tree. A single held album blocks the job."""
+    states = prof.get_setting(session, INBOX, {})
+    return (
+        inbox_entry(states, path).get("state") in HELD
+        or any(p.startswith(path + "/") and v.get("state") in HELD for p, v in states.items())
+        or path in prof.get_setting(session, QUEUE, [])
+    )
+
+
 def get_interval(session: Session) -> int:
     v = prof.get_setting(session, SETTING_INTERVAL, DEFAULT_INTERVAL_MIN)
     return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= MAX_INTERVAL_MIN else DEFAULT_INTERVAL_MIN
@@ -301,8 +324,14 @@ class PurchaseWatcher:
                 return
             self._items[rel] = Item(rel, cand.kind, cand.size, cand.flac_count, datetime.now(UTC), cand.signature)
             saved = states.get(rel)
-            if saved and saved.get("signature") == cand.signature:
-                return
+            if saved:
+                signature = saved.get("signature")
+                if signature == cand.signature:
+                    return
+                # Upgrade provisional signatures written by the original catalog.
+                if signature == f"fs:{mt}":
+                    states[rel] = {**saved, "signature": cand.signature}
+                    return
             states.pop(rel, None)
             res.found.append(rel)
 
@@ -356,7 +385,7 @@ class PurchaseWatcher:
         states = prof.get_setting(session, INBOX, {})
         out: list[tuple[datetime, dict[str, Any]]] = []
         for r in list(self._items.values()):
-            saved = states.get(r.path, {})
+            saved = inbox_entry(states, r.path)
             state = saved.get("state", "inbox")
             ws_open = any(
                 root == "" or r.path == root or r.path.startswith(root + "/")
@@ -388,37 +417,32 @@ class PurchaseWatcher:
         with self._scan_lock:
             states = dict(prof.get_setting(session, INBOX, {}))
             selected = paths if paths is not None else [i["path"] for i in self.items(session)]
+            disc_re = re.compile(general.get_disc_regex(session, self.settings), re.IGNORECASE)
+            source = self.settings.source
             updated = 0
             for path in selected:
-                item = self._items.get(path)
-                sig: str | None = item.signature if item is not None else None
-                if sig is None:
-                    try:
-                        resolved = resolve_inside(self.settings.source, path)
-                    except UnsafePathError:
-                        continue
-                    if not resolved.exists():
-                        continue
-                    norm = to_rel(self.settings.source, resolved)
-                    path = norm
-                    try:
-                        sig = f"fs:{resolved.stat().st_mtime_ns}"
-                    except OSError:
-                        continue
-                if state == "inbox":
-                    # If an ancestor path is held, record an explicit inbox override; otherwise clear.
-                    cur = path
-                    ancestor_held = False
-                    while "/" in cur:
-                        cur = cur.rsplit("/", 1)[0]
-                        anc = states.get(cur)
-                        if isinstance(anc, dict) and anc.get("state") in ("ignored", "deferred"):
-                            ancestor_held = True
-                            break
-                    if ancestor_held:
-                        states[path] = {"state": "inbox", "signature": sig, "reason": None}
+                try:
+                    resolved = resolve_inside(source, path)
+                    path = to_rel(source, resolved)
+                    if resolved.is_dir():
+                        sig = _walk(resolved, source, disc_re).signature
+                    elif resolved.is_file() and resolved.suffix.lower() == ".zip":
+                        st = resolved.stat()
+                        sig = f"{st.st_size}:{st.st_mtime_ns}"
                     else:
-                        states.pop(path, None)
+                        continue
+                except (UnsafePathError, OSError):
+                    continue
+                if state in (*HELD, "inbox"):
+                    # Folder actions also cover previously triaged children. Preserve
+                    # independent attention reports from automatic processing.
+                    for child in list(states):
+                        if child.startswith(path + "/") and states[child].get("state") != "attention":
+                            del states[child]
+                if state == "inbox":
+                    states.pop(path, None)
+                    if inbox_entry(states, path).get("state") in HELD:
+                        states[path] = {"state": "inbox", "signature": sig, "reason": None}
                 else:
                     states[path] = {"state": state, "signature": sig, "reason": reason}
                 updated += 1

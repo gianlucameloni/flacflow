@@ -169,55 +169,60 @@ test("the audio window advances during playback and follows a paused seek", asyn
   const workspace = "Acquisti/Long spectrum";
   const fixture = path.join(state.source, workspace);
   fs.mkdirSync(fixture, { recursive: true });
-  execFileSync("ffmpeg", [
-    "-v", "error", "-f", "lavfi", "-i",
-    "aevalsrc=0.1*sin(2*PI*if(lt(t\\,24)\\,440\\,1760)*t):sample_rate=96000:duration=160",
-    "-ac", "2", "-metadata", "TITLE=Long spectrum", path.join(fixture, "01 - Long spectrum.flac"),
-  ]);
-  await openPlayer(page, api, { workspace, playbackRate: 3 });
-  await page.getByTestId("player-toggle").click();
-  await enableRockEq(page);
-  await page.getByTestId("player-spectrum-open").click();
-  const dialog = page.getByTestId("player-spectrum-dialog");
-  const axis = dialog.getByTestId("spectrum-time-axis").locator("span");
-  const slider = dialog.getByTestId("spectrum-seek");
-  await expect(axis.first()).toHaveText("0:00");
-  await expect(axis.last()).toHaveText("0:24");
-  const firstCanvas = dialog.getByTestId("spectrum-original").locator("canvas");
-  const image = () => firstCanvas.evaluate((canvas) => (canvas as HTMLCanvasElement).toDataURL());
-  const initialImage = await image();
-
-  await slider.press("Home");
-  await slider.press("PageUp");
-  await expect(slider).toHaveValue("16");
-  const nextWindow = Promise.withResolvers<void>();
-  await page.route((url) => Number(url.searchParams.get("window_start")) > 0, async (route) => {
-    await nextWindow.promise;
-    await route.continue();
-  }, { times: 1 });
-  const difference = dialog.getByTestId("spectrum-listen-difference");
   try {
-    await difference.click();
-    await expect(dialog.getByText("Updating spectrograms…")).toBeVisible();
-    await expect(dialog.getByTestId("spectrum-plot")).toHaveCount(3);
+    execFileSync("ffmpeg", [
+      "-v", "error", "-f", "lavfi", "-i",
+      "aevalsrc=0.1*sin(2*PI*if(lt(t\\,24)\\,440\\,1760)*t):sample_rate=96000:duration=160",
+      "-ac", "2", "-metadata", "TITLE=Long spectrum", path.join(fixture, "01 - Long spectrum.flac"),
+    ]);
+    await openPlayer(page, api, { workspace, playbackRate: 3 });
+    await page.getByTestId("player-toggle").click();
+    await enableRockEq(page);
+    await page.getByTestId("player-spectrum-open").click();
+    const dialog = page.getByTestId("player-spectrum-dialog");
+    const axis = dialog.getByTestId("spectrum-time-axis").locator("span");
+    const slider = dialog.getByTestId("spectrum-seek");
     await expect(axis.first()).toHaveText("0:00");
+    await expect(axis.last()).toHaveText("0:24");
+    const firstCanvas = dialog.getByTestId("spectrum-original").locator("canvas");
+    const image = () => firstCanvas.evaluate((canvas) => (canvas as HTMLCanvasElement).toDataURL());
+    const initialImage = await image();
+
+    await slider.press("Home");
+    await slider.press("PageUp");
+    await expect(slider).toHaveValue("16");
+    const nextWindow = Promise.withResolvers<void>();
+    await page.route((url) => Number(url.searchParams.get("window_start")) > 0, async (route) => {
+      await nextWindow.promise;
+      await route.continue();
+    }, { times: 1 });
+    const difference = dialog.getByTestId("spectrum-listen-difference");
+    try {
+      await difference.click();
+      await expect(dialog.getByText("Updating spectrograms…")).toBeVisible();
+      await expect(dialog.getByTestId("spectrum-plot")).toHaveCount(3);
+      await expect(axis.first()).toHaveText("0:00");
+    } finally {
+      nextWindow.resolve();
+    }
+    await expect(axis.first()).toHaveText("0:13");
+    await expect.poll(image).not.toBe(initialImage);
+    await expect(difference).toHaveAttribute("aria-pressed", "true");
+    await expect(dialog.getByTestId("spectrum-plots")).toHaveCSS("--spectrum-cursor", "1");
+
+    await dialog.getByRole("button", { name: "Pause" }).click();
+    await slider.press("End");
+    await expect(axis.first()).toHaveText("2:18");
+    await expect(axis.last()).toHaveText("2:40");
+    await expect(dialog.getByTestId("spectrum-plots")).toHaveCSS("--spectrum-position", "100%");
+
+    await slider.press("Home");
+    await expect(axis.first()).toHaveText("0:00");
+    await expect(axis.last()).toHaveText("0:24");
+    await expect(dialog.getByTestId("spectrum-plots")).toHaveCSS("--spectrum-position", "0%");
+    await expect(dialog.getByRole("button", { name: "Play", exact: true })).toBeVisible();
   } finally {
-    nextWindow.resolve();
+    await api.closeWorkspace();
+    fs.rmSync(fixture, { recursive: true, force: true });
   }
-  await expect(axis.first()).toHaveText("0:13");
-  await expect.poll(image).not.toBe(initialImage);
-  await expect(difference).toHaveAttribute("aria-pressed", "true");
-  await expect(dialog.getByTestId("spectrum-plots")).toHaveCSS("--spectrum-cursor", "1");
-
-  await dialog.getByRole("button", { name: "Pause" }).click();
-  await slider.press("End");
-  await expect(axis.first()).toHaveText("2:18");
-  await expect(axis.last()).toHaveText("2:40");
-  await expect(dialog.getByTestId("spectrum-plots")).toHaveCSS("--spectrum-position", "100%");
-
-  await slider.press("Home");
-  await expect(axis.first()).toHaveText("0:00");
-  await expect(axis.last()).toHaveText("0:24");
-  await expect(dialog.getByTestId("spectrum-plots")).toHaveCSS("--spectrum-position", "0%");
-  await expect(dialog.getByRole("button", { name: "Play", exact: true })).toBeVisible();
 });

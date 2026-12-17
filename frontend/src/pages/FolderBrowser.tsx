@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { PurchaseState, SourceStandaloneItem } from "../api/types";
 import { FirstExportGuide } from "../components/FirstExportGuide";
+import { usePurchases } from "../components/PurchaseList";
 import { SourceCatalogView } from "../components/SourceCatalogView";
 import { SourceFilesystemView } from "../components/SourceFilesystemView";
 import { SourceSelectionBar } from "../components/SourceSelectionBar";
@@ -17,6 +18,7 @@ import {
   type CatalogStatusFilter,
   filterCatalogAlbums,
   filterStandaloneItems,
+  folderSelectionState,
   groupCatalogAlbums,
   matchesStatus,
   pruneSelectedFolders,
@@ -56,6 +58,13 @@ export function FolderBrowser() {
   const [selectedStandalone, setSelectedStandalone] = useState<SourceStandaloneItem | null>(null);
   const lastClickedAlbum = useRef<string | null>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
+
+  const queue = usePurchases().data?.queue ?? [];
+  const removeQueued = useMutation({
+    mutationFn: api.removeQueuedPurchases,
+    onSuccess: (view) => qc.setQueryData(["purchases"], view),
+    onError: (e) => toast(errMsg(e), "error"),
+  });
 
   const catalog = useQuery({
     queryKey: ["source-catalog"],
@@ -176,7 +185,10 @@ export function FolderBrowser() {
   const handleToggleGroup = (paths: string[]) => {
     if (selectedStandalone) return;
     setSelectedFolders((prev) => {
-      const allIn = paths.every((p) => prev.includes(p));
+      const allIn = paths.every((p) => {
+        const state = folderSelectionState(p, prev);
+        return state === "selected" || state === "covered";
+      });
       if (allIn) {
         return prev.filter((p) => !paths.includes(p));
       }
@@ -274,6 +286,27 @@ export function FolderBrowser() {
       {open.error && <Alert tone="error">{open.error.message}</Alert>}
       {catalog.error && <Alert tone="error">{catalog.error.message}</Alert>}
       {catalog.data?.error && <Alert tone="warn">{t.msg(catalog.data.error)}</Alert>}
+
+      {queue.length > 0 && (
+        <Alert tone="info" title={t("picker.manualQueue")} data-testid="manual-purchase-queue">
+          <p>{t("picker.manualQueueHint")}</p>
+          <ul className="my-2 max-h-40 overflow-auto">
+            {queue.map((path) => (
+              <li key={path} className="flex items-center justify-between gap-2">
+                <span className="break-all font-mono text-xs">{path}</span>
+                <Button size="sm" disabled={removeQueued.isPending} onClick={() => removeQueued.mutate([path])}>
+                  {t("common.remove")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+          {queue.length > 1 && (
+            <Button size="sm" disabled={removeQueued.isPending} onClick={() => removeQueued.mutate(queue)}>
+              {t("picker.clearQueue")}
+            </Button>
+          )}
+        </Alert>
+      )}
 
       {/* Tab switcher + Search */}
       <div
@@ -399,6 +432,7 @@ export function FolderBrowser() {
       <TabPanel idPrefix="source-picker" value="filesystem" active={tab === "filesystem"}>
         <SourceFilesystemView
           path={fsPath}
+          standalone={allStandalone}
           onPathChange={setFsPath}
           selectedFolders={selectedFolders}
           selectedStandalone={selectedStandalone}

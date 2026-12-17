@@ -429,7 +429,9 @@ export function SourceCatalogView({
                           <span className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
                             {album.album}
                           </span>
-                          {album.format_label && <Badge tone={formatTone(album)}>{album.format_label}</Badge>}
+                          {album.format_label && <Badge tone={formatTone(album)}>
+                            {album.source_kind === "mixed" ? t("source.mixed") : album.format_label}
+                          </Badge>}
                           <StateBadge state={album.state} />
                           {!album.from_tags && (
                             <span className="text-[11px] text-zinc-500 dark:text-zinc-400">

@@ -41,7 +41,9 @@ function FsCheckbox({
   );
 }
 
-function toStandalone(entry: BrowseEntry): SourceStandaloneItem {
+function toStandalone(entry: BrowseEntry, standalone: SourceStandaloneItem[]): SourceStandaloneItem {
+  const known = standalone.find((item) => item.path === entry.path);
+  if (known) return known;
   const parentRel = entry.path.includes("/") ? entry.path.slice(0, entry.path.lastIndexOf("/")) : "";
   return {
     kind: entry.kind === "cue" ? "cue" : "zip",
@@ -65,6 +67,7 @@ export interface SourceFilesystemViewProps {
   path: string;
   onPathChange: (path: string) => void;
   selectedFolders: string[];
+  standalone: SourceStandaloneItem[];
   selectedStandalone: SourceStandaloneItem | null;
   onToggleFolder: (path: string) => void;
   onSelectStandalone: (item: SourceStandaloneItem) => void;
@@ -76,6 +79,7 @@ export function SourceFilesystemView({
   path,
   onPathChange,
   selectedFolders,
+  standalone,
   selectedStandalone,
   onToggleFolder,
   onSelectStandalone,
@@ -189,7 +193,7 @@ export function SourceFilesystemView({
               const selected = selectedStandalone?.path === e.path;
               const unreadable = Boolean(e.error) || (e.kind === "zip" && e.flac_count === 0);
               const disabled = standaloneLocked || unreadable;
-              const item = toStandalone(e);
+              const item = toStandalone(e, standalone);
               return (
                 <li
                   key={e.path}

@@ -221,3 +221,88 @@ def test_catalog_album_inbox_states_defer_ignore_and_restore(client, settings, m
 
     assert client.post("/api/purchases/state", json={"paths": [rel], "state": "inbox"}).status_code == 200
     assert client.get("/api/source/catalog").json()["albums"][0]["state"] == "inbox"
+
+
+def test_mixed_aac_and_external_artwork(client, settings, make_flac):
+    from flacflow.core import source_catalog
+
+    track = make_flac(settings.source / "Mixed/01.flac")
+    aac = track.with_name("02.m4a")
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(track), "-c:a", "aac", str(aac)], check=True)
+    art = settings.config / "external.jpg"
+    art.write_bytes(jpeg_bytes())
+    track.with_name("cover.jpg").symlink_to(art)
+    alac = track.with_name("03.m4a")
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(track), "-c:a", "alac", str(alac)], check=True)
+    assert source_catalog._album_kind("lossless", [track, alac]) == "lossless"
+    assert source_catalog._album_kind("lossy", [aac, alac]) == "mixed"
+    for _ in range(2):
+        album = client.get("/api/source/catalog").json()["albums"][0]
+        assert album["source_kind"] == "mixed"
+        assert album["cover_rel"] is None
+        assert not album["hi_res"]
+
+
+def test_directory_cache_and_standalone_beyond_old_limit(client, settings, make_flac, monkeypatch):
+    from flacflow.core import source_catalog
+
+    root = settings.source.resolve()
+    rip = root / "Rip"
+    image = make_flac(rip / "image.flac")
+    (rip / "rip.cue").write_text('FILE "image.flac" WAVE\n TRACK 01 AUDIO\n INDEX 01 00:00:00\n')
+    with zipfile.ZipFile(rip / "z.zip", "w") as archive:
+        archive.write(image, "01.flac")
+    original = source_catalog._listdir
+    calls = []
+
+    def listing(folder):
+        calls.append(folder)
+        dirs, files = original(folder)
+        if folder == root:
+            files = [root / "unrelated.txt"] * 50000 + files
+        return dirs, files
+
+    monkeypatch.setattr(source_catalog, "_listdir", listing)
+    url = "/api/source/catalog"
+    for _ in range(2):
+        data = client.get(url).json()
+        assert {item["kind"] for item in data["standalone"]} == {"zip", "cue"}
+        assert not data["albums"]
+    assert calls == [root, rip]
+    calls.clear()
+    make_flac(rip / "More/01.flac")
+    assert client.get(url).json()["albums"][0]["path"] == "Rip/More"
+    assert root not in calls
+    assert client.get(url + "?refresh=true").is_success
+    assert root in calls
+
+
+def test_concurrent_cold_catalog_shares_inventory(client, settings, make_flac, monkeypatch):
+    from concurrent.futures import Future, ThreadPoolExecutor
+    from threading import Event
+
+    from flacflow.core import source_catalog
+
+    make_flac(settings.source / "Album/01.flac")
+    started, joined = Event(), Event()
+    read = source_catalog._read_sample_header
+
+    class ObservedFuture(Future):
+        def result(self, *args, **kwargs):
+            joined.set()
+            return super().result(*args, **kwargs)
+
+    def slow_header(path):
+        started.set()
+        assert joined.wait(5)
+        return read(path)
+
+    monkeypatch.setattr(source_catalog, "Future", ObservedFuture)
+    monkeypatch.setattr(source_catalog, "_read_sample_header", slow_header)
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(client.get, "/api/source/catalog")
+        assert started.wait(5)
+        second = pool.submit(client.get, "/api/source/catalog")
+        assert first.result().json()["albums"] == second.result().json()["albums"]
+    with Session(client.app.state.engine) as session:
+        assert len(session.exec(select(SourceAlbumCache)).all()) == 1
