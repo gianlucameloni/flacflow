@@ -8,6 +8,7 @@ from pathlib import Path
 from sqlmodel import Session, select
 
 from ..db.models import AppSetting, Provider, Suspended, Workspace, utcnow
+from ..i18n import Msg
 from ..settings import Settings
 from .assisted_workspace import clear_assisted
 
@@ -36,7 +37,7 @@ def save(session: Session, ws: Workspace, cfg: Settings, name: str, pending: int
         key = f"{pic['hash']}.{pic['ext']}"
         raw = (cfg.pictures_dir / key).read_bytes()
         if hashlib.sha256(raw).hexdigest() != pic["hash"]:
-            raise ValueError("damaged cover")
+            raise ValueError(Msg("workspace.snapshot_error"))
         images[key] = base64.b64encode(raw).decode()
     payload = zlib.compress(json.dumps([data, images, marker.value if marker else None]).encode(), 1)
     size = 0
@@ -56,11 +57,11 @@ def save(session: Session, ws: Workspace, cfg: Settings, name: str, pending: int
 def restore(session: Session, saved: Suspended, cfg: Settings) -> None:
     data, images, marker = json.loads(zlib.decompress(saved.payload))
     if saved.info["staging"] and not Path(saved.info["staging"]).is_dir():
-        raise ValueError("missing staging")
+        raise ValueError(Msg("workspace.snapshot_error"))
     for key, encoded in images.items():
         raw = base64.b64decode(encoded)
         if Path(key).name != key or hashlib.sha256(raw).hexdigest() != key.split(".")[0]:
-            raise ValueError("invalid cover")
+            raise ValueError(Msg("workspace.snapshot_error"))
         (cfg.pictures_dir / key).write_bytes(raw)
     providers = set(session.exec(select(Provider.id)))
     for album in data["album"]:
@@ -72,7 +73,7 @@ def restore(session: Session, saved: Suspended, cfg: Settings) -> None:
         if rows := data[table]:
             keys = list(rows[0])
             if not all(key.isidentifier() for key in keys):
-                raise ValueError("invalid fields")
+                raise ValueError(Msg("workspace.snapshot_error"))
             columns = ",".join(f'"{key}"' for key in keys)
             params = ",".join("?" for _ in keys)
             conn.exec_driver_sql(f'INSERT INTO "{table}" ({columns}) VALUES ({params})',
