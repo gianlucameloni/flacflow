@@ -1,5 +1,11 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Check, Play, Sparkles } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { api } from "../api/client";
+import { albumTitle } from "../lib";
+import { Button } from "./ui/Button";
+import { Dialog } from "./ui/Dialog";
+import { Check, Play, Sparkles, Trash2 } from "lucide-react";
 import type { AlbumSummary } from "../api/types";
 import { useT } from "../i18n";
 import { AlbumStatus } from "./AlbumStatus";
@@ -30,6 +36,7 @@ interface Props {
 export function AlbumGuide({ album, state, selectionActive, hiddenTracks, onFocusTag, onRules }: Props) {
   const t = useT();
   const navigate = useNavigate();
+  const [deleting, setDeleting] = useState(false);
   const { model, draft, included, filled, missing, ready } = state;
   const providerId = ruleProviderOf(album);
   const provider = album.provider_name ?? album.suggested_provider_name;
@@ -89,6 +96,11 @@ export function AlbumGuide({ album, state, selectionActive, hiddenTracks, onFocu
               </small></span>
             </MenuItem>
             <MenuSep />
+            {draft && (
+              <MenuItem data-testid="guide-delete-draft" onClick={() => { close(); setDeleting(true); }}>
+                <Trash2 size={15} aria-hidden />{t("guide.deleteDraft")}
+              </MenuItem>
+            )}
             <MenuHeading>{t("advanced.direct")} · {t("advanced.draft")}</MenuHeading>
             {guideStages.map(([field, key], index) => (
               <MenuItem key={field} data-testid={`guide-step-${field}`} onClick={() => {
@@ -108,7 +120,44 @@ export function AlbumGuide({ album, state, selectionActive, hiddenTracks, onFocu
           </>}
         </GuideSplit>
       </div>
+      {deleting && <DeleteDraft key={album.id} album={album} close={() => setDeleting(false)} />}
       {hasFindings && <AlbumStatus album={album} density="strip" onFocusTag={onFocusTag} selectionActive={selectionActive} />}
     </section>
+  );
+}
+
+function DeleteDraft({ album, close }: { album: AlbumSummary; close: () => void }) {
+  const t = useT();
+  const client = useQueryClient();
+  const id = album.id;
+  // Bind confirmation to the draft version seen when the dialog opened.
+  const snapshot = useQuery({
+    queryKey: ["delete-normalization", id],
+    queryFn: () => api.normalization(id),
+    staleTime: Infinity, gcTime: 0, retry: false,
+  });
+  const remove = useMutation({
+    mutationFn: () => api.saveNormalization(id, snapshot.data!.version, snapshot.data!.review_revision, null),
+    onSuccess: close,
+    onSettled: () => {
+      for (const queryKey of [["albums"], ["album-tracks", id], ["normalize-context", id]]) {
+        void client.invalidateQueries({ queryKey });
+      }
+    },
+  });
+  const error = snapshot.error ?? remove.error;
+  return (
+    <Dialog open destructive size="sm" title={t("guide.deleteDraft")} subtitle={albumTitle(album)}
+      testId="delete-draft-dialog" onClose={close} busy={remove.isPending}
+      footer={<>
+        <Button onClick={close} disabled={remove.isPending}>{t("common.cancel")}</Button>
+        <Button variant="danger" disabled={!snapshot.data?.draft || remove.isPending || !!error}
+          onClick={() => remove.mutate()}>{t("guide.deleteDraft")}</Button>
+      </>}>
+      <p>{t("guide.deleteDraftHelp")}</p>
+      {snapshot.isPending && <p role="status">{t("common.loading")}</p>}
+      {error && <p role="alert">{error.message}</p>}
+      {snapshot.data && !snapshot.data.draft && <p role="alert">{t("metadata.stale")}</p>}
+    </Dialog>
   );
 }

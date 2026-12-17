@@ -167,3 +167,80 @@ test("previewing edition titles preserves the reference and shows them in the pu
   await page.getByRole("button", { name: "Track lists", exact: true }).click();
   await expect(page.getByTestId("norm-comparison").locator("ol").last()).toContainText("夜 (Live Mix)");
 });
+
+test("Album preselects a required DATE from the chosen edition and keeps an explicit opt-out", async ({ page, api }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const url = "/api/albums/" + album!.id;
+  await page.route("**" + url + "/normalization", async route => {
+    const response = await route.fetch();
+    const context = await response.json();
+    for (const baseline of [context, context.rule_preview].filter(Boolean)) {
+      for (const tags of Object.values(baseline.tags) as Record<string, string[]>[]) {
+        delete tags.DATE;
+        tags.YEAR = ["2026"];
+      }
+    }
+    await route.fulfill({ response, json: context });
+  });
+  await page.route("**" + url + "/online-fill?*", async route => {
+    const response = await route.fetch();
+    const lookup = await response.json();
+    const label = lookup.fields.find((f: { tag: string }) => f.tag === "LABEL");
+    lookup.fields.push({ ...label, tag: "DATE", value: "2026", ticked: false, reasons: ["year_only"] });
+    await route.fulfill({ response, json: lookup });
+  });
+  await page.goto("/#/album/" + album!.id + "?review=normalize");
+  await page.getByTestId("norm-next").click();
+  await page.getByTestId("norm-lookup").click();
+  await page.getByTestId("norm-candidate").first().click();
+  await page.getByTestId("norm-step-2").click();
+  const date = page.getByTestId("normalization").getByRole("checkbox", { name: /\bDATE\b/ });
+  await expect(date).toBeChecked();
+  await date.uncheck();
+  await page.getByTestId("norm-step-1").click();
+  await page.getByTestId("norm-step-2").click();
+  await expect(date).not.toBeChecked();
+});
+
+test("artist edits can be undone and the album menu deletes only the saved draft", async ({ page, api }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const url = "/api/albums/" + album!.id;
+  const read = async () => (await api.json<{tracks:{tags:unknown}[]}>("get", url + "/tracks")).tracks.map(t => t.tags);
+  const before = await read();
+  await page.goto("/#/album/" + album!.id);
+  const options = page.getByTestId("album-guide-options");
+  const remove = page.getByTestId("guide-delete-draft");
+  await options.click();
+  await expect(remove).toHaveCount(0);
+  await page.getByTestId("guide-step-artists").click();
+  const undo = page.getByTestId("norm-section-undo");
+  const clear = page.getByTestId("norm-section-clear");
+  await page.getByTestId("credit-edit").first().click();
+  await page.getByTestId("credit-one").click();
+  await expect(clear).toBeEnabled();
+  await undo.click();
+  await expect(clear).toBeDisabled();
+  await page.getByTestId("norm-save").click();
+  const dialog = page.getByTestId("normalization");
+  await expect(dialog).toContainText("Draft saved");
+  await dialog.getByRole("button", {name:"Close", exact:true}).click();
+  const resume = page.getByTestId("normalize-album");
+  await expect(resume).toContainText("Resume normalization");
+  const confirmation = page.getByTestId("delete-draft-dialog");
+  await options.click();
+  await remove.click();
+  await confirmation.getByRole("button", {name:"Cancel"}).click();
+  await expect(resume).toContainText("Resume normalization");
+  await options.click();
+  await remove.click();
+  await confirmation.getByRole("button", {name:"Delete draft"}).click();
+  await expect(resume).not.toContainText("Resume normalization");
+  await options.click();
+  await expect(remove).toHaveCount(0);
+  expect((await api.json<{draft:unknown}>("get", url + "/normalization")).draft).toBeNull();
+  expect(await read()).toEqual(before);
+});

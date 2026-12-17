@@ -124,15 +124,21 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
     const ids = all.filter((id) => targets.has(id));
     if (!ids.length || ids.length !== f.track_ids.length || ids.some((id) => filled(id, f.tag) !== replace)) continue;
     const conflict = f.current.some((v) => v.trim() !== f.value);
-    const safe =
+    const eligible =
       !replace &&
       !conflict &&
       !!f.value.trim() &&
-      f.ticked &&
       f.level !== "hint" &&
       !!remote?.confirmed &&
       remote.chosen === f.release &&
-      !removed(ids, f.tag);
+      !removed(ids, f.tag) &&
+      !f.reasons?.some((reason) => reason === "removed" || reason === "existing_value");
+    const safe = eligible && f.ticked;
+    // The general online lookup also leaves manually confirmed editions and YEAR-only dates
+    // unticked. Album review can fill required gaps from the chosen edition in either case.
+    const requiredAlbumFill = eligible && shared.has(f.tag) && required.includes(f.tag) &&
+      (!f.current.length || f.reasons?.includes("year_only") ||
+        remote.release_candidates?.some((r) => r.id === f.release && r.confidence !== "full"));
     add({
       key: idOf(f.tag, ids, replace),
       tag: f.tag,
@@ -140,7 +146,7 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
       current: replace ? f.current.join(" / ") : "",
       value: f.value,
       required: required.includes(f.tag),
-      selected: safe && required.includes(f.tag),
+      selected: (safe && required.includes(f.tag)) || !!requiredAlbumFill,
       safe,
       conflict,
       scope: shared.has(f.tag) ? "album" : "track",
