@@ -3381,6 +3381,7 @@ export const it = {
   "edition.different": "Diverso",
   "edition.localTracks": "Tracce nel workspace ({n})",
   "edition.candidateTracks": "Tracce online ({n})",
+  "edition.remoteTracks": "Tracce dell’edizione",
   "edition.tracklist": "Elenchi delle tracce",
   "edition.trackCount": { one: "{label} ({n} traccia)", other: "{label} ({n} tracce)" },
   "edition.tracklistHelp": "Confronto per tracce allineate o posizioni univoche. Differenze evidenziate.",

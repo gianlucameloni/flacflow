@@ -3381,6 +3381,7 @@ export const en: Record<MessageKey, Message> = {
   "edition.different": "Differs",
   "edition.localTracks": "Workspace tracks ({n})",
   "edition.candidateTracks": "Online tracks ({n})",
+  "edition.remoteTracks": "Edition track list",
   "edition.tracklist": "Track lists",
   "edition.trackCount": { one: "{label} ({n} track)", other: "{label} ({n} tracks)" },
   "edition.tracklistHelp": "Aligned tracks or unique positions are compared. Differences are highlighted.",
