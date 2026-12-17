@@ -2,8 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Check, ChevronDown, PanelRight, Play, Wrench, X } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AlbumSummary, TrackRow } from "../api/types";
-import { hasCjk, INTL_BASES } from "../grid/intl";
-import { isTextEntry, lookup, unionKeys } from "../grid/tags";
+import { isTextEntry, unionKeys } from "../grid/tags";
 import { useAnalysisRun } from "../hooks/useAnalysis";
 import { useIntegrityCheck } from "../hooks/useIntegrity";
 import { useTrackActions } from "../hooks/useTrackActions";
@@ -122,11 +121,8 @@ export function WorkspaceActionBar({
   const ids = picked.length ? picked : [...new Set(allTracks.map(track => track.album_id))];
   const singleAlbum = ids.length === 1 ? ids[0]! : null;
   const reviewAlbum = mode === "all" ? null : singleAlbum;
-  const intl = singleAlbum !== null && allTracks.some(track =>
-    track.album_id === singleAlbum && INTL_BASES.some(base => (lookup(track.tags, base) ?? []).some(hasCjk))
-  ) ? singleAlbum : null;
   // Keep the command palette's existing standalone reviews available for one album.
-  useWorkspaceCommands(onRunPipeline, singleAlbum, intl);
+  useWorkspaceCommands(onRunPipeline, singleAlbum);
   const selected = selectedTrackIds();
   const hidden = (ids: number[]) => hiddenTrackIds?.size ? ids.filter(id => hiddenTrackIds.has(id)).length : 0;
   const selectedHidden = hidden(selected);
@@ -260,7 +256,7 @@ export function WorkspaceActionBar({
             <MenuItem data-testid="album-artists-menu" onClick={() => review("artists")}>{t("credits.menu")}</MenuItem>
             <MenuItem onClick={() => review("online_fill")}>{t("onlineFill.title")}</MenuItem>
             <MenuItem data-testid="online-validate-menu" onClick={() => review("online_fill", true)}>{t("onlineFill.validateMenu")}</MenuItem>
-            {intl !== null && <MenuItem data-testid="intl-titles-menu" onClick={() => review("intl_titles")}>{t("intlReview.menu")}</MenuItem>}
+            {singleAlbum !== null && <MenuItem data-testid="intl-titles-menu" onClick={() => review("intl_titles")}>{t("intlReview.menu")}</MenuItem>}
           </>}
           preferences={<>
             {autoOpen && (

@@ -26,7 +26,8 @@ from . import artist_credits
 from . import cover_search as cs_
 from . import tags as T
 from .general import IntlPreference
-from .intl_compose import same, same_variant
+from .intl_compose import same
+from .intl_style import editorial_variant, same_spelling
 from .online import identity as ident
 from .online import itunes as store
 from .online.http import (  # noqa: F401 - re-exported: the callers and the tests use these names from here
@@ -102,6 +103,7 @@ class Cand:
     track_date: str = ""
     collection_date: str = ""
     style_only: bool = False
+    edition_style: bool = False
     artist_ref: str = ""
 
     def view(self) -> dict[str, Any]:
@@ -113,7 +115,7 @@ class Cand:
         out["status"] = "commercial" if self.source == "itunes" else self.kind
         if is_latin_script(self.value):
             out["script"] = "Latn"
-        for key in ("market", "language", "track_ref", "track_date", "collection_date", "style_only"):
+        for key in ("market", "language", "track_ref", "track_date", "collection_date", "style_only", "edition_style"):
             if value := getattr(self, key):
                 out[key] = value
         if self.artist_ref:
@@ -529,7 +531,7 @@ def rows_of(album: AlbumIn, tags_by_track: dict[int, T.Tags]) -> list[dict[str, 
             for i, v in enumerate(values):
                 if not v.strip():
                     continue
-                existing = intl[i] if i < len(intl) and intl[i].strip() and not same(v, intl[i]) else None
+                existing = intl[i] if i < len(intl) and intl[i].strip() and not same_spelling(v, intl[i]) else None
                 ambiguous = keys.count(keys[i]) > 1 or (base == "ALBUM" and len(values) > 1)
                 g = groups.setdefault((v, existing, ambiguous), {
                     "tag": base, "track_ids": [], "current": v, "existing": existing,
@@ -564,19 +566,30 @@ def _style_key(value: str) -> str:
     return "".join(ch for ch in unicodedata.normalize("NFC", value).casefold() if ch.isalnum())
 
 
+def _edition_style(c: Cand, original: str) -> bool:
+    # _style_key also strips significant punctuation. That blocks automatic translations,
+    # but is too permissive for applying an edition's spelling in bulk.
+    return bool(c.release and c.kind == "official" and c.confidence == "full" and not c.note
+                and is_latin_script(c.value) and editorial_variant(original, c.value))
+
+
 def build_fields(
     rows: list[dict[str, Any]], cands: list[Cand], explicit: bool = False, preference: IntlPreference = "automatic",
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for row in rows:
-        mine = order([
-            replace(c, style_only=True) if _style_key(c.value) == _style_key(row["current"]) else c
-            for c in cands if _applies(c, row) and (
-                usable(c.value, row["current"])
-                or (c.source == "itunes" and c.scope == "TITLE" and is_latin_script(c.value)
-                    and not same_variant(c.scope, c.value, row["current"]) and same(c.value, row["current"]))
-            )
-        ], preference)
+        original = row["current"]
+        candidates = []
+        for c in cands:
+            if not _applies(c, row):
+                continue
+            spelling = _edition_style(c, original)
+            if not spelling and not usable(c.value, original):
+                continue
+            if spelling or _style_key(c.value) == _style_key(original):
+                c = replace(c, style_only=True, edition_style=spelling)
+            candidates.append(c)
+        mine = order(candidates, preference)
         out.append({
             **row, "intl_tag": row["tag"] + T.INTL_SUFFIX,
             "candidates": [c.view() for c in mine],
@@ -598,11 +611,12 @@ def provides_of(album: AlbumIn, rel: Release, cands: list[Cand] | None) -> dict[
     ]
     mine = [*meta, *(cands or [])]
     local = {t.id: t.title for t in album.tracks}
-    has_album = any(c.scope == "ALBUM" and usable(c.value, album.album) for c in mine)
-    has_artist = any(c.scope == "ARTIST" and any(usable(c.value, n) for n in names) for c in mine)
+    has_album = any(c.scope == "ALBUM" and (usable(c.value, album.album) or _edition_style(c, album.album)) for c in mine)
+    has_artist = any(c.scope == "ARTIST" and any(usable(c.value, n) or _edition_style(c, n) for n in names) for c in mine)
     tracks: int | None = None
     if cands is not None:
-        tracks = len({c.track_id for c in cands if c.scope == "TITLE" and c.track_id in local and usable(c.value, local[c.track_id])})
+        tracks = len({c.track_id for c in cands if c.scope == "TITLE" and c.track_id in local
+                      and (usable(c.value, local[c.track_id]) or _edition_style(c, local[c.track_id]))})
     return {"album": has_album, "artist": has_artist, "tracks": tracks, "tracks_total": len(album.tracks)}
 
 
@@ -700,6 +714,13 @@ def search(
                 and credit["tag"] == "ARTIST" and credit["track_ids"] == [c.track_id]
                 and any(same(name, n) for n in c.names) and usable(c.value, name)
             ]
+            # An edition artist is a whole credit. Never assign it to one member of a split.
+            if release and len(credit["parts"]) == 1:
+                person_aliases.extend(
+                    replace(c, style_only=True, edition_style=True) for c in cands
+                    if c.scope == "ARTIST" and c.release == release and c.track_id is None
+                    and any(same(name, n) for n in c.names) and _edition_style(c, name)
+                )
             if person_aliases and not credit.get("ambiguous"):
                 suggestions[name.strip()] = [c.view() for c in order(person_aliases, preference)]
         if suggestions:

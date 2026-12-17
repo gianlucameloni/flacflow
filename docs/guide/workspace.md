@@ -401,6 +401,10 @@ Names in the original script (Japanese, Korean, Chinese) are hard to read in a p
 appears when the artist, album artist, album or a title of an album has Han, Hiragana, Katakana or Hangul characters and no international value yet. It is only a note: nothing is
 changed unless you look it up (the *Look up* button of the *Suggestions* row) and choose.
 
+- **Edition spellings.** You can also open *International titles* from *Advanced tools* for an album written entirely in Latin script.
+  In normalization, choose an edition and review its spellings in *Album*, *Tracks* and *Artists*. A spelling can change capitalization, spacing or the shape of a quotation mark.
+  For example, choose `River Song` for `RiverSong` to store it in `TITLE_INTL`. These choices start unchecked.
+  *Use edition spelling* selects unambiguous suggestions together and respects previous choices. International and combined exports display the selected spelling once.
 - **What is stored.** The originals stay where they are. The international value of `ARTIST`, `ALBUMARTIST`, `ALBUM` and `TITLE` goes in a separate tag next to it:
   `ARTIST_INTL`, `ALBUMARTIST_INTL`, `ALBUM_INTL`, `TITLE_INTL` (a multi-value `ARTIST` gets its `ARTIST_INTL` value by value, in the same order). Applying the choices is one change,
   "International titles from … (N tags)", so one *Undo* takes it all back. When you reorder or remove artists, FlacFlow keeps alternatives matched to unambiguous original names. The seeded `tag_whitelist` keeps them (an update adds them to the
@@ -437,7 +441,7 @@ and takes a few seconds (MusicBrainz is asked at most once per second), so the p
 - **Review names.** Each row shows the original name, the provider’s suggestion and the international name in your workspace.
   Choose *Use* to copy a suggestion, select an alternative or type a name yourself. Check the status before applying a change.
   *Preview* shows what each destination would write. Unticked rows use the saved name.
-  Each profile and format has its own row for the main tag and the separate `_ORIGINAL` and `_INTL` tags, with omitted tags marked. Expand *Formats off by default* to see destinations you can select manually in Export. Fields already in Latin script are not listed (a note says how many).
+  Each profile and format has its own row for the main tag and the separate `_ORIGINAL` and `_INTL` tags, with omitted tags marked. Expand *Formats off by default* to see destinations you can select manually in Export. Latin-only fields with a spelling suggestion or saved variant remain visible.
 - **What is preselected.** Only rows with a certain suggestion (full confidence, see above). A row with candidates of low confidence only is shown unticked with a note; a row that already has a stored international value
   shows it and stays unticked until you change it. *Accept all recommended* ticks the certain rows again, *Clear selection* unticks all.
 - **Apply selected (n).** Saves the ticked rows as one undoable change (a toast with *Undo*). The panel closes after saving. The button is disabled while an export runs, and the server refuses the change

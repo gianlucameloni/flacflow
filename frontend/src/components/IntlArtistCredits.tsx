@@ -53,7 +53,7 @@ export function artistCreditReview(credits: IntlArtistCredit[], draft: ArtistCre
     return { credit, index, parts, separators, artists, existing, changed: !equal(separators, credit.separators) };
   });
 
-  const nameRows = new Map([...names].filter(([key, name]) => hasCjk(name) || stored.has(key)).map(([key, name]) => {
+  const nameRows = new Map([...names].filter(([key, name]) => hasCjk(name) || stored.has(key) || rows.some(({credit}) => credit.suggestions?.[name]?.some(c => c.edition_style))).map(([key, name]) => {
     const variants = [...(stored.get(key) ?? [])];
     const fallback = variants.length === 1 ? variants[0]! : "";
     const suggestions = rows.flatMap(({ credit, artists }) =>

@@ -15,6 +15,7 @@ from ..i18n import LocalizedValueError, Msg
 from . import artist_credits, intl_compose, overlay
 from . import tags as T
 from .export import profiles
+from .intl_style import same_spelling
 
 ImportMode = Literal["ask", "restore", "keep"]
 SETTING = "intl_import_mode"
@@ -105,7 +106,7 @@ def _propose(row: FieldPreview, primary: list[str], fmt: str) -> str | None:
         result.append(alternate if international else value)
 
     row.restored_intl = result if international or any(
-        not intl_compose.same_variant(row.tag, value, native) for value, native in zip(primary, original, strict=True)
+        not same_spelling(value, native) for value, native in zip(primary, original, strict=True)
     ) else []
     return None
 

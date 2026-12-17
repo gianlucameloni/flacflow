@@ -79,9 +79,11 @@ export function EditionPreparation({ request, release, ctx, album, credits, onBa
 
   const offers = propose(ctx, album.tracks, metadata, intl);
   const fields = new Set(offers.filter(p => p.online && p.scope === "album").map(p => p.tag));
-  const titles = new Set(offers.flatMap(p => p.intl?.tag === "TITLE" && p.intl.candidates.length ? p.ids : []));
+  const titles = new Set(offers.flatMap(p => p.intl?.tag === "TITLE" && p.intl.candidates.some(c => !c.style_only) ? p.ids : []));
   const { allVariants } = artistVariants(occurrences(artists.data?.credits ?? [], credits), intl?.artist_credits);
-  const variantCount = allVariants.reduce((n, person) => n + person.choices.length, 0);
+  const variants = allVariants.flatMap(person => person.choices);
+  const variantCount = variants.filter(c => !c.edition_style).length;
+  const styles = offers.filter(p => p.editionStyle !== undefined).length + variants.filter(c => c.edition_style).length;
   const rows = [
     { label: t("norm.prepFields"), result: String(fields.size), pending: fill.isFetching,
       missing: !metadata, warn: !!fill.error || !!fill.data?.errors.length },
@@ -89,6 +91,8 @@ export function EditionPreparation({ request, release, ctx, album, credits, onBa
       pending: names.isFetching, missing: !intl, warn: !!names.error || !!names.data?.errors.length },
     { label: t("norm.prepArtists"), result: String(variantCount), pending: names.isFetching || artists.isFetching,
       missing: !intl || !artists.data, warn: !!names.error || !!artists.error || !!names.data?.errors.length },
+    { label: t("norm.prepStyle"), result: String(styles), pending: names.isFetching || artists.isFetching,
+      missing: !intl, warn: !!names.error || !!artists.error || !!names.data?.errors.length },
   ];
   return (
     <Dialog open size="sm" onClose={onBack} testId="norm-edition-preparation"

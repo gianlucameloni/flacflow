@@ -74,7 +74,7 @@ export function IntlTitlesReview({ albumId, onClose, release, choose: setRelease
   const exporting = (runs.data ?? []).some((run) => run.status === "running");
   const data = q.data;
   const fields = useMemo(() => listedFields(data?.fields) ?? [], [data?.fields]);
-  const artistCredits = useMemo(() => (data?.artist_credits ?? []).filter((c) => hasCjk(c.original) || c.international.some(Boolean)), [data?.artist_credits]);
+  const artistCredits = useMemo(() => (data?.artist_credits ?? []).filter((c) => hasCjk(c.original) || c.international.some(Boolean) || Object.values(c.suggestions ?? {}).some(list => list.some(v => v.edition_style))), [data?.artist_credits]);
   const creditReview = artistCreditReview(artistCredits, artistDraft);
   const hasSplit = artistCredits.some((c) => c.separators.length > 0);
   const individual = (artistMode ?? (hasSplit ? "individual" : "whole")) === "individual";

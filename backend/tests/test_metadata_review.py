@@ -38,7 +38,10 @@ def reference(client):
         return s.exec(select(AlbumRelease.release)).first()
 
 
-def test_explicit_title_spelling_from_guided_preview_to_file(client, draft, night_album, settings, monkeypatch):
+@pytest.mark.parametrize(("original", "spelling"), [
+    ("pure circle", "Pure Circle"), ("tree,stone", "Tree, Stone"), ("RiverSong", "River Song"),
+])
+def test_explicit_title_spelling_from_guided_preview_to_file(client, draft, night_album, settings, monkeypatch, original, spelling):
     from test_export import plan, run_export
     from test_export_opus_aac_playlists import put_profile
     from test_intl_titles import STD, flac_of
@@ -48,14 +51,14 @@ def test_explicit_title_spelling_from_guided_preview_to_file(client, draft, nigh
     url, _, ids = draft
     assert client.put("/api/settings/general", json={"itunes_metadata": True}).is_success
     tid = ids[0]
-    edit(client, tid, [{"op": "set", "key": "TITLE", "values": ["pure circle"]}])
+    edit(client, tid, [{"op": "set", "key": "TITLE", "values": [original]}])
     profile = put_profile(client, flac={"template": STD, "intl_titles": "intl_keep"})
     state = client.get(f"/api/albums/{night_album}/normalization").json(raw=True)
     ref = "itunes:12345"
 
     def result(*args, **kwargs):
-        rows = [{"tag": "TITLE", "track_ids": [tid], "current": "pure circle", "existing": None}]
-        candidate = it.Cand("TITLE", "Pure Circle", "itunes", "official", "full", it.Msg("intl.detail_bare"),
+        rows = [{"tag": "TITLE", "track_ids": [tid], "current": original, "existing": None}]
+        candidate = it.Cand("TITLE", spelling, "itunes", "official", "full", it.Msg("intl.detail_bare"),
                             track_id=tid, confirmed=True, release=ref, market="US", track_ref="456")
         return {"chosen": ref, "release_candidates": [{"id": ref}], "fields": it.build_fields(rows, [candidate])}
 
@@ -66,7 +69,7 @@ def test_explicit_title_spelling_from_guided_preview_to_file(client, draft, nigh
     body = {
         "revision": state["review_revision"], "matrix": True, "draft_version": state["version"],
         "release": ref, "save_identity": True,
-        "intl_edits": [{"tag": "TITLE", "track_ids": [tid], "source": "itunes", "value": "Pure Circle",
+        "intl_edits": [{"tag": "TITLE", "track_ids": [tid], "source": "itunes", "value": spelling,
                         "evidence": {"release": ref, "market": "US", "track_ref": "456", "kind": "official",
                                      "script": "Latn", "status": "commercial", "subject": "track"}}],
     }
@@ -74,22 +77,22 @@ def test_explicit_title_spelling_from_guided_preview_to_file(client, draft, nigh
     assert preview.is_success, preview.text
     matrix = preview.json(raw=True)
     after = next(t["after"] for t in matrix["tracks"] if t["id"] == tid)
-    assert after["TITLE"] == ["pure circle"] and after["TITLE_INTL"] == ["Pure Circle"]
+    assert after["TITLE"] == [original] and after["TITLE_INTL"] == [spelling]
     flac = next(d for d in matrix["destinations"] if d["format"] == "flac")
     projected = next(row["tags"] for row in flac["outputs"] if tid in row["track_ids"])
-    assert projected["TITLE"] == ["Pure Circle"] and projected["TITLE_ORIGINAL"] == ["pure circle"]
+    assert projected["TITLE"] == [spelling] and projected["TITLE_ORIGINAL"] == [original]
     assert "TITLE_INTL" not in tags_of(client, tid)
     assert client.post(url + "/apply", json=body).is_success
-    assert tags_of(client, tid)["TITLE_INTL"] == ["Pure Circle"]
+    assert tags_of(client, tid)["TITLE_INTL"] == [spelling]
     assert client.post("/api/workspace/undo").is_success
     assert "TITLE_INTL" not in tags_of(client, tid)
     assert client.post("/api/workspace/redo").is_success
     export = plan(client, ("flac",), [night_album], profile=profile)
     assert export["ok"], export
-    assert any(item["path"].endswith("Pure Circle.flac") for item in export["items"])
+    assert any(item["path"].endswith(f"{spelling}.flac") for item in export["items"])
     assert run_export(client, export)["totals"]["error"] == 0
-    file = flac_of(settings.export_flac, "Pure Circle.flac")
-    assert file["TITLE"] == ["Pure Circle"] and file["TITLE_ORIGINAL"] == ["pure circle"]
+    file = flac_of(settings.export_flac, f"{spelling}.flac")
+    assert file["TITLE"] == [spelling] and file["TITLE_ORIGINAL"] == [original]
 
 
 def test_identity_without_track_edits_replays_and_branches(client, draft):

@@ -750,6 +750,8 @@ export interface LinguisticEvidence {
 export interface IntlCandidate extends LinguisticEvidence {
   proposal_id?: string;
   style_only?: boolean;
+  /** Conservative subset eligible for explicit edition spelling. */
+  edition_style?: boolean;
   value: string;
   source: ReleaseSource;
   release?: string;

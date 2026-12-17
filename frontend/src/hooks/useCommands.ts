@@ -6,7 +6,7 @@ export type CommandAction = { label: MessageKey; run: () => void };
 const WorkspaceCommands = createContext<(commands: CommandAction[]) => void>(() => {});
 export const WorkspaceCommandsProvider = WorkspaceCommands.Provider;
 
-export function useWorkspaceCommands(apply: () => void, album: number | null, intlAlbum: number | null) {
+export function useWorkspaceCommands(apply: () => void, album: number | null) {
   const publish = useContext(WorkspaceCommands);
   const navigate = useNavigate();
   const run = useRef(apply);
@@ -17,10 +17,10 @@ export function useWorkspaceCommands(apply: () => void, album: number | null, in
       to: "/album/$albumId", params: { albumId: String(id) }, search: { review: panel },
     });
     if (album !== null) commands.push({ label: "onlineFill.title", run: () => review(album, "online_fill") });
-    if (intlAlbum !== null) commands.push({ label: "intlReview.menu", run: () => review(intlAlbum, "intl_titles") });
+    if (album !== null) commands.push({ label: "intlReview.menu", run: () => review(album, "intl_titles") });
     publish(commands);
     return () => publish([]);
-  }, [publish, album, intlAlbum, navigate]);
+  }, [publish, album, navigate]);
 }
 
 const WorkbenchCommands = createContext<(commands: CommandAction[]) => void>(() => {});

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from . import tags as T
+from .intl_style import same_spelling
 
 # These are choices in the editor. Punctuation alone never establishes an artist boundary.
 _SEPARATOR = re.compile(r"(\s*[,;、，；]\s*|\s+(?:feat\.?|ft\.?|featuring|with|[&＆+/×])\s+)", re.IGNORECASE)
@@ -200,7 +201,7 @@ def confirmed_credit(original: str, separators: list[int], international: str) -
     if any(alternate[i] != parts[i] for i in separators):
         return blank
     values = [
-        translated.strip() if _name(name) != _name(translated) else ""
+        translated.strip() if not same_spelling(name, translated) else ""
         for name, translated in zip(names, divide(alternate, separators)[::2], strict=True)
     ]
     credit = Credit(original, separators, values)

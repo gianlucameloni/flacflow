@@ -233,3 +233,21 @@ def test_scoped_name_suggestion_provenance(client, library, monkeypatch):
         decision = session.exec(select(Changeset).order_by(Changeset.seq.desc())).first().review
         evidence = decision["credit_edits"][0]["evidence"]["1"]
         assert evidence["artist_ref"] == alt["artist_ref"] and evidence["source"] == "musicbrainz"
+
+
+def test_artist_spelling_survives_apply_and_reopen(client, library):
+    open_ws(client)
+    aid = album_id(client, "Night")
+    tid = client.get(f"/api/albums/{aid}/tracks").json()["tracks"][0]["id"]
+    _edit(client, tid, ARTIST=["JYOCHO"], ALBUMARTIST=["JYOCHO"])
+    endpoint = f"/api/albums/{aid}/metadata-review"
+    review = client.get(endpoint + "/credits").json()
+    edits = [_change(row, ["JYOCHO"], [], ["Jyocho"]) for row in review["credits"] if tid in row["track_ids"]]
+    assert len(edits) == 2
+    assert client.post(endpoint + "/apply", json={"revision": review["review_revision"], "credit_edits": edits}).is_success
+    saved = tags_of(client, tid)
+    for base in ("ARTIST", "ALBUMARTIST"):
+        assert T.get_values(saved, base) == ["JYOCHO"]
+        assert T.get_values(saved, base + "_INTL") == ["Jyocho"]
+    reopened = client.get(endpoint + "/credits").json()["credits"]
+    assert [r["international"] for r in reopened if tid in r["track_ids"]] == [["Jyocho"], ["Jyocho"]]

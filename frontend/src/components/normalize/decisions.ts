@@ -24,8 +24,8 @@ export interface Proposal {
   online?: OnlineFillField;
   replace?: boolean;
   intl?: IntlField;
-  editionCase?: number;
-  bulkCase?: boolean;
+  editionStyle?: number;
+  bulkStyle?: boolean;
   consensus?: boolean;
   safe?: boolean;
   conflict?: boolean;
@@ -42,7 +42,7 @@ export function selection(p: Proposal, choices: Choices): PickValue {
     checked: !prior && p.selected,
     value: p.value,
     sourceId: sourceOf(p),
-    candidate: p.editionCase ?? (p.intl && recommendation(p.intl) ? (p.intl.recommended ?? undefined) : undefined),
+    candidate: p.editionStyle ?? (p.intl && recommendation(p.intl) ? (p.intl.recommended ?? undefined) : undefined),
   };
 }
 export function sourceOf(p: Proposal) {
@@ -233,22 +233,27 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
   const offer = (f: IntlField) => {
     if (f.ambiguous || !["TITLE", "ALBUM"].includes(f.tag) || !keys.has(f.tag)) return;
     // A style-only candidate is never a translation or an automatic selection.
-    const caseOptions = f.tag === "TITLE" && intl?.chosen && f.track_ids.length === 1
+    const styleOptions = intl?.chosen && (f.tag === "ALBUM" || f.track_ids.length === 1)
       ? f.candidates.flatMap((c, i) =>
           c.style_only && !c.note && c.kind === "official" && c.confidence === "full" && c.release === intl.chosen &&
-          c.value !== f.current && c.value.normalize().toLowerCase() === f.current.normalize().toLowerCase()
+          c.value !== f.current && (c.edition_style ?? (c.value.normalize().toLowerCase() === f.current.normalize().toLowerCase()))
             ? [i] : [])
       : [];
-    if (!caseOptions.length && !hasCjk(f.current) && !f.existing && !f.candidates.some((c) => !c.style_only)) return;
+    if (!styleOptions.length && !hasCjk(f.current) && !f.existing && !f.candidates.some((c) => !c.style_only)) return;
     if (
       !f.track_ids.length ||
       f.track_ids.some((id) => !ctx.tags[id] || values(id, f.tag).length !== 1 || values(id, f.intl_tag).length > 1)
     )
       return;
     const rec = recommendation(f);
-    const editionCase = !rec && !f.existing && !f.track_ids.some(id => filled(id, f.intl_tag))
-      ? caseOptions[0] : undefined;
-    const value = editionCase !== undefined ? f.candidates[editionCase]!.value
+    // A collection ID can cover multiple markets. Prefer the selected edition's
+    // storefront without hiding the other spellings in the alternatives list.
+    const market = intl?.release_candidates?.find(r => r.id === intl.chosen)?.store;
+    const regional = market ? styleOptions.filter(i => f.candidates[i]!.market === market) : [];
+    const spellings = regional.length ? regional : styleOptions;
+    const editionStyle = !rec && !f.existing && !f.track_ids.some(id => filled(id, f.intl_tag))
+      ? spellings[0] : undefined;
+    const value = editionStyle !== undefined ? f.candidates[editionStyle]!.value
       : rec?.value ?? f.existing ?? f.candidates[0]?.value ?? "";
     add({
       key: idOf(f.intl_tag, f.track_ids),
@@ -269,9 +274,9 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
         !f.track_ids.some((id) => filled(id, f.intl_tag)),
       scope: f.tag === "ALBUM" ? "album" : "track",
       intl: f,
-      editionCase,
-      bulkCase: editionCase !== undefined && !removed(f.track_ids, f.intl_tag) &&
-        caseOptions.every(i => f.candidates[i]!.value === value),
+      editionStyle,
+      bulkStyle: editionStyle !== undefined && !removed(f.track_ids, f.intl_tag) &&
+        spellings.every(i => f.candidates[i]!.value === value),
     });
   };
   const intlCovered = new Set<string>();
