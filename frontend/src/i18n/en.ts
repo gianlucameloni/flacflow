@@ -4475,6 +4475,7 @@ export const en: Record<MessageKey, Message> = {
   "be.intl.export_running": "Export running: wait for it to finish before saving international titles",
   "be.intl.finding": "Titles in original script",
   "be.intl.format_invalid": "invalid format: it must contain {original} and {international}",
+  "be.intl.note_duration": "Different durations. Local track {local} s, edition {remote} s. Check the title before selecting it.",
   "be.intl.note_version": "Probably another version (English or instrumental): not the same recording",
   "be.intl.original_conflict": "{key} already contains different values. Resolve the source tag before exporting with this profile.",
   "be.intl.preference_invalid": "Choose Automatic, Prefer official international titles or Prefer transliteration.",

@@ -38,6 +38,7 @@ def lookup(
     q: str = "",
     release: str = "",
     include_rules: bool = False,
+    selected_only: bool = False,
     mode: str = "fill",
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
@@ -55,7 +56,7 @@ def lookup(
     picked = release.strip()
     picked = picked if of.valid_ref(picked, itunes=itunes) else ""
     ref = picked or (of.stored_release(session, album.id, itunes=itunes) if mode != "edition" else None) or None  # type: ignore[arg-type]
-    if release == "none":
+    if release == "none" or (selected_only and not picked):
         ref = None
     if not tracks:
         return {
@@ -75,6 +76,7 @@ def lookup(
         release=ref,
         validate=mode == "validate",
         edition=mode == "edition",
+        selected_only=selected_only,
         itunes=itunes,
     )
 

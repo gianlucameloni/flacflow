@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { TrackView } from "../../api/types";
-import { useT } from "../../i18n";
+import { tMsg, useT } from "../../i18n";
 import { lookup } from "../../grid/tags";
 import { MatchReasons, SourceChip, SOURCE_NAME } from "../intlShared";
 import { Button } from "../ui/Button";
@@ -188,6 +188,7 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
                                     {c.value}
                                   </button>{" "}
                                   <SourceChip c={c} />
+                                  {c.note && <small className="block text-amber-700 dark:text-amber-400">{tMsg(c.note)}</small>}
                                 </div>
                               ))}
                             </details>
@@ -215,7 +216,10 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
                       ) : p.consensus ? (
                         t("norm.consensus")
                       ) : info ? (
-                        <SourceChip c={info} />
+                        <>
+                          <SourceChip c={info} />
+                          {info.note && <small className="block text-amber-700 dark:text-amber-400">{tMsg(info.note)}</small>}
+                        </>
                       ) : p.online ? (
                         <>
                           {SOURCE_NAME[p.online.source]}

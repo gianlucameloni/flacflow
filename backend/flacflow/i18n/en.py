@@ -1197,6 +1197,7 @@ EN: dict[str, Any] = {
     "intl.tag_invalid": "not a tag for international titles: {tag}",
     "intl.credit_invalid": "the artist credit or its separators have changed. Reopen the review and try again.",
     "intl.track_not_in_album": "track {id} is not in this album",
+    "intl.note_duration": "Different durations. Local track {local} s, edition {remote} s. Check the title before selecting it.",
     "intl.note_version": "Probably another version (English or instrumental): not the same recording",
     "intl.source_manual": "manual entry",
     "intl.detail": {"one": "{where} · {year} · {n} track", "other": "{where} · {year} · {n} tracks"},

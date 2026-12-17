@@ -8,7 +8,9 @@ from . import edition, http, itunes
 from . import identity as ident
 
 
-def direct(album: ident.AlbumIn, ref: str, token: str, ua: str, enabled: bool) -> list[ident.Release]:
+def direct(
+    album: ident.AlbumIn, ref: str, token: str, ua: str, enabled: bool, *, preview_language: bool = False,
+) -> list[ident.Release]:
     source, _, rid = ref.partition(":")
     if source == "musicbrainz" and edition._MB_ID.fullmatch(rid):
         rec = edition.mb_detail(rid, ua)
@@ -25,11 +27,37 @@ def direct(album: ident.AlbumIn, ref: str, token: str, ua: str, enabled: bool) -
         return ident.discogs_editions(album, [{"id": rid}], token, ua, direct=True)
     if source == "itunes" and enabled and itunes.ID.fullmatch(rid):
         for country in itunes.STORES:
-            record, songs = itunes.regional_tracks(rid, ua, country)
+            if preview_language:
+                # Match the language used by the edition tracklist preview.
+                record, songs = itunes._collection(rid, ua, country, itunes.STORES[country])
+            else:
+                record, songs = itunes.regional_tracks(rid, ua, country)
             if record and (rel := itunes._release(album, record, country, direct=True)):
                 rel.tracklist = songs
                 return [rel]
     return []
+
+
+def selected(
+    album: ident.AlbumIn, ref: str | None, token: str, ua: str, enabled: bool, barcode: str | None = None,
+) -> ident.IdentityResult:
+    """Resolve just the chosen ID, including on failure or when the provider is disabled."""
+    if not ref:
+        return ident.IdentityResult(None, [], {}, [])
+    source = ref.partition(":")[0]
+    try:
+        found = [r for r in direct(album, ref, token, ua, enabled, preview_language=True) if r.ref == ref]
+        for r in found:
+            r.date_checked = ident.has_date(album)
+            r.date_matches = ident.date_matches(album.date, r.date)
+            if source == "discogs":
+                r.tracklist = ident._discogs_tracks(r.raw["rec"])
+            assess(album, r, barcode)
+        chosen = next(iter(found), None)
+        return ident.IdentityResult(chosen, found, {source: chosen}, [])
+    except Exception as exc:
+        error = {"source": source, "error": cover_search.provider_error(exc)}
+        return ident.IdentityResult(None, [], {source: None}, [error])
 
 
 def targeted(album: ident.AlbumIn, ua: str) -> list[ident.Release]:
