@@ -3,7 +3,7 @@ import type { AlbumTracks, IntlRelease, OnlineFill, TrackView } from "../../api/
 import { lookup } from "../../grid/tags";
 import { useT } from "../../i18n";
 import { albumTitle } from "../../lib";
-import { EditionMatch, type EditionComparison } from "../EditionMatch";
+import { EditionMatch, LocalTrackPreview, RemoteTrackPreview, type EditionComparison } from "../EditionMatch";
 import { MatchReasons, releaseFacts, releaseLabel, SOURCE_NAME } from "../intlShared";
 import { Alert } from "../ui/Alert";
 import { Badge } from "../ui/Badge";
@@ -210,16 +210,19 @@ function Comparison({
   album,
   declared,
   first,
+  includeRules,
   options,
   open,
 }: {
   album: AlbumTracks;
   declared: number | null;
   first: IntlRelease;
+  includeRules?: boolean;
   options: IntlRelease[];
   open: (mode: EditionComparison, other?: string) => void;
 }) {
   const t = useT();
+  const [showTracks, setShowTracks] = useState(false);
   const [second, setSecond] = useState("");
   const other = options.find((r) => r.id === second && r.id !== first.id);
   const releases = other ? [first, other] : [first];
@@ -286,11 +289,22 @@ function Comparison({
                 })}
               </tr>
             ))}
+            {showTracks && (
+              <tr>
+                <th scope="row" className="align-top!">{t("edition.tracklist")}</th>
+                <td className="align-top!"><LocalTrackPreview album={album} /></td>
+                {releases.map((r) => (
+                  <td key={r.id} className="align-top!">
+                    <RemoteTrackPreview albumId={album.album.id} release={r} includeRules={includeRules} />
+                  </td>
+                ))}
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
       {releases.some((r) => r.source === "itunes") && <small>{t("norm.regional")}</small>}
-      <Button size="sm" onClick={() => open("workspace")}>
+      <Button size="sm" aria-expanded={showTracks} onClick={() => setShowTracks(!showTracks)}>
         {t("edition.tracklist")}
       </Button>
       {other && (
@@ -434,7 +448,7 @@ export function Identify({ album, result, busy, selected, select, search, requir
             {t("metadata.draft")} · {selected} · {t("edition.chosenUnavailable")}
           </p>
         )}
-        {matched && <Comparison album={album} declared={declared} first={matched} options={options} open={open} />}
+        {matched && <Comparison includeRules={includeRules} album={album} declared={declared} first={matched} options={options} open={open} />}
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {options.map((r) => {
             const active = r.id === selected;
@@ -483,6 +497,7 @@ export function Identify({ album, result, busy, selected, select, search, requir
                     </small>
                   )}
                 </button>
+                <CandidateTracks albumId={a.id} release={r} includeRules={includeRules} />
                 <MatchReasons reasons={r.reasons} />
               </div>
             );
@@ -490,5 +505,20 @@ export function Identify({ album, result, busy, selected, select, search, requir
         </div>
       </div>
     </>
+  );
+}
+
+function CandidateTracks({ albumId, release, includeRules }: {
+  albumId: number;
+  release: IntlRelease;
+  includeRules?: boolean;
+}) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer text-sm font-medium">{t("edition.remoteTracks")}</summary>
+      {open && <RemoteTrackPreview albumId={albumId} release={release} includeRules={includeRules} />}
+    </details>
   );
 }

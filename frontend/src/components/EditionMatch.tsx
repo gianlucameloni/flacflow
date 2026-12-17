@@ -61,6 +61,16 @@ function TrackCell({ track, other, right, unavailable, reason }: {
   const className = `${CELL}${right ? ` ${DIVIDER}` : ""}`;
   if (!track) return <td className={`${className} ${MUTED}`}>{unavailable ? "—" : t("edition.noTrack")}</td>;
 
+  return (
+    <td className={className}>
+      <TrackContent track={track} other={other} />
+      {reason && <div className={reason.endsWith("_conflict") ? DIFFERENT : MUTED}>{reasonText(reason)}</div>}
+    </td>
+  );
+}
+
+function TrackContent({ track, other }: { track: EvidenceTrack; other?: EvidenceTrack }) {
+  const t = useT();
   const position = [
     track.disc === null ? null : t("edition.disc", { n: track.disc }),
     track.number === null ? null : t("edition.track", { n: track.number }),
@@ -71,16 +81,50 @@ function TrackCell({ track, other, right, unavailable, reason }: {
     (track.number !== null && other.number !== null && track.number !== other.number)
   );
   const durationDiffers = duration && other?.duration != null && duration !== formatDuration(other.duration);
-  const titleDiffers = !!(track.title && other?.title && comparable(track.title) !== comparable(other.title));
+  const titleDiffers = !!(track.title && other?.title && track.title.normalize() !== other.title.normalize());
   return (
-    <td className={className}>
+    <>
       <div className={`mb-0.5 flex flex-wrap items-baseline justify-between gap-x-2 tabular-nums ${MUTED}`}>
         <span className={positionDiffers ? DIFFERENT : ""}>{position}</span>
         {duration && <span className={durationDiffers ? DIFFERENT : ""}>{duration}</span>}
       </div>
-      <div className={titleDiffers ? DIFFERENT : ""}>{track.title || "—"}</div>
-      {reason && <div className={reason.endsWith("_conflict") ? DIFFERENT : MUTED}>{reasonText(reason)}</div>}
-    </td>
+      <div className={`whitespace-pre-wrap wrap-anywhere ${titleDiffers ? DIFFERENT : ""}`}>{track.title || "—"}</div>
+    </>
+  );
+}
+
+function TrackPreview({ tracks }: { tracks: EvidenceTrack[] }) {
+  return (
+    <ol className={`max-h-64 overflow-auto text-sm ${ROWS}`}>
+      {tracks.map((track, i) => (
+        <li className="py-2 pr-2" key={`${track.disc}-${track.number}-${i}`}>
+          <TrackContent track={track} />
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function LocalTrackPreview({ album }: { album: AlbumTracks }) {
+  return <TrackPreview tracks={album.tracks.map(localTrack)} />;
+}
+
+export function RemoteTrackPreview({ albumId, release, includeRules }: {
+  albumId: number;
+  release: IntlRelease;
+  includeRules?: boolean;
+}) {
+  const t = useT();
+  const { tracks, loading, error, retry } = useEditionEvidence(albumId, release, includeRules);
+  return (
+    <>
+      {loading && <p role="status"><Spinner /> {t("common.loading")}</p>}
+      {error && <ProviderIssues partial busy={loading} retry={retry}
+        issues={error instanceof Error ? [] : [{ source: release.source, error }]}
+        errors={error instanceof Error ? [error] : []} />}
+      {tracks.length > 0 ? <TrackPreview tracks={tracks} /> :
+        !loading && !error && <p className={MUTED}>{t("edition.noTracklist")}</p>}
+    </>
   );
 }
 

@@ -136,3 +136,34 @@ test("identification recommends online lookup for missing dates without starting
   }
   expect(requests).toEqual([]);
 });
+
+test("previewing edition titles preserves the reference and shows them in the purchase comparison", async ({ page, api }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const requests: string[] = [];
+  await page.route("**/edition-evidence?*", route => {
+    requests.push(route.request().url());
+    return route.fulfill({ json: {
+      facts: {}, alignment: [],
+      tracks: [{ disc: 2, number: 1, duration: 133, title: "夜  (Live Mix)" }],
+    } });
+  });
+  await page.goto("/#/album/" + album!.id);
+  await page.getByTestId("normalize-album").click();
+  await page.getByTestId("norm-next").click();
+  await page.getByTestId("norm-lookup").click();
+  const candidate = page.getByTestId("norm-candidate").first();
+  await expect(candidate).toBeVisible();
+  const pressed = await candidate.getAttribute("aria-pressed");
+  expect(requests).toEqual([]);
+  await page.getByText("Edition track list", { exact: true }).first().click();
+  const preview = page.locator(".norm-card ol").first();
+  await expect(preview).toContainText("Disc 2");
+  await expect(preview).toContainText("2:13");
+  await expect(preview.locator("li")).toContainText(/夜  \(Live Mix\)/);
+  await expect(candidate).toHaveAttribute("aria-pressed", pressed!);
+  await candidate.click();
+  await page.getByRole("button", { name: "Track lists", exact: true }).click();
+  await expect(page.getByTestId("norm-comparison").locator("ol").last()).toContainText("夜 (Live Mix)");
+});
