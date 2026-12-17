@@ -10,7 +10,9 @@ from sqlmodel import Session, select
 from ..db.models import AppSetting, Provider, Suspended, Workspace, utcnow
 from ..i18n import Msg
 from ..settings import Settings
+from . import zipimport
 from .assisted_workspace import clear_assisted
+from .paths import resolve_inside
 
 # Parent tables first. Retain the SQLite representation of timestamps, JSON and messages.
 TABLES = ("workspace", "album", "picture", "track", "changeset", "change", "exportrun",
@@ -43,7 +45,14 @@ def save(session: Session, ws: Workspace, cfg: Settings, name: str, pending: int
     size = 0
     if ws.staging_dir:
         size = sum(p.stat().st_size for p in Path(ws.staging_dir).rglob("*") if p.is_file())
-    info = dict(roots=ws.source_roots or [ws.root_rel], name=name or ws.name,
+    archives = dict(ws.mounts)
+    if ws.source_kind == "zip":
+        archives[ws.root_rel] = dict(stage=ws.staging_dir, sha=ws.zip_sha256,
+                                     size=ws.zip_size, mtime=ws.zip_mtime_ns)
+    for item in ws.mounts.values():
+        if item.get("stage"):
+            size += sum(p.stat().st_size for p in Path(item["stage"]).rglob("*") if p.is_file())
+    info = dict(mounts=archives, roots=ws.source_roots or [ws.root_rel], name=name or ws.name,
                 saved=utcnow().isoformat(), albums=len(data["album"]), pending=pending,
                 size=size, staging=ws.staging_dir)
     session.add(Suspended(id=ws.id, info=info, payload=payload))
@@ -55,8 +64,34 @@ def save(session: Session, ws: Workspace, cfg: Settings, name: str, pending: int
 
 
 def restore(session: Session, saved: Suspended, cfg: Settings) -> None:
+    stages: list[Path] = []
+    try:
+        _restore(session, saved, cfg, stages)
+    except Exception:
+        for stage in stages:
+            zipimport.remove_staging(stage)
+        raise
+
+
+def _restore(session: Session, saved: Suspended, cfg: Settings, stages: list[Path]) -> None:
     data, images, marker = json.loads(zlib.decompress(saved.payload))
-    if saved.info["staging"] and not Path(saved.info["staging"]).is_dir():
+    ws = data["workspace"][0]
+    if saved.info.get("released"):
+        mounts = json.loads(ws.get("mounts", "{}"))
+        for rel, item in saved.info["mounts"].items():
+            path = checked_archive(cfg, rel, item)
+            plan = zipimport.inspect_zip(path, cfg)
+            zipimport.check_free_space(cfg, plan)
+            stage = zipimport.new_staging_dir(cfg, saved.id)
+            stages.append(stage)
+            zipimport.extract(path, plan, stage, lambda: False)
+            checked_archive(cfg, rel, item)
+            if ws["source_kind"] == "zip":
+                ws["staging_dir"] = str(stage)
+            else:
+                mounts[rel]["stage"] = str(stage)
+        ws["mounts"] = json.dumps(mounts)
+    if ws["staging_dir"] and not Path(ws["staging_dir"]).is_dir():
         raise ValueError(Msg("workspace.snapshot_error"))
     for key, encoded in images.items():
         raw = base64.b64decode(encoded)
@@ -82,3 +117,31 @@ def restore(session: Session, saved: Suspended, cfg: Settings) -> None:
         session.add(AppSetting(key="assisted_workspace", value=marker))
     session.delete(saved)
     session.commit()
+
+
+def checked_archive(cfg: Settings, rel: str, item: dict) -> Path:
+    from .history import file_sha256
+
+    path = resolve_inside(cfg.source, rel)
+    if file_sha256(path) != item["sha"]:
+        raise ValueError(Msg("zip.changed"))
+    return path
+
+
+def release(session: Session, row: Suspended, cfg: Settings) -> None:
+    info = row.info
+    if not info.get("mounts"):
+        raise ValueError(Msg("workspace.snapshot_error"))
+    stages = []
+    for rel, item in info["mounts"].items():
+        checked_archive(cfg, rel, item)
+        stages.append(item["stage"])
+    other = info["staging"] if info["staging"] not in stages else None
+    size = sum(p.stat().st_size for p in Path(other).rglob("*") if p.is_file()) if other else 0
+    row.info = {**info, "staging": other, "released": True, "size": size,
+                "saved": utcnow().isoformat(), "restore_bytes": info["size"] - size,
+                "mounts": {k: {**v, "stage": None} for k, v in info["mounts"].items()}}
+    session.add(row)
+    session.commit()
+    for stage in stages:
+        zipimport.remove_staging(stage)

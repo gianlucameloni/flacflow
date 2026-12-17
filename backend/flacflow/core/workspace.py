@@ -171,6 +171,15 @@ class WorkspaceManager:
         with contextlib.suppress(OSError):
             with Session(self.engine) as s:
                 saved = {Path(i["staging"]).resolve() for i in s.exec(select(Suspended.info)) if i["staging"]}
+                for info in s.exec(select(Suspended.info)):
+                    saved.update(Path(m["stage"]).resolve() for m in info.get("mounts", {}).values() if m.get("stage"))
+                active = self.current_any(s)
+                if active and active.status == "loaded":
+                    for rel, item in active.mounts.items():
+                        if item.get("stage"):
+                            stage = Path(item["stage"])
+                            sources.attach(rel, stage)
+                            saved.add(stage.resolve())
             zipimport.purge_orphans(self.settings, keep, saved)
 
     def _register_converted(self, s: Session, ws_id: int) -> None:
@@ -304,6 +313,42 @@ class WorkspaceManager:
         with Session(self.engine) as s:
             return s.get(Workspace, ws_id)  # type: ignore[return-value]
 
+    def append_source(self, session: Session, ws: Workspace, rel: str) -> None:
+        path = resolve_inside(self.settings.source, rel)
+        rel = to_rel(self.settings.source, path)
+        roots = [Path(p.casefold()) for p in (ws.source_roots or [ws.root_rel])]
+        selected = Path(rel.casefold())
+        if suspended.reserved(session, rel) or any(
+            selected.is_relative_to(r) or r.is_relative_to(selected) for r in roots
+        ):
+            raise WorkspaceError(Msg("workspace.add_overlap"))
+        if ws.id is None or ws.source_kind == "cue":
+            raise WorkspaceError(Msg("workspace.add_formats"))
+        addition = {"path": rel}
+        job = None
+        root = path
+        if path.is_file() and path.suffix.lower() == ".zip":
+            zipimport.check_staging_location(self.settings)
+            plan = zipimport.inspect_zip(path, self.settings)
+            zipimport.check_free_space(self.settings, plan)
+            job = (path, plan)
+            stat = path.stat()
+            addition.update(size=stat.st_size, mtime=stat.st_mtime_ns)
+            root = zipimport.new_staging_dir(self.settings, ws.id)
+            sources.attach(rel, root)
+        elif not path.is_dir():
+            raise WorkspaceError(Msg("workspace.folder_not_found"))
+        try:
+            self._load(ws.id, root, threading.Event(), Progress(), job, addition=addition)
+        except Exception:
+            if job:
+                with Session(self.engine) as check:
+                    current = self.current(check)
+                    if current is None or rel not in current.mounts:
+                        sources.attach(rel, None)
+                        zipimport.remove_staging(root)
+            raise
+
     def is_busy(self) -> bool:
         with Session(self.engine) as s:
             return self.current_any(s) is not None
@@ -326,6 +371,7 @@ class WorkspaceManager:
         with Session(self.engine) as s0:
             ws0 = self.current_any(s0)
             staging0 = ws0.staging_dir if ws0 is not None else None
+            mounts = ws0.mounts if ws0 else {}
         with overlay.MUTATION_LOCK, self._lock, Session(self.engine) as s:
             # the workspace is a session (DESIGN 14.1): overlay, changesets, analysis and integrity
             # (columns of the tracks), the ReplayGain cache all go with it
@@ -339,6 +385,8 @@ class WorkspaceManager:
             clear_assisted(s)
             s.commit()
         self._clear_blobs()
+        for item in mounts.values():
+            zipimport.remove_staging(item.get("stage"))
         zipimport.remove_staging(staging0)  # the extracted copies never outlive the workspace
         sources.unregister()
         self.progress = Progress()
@@ -414,6 +462,7 @@ class WorkspaceManager:
         zip_job: tuple[Path, zipimport.ZipPlan] | None = None,
         cue_sheet: cueimport.CueSheet | None = None,
         extra_roots: list[Path] | None = None,
+        addition: dict[str, Any] | None = None,
     ) -> None:
         settings = self.settings
         settings.ensure_dirs()
@@ -496,6 +545,8 @@ class WorkspaceManager:
             warnings.append(Msg("cue.encoding_guess", encoding=cue_sheet.encoding_guess))
         # lossy files (MP3, AAC, Opus, Ogg) are read as they are: they never go through the conversion
         lossy_idx = {idx for idx, path in jobs if lossy.is_lossy_file(path)}
+        if addition and any(path.suffix.lower() != ".flac" and idx not in lossy_idx for idx, path in jobs):
+            raise WorkspaceError(Msg("workspace.add_formats"))
         converted = self._convert_sources(
             ws_id, [j for j in jobs if j[0] not in lossy_idx], cancel, p, warnings, zip_job is None
         )
@@ -539,7 +590,9 @@ class WorkspaceManager:
 
         p.stage, p.message = "saving", Msg("progress.saving")
         self._emit_progress(p, force=True)
-        self._persist(ws_id, root, scanned, results, warnings, cancel, zip_sha256)
+        if addition and (not results or len(results) != len(jobs)):
+            raise WorkspaceError(Msg("workspace.add_incomplete"))
+        self._persist(ws_id, root, scanned, results, warnings, cancel, zip_sha256, addition)
         p.stage, p.message = "done", ""
         if not cancel.is_set():
             self.bus.publish("workspace.changed", {"status": "loaded"})
@@ -638,6 +691,7 @@ class WorkspaceManager:
         warnings: list[str],
         cancel: threading.Event,
         zip_sha256: str | None = None,
+        addition: dict[str, Any] | None = None,
     ) -> None:
         settings = self.settings
 
@@ -651,9 +705,25 @@ class WorkspaceManager:
         # (stale) loader can never persist anything, and the ws id is never reused (AUTOINCREMENT)
         with Session(self.engine) as s, overlay.mutation(s), self._lock:
             ws = s.get(Workspace, ws_id)
-            if ws is None or cancel.is_set() or ws.status != "loading":
+            if ws is None or cancel.is_set() or ws.status != ("loaded" if addition else "loading"):
                 raise _Cancelled
-            import_mode = intl_import.get_mode(s)
+            if addition:
+                existing = s.exec(select(Album).where(Album.workspace_id == ws.id)).all()
+                n_albums = max((a.position for a in existing), default=-1) + 1
+                n_tracks = ws.track_count
+                mounts = dict(ws.mounts)
+                if sources.is_zip(ws):
+                    mounts[ws.root_rel] = dict(stage=ws.staging_dir, sha=ws.zip_sha256,
+                                                size=ws.zip_size, mtime=ws.zip_mtime_ns)
+                    ws.staging_dir = None
+                if zip_sha256:
+                    mounts[addition["path"]] = dict(stage=str(root), sha=zip_sha256,
+                                                     size=addition["size"], mtime=addition["mtime"])
+                ws.mounts = mounts
+                ws.source_roots = [*(ws.source_roots or [ws.root_rel]), addition["path"]]
+                ws.root_rel = _common_ancestor(ws.source_roots)
+                ws.source_kind = "mixed" if mounts else "folder"
+            import_mode = "keep" if addition else intl_import.get_mode(s)
             known_pics = {pic.hash for pic in s.exec(select(Picture)).all()}
             for ai, sa in enumerate(scanned):
                 loaded = [
@@ -727,11 +797,11 @@ class WorkspaceManager:
                     if import_mode != "keep" and any(T.is_original_key(key) for key in row.original_tags):
                         imported.append(row)
                 n_tracks += len(rows)
-            ws.zip_sha256 = zip_sha256
+            ws.zip_sha256 = None if addition else zip_sha256
             ws.status = "loaded"
             ws.loaded_at = utcnow()
             ws.track_count = n_tracks
-            ws.album_count = n_albums
+            ws.album_count = len(existing) + len(scanned) if addition else n_albums
             ws.warnings = [*ws.warnings, *warnings]  # keeps the ZIP's own (symlinks skipped...)
             s.add(ws)
             if conv_map:

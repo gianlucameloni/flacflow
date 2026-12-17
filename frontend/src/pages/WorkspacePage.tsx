@@ -1,3 +1,4 @@
+import { AppendSource } from "../components/AppendSource";
 import { RemoveAlbums } from "../components/RemoveAlbums";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
@@ -357,6 +358,8 @@ export function WorkspacePage() {
   });
   const [discardId, setDiscardId] = useState<number | null>(null);
   const discard = useMutation({ mutationFn: api.discardSaved, onSuccess: () => { setDiscardId(null); void qc.invalidateQueries(); } });
+  const [restoreId, setRestoreId] = useState<number | null>(null);
+  const release = useMutation({ mutationFn: api.releaseSaved, onSuccess: () => void qc.invalidateQueries({ queryKey: ["suspended"] }) });
   const resume = useMutation({ mutationFn: api.resume, onSuccess: () => { void qc.invalidateQueries(); } });
   const [confirmClose, setConfirmClose] = useState(false);
   const refresh = () => {
@@ -411,6 +414,7 @@ export function WorkspacePage() {
   const w = ws.data;
   if (!w || w.status === "empty") return (
     <div className="space-y-4">
+      {release.error && <Alert tone="error">{release.error.message}</Alert>}
       {discard.error && <Alert tone="error">{discard.error.message}</Alert>}
       {(saved.error || resume.error) && <Alert tone="error">{(saved.error ?? resume.error)?.message}</Alert>}
       {!!saved.data?.length && <section className="card space-y-3 p-4">
@@ -423,10 +427,13 @@ export function WorkspacePage() {
               <p className="text-xs text-zinc-500">{t("count.album", { n: item.albums })} · {t("sessions.pending", { n: item.pending })} · {new Date(item.saved).toLocaleString()} · {fmtSize(item.size)}</p>
             </div>
             <div className="flex gap-2">
+              {item.archives > 0 && !item.released && <Button disabled={release.isPending || resume.isPending} onClick={() => release.mutate(item)}>{t("append.release")}</Button>}
+              <ConfirmDialog open={restoreId === item.id} title={item.name} message={t("append.restore", { size: fmtSize(item.restore_bytes ?? 0) })}
+                confirmLabel={t("sessions.resume")} onConfirm={() => { setRestoreId(null); resume.mutate(item); }} onCancel={() => setRestoreId(null)} />
               <Button variant="danger-ghost" onClick={() => setDiscardId(item.id)}>{t("common.remove")}</Button>
               <ConfirmDialog open={discardId === item.id} title={item.name} danger message={t("sessions.discard")}
                 confirmLabel={t("common.discardChanges")} onConfirm={() => discard.mutate(item)} onCancel={() => setDiscardId(null)} />
-              <Button disabled={resume.isPending || discard.isPending} onClick={() => resume.mutate(item)}>{t("sessions.resume")}</Button>
+              <Button disabled={release.isPending || resume.isPending || discard.isPending} onClick={() => item.released ? setRestoreId(item.id) : resume.mutate(item)}>{t("sessions.resume")}</Button>
             </div>
           </div>
         ))}
@@ -516,6 +523,7 @@ export function WorkspacePage() {
         actions={
           <>
             <UndoRedo />
+            {w.id && w.source_kind !== "cue" && <AppendSource key={w.id} id={w.id} roots={w.source_roots ?? [w.root_rel ?? ""]} />}
             {!w.assisted && <AutoSimulation />}
             <Button disabled={!albums.isSuccess || suspend.isPending} onClick={() => setName(w.name ?? "")}>{t("sessions.pause")}</Button>
             {closeButton}

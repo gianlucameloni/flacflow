@@ -556,7 +556,7 @@ def plan_cleanup(
         plan.unexported_album_ids = sorted({keep_tracks[tid] for tid in dirty_tracks})
     if mode == "keep":
         return plan
-    if ws.source_kind == "cue":
+    if ws.source_kind in {"cue", "mixed"}:
         plan.album_ids = []
         return plan
     if sources.is_zip(ws):
@@ -720,6 +720,12 @@ def _plan_zip(
 def _drop_staging_if_empty(session: Session, ws: Workspace, report: dict[str, Any]) -> None:
     """The extracted ZIP copies and the converted FLACs are removed as soon as the workspace has no
     track left to work on."""
+    if not ws.track_count and ws.mounts:
+        for item in ws.mounts.values():
+            zipimport.remove_staging(item.get("stage"))
+        ws.mounts = {}
+        sources.unregister()
+        report["staging_removed"] = True
     if ws.track_count > 0 or not ws.staging_dir:
         return
     zipimport.remove_staging(ws.staging_dir)
@@ -1760,6 +1766,8 @@ def execute_cleanup(
     say = progress or (lambda **_: None)
     if mode not in MODES:
         raise CleanupError(Msg("cleanup.invalid_mode", mode=mode))
+    if ws.mounts and mode != "keep":
+        raise CleanupError(Msg("workspace.mixed_keep"))
     if ws.source_kind == "cue" and mode != "keep":
         raise CleanupError(Msg("cue.keep_only"))
     archive_only_ids = archive.archive_only_album_ids if archive is not None else []
