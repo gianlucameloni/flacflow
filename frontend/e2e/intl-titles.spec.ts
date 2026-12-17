@@ -688,13 +688,13 @@ test("Keep original titles is reversible: Kept as is › Restore brings the sugg
   await expect(page.getByTestId("status-kept-item").filter({ hasText: "Titoli nella scrittura originale" })).toHaveCount(0);
 });
 
-test("Advanced tools has no International titles… entry for an album without CJK text", async ({ page, api }) => {
+test("Advanced tools offers International titles for Latin-only albums", async ({ page, api }) => {
   await api.openWorkspace("Acquisti/2026-12 OTOTOY");
   const [album] = await api.albums();
   await page.goto(`/#/album/${album!.id}`);
   await page.getByTestId("more-button").click();
   await expect(page.getByRole("menuitem", { name: "Cerca i testi…" })).toBeVisible();
-  await expect(page.getByTestId("intl-titles-menu")).toHaveCount(0);
+  await expect(page.getByTestId("intl-titles-menu")).toBeVisible();
 });
 
 test("a stored value is kept over an automatic recommendation, but not over the release the user picked", async ({ page, api }) => {

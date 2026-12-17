@@ -227,7 +227,7 @@ def confidence(
     return "full" if ok == 2 and identity_matches(album, title, artist, best_hit) else "low" if ok else None
 
 
-_VARIANT = re.compile(r"\b(live|demo|instrumental|remix|karaoke|acoustic|radio edit)\b", re.I)
+_VARIANT = re.compile(r"\b(live|demo|instrumental|remix|karaoke|acoustic|radio edit|remaster(?:ed)?)\b", re.I)
 
 
 def align_tracks(local: list[TrackIn], remote: list[RemoteTrack]) -> list[dict[str, Any]]:

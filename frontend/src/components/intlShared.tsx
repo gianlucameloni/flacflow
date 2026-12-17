@@ -91,7 +91,7 @@ export function initial(f: IntlField): RowState {
   return rec ? { checked: true, value: rec.value, candidate: rec } : { checked: false, value: "" };
 }
 
-/** A value already in Latin script has nothing to translate: not listed (unless it has a stored international value). */
+/** Latin-only fields can still have an edition spelling or a saved alternate. */
 export const listedFields = (fields: IntlField[] | undefined): IntlField[] | undefined => fields?.filter((f) => hasCjk(f.current) || !!f.existing || f.candidates.some((c) => c.style_only));
 
 /** The edit that stores `value` for a field (the artist rows keep their original so the export can pair them). */

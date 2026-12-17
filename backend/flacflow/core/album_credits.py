@@ -14,6 +14,7 @@ from . import artist_credits as credits
 from . import overlay, tag_formats
 from . import tags as T
 from .artist_credits import association_key as key
+from .intl_style import same_spelling
 
 
 class CreditEdit(BaseModel):
@@ -46,7 +47,7 @@ class CreditEdit(BaseModel):
         for join, name in zip(self.joins, self.names[1:], strict=True):
             parts.extend((join, name))
         return credits.manual(parts, [
-            alt.strip() if key(alt) != key(name) else ""
+            alt.strip() if not same_spelling(alt, name) else ""
             for name, alt in zip(self.names, self.international, strict=True)
         ])
 
@@ -87,7 +88,7 @@ def _rows(track: Track, tag: str) -> list[dict[str, Any]]:
     for index, original in enumerate(values):
         if not original.strip():
             continue
-        alternate = intl[index] if index < len(intl) and key(intl[index]) != key(original) else ""
+        alternate = intl[index] if index < len(intl) and not same_spelling(intl[index], original) else ""
         layout = credits.occurrence(saved, original, index)
         confirmed = layout is not None
         if not layout and len(values) == 1:
@@ -186,7 +187,7 @@ def _operations(tags: T.Tags, tag: str, edits: dict[int, CreditEdit]) -> list[ov
             members.extend(n.strip() for n in layout.parts[::2])
         else:
             members.append(name)
-    if not any(key(alt) != key(name) for name, alt in zip(names, alternatives, strict=True)):
+    if all(same_spelling(alt, name) for name, alt in zip(names, alternatives, strict=True)):
         alternatives = []
     result = [
         overlay.TagOp("set", tag, names), overlay.TagOp("set", intl_key, alternatives),

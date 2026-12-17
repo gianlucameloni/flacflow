@@ -42,7 +42,7 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
     return !pick.checked && (p.conflict || (p.ids.length > 0 && (!p.current || p.current !== pick.value)));
   });
   const optional = optionalOffers(fields, choices);
-  const casing = fields.filter(p => p.bulkCase && !choices[p.key]);
+  const spellings = fields.filter(p => p.bulkStyle && !choices[p.key]);
   const check = (offers: Proposal[]) => setChoices({
     ...choices,
     ...Object.fromEntries(offers.map(p => [p.key, { ...selection(p, choices), checked: true }])),
@@ -63,11 +63,11 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
         )}
       </div>
       <p>{t("norm.defaults")}</p>
-      {fields.some(p => p.editionCase !== undefined) && (
+      {fields.some(p => p.editionStyle !== undefined) && (
         <div className="norm-card flex flex-wrap items-center justify-between gap-2">
-          <span>{t("norm.caseHint")}</span>
-          {casing.length > 1 && (
-            <Button size="sm" onClick={() => check(casing)}>{t("norm.useCase", { n: casing.length })}</Button>
+          <span>{t("norm.styleHint")}</span>
+          {spellings.length > 1 && (
+            <Button size="sm" onClick={() => check(spellings)}>{t("norm.useStyle", { n: spellings.length })}</Button>
           )}
         </div>
       )}

@@ -9,6 +9,7 @@ from typing import Literal
 from ..i18n import LocalizedValueError, Msg
 from . import artist_credits as credits
 from . import tags as T
+from .intl_style import editorial_variant, same_spelling
 
 DEFAULT_FORMAT = "{original} ({international})"
 SETTING_FORMAT = "intl_format"
@@ -50,16 +51,11 @@ def same(a: str, b: str) -> bool:
     return _key(a) == _key(b)
 
 
-def same_variant(base: str, original: str, alternate: str) -> bool:
-    """An explicit TITLE_INTL can select the catalog's capitalization even for a Latin title."""
-    if base == "TITLE":
-        return unicodedata.normalize("NFC", original.strip()) == unicodedata.normalize("NFC", alternate.strip())
-    return same(original, alternate)
-
-
 def _compose_value(original: str, intl: str | None, fmt: str) -> str:
-    if not intl or not intl.strip() or same(intl, original):
+    if not intl or not intl.strip() or same_spelling(intl, original):
         return original
+    if editorial_variant(original, intl):
+        return intl.strip()
     return fmt.replace("{original}", original).replace("{international}", intl.strip())
 
 
@@ -75,7 +71,7 @@ def primary_tags(tags: T.Tags, mode: IntlMode, fmt: str = DEFAULT_FORMAT) -> T.T
             key = T.find_key(tags, base) or base
             original = T.get_values(tags, base)
             out[key] = [
-                value if not translated.strip() or same_variant(base, value, translated) else translated.strip()
+                value if not translated.strip() or same_spelling(value, translated) else translated.strip()
                 for value, translated in zip_longest(original, intl, fillvalue="")
             ]
         return out
@@ -102,10 +98,7 @@ def compose_tags(tags: T.Tags, mode: IntlMode, fmt: str = DEFAULT_FORMAT) -> T.T
         for i, original in enumerate(out[bk]):
             value = intl[i] if i < len(intl) else ""
             layout = credits.occurrence(layouts, original, i)
-            if base == "TITLE" and same(original, value) and not same_variant(base, original, value):
-                # Render a spelling choice once, without appending a duplicate in parentheses.
-                values.append(value.strip())
-            elif layout and layout.matches(value):
+            if layout and layout.matches(value):
                 values.append(layout.render(lambda name, translation: _compose_value(name, translation, fmt)))
             else:
                 values.append(_compose_value(original, value, fmt))
@@ -128,7 +121,7 @@ def _original_backups(tags: T.Tags, mode: IntlMode) -> dict[str, list[str]]:
         originals = T.get_values(tags, base)
         international = T.get_values(tags, base + T.INTL_SUFFIX)
         pairs = zip(originals, international, strict=False)
-        if any(alt.strip() and not same_variant(base, original, alt) for original, alt in pairs):
+        if any(alt.strip() and not same_spelling(original, alt) for original, alt in pairs):
             backups[base + T.ORIGINAL_SUFFIX] = originals
     return backups
 

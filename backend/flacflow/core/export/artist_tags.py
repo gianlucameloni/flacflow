@@ -12,6 +12,7 @@ from ..intl_compose import (
     export_tags,
     same,
 )
+from ..intl_style import same_spelling
 from ..works import project_title
 from .profiles import DestinationConfig, Mp3Config
 
@@ -19,7 +20,7 @@ from .profiles import DestinationConfig, Mp3Config
 def _render(original: str, alternative: str, mode: IntlMode, fmt: str) -> str:
     if mode in COMPOSE_MODES:
         return _compose_value(original, alternative, fmt)
-    if mode in INTERNATIONAL_MODES and alternative.strip() and not same(original, alternative):
+    if mode in INTERNATIONAL_MODES and alternative.strip() and not same_spelling(original, alternative):
         return alternative.strip()
     return original
 

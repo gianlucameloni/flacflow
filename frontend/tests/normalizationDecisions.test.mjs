@@ -113,7 +113,7 @@ test("edition capitalization requires explicit consent and preserves the selecte
   const rows=review([{...candidate,release:"itunes:other",market:"GB"},candidate]);
   assert.equal(rows.length,1);
   const [row]=rows;
-  assert.equal(row.bulkCase,true);
+  assert.equal(row.bulkStyle,true);
   assert.equal(selection(row,{}).checked,false);
   assert.deepEqual(compile(rows,{}).intl_edits,[]);
   assert.deepEqual(optionalOffers(rows,{}),[]);
@@ -123,8 +123,8 @@ test("edition capitalization requires explicit consent and preserves the selecte
   assert.equal(edit.evidence.market,"US");
   assert.equal(edit.evidence.release,chosen);
   assert.equal(edit.evidence.track_ref,"456");
-  assert.equal(review([candidate,{...candidate,value:"PURE CIRCLE"}])[0].bulkCase,false);
-  assert.equal(review([candidate],{...base,removed:{1:["TITLE_INTL"]}})[0].bulkCase,false);
+  assert.equal(review([candidate,{...candidate,value:"PURE CIRCLE"}])[0].bulkStyle,false);
+  assert.equal(review([candidate],{...base,removed:{1:["TITLE_INTL"]}})[0].bulkStyle,false);
   for(const patch of [{confidence:"low"},{note:"different version"},{release:"itunes:other"},{value:"Pure Circle!"},{value:"pure circle"}]){
     assert.deepEqual(review([{...candidate,...patch}]),[]);
   }
@@ -144,4 +144,30 @@ test("Album preselects required gaps from the confirmed edition and remembers op
     assert.deepEqual(compile(propose(base, tracks, online({ ...date, ...patch })), {}).edits, []);
   }
   assert.deepEqual(compile(propose(base, tracks, { ...remote, confirmed: false }), {}).edits, []);
+});
+
+test("album and track spellings use the selected market and never overwrite existing international tags", () => {
+  const chosen = "itunes:1273975257";
+  const tags = { ALBUM:["LoopLullaby"], TITLE:["tree,stone"] };
+  const base = { ...ctx, schema:{...schema,required:["ALBUM","TITLE"]}, tags:{1:tags} };
+  const candidate = {release:chosen,source:"itunes",kind:"official",confidence:"full",style_only:true,edition_style:true};
+  const edition = {chosen, release_candidates:[{id:chosen,store:"US"}],fields:[
+    {tag:"ALBUM",intl_tag:"ALBUM_INTL",track_ids:[1],current:"LoopLullaby",existing:null,recommended:null,
+      candidates:[{...candidate,value:"Loop Lullaby",market:"US"}]},
+    {tag:"TITLE",intl_tag:"TITLE_INTL",track_ids:[1],current:"tree,stone",existing:null,recommended:null,
+      candidates:[{...candidate,value:"tree, stone",market:"JP"},{...candidate,value:"Tree, Stone",market:"US"}]},
+  ]};
+  const rows = propose(base,[tracks[0]],undefined,edition).filter(p => p.intl);
+  assert.deepEqual(rows.map(p=>[p.scope,p.value,p.bulkStyle]),[
+    ["album","Loop Lullaby",true],["track","Tree, Stone",true],
+  ]);
+  assert.deepEqual(compile(rows,{}).intl_edits,[]);
+  const picks = Object.fromEntries(rows.map(p => [p.key,{...selection(p,{}),checked:true}]));
+  assert.deepEqual(compile(rows,picks).intl_edits.map(e=>[e.value,e.evidence.market]),[
+    ["Loop Lullaby","US"],["Tree, Stone","US"],
+  ]);
+  const stored = propose({...base,tags:{1:{...tags,TITLE_INTL:["My title"]}}},[tracks[0]],undefined,
+    {...edition,fields:[{...edition.fields[1],existing:"My title"}]}).find(p=>p.intl);
+  assert.equal(stored.value,"My title");
+  assert.equal(stored.bulkStyle,false);
 });

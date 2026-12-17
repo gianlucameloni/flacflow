@@ -425,7 +425,7 @@ def test_compose_format_and_values():
     tags = {"ARTIST": ["宇宙コンビニ", "Same"], "ARTIST_INTL": ["Uchu Conbini", "same"], "TITLE": ["体温"],
             "TITLE_INTL": ["Tenderness"], "ALBUM": ["A"], "ALBUMARTIST_INTL": ["x"], "TRACKNUMBER": ["1"]}
     out = compose_tags(tags, "compose", "{original} ({international})")
-    assert out["ARTIST"] == ["宇宙コンビニ (Uchu Conbini)", "Same"]  # casefold-equal: left alone, value by value
+    assert out["ARTIST"] == ["宇宙コンビニ (Uchu Conbini)", "same"]  # translations and spellings coexist
     assert out["TITLE"] == ["体温 (Tenderness)"] and out["ALBUM"] == ["A"] and "ALBUMARTIST" not in out
     assert out["TITLE_INTL"] == ["Tenderness"] and out["TRACKNUMBER"] == ["1"]
     assert compose_tags(tags, "off") == tags and compose_tags(tags, "off") is not tags
@@ -1524,6 +1524,9 @@ def test_jyocho_regional_names_are_track_scoped_and_dates_are_separate(monkeypat
     rel = it.Release("itunes", "1273975257", "Days in the Bluish House", "JYOCHO", "2017-09-13", 7,
                      "low" if partial else "full", Msg("intl.detail_bare"), info={"store": "US"}, tracklist=regional(us))
     regional_jp = regional(jp)
+    if not partial:
+        tracks[3].title = "tree,stone"
+        tags[4]["TITLE"] = ["tree,stone"]
     monkeypatch.setattr(it.store, "regional_tracks", lambda rid, ua, country: (
         {"collectionId": rid, "collectionName": album.album, "releaseDate": "2017-09-13"}, regional_jp,
     ))
@@ -1531,7 +1534,7 @@ def test_jyocho_regional_names_are_track_scoped_and_dates_are_separate(monkeypat
     selected = [r["candidates"][r["recommended"]] for r in fields if r["recommended"] is not None]
     assert [c["value"] for c in selected] == ([us[-1]] if partial else [rel.title, us[1], *us[4:]])
     styles = [(r["track_ids"], c["value"], c["release"]) for r in fields for c in r["candidates"] if c.get("style_only")]
-    assert styles == ([] if partial else [([3], "Hills", rel.ref), ([4], "Tree, Stone", rel.ref)])
+    assert styles == ([] if partial else [([3], "Hills", rel.ref), ([4], "Tree, Stone", rel.ref), ([4], "tree, stone", rel.ref)])
     last = selected[-1]
     assert last["market"] == "US" and last["track_ref"] == "1273975266"
     assert last["track_date"] == "2017-08-30" and last["collection_date"] == "2017-09-13"
@@ -1550,15 +1553,76 @@ def test_unavailable_release_does_not_preselect_another_market(monkeypatch):
     assert all(not row["candidates"] and row["recommended"] is None for row in result["fields"])
 
 
-def test_title_only_capitalization_is_rendered_once_and_round_trips():
+def test_edition_capitalization_is_rendered_once_and_round_trips():
     from flacflow.core.intl_compose import source_names
 
     tags = {"TITLE": ["pure circle"], "TITLE_INTL": ["Pure Circle"], "ARTIST": ["JYOCHO"], "ARTIST_INTL": ["Jyocho"]}
     for mode in ("intl_keep", "compose_both"):
         out = export_tags(tags, mode, DEFAULT_FORMAT)
         assert out["TITLE"] == ["Pure Circle"] and out["TITLE_ORIGINAL"] == ["pure circle"]
-        assert out["ARTIST"] == ["JYOCHO"] and "ARTIST_ORIGINAL" not in out
+        assert out["ARTIST"] == ["Jyocho"] and out["ARTIST_ORIGINAL"] == ["JYOCHO"]
         restored = source_names(out, mode, DEFAULT_FORMAT)
+        assert restored["ARTIST"] == ["JYOCHO"] and restored["ARTIST_INTL"] == ["Jyocho"]
         assert restored["TITLE"] == ["pure circle"] and restored["TITLE_INTL"] == ["Pure Circle"]
     assert export_tags(tags, "off", DEFAULT_FORMAT) == {"TITLE": ["pure circle"], "ARTIST": ["JYOCHO"]}
     assert export_tags(tags, "compose", DEFAULT_FORMAT)["TITLE"] == ["Pure Circle"]
+
+
+def test_latin_edition_style_is_opt_in_for_all_four_tags(monkeypatch):
+    from flacflow.core.export.artist_tags import destination_tags
+    from flacflow.core.export.profiles import FlacConfig
+
+    originals = ["RiverSong", "Concentration", "AM2:00", "Utakata"]
+    remote = ["River Song", "Concentration", "AM 2:00", "Utakata"]
+    tracks = [it.TrackIn(i, 1, i, 180 + i, title) for i, title in enumerate(originals, 1)]
+    album = it.AlbumIn("DaijiroNakagawa", "DaijiroNakagawa", "LoopLullaby", "2022", tracks)
+    tags = {t.id: {"TITLE": [t.title], "ALBUM": [album.album], "ARTIST": [album.artist],
+                   "ALBUMARTIST": [album.albumartist]} for t in tracks}
+    rel = it.Release("itunes", "1611713036", "Loop Lullaby", "Daijiro Nakagawa", "2022", 4,
+                     "full", it.Msg("intl.detail_bare"), info={"store": "US"},
+                     tracklist=[it.RemoteTrack(1, t.id, t.duration, remote[t.id - 1]) for t in tracks])
+
+    def find(*args, **kwargs):
+        kwargs["on_source"]("itunes", [rel], rel)
+        return it.ident.IdentityResult(rel, [rel], {"itunes": rel}, [])
+
+    monkeypatch.setattr(it, "find_release", find)
+    monkeypatch.setattr(it, "_mb_artist_cands", lambda *args: [])
+    result = it.search(album, tags, "test", release=rel.ref, itunes=True)
+    assert all(f["recommended"] is None for f in result["fields"])
+    assert [(f["tag"], c["value"]) for f in result["fields"] for c in f["candidates"] if c.get("edition_style")] == [
+        ("ARTIST", rel.artist), ("ALBUMARTIST", rel.artist), ("ALBUM", rel.title),
+        ("TITLE", "River Song"), ("TITLE", "AM 2:00"),
+    ]
+    assert {c["tag"] for c in result["artist_credits"] if c["suggestions"][album.artist][0]["edition_style"]} == {
+        "ARTIST", "ALBUMARTIST",
+    }
+    source = {"TITLE": ["tree,stone"], "TITLE_INTL": ["Tree, Stone"], "ALBUM": ["LoopLullaby"],
+              "ALBUM_INTL": ["Loop Lullaby"], "ARTIST": ["JYOCHO"], "ARTISTS": ["JYOCHO"],
+              "ARTIST_INTL": ["Jyocho"], "ALBUMARTIST": ["DaijiroNakagawa"], "ALBUMARTIST_INTL": [rel.artist]}
+    for mode in ("compose_both", "intl_both"):
+        out = destination_tags(source, FlacConfig(intl_titles=mode), DEFAULT_FORMAT)
+        for tag in T.INTL_BASES:
+            assert out[tag] == source[tag + "_INTL"]
+            assert out[tag + "_ORIGINAL"] == source[tag]
+        assert out["ARTISTS"] == ["Jyocho"]
+
+
+@pytest.mark.parametrize(("original", "alternate", "allowed"), [
+    ("tree,stone", "Tree, Stone", True), ("RiverSong", "River Song", True), ("AM2:00", "AM 2:00", True),
+    ("Don't", "Don’t", True), ("Café", "Café", False), ("Cafe", "Café", False),
+    ("RiverSong", "River Song (Live)", False), ("RiverSong", "River Song (Remastered)", False),
+    ("AC/DC", "ACDC", False), ("RiverSong", "River Song!", False), ("A+B", "AB", False),
+])
+def test_editorial_spelling_preserves_punctuation_and_versions(original, alternate, allowed):
+    from flacflow.core.intl_style import editorial_variant
+
+    assert editorial_variant(original, alternate) is allowed
+
+
+@pytest.mark.parametrize("suffix", ["Live", "Remastered"])
+def test_edition_spelling_never_transfers_a_different_version(suffix):
+    track = it.TrackIn(1, 1, 1, 220, "RiverSong")
+    album = it.AlbumIn("Daijiro Nakagawa", "Daijiro Nakagawa", "Loop Lullaby", "2022", [track])
+    remote = it.RemoteTrack(1, 1, 220, f"River Song ({suffix})")
+    assert it._title_pairs(album, [remote]) == {}

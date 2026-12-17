@@ -17,7 +17,8 @@ from ..core import tags as T
 from ..core.album_context import album_in as _album_in
 from ..core.events import EventBus
 from ..core.export import profiles, tag_preview
-from ..core.intl_compose import OriginalTagConflict, same, same_variant
+from ..core.intl_compose import OriginalTagConflict, same
+from ..core.intl_style import same_spelling
 from ..core.jobslot import JOB_SLOT
 from ..core.workspace import WorkspaceManager
 from ..db.models import EncoderProfile, ExportProfile, Track, Workspace
@@ -115,7 +116,7 @@ def _base_tag(tag: str) -> str:
 
 def new_intl_values(
     orig: list[str], current: list[str], value: str | list[str], original: str | None, *,
-    exact: bool = False, base: str = "ARTIST",
+    exact: bool = False,
 ) -> list[str]:
     """The ``*_INTL`` values of a track after an edit: value by value, in the order of the base tag.
 
@@ -138,7 +139,7 @@ def new_intl_values(
     for i, o in enumerate(orig):
         if o == original or (not exact and same(o, original)):
             out[i] = new or o
-    return [] if all(same_variant(base, v, o) for v, o in zip(out, orig, strict=True)) else out
+    return [] if all(same_spelling(v, o) for v, o in zip(out, orig, strict=True)) else out
 
 
 def _update_credit(
@@ -173,7 +174,7 @@ def _update_credit(
             layouts[original] = credits.confirmed_credit(original, [], values[0])
         return new_intl_values(orig, current, values[0], original, exact=True)
     names = credits.divide(parts, separators)[::2]
-    international = ["" if same(name, value) else value.strip() for name, value in zip(names, values, strict=True)]
+    international = ["" if same_spelling(name, value) else value.strip() for name, value in zip(names, values, strict=True)]
     credit = credits.Credit(original, separators, international)
     layouts[original] = credit
     return new_intl_values(orig, current, credit.alternate, original, exact=True)
@@ -201,7 +202,7 @@ def _edit_ops(tracks: dict[int, Track], edits: list[Edit]) -> dict[int, list[ove
                 working[(tid, key)] = _update_credit(edit, orig, current, layouts)
                 working[(tid, layout_key)] = [c.serialized() for c in layouts.values()]
             else:
-                working[(tid, key)] = new_intl_values(orig, current, edit.value, edit.original, base=base)
+                working[(tid, key)] = new_intl_values(orig, current, edit.value, edit.original)
     ops: dict[int, list[overlay.TagOp]] = {}
     for (tid, key), values in working.items():
         ops.setdefault(tid, []).append(overlay.TagOp("set", key, values) if values else overlay.TagOp("remove", key))
