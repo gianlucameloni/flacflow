@@ -2,6 +2,14 @@ import type { Message } from "./core";
 
 /** Italian catalog: the source of truth (today's wording). Keys are typed from this object. */
 export const it = {
+  "sessions.discard": "Rimuovere il lavoro sospeso? Le modifiche e i file temporanei andranno persi. Gli originali e le esportazioni restano sul disco.",
+  "sessions.title": "Workspace sospesi",
+  "sessions.pending": "Da esaminare · {n}",
+  "sessions.resume": "Riprendi",
+  "sessions.pause": "Sospendi",
+  "sessions.name": "Nome del workspace",
+  "sessions.save": "Salva e sospendi",
+  "sessions.missingProfile": "Il profilo salvato non è disponibile. Controlla il profilo e le destinazioni prima di esportare.",
   "metadata.title": "Revisione metadati",
   "matchReason.artist_conflict": "Artista discordante",
   "matchReason.title_unverified": "Titolo non verificato",
@@ -5104,7 +5112,10 @@ export const it = {
   "be.workspace.read_failed": "{name}: {error}",
   "be.workspace.remove_busy": "Attendi la fine dell’operazione in corso prima di rimuovere gli album.",
   "be.workspace.remove_changed": "Il workspace è cambiato. Controlla di nuovo la selezione.",
+  "be.workspace.reserved": "Sorgente già in uso in un workspace sospeso. Riprendilo dalla home.",
+  "be.workspace.snapshot_error": "Impossibile salvare o riprendere il lavoro. Controlla spazio, immagini e file temporanei.",
   "be.workspace.staging_missing": "Staging mancante: riapri lo ZIP",
+  "be.workspace.switch_busy": "Workspace cambiato o occupato. Aggiorna la pagina e riprova.",
   "be.zip.absolute_path": "percorso assoluto nello ZIP: {name}",
   "be.zip.changed": "Lo ZIP sorgente è cambiato dopo l'apertura: riaprilo",
   "be.zip.damaged": "ZIP danneggiato («{dest}»: {error})",

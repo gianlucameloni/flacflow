@@ -822,16 +822,23 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
   // bumped when something outside the form changes what the plan would be (undo / redo, pipeline, a fix)
   const [tick, setTick] = useState(0);
 
-  const [chosenProfile, setChosenProfile] = useState(restored?.profileId ?? profileId);
+  const [choices, saveChoices] = usePersistentState<Record<number, { profileId: number; destinations: Record<Destination, boolean> }>>("flacflow.workspaceOutputs", {});
+  const [initial] = useState(() => restored ?? (workspaceId != null ? choices[workspaceId] : undefined));
+  const [chosenProfile, setChosenProfile] = useState(initial?.profileId ?? profileId);
   const profile = profiles.data?.find((p) => p.id === chosenProfile) ?? profiles.data?.[0];
   const previousProfile = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (!profile || previousProfile.current === profile.id) return;
-    const resume = previousProfile.current === undefined && restored?.profileId === profile.id;
+    const resume = previousProfile.current === undefined && initial?.profileId === profile.id;
     previousProfile.current = profile.id;
-    setDests(resume ? restored.destinations : { flac: profile.flac.enabled, mp3: profile.mp3.enabled, opus: profile.opus?.enabled ?? false, flac_lite: profile.flac_lite?.enabled ?? false });
+    setDests(resume ? initial.destinations : { flac: profile.flac.enabled, mp3: profile.mp3.enabled, opus: profile.opus?.enabled ?? false, flac_lite: profile.flac_lite?.enabled ?? false });
     setPlan(null);
   }, [profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (workspaceId != null && profile && dests && previousProfile.current === profile.id && (chosenProfile == null || chosenProfile === profile.id)) {
+      saveChoices({ ...choices, [workspaceId]: { profileId: profile.id, destinations: dests } });
+    }
+  }, [dests]);
   // an undo / redo changes the tags the plan was computed from: compute it again
   useEffect(() => {
     const again = () => setTick((n) => n + 1);
@@ -1114,6 +1121,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
           </div>
         </Alert>
       )}
+      {initial && chosenProfile !== profile.id && <Alert tone="warn">{t("sessions.missingProfile")}</Alert>}
       <Section title={t("export.profileAndAlbums")} subtitle={t("export.chooseTheExport")} testId="export-step-1">
         <div className="flex flex-wrap items-end gap-4">
           <Field label={t("common.exportProfile")}>

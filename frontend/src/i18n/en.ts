@@ -2,6 +2,14 @@ import type { Message, MessageKey } from "./core";
 
 /** English catalog: a missing or extra key is a type error. */
 export const en: Record<MessageKey, Message> = {
+  "sessions.discard": "Remove the suspended workspace? Edits and temporary files will be lost. Originals and exported copies will remain on disk.",
+  "sessions.title": "Suspended workspaces",
+  "sessions.pending": "To review · {n}",
+  "sessions.resume": "Resume",
+  "sessions.pause": "Suspend",
+  "sessions.name": "Workspace name",
+  "sessions.save": "Save and suspend",
+  "sessions.missingProfile": "The saved profile is unavailable. Check the profile and destinations before exporting.",
   "metadata.title": "Metadata review",
   "matchReason.artist_conflict": "Artist differs",
   "matchReason.title_unverified": "Title unverified",
@@ -5104,7 +5112,10 @@ export const en: Record<MessageKey, Message> = {
   "be.workspace.read_failed": "{name}: {error}",
   "be.workspace.remove_busy": "Wait for the running job to finish before removing albums.",
   "be.workspace.remove_changed": "The workspace changed. Review the selection again.",
+  "be.workspace.reserved": "Source reserved by a suspended workspace. Resume it from home.",
+  "be.workspace.snapshot_error": "Cannot save or resume. Check disk space, images and temporary files.",
   "be.workspace.staging_missing": "Staging missing: reopen the ZIP",
+  "be.workspace.switch_busy": "Workspace changed or busy. Refresh the page and retry.",
   "be.zip.absolute_path": "absolute path in the ZIP: {name}",
   "be.zip.changed": "The source ZIP changed after it was opened: reopen it",
   "be.zip.damaged": "Damaged ZIP (“{dest}”: {error})",

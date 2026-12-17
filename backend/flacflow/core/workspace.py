@@ -25,13 +25,24 @@ from ..db.models import (
     FindingDismissal,
     Picture,
     ReplayGainCache,
+    Suspended,
     Track,
     Workspace,
     utcnow,
 )
 from ..i18n import LocalizedError, Msg, error_msg
 from ..settings import Settings
-from . import convert, cueimport, general, intl_import, lossy, overlay, sources, zipimport
+from . import (
+    convert,
+    cueimport,
+    general,
+    intl_import,
+    lossy,
+    overlay,
+    sources,
+    suspended,
+    zipimport,
+)
 from . import tags as T
 from .assisted_workspace import clear_assisted
 from .events import EventBus
@@ -158,7 +169,9 @@ class WorkspaceManager:
                     s.add(ws)
                     s.commit()
         with contextlib.suppress(OSError):
-            zipimport.purge_orphans(self.settings, keep)
+            with Session(self.engine) as s:
+                saved = {Path(i["staging"]).resolve() for i in s.exec(select(Suspended.info)) if i["staging"]}
+            zipimport.purge_orphans(self.settings, keep, saved)
 
     def _register_converted(self, s: Session, ws_id: int) -> None:
         rows = s.exec(
@@ -233,6 +246,8 @@ class WorkspaceManager:
             with Session(self.engine) as s:
                 if self.current_any(s) is not None:
                     raise WorkspaceBusy(self._busy_message())
+                if any(suspended.reserved(s, p) for p in source_roots):
+                    raise WorkspaceBusy(Msg("workspace.reserved"))
                 ws = Workspace(
                     root_rel=rel_norm,
                     source_roots=source_roots,

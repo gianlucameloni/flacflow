@@ -635,3 +635,14 @@ def test_restart_during_extraction_cleans_staging(bandcamp, settings, monkeypatc
         assert staging_dirs(settings) == []
 
 
+
+
+def test_suspended_zip_keeps_staging(client, bandcamp, settings):
+    key = open_zip(client)["id"]
+    assert client.post(f"/api/workspace/{key}/suspend").status_code == 204
+    saved = client.get("/api/suspended").json()[0]
+    client.app.state.manager.recover()
+    assert len(staging_dirs(settings)) == 1
+    assert client.post(f"/api/suspended/{key}/resume", params={"saved": saved["saved"]}).status_code == 204
+    aid = album_id(client, "Night")
+    assert client.get(f"/api/albums/{aid}/cover").status_code == 200

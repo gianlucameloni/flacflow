@@ -24,6 +24,7 @@ from ..core import (
     overlay,
     source_catalog,
     sources,
+    suspended,
     version_integration,
     versions,
     zipimport,
@@ -40,7 +41,7 @@ from ..core.rules.pipeline import tag_diff
 from ..core.scan import counts_as_source, natural_key, scan_album_dirs
 from ..core.summary import album_summary, track_view
 from ..core.workspace import WorkspaceBusy, WorkspaceError, WorkspaceManager
-from ..db.models import Album, Change, Changeset, Picture, Track, Workspace
+from ..db.models import Album, Change, Changeset, Picture, Suspended, Track, Workspace
 from ..i18n import Msg, detail, fail, get_lang, label_of, localize  # noqa: F401
 from ..settings import LocalSettings, Settings
 from .deps import (
@@ -341,6 +342,71 @@ def resolve_intl_import(
             raise fail(409, "intl_import.preview_changed")
         cs = intl_import.apply(session, ws, plan)
         return _history_result(cs, session, ws, bus, manager, recheck=cs is not None)
+
+
+@router.get("/suspended")
+def saved_workspaces(session: Session = Depends(get_session)) -> list[dict[str, Any]]:
+    rows = [{"id": key, **{k: v for k, v in info.items() if k != "staging"}}
+            for key, info in session.exec(select(Suspended.id, Suspended.info))]
+    return sorted(rows, key=lambda row: row["saved"], reverse=True)
+
+
+@router.post("/workspace/{key}/suspend", status_code=204)
+def suspend_workspace(key: int, request: Request, name: str = Query("", max_length=160),
+                      pending: int = Query(0, ge=0), manager: WorkspaceManager = Depends(get_manager),
+                      session: Session = Depends(get_session)) -> None:
+    with JOB_SLOT:
+        state = request.app.state
+        if state.exporter.is_running() or state.cleanup.is_running() or state.automatic.is_active():
+            raise fail(409, "workspace.switch_busy")
+        ws = manager.current(session)
+        if not ws or ws.id != key or ws.status != "loaded" or manager.is_loading():
+            raise fail(409, "workspace.switch_busy")
+        if manager.on_close:
+            manager.on_close()
+        with overlay.MUTATION_LOCK:
+            session.expire_all()
+            try:
+                suspended.save(session, ws, manager.settings, name.strip(), pending)
+            except (OSError, ValueError) as exc:
+                raise fail(409, "workspace.snapshot_error") from exc
+            manager._clear_blobs()
+            sources.unregister()
+        manager.bus.publish("workspace.changed", {"status": "empty"})
+
+
+@router.delete("/suspended/{key}", status_code=204)
+def discard_saved(key: int, saved: str, manager: WorkspaceManager = Depends(get_manager),
+                  session: Session = Depends(get_session)) -> None:
+    with JOB_SLOT:
+        row = session.get(Suspended, key)
+        if not row or row.info["saved"] != saved:
+            raise fail(409, "workspace.switch_busy")
+        staging = row.info["staging"]
+        session.delete(row)
+        session.commit()
+        zipimport.remove_staging(staging)
+        manager.bus.publish("workspace.changed", {})
+
+
+@router.post("/suspended/{key}/resume", status_code=204)
+def resume_workspace(key: int, request: Request, saved: str, manager: WorkspaceManager = Depends(get_manager),
+                     session: Session = Depends(get_session)) -> None:
+    with JOB_SLOT, overlay.MUTATION_LOCK:
+        state = request.app.state
+        if manager.is_busy() or state.automatic.is_active() or state.cleanup.is_running() or state.exporter.is_running():
+            raise fail(409, "workspace.switch_busy")
+        row = session.get(Suspended, key)
+        if not row or row.info["saved"] != saved:
+            raise fail(409, "workspace.switch_busy")
+        try:
+            suspended.restore(session, row, manager.settings)
+        except (OSError, ValueError) as exc:
+            raise fail(409, "workspace.snapshot_error") from exc
+        manager.recover()
+        state.integrity.enqueue_workspace()
+        state.dest_check.start_default()
+        manager.bus.publish("workspace.changed", {"status": "loaded", "id": key})
 
 
 @router.post("/workspace/open", status_code=202)

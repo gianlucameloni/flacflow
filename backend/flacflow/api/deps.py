@@ -24,6 +24,11 @@ def get_bus(request: Request) -> EventBus:
 
 def get_session(request: Request) -> Iterator[Session]:
     with Session(request.app.state.engine) as session:
+        expected = request.headers.get("X-FlacFlow-Workspace")
+        if expected and request.method in {"POST", "PUT", "DELETE", "PATCH"}:
+            current = get_manager(request).current(session)
+            if not current or str(current.id) != expected:
+                raise fail(409, "workspace.switch_busy")
         yield session
 
 

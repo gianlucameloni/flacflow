@@ -2,6 +2,12 @@
 
 Each new workspace opens in *By album*. If you switch to *Review* or *All tracks* and open an album, returning to the same workspace restores that view.
 
+## Suspend and resume
+
+Choose *Suspend*, name the workspace and select *Save and suspend*. The home page lists suspended workspaces with the review count at suspension, time saved and temporary space used. Select *Resume* to recover edits, covers, decisions and undo history. The tab, export profile and formats are remembered in this browser.
+
+Only one workspace can be active on the server. A suspended purchase reserves its source folders, including their contents, against manual and automatic processing. Keep the originals and staging directory available. *Remove* on a suspended workspace discards its saved work and temporary files after confirmation. Originals and exports stay on disk.
+
 ## Command palette
 
 Open the command palette with the command icon in the header or press Ctrl+K (⌘K on Mac). Type part of a command name, use the arrow keys to select it, and press Enter. Press Esc to return to the previous control. Commands depend on where you are. For example, *Go to the filter* appears when a track grid is open. Type a settings section name to open it directly. In the workspace you can open the rules dialog or, with one album in scope, search for metadata and international titles when applicable.

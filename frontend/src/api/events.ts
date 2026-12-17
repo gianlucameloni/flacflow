@@ -21,6 +21,7 @@ export function useServerEvents() {
       );
     });
     es.addEventListener("workspace.changed", () => {
+      void qc.invalidateQueries({ queryKey: ["suspended"] });
       void qc.invalidateQueries({ queryKey: ["purchases"] });
       void qc.invalidateQueries({ queryKey: ["source-catalog"] });
       // workspace first: the queries scoped to it are enabled only while it is loaded (no 404 on a closed one)

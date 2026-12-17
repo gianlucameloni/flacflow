@@ -349,6 +349,15 @@ export function WorkspacePage() {
     refetchInterval: (q) => (q.state.data?.status === "loading" ? 1500 : false),
   });
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: ws.data?.status === "loaded" });
+  const saved = useQuery({ queryKey: ["suspended"], queryFn: api.suspended, enabled: ws.data?.status === "empty" });
+  const [name, setName] = useState<string | null>(null);
+  const suspend = useMutation({
+    mutationFn: (count: number) => api.suspend(ws.data!.id!, name ?? "", count),
+    onSuccess: () => { setName(null); markWorkspaceClosed(qc); void qc.invalidateQueries(); },
+  });
+  const [discardId, setDiscardId] = useState<number | null>(null);
+  const discard = useMutation({ mutationFn: api.discardSaved, onSuccess: () => { setDiscardId(null); void qc.invalidateQueries(); } });
+  const resume = useMutation({ mutationFn: api.resume, onSuccess: () => { void qc.invalidateQueries(); } });
   const [confirmClose, setConfirmClose] = useState(false);
   const refresh = () => {
     void qc.invalidateQueries();
@@ -362,7 +371,7 @@ export function WorkspacePage() {
   const pending = ws.data?.unexported_changes?.tracks ?? 0;
   const close = useMutation({
     // with unexported changes the user has just confirmed "Scarta le modifiche" (DESIGN 14.1)
-    mutationFn: () => api.closeWorkspace(pending > 0),
+    mutationFn: () => api.closeWorkspace(pending > 0, ws.data?.id),
     onSuccess: () => {
       setConfirmClose(false);
       markWorkspaceClosed(qc);
@@ -375,7 +384,7 @@ export function WorkspacePage() {
   const setSearch = (next: { missing?: string; coverage?: "1"; bulkfill?: "1" }) => void navigate({ to: "/", search: next, replace: true });
   // Returning from an album restores this workspace’s tab. A new workspace starts with albums.
   type View = "albums" | "tracks" | "review";
-  const [savedView, saveView] = usePersistentState<{ workspaceId: number; view: View } | null>("flacflow.workspaceView", null);
+  const [views, saveViews] = usePersistentState<Record<number, View>>("flacflow.workspaceViews", {});
   const workspaceId = ws.data?.id;
   const bulkJob = useBulkFillState();
   const credits = useQuery({
@@ -384,9 +393,9 @@ export function WorkspacePage() {
     enabled: ws.data?.status === "loaded",
   });
   const [creditReview, setCreditReview] = useState<{ workspaceId: number; albumId?: number } | null>(null);
-  const view = search.view ?? (savedView && savedView.workspaceId === workspaceId ? savedView.view : "albums");
+  const view = search.view ?? (workspaceId ? views[workspaceId] : undefined) ?? "albums";
   const setView = (value: View) => {
-    if (workspaceId != null) saveView({ workspaceId, view: value });
+    if (workspaceId != null) saveViews({ ...views, [workspaceId]: value });
     if (search.view) setSearch({ missing: search.missing, coverage: search.coverage, bulkfill: search.bulkfill });
   };
   // the flow buttons ("Applica regole…", "Vai all'export") sit next to the view switcher; the views render into this slot
@@ -400,7 +409,31 @@ export function WorkspacePage() {
     );
   if (ws.error) return <Alert tone="error">{t("workspace.backendUnreachable", { message: ws.error.message })}</Alert>;
   const w = ws.data;
-  if (!w || w.status === "empty") return <FolderBrowser />;
+  if (!w || w.status === "empty") return (
+    <div className="space-y-4">
+      {discard.error && <Alert tone="error">{discard.error.message}</Alert>}
+      {(saved.error || resume.error) && <Alert tone="error">{(saved.error ?? resume.error)?.message}</Alert>}
+      {!!saved.data?.length && <section className="card space-y-3 p-4">
+        <h2 className="font-semibold">{t("sessions.title")}</h2>
+        {saved.data.map((item) => (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3" key={item.id}>
+            <div className="min-w-0 break-words">
+              <strong>{item.name}</strong>
+              <p className="text-sm">{item.roots.join(" · ")}</p>
+              <p className="text-xs text-zinc-500">{t("count.album", { n: item.albums })} · {t("sessions.pending", { n: item.pending })} · {new Date(item.saved).toLocaleString()} · {fmtSize(item.size)}</p>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="danger-ghost" onClick={() => setDiscardId(item.id)}>{t("common.remove")}</Button>
+              <ConfirmDialog open={discardId === item.id} title={item.name} danger message={t("sessions.discard")}
+                confirmLabel={t("common.discardChanges")} onConfirm={() => discard.mutate(item)} onCancel={() => setDiscardId(null)} />
+              <Button disabled={resume.isPending || discard.isPending} onClick={() => resume.mutate(item)}>{t("sessions.resume")}</Button>
+            </div>
+          </div>
+        ))}
+      </section>}
+      <FolderBrowser />
+    </div>
+  );
 
   const closeButton = (
     <Button icon={X} variant="ghost" onClick={() => setConfirmClose(true)} disabled={close.isPending}>
@@ -484,10 +517,20 @@ export function WorkspacePage() {
           <>
             <UndoRedo />
             {!w.assisted && <AutoSimulation />}
+            <Button disabled={!albums.isSuccess || suspend.isPending} onClick={() => setName(w.name ?? "")}>{t("sessions.pause")}</Button>
             {closeButton}
           </>
         }
       />
+      {name !== null && <form className="card flex flex-wrap items-center gap-3 p-4" onSubmit={(event) => {
+        event.preventDefault();
+        if (!suspend.isPending) suspend.mutate(reviewCount);
+      }}>
+        <label>{t("sessions.name")} <input className="input" maxLength={160} value={name} onChange={(event) => setName(event.target.value)} /></label>
+        <Button type="submit" disabled={suspend.isPending}>{t("sessions.save")}</Button>
+        <Button type="button" onClick={() => setName(null)}>{t("common.cancel")}</Button>
+        {suspend.error && <Alert tone="error">{suspend.error.message}</Alert>}
+      </form>}
       <FlowSteps />
       {w.id != null && (w.intl_import_status === "pending" || w.intl_import_status === "skipped") && (
         <IntlImportReview key={`intl-import:${w.id}`} workspaceId={w.id} createdAt={w.created_at} status={w.intl_import_status} />

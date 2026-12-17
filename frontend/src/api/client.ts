@@ -194,7 +194,18 @@ function writeHistory<T extends HistoryResult = HistoryResult>(url: string, init
   return enqueueHistory("edit", () => request<T>(url, init));
 }
 
+export type SavedWorkspace = {
+  id: number; saved: string; name: string; roots: string[]; albums: number; pending: number; size: number;
+};
+
 export const api = {
+  discardSaved: ({ id, saved }: SavedWorkspace) =>
+    request<void>(`api/suspended/${id}?${new URLSearchParams({ saved })}`, { method: "DELETE" }),
+  suspended: () => request<SavedWorkspace[]>("api/suspended"),
+  suspend: (id: number, name: string, pending: number) =>
+    request<void>(`api/workspace/${id}/suspend?${new URLSearchParams({ name, pending: String(pending) })}`, { method: "POST" }),
+  resume: ({ id, saved }: SavedWorkspace) =>
+    request<void>(`api/suspended/${id}/resume?${new URLSearchParams({ saved })}`, { method: "POST" }),
   version: () => request<{ version: string }>("api/version"),
   browse: (path: string) =>
     request<BrowseResult>(`api/browse?path=${encodeURIComponent(path)}`),
@@ -223,7 +234,7 @@ export const api = {
     request<{ removed: number; closed: boolean }>("api/workspace/remove-albums", {
       method: "POST", ...json({ workspace_id, album_ids, token }),
     }),
-  closeWorkspace: (discard = false) => request<void>(`api/workspace${discard ? "?discard=true" : ""}`, { method: "DELETE" }),
+  closeWorkspace: (discard = false, id?: number) => request<void>(`api/workspace${discard ? "?discard=true" : ""}`, { method: "DELETE", headers: id ? { "X-FlacFlow-Workspace": String(id) } : {} }),
   libraryFolders: () => request<LibraryFolder[]>("api/library/folders"),
   libraryScan: () => request<LibraryScan>("api/library/scan"),
   libraryAdd: (path: string) => request<LibraryScan>("api/library/folders", { method: "POST", body: JSON.stringify({ path }) }),

@@ -180,7 +180,7 @@ def remove_staging(path: str | Path | None) -> None:
         shutil.rmtree(p, ignore_errors=True)
 
 
-def purge_orphans(settings: Settings, keep: str | Path | None) -> list[str]:
+def purge_orphans(settings: Settings, keep: str | Path | None, saved: set[Path] | None = None) -> list[str]:
     """Remove staging directories that no workspace references; returns what was removed."""
     base = settings.staging_dir
     removed: list[str] = []
@@ -190,7 +190,7 @@ def purge_orphans(settings: Settings, keep: str | Path | None) -> list[str]:
     for d in base.iterdir():
         if not _STAGING_NAME.match(d.name) or d.is_symlink() or not d.is_dir():
             continue
-        if not (d / MARKER).is_file() or (keep_p is not None and d.resolve() == keep_p):
+        if (saved and d.resolve() in saved) or not (d / MARKER).is_file() or (keep_p is not None and d.resolve() == keep_p):
             continue
         shutil.rmtree(d, ignore_errors=True)
         removed.append(d.name)

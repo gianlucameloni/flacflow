@@ -579,3 +579,9 @@ class SourceAlbumCache(SQLModel, table=True):
     sig_count: int = 0
     sample_rel: str = ""
     meta: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+
+
+class Suspended(SQLModel, table=True):
+    id: int = Field(primary_key=True)
+    info: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+    payload: bytes

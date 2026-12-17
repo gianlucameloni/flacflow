@@ -33,7 +33,7 @@ from typing import Any
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
-from ..db.models import Workspace
+from ..db.models import Suspended, Workspace
 from ..i18n import LocalizedValueError, Msg
 from ..settings import Settings
 from . import general, zipimport
@@ -41,6 +41,7 @@ from .events import EventBus
 from .export import profiles as prof
 from .paths import UnsafePathError, resolve_inside, to_rel
 from .scan import counts_as_source, disc_number, natural_key
+from .suspended import reserved
 
 log = logging.getLogger("flacflow.purchases")
 
@@ -72,7 +73,8 @@ def automation_held(session: Session, path: str) -> bool:
     """An automatic job processes its entire tree. A single held album blocks the job."""
     states = prof.get_setting(session, INBOX, {})
     return (
-        inbox_entry(states, path).get("state") in HELD
+        reserved(session, path)
+        or inbox_entry(states, path).get("state") in HELD
         or any(p.startswith(path + "/") and v.get("state") in HELD for p, v in states.items())
         or path in prof.get_setting(session, QUEUE, [])
     )
@@ -383,6 +385,7 @@ class PurchaseWatcher:
             else ([ws.root_rel] if ws is not None else [])
         )
         states = prof.get_setting(session, INBOX, {})
+        ws_roots = [*ws_roots, *(p for i in session.exec(select(Suspended.info)) for p in i["roots"])]
         out: list[tuple[datetime, dict[str, Any]]] = []
         for r in list(self._items.values()):
             saved = inbox_entry(states, r.path)
