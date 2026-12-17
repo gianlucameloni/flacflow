@@ -122,7 +122,8 @@ test("identification recommends online lookup for missing dates without starting
   await page.goto("/#/album/"+album!.id+"?review=normalize");
   await page.getByTestId("norm-next").click();
   await expect(page.getByTestId("norm-missing")).toContainText("DATE (6 tracks)");
-  await page.getByTestId("norm-use-local").click();
+  await expect(page.getByTestId("norm-use-local")).toBeChecked();
+  await page.getByTestId("norm-next").click();
   await page.getByTestId("norm-local-continue").click();
   await page.getByTestId("norm-step-0").click();
   await page.getByTestId("norm-next").click();
@@ -397,7 +398,7 @@ test("switching editions regenerates titles and keeps manual edits, with duratio
   await expect(page.locator('input[value="My title"]')).toBeVisible();
 });
 
-test("continue with local metadata advances immediately and overrides a pending edition choice", async ({ page, api }) => {
+test("metadata source is explicit and Next confirms local or online selection", async ({ page, api }) => {
   await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
   await api.openWorkspace("Acquisti/2026-12 OTOTOY");
   const [album] = await api.albums();
@@ -406,14 +407,49 @@ test("continue with local metadata advances immediately and overrides a pending 
   await page.goto("/#/album/" + album!.id + "?review=normalize");
   await page.getByTestId("norm-next").click();
   const local = page.getByTestId("norm-use-local");
-  await expect(local).toHaveText("Continue with local metadata");
-  await local.click();
+  await expect(local).toBeChecked();
+  const next = page.getByTestId("norm-next");
+  await expect(next).toHaveText("Next →");
+  await next.click();
   await expect(page.getByTestId("album-artists")).toBeVisible();
   expect(calls).toEqual([]);
   await page.getByTestId("norm-step-0").click();
   await page.getByTestId("norm-lookup").click();
   await page.getByTestId("norm-candidate").first().click();
-  await local.click();
+  await expect(page.getByTestId("norm-lookup")).toBeChecked();
+  await local.check();
+  await expect(page.getByTestId("norm-candidate")).toHaveCount(0);
+  await expect(page.getByTestId("norm-step-0")).toHaveAttribute("aria-current", "step");
+  await next.click();
   await expect(page.getByTestId("album-artists")).toBeVisible();
   expect(calls).toHaveLength(1);
+});
+
+test("late search results cannot replace an explicit local choice", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const hold = Promise.withResolvers<void>();
+  await page.route("**/online-fill?**", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    const release = data.release_candidates[0];
+    Object.assign(release, {confidence:"full", tracks:6, verified_tracks:6, aligned_tracks:6, reasons:[]});
+    await hold.promise;
+    await route.fulfill({ json: {...data, observed_tracks:6, confirmed:true, chosen:release.id, errors:[]} });
+  });
+  await page.goto("/#/album/" + album!.id + "?review=normalize");
+  const next = page.getByTestId("norm-next");
+  await next.click();
+  const finished = page.waitForResponse(r => r.url().includes("/online-fill?"));
+  await page.getByTestId("norm-lookup").check();
+  await expect(next).toBeDisabled();
+  await expect(page.getByTestId("norm-step-3")).toBeDisabled();
+  const local = page.getByTestId("norm-use-local");
+  await local.check();
+  hold.resolve();
+  await finished;
+  await expect(local).toBeChecked();
+  await expect(next).toBeEnabled();
+  await next.click();
+  await expect(page.getByTestId("album-artists")).toBeVisible();
 });

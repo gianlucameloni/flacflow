@@ -1,4 +1,4 @@
-import { ArrowRight, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AlbumTracks, IntlRelease, OnlineFill, TrackView } from "../../api/types";
 import { lookup } from "../../grid/tags";
@@ -69,7 +69,6 @@ interface Props {
   busy: boolean;
   selected: string;
   select: (ref: string) => void;
-  onLocal: () => void;
   search: (term: string) => void;
 }
 
@@ -318,12 +317,13 @@ function Comparison({
   );
 }
 
-export function Identify({ album, result, busy, selected, select, onLocal, search, required, includeRules }: Props) {
+export function Identify({ album, result, busy, selected, select, search, required, includeRules }: Props) {
   const t = useT();
   const [comparison, setComparison] = useState<{ mode: EditionComparison; other?: string }>();
   const opener = useRef<HTMLElement | null>(null);
   const explicit = useRef(false);
   const automatic = useRef(false);
+  const local = selected === "none";
   const options = result?.release_candidates ?? [];
   const matched = options.find((r) => r.id === selected);
   const missing = !result && !busy && selected === "none" ? missingOnlineTags(album, required) : [];
@@ -337,7 +337,7 @@ export function Identify({ album, result, busy, selected, select, onLocal, searc
   useEffect(() => {
     if (!automatic.current || busy || !result) return;
     automatic.current = false;
-    if (explicit.current || selected !== "none") return;
+    if (explicit.current || selected !== "") return;
     const candidate = automaticReference(result, count);
     if (candidate) select(candidate);
   }, [busy, count, result, select, selected]);
@@ -345,6 +345,12 @@ export function Identify({ album, result, busy, selected, select, onLocal, searc
   const choose = (ref: string) => {
     explicit.current = true;
     select(ref);
+  };
+  const lookup = (term: string) => {
+    explicit.current = false;
+    automatic.current = !term;
+    select("");
+    search(term);
   };
   const open = (mode: EditionComparison, other?: string) => {
     opener.current = document.activeElement as HTMLElement;
@@ -412,47 +418,36 @@ export function Identify({ album, result, busy, selected, select, onLocal, searc
             {t("norm.suggestLookup")}
           </Alert>
         )}
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="primary"
-            aria-describedby={missing.length ? "norm-missing" : undefined}
-            icon={Search}
-            data-testid="norm-lookup"
-            disabled={busy}
-            onClick={() => {
-              automatic.current = !result;
-              search("");
-            }}
-          >
+        <fieldset className="flex flex-wrap items-center gap-2">
+          <legend className="sr-only">{t("norm.referenceMode")}</legend>
+          <label className="norm-card flex cursor-pointer items-center gap-2" data-active={local}>
+            <input type="radio" name="norm-reference" data-testid="norm-use-local" checked={local}
+              onChange={() => choose("none")} />
+            {t("norm.local")}
+          </label>
+          <label className="norm-card flex cursor-pointer items-center gap-2" data-active={!local}>
+            <input type="radio" name="norm-reference" data-testid="norm-lookup" checked={!local}
+              aria-describedby={missing.length ? "norm-missing" : undefined}
+              onChange={() => lookup("")} />
             {t("metadata.lookup")}
-          </Button>
-          <Button data-testid="norm-use-local" onClick={() => {
-            explicit.current = true;
-            onLocal();
-          }}>
-            {t("norm.continueLocal")} <ArrowRight size={16} aria-hidden />
-          </Button>
+          </label>
+          {!local && <Button icon={Search} disabled={busy} onClick={() => lookup("")}>{t("norm.retry")}</Button>}
           {!!options.length && <Button onClick={() => open("workspace")}>{t("norm.compare")}</Button>}
           {options.length > 1 && <Button onClick={() => open("online")}>{t("norm.compareTwo")}</Button>}
-        </div>
-        <ManualSearch
-          busy={busy}
-          search={(term) => {
-            automatic.current = false;
-            search(term);
-          }}
-        />
+        </fieldset>
+        <ManualSearch busy={busy} search={lookup} />
         {result?.asked?.length ? (
           <small>
             {t("norm.source")} · {result.asked.join(" · ")}
           </small>
         ) : null}
         {result && !options.length && !busy && !result.errors.length && <p role="status">{t("norm.noMatch")}</p>}
-        {result && !busy && selected !== "none" && !matched && (
+        {result && !busy && selected && !matched && (
           <p className={warning} role="status">
             {t("metadata.draft")} · {selected} · {t("edition.chosenUnavailable")}
           </p>
         )}
+        {!busy && !selected && !!options.length && <p role="status">{t("norm.chooseEdition")}</p>}
         {matched && <Comparison includeRules={includeRules} album={album} declared={declared} first={matched} options={options} open={open} />}
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {options.map((r) => {
