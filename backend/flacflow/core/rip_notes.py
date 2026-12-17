@@ -175,7 +175,8 @@ def collect(settings: Settings, ws: Workspace, folder: str, paths: Sequence[str]
         album = Path(ws.root_rel).parent
     else:
         album = Path(folder)
-        if not album.is_relative_to(Path(ws.root_rel)):
+        allowed = ws.source_roots or [ws.root_rel]
+        if not any(album.is_relative_to(Path(r)) for r in allowed):
             return Report(partial=True)
 
     folders: dict[Path, set[str]] = {album: set()}

@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from sqlmodel import Session, col, func, select
 
 from ..core import (
@@ -22,6 +22,7 @@ from ..core import (
     general,
     intl_import,
     overlay,
+    source_catalog,
     sources,
     version_integration,
     versions,
@@ -108,6 +109,42 @@ def config(settings: Settings = Depends(get_settings_dep)) -> dict[str, Any]:
         "lrclib_url": settings.lrclib_url,
         "allowed_hosts": settings.allowed_host_list,
     }
+
+
+@router.get("/source/catalog")
+def get_source_catalog(
+    request: Request,
+    refresh: bool = Query(False, description="re-check the source before building the catalog"),
+    settings: Settings = Depends(get_settings_dep),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    watcher = request.app.state.purchases
+    found = 0
+    if refresh:
+        res = watcher.scan(force=True)
+        found = len(res.found)
+    data = source_catalog.build_catalog(session, settings, watcher)
+    if refresh:
+        data["found"] = found
+    return data
+
+
+@router.get("/source/cover")
+def get_source_cover(
+    path: str = Query(..., description="cover image path relative to the source root"),
+    settings: Settings = Depends(get_settings_dep),
+) -> Response:
+    try:
+        data = source_catalog.cover_thumbnail(settings, path)
+    except UnsafePathError as exc:
+        raise HTTPException(400, detail(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(404, detail(Msg("cover.not_image"))) from exc
+    return Response(
+        content=data,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "private, max-age=300"},
+    )
 
 
 @router.get("/browse")
@@ -209,6 +246,7 @@ def _ws_view(session: Session, ws: Workspace | None, manager: WorkspaceManager) 
         "status": ws.status,
         "id": ws.id,
         "root_rel": ws.root_rel,
+        "source_roots": ws.source_roots,
         "source_kind": ws.source_kind,
         "intl_import_status": ws.intl_import_status,
         "assisted": assisted_view(session, ws),
@@ -313,7 +351,11 @@ def open_workspace(
     manager: WorkspaceManager = Depends(get_manager),
 ) -> dict[str, Any]:
     try:
-        _safe(manager.settings.source, body.path)
+        if body.paths is not None:
+            for p in body.paths:
+                _safe(manager.settings.source, p)
+        else:
+            _safe(manager.settings.source, body.path)
         with JOB_SLOT:  # the automatic job claims the workspace slot under the same lock
             if request.app.state.automatic.is_active():
                 raise WorkspaceBusy(Msg("workspace.busy_automatic"))
@@ -324,9 +366,12 @@ def open_workspace(
                 queue = watcher.queue(session)
                 if not queue or queue[0] != body.path or body.path not in {i["path"] for i in watcher.items(session)}:
                     raise fail(409, "purchases.queue_changed")
-            ws = manager.open(body.path)
-            if body.path in watcher.queue(session):
-                watcher.edit_queue(session, [body.path], False)
+            ws = manager.open(body.path, paths=body.paths)
+            opened_paths = body.paths if body.paths is not None else [body.path]
+            queued = watcher.queue(session)
+            to_drop = [p for p in opened_paths if p in queued]
+            if to_drop:
+                watcher.edit_queue(session, to_drop, False)
     except WorkspaceBusy as exc:
         raise HTTPException(409, detail(exc)) from exc
     except UnsafePathError as exc:
@@ -334,7 +379,8 @@ def open_workspace(
     except (zipimport.ZipImportError, cueimport.CueError) as exc:
         raise HTTPException(422, detail(exc)) from exc
     except WorkspaceError as exc:
-        raise HTTPException(404, detail(exc)) from exc
+        status = 404 if exc.msg.get("code") == "workspace.folder_not_found" else 400
+        raise HTTPException(status, detail(exc)) from exc
     return _ws_view(session, ws, manager)
 
 

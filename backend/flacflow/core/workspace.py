@@ -6,7 +6,7 @@ import contextlib
 import shutil
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -170,31 +170,75 @@ class WorkspaceManager:
 
     # -------------------------------------------------------------- open
 
-    def open(self, rel: str, automatic: bool = False) -> Workspace:
-        root = resolve_inside(self.settings.source, rel)
+    def open(
+        self,
+        rel: str = "",
+        automatic: bool = False,
+        *,
+        paths: Sequence[str] | None = None,
+    ) -> Workspace:
+        multi_roots: list[Path] | None = None
+        pruned_rels: list[str] | None = None
+        if paths is not None:
+            if not paths:
+                raise WorkspaceError(Msg("workspace.no_selection"))
+            if len(paths) == 1:
+                rel = paths[0]
+            else:
+                resolved_list: list[Path] = []
+                for p in paths:
+                    rp = resolve_inside(self.settings.source, p)
+                    if rp.is_file() and rp.suffix.lower() in (".zip", ".cue"):
+                        raise WorkspaceError(Msg("workspace.multi_folders_only"))
+                    if not rp.is_dir():
+                        raise WorkspaceError(Msg("workspace.folder_not_found"))
+                    resolved_list.append(rp)
+                pruned_rels = _prune_folder_rels(
+                    [to_rel(self.settings.source, rp) for rp in resolved_list]
+                )
+                if len(pruned_rels) == 1:
+                    rel = pruned_rels[0]
+                    pruned_rels = None
+                else:
+                    multi_roots = [resolve_inside(self.settings.source, r) for r in pruned_rels]
+
         zip_plan: zipimport.ZipPlan | None = None
         cue_sheet: cueimport.CueSheet | None = None
-        if root.is_file() and root.suffix.lower() == ".zip":
-            if self.is_busy():
-                raise WorkspaceBusy(self._busy_message())
-            # raises ZipImportError (shown to the user) before anything is created
-            zipimport.check_staging_location(self.settings)
-            zip_plan = zipimport.inspect_zip(root, self.settings)
-            zipimport.check_free_space(self.settings, zip_plan)
-        elif root.is_file() and root.suffix.lower() == ".cue" and not automatic:
-            if self.is_busy():
-                raise WorkspaceBusy(self._busy_message())
-            zipimport.check_staging_location(self.settings)
-            cue_sheet = cueimport.inspect_sheet(root)
-        elif not root.is_dir():
-            raise WorkspaceError(Msg("workspace.folder_not_found"))
+        if multi_roots is not None and pruned_rels is not None:
+            common_rel = _common_ancestor(pruned_rels)
+            root = resolve_inside(self.settings.source, common_rel)
+            rel_norm = common_rel
+            ws_name = _multi_name(pruned_rels)
+            source_roots = pruned_rels
+        else:
+            root = resolve_inside(self.settings.source, rel)
+            if root.is_file() and root.suffix.lower() == ".zip":
+                if self.is_busy():
+                    raise WorkspaceBusy(self._busy_message())
+                # raises ZipImportError (shown to the user) before anything is created
+                zipimport.check_staging_location(self.settings)
+                zip_plan = zipimport.inspect_zip(root, self.settings)
+                zipimport.check_free_space(self.settings, zip_plan)
+            elif root.is_file() and root.suffix.lower() == ".cue" and not automatic:
+                if self.is_busy():
+                    raise WorkspaceBusy(self._busy_message())
+                zipimport.check_staging_location(self.settings)
+                cue_sheet = cueimport.inspect_sheet(root)
+            elif not root.is_dir():
+                raise WorkspaceError(Msg("workspace.folder_not_found"))
+            rel_norm = to_rel(self.settings.source, root)
+            ws_name = root.name or "source"
+            source_roots = [rel_norm]
         with self._lock:
             with Session(self.engine) as s:
                 if self.current_any(s) is not None:
                     raise WorkspaceBusy(self._busy_message())
-                rel_norm = to_rel(self.settings.source, root)
                 ws = Workspace(
-                    root_rel=rel_norm, name=root.name or "source", status="loading", automatic=automatic
+                    root_rel=rel_norm,
+                    source_roots=source_roots,
+                    name=ws_name,
+                    status="loading",
+                    automatic=automatic,
                 )
                 if zip_plan is not None:
                     st = root.stat()
@@ -232,7 +276,11 @@ class WorkspaceManager:
             self._thread = threading.Thread(
                 target=self._run_load,
                 args=(ws_id, staging, cancel, progress),
-                kwargs={"zip_job": (root, zip_plan) if zip_plan is not None else None, "cue_sheet": cue_sheet},
+                kwargs={
+                    "zip_job": (root, zip_plan) if zip_plan is not None else None,
+                    "cue_sheet": cue_sheet,
+                    "extra_roots": multi_roots,
+                },
                 name="workspace-load",
                 daemon=True,
             )
@@ -305,9 +353,10 @@ class WorkspaceManager:
         progress: Progress,
         zip_job: tuple[Path, zipimport.ZipPlan] | None = None,
         cue_sheet: cueimport.CueSheet | None = None,
+        extra_roots: list[Path] | None = None,
     ) -> None:
         try:
-            self._load(ws_id, root, cancel, progress, zip_job, cue_sheet)
+            self._load(ws_id, root, cancel, progress, zip_job, cue_sheet, extra_roots)
         except (_Cancelled, zipimport.ZipCancelled, convert.ConvertCancelled):
             self._drop_load_staging(ws_id, root, zip_job)  # partial extraction / conversion
             return
@@ -349,6 +398,7 @@ class WorkspaceManager:
         p: Progress,
         zip_job: tuple[Path, zipimport.ZipPlan] | None = None,
         cue_sheet: cueimport.CueSheet | None = None,
+        extra_roots: list[Path] | None = None,
     ) -> None:
         settings = self.settings
         settings.ensure_dirs()
@@ -395,9 +445,32 @@ class WorkspaceManager:
         with Session(self.engine) as s:
             disc_regex = general.get_disc_regex(s, settings)
             cover_names = general.get_cover_names(s)
-        scanned = scan_tree(
-            root, disc_regex, on_progress=on_found, cancelled=check, cover_names=cover_names
-        )
+        if extra_roots:
+            scanned: list[ScannedAlbum] = []
+            seen_folders: set[Path] = set()
+            base_found = 0
+            src_resolved = settings.source.resolve()
+            for sub_root in extra_roots:
+                if check():
+                    raise _Cancelled
+                part = scan_tree(
+                    sub_root,
+                    disc_regex,
+                    on_progress=lambda n, b=base_found: on_found(b + n),
+                    cancelled=check,
+                    cover_names=cover_names,
+                )
+                for album in part:
+                    key = album.folder.resolve()
+                    if key not in seen_folders:
+                        seen_folders.add(key)
+                        scanned.append(album)
+                        base_found += len(album.tracks)
+            scanned.sort(key=lambda a: natural_key(to_rel(src_resolved, a.folder)))
+        else:
+            scanned = scan_tree(
+                root, disc_regex, on_progress=on_found, cancelled=check, cover_names=cover_names
+            )
         if check():
             raise _Cancelled
         jobs: list[tuple[tuple[int, int], Path]] = [
@@ -685,6 +758,37 @@ def _track_sort_key(t: Track) -> tuple[Any, ...]:
 
 class _Cancelled(Exception):
     pass
+
+
+def _prune_folder_rels(rels: Sequence[str]) -> list[str]:
+    """Deduplicate folder paths and drop children covered by an already-selected ancestor."""
+    unique = sorted(dict.fromkeys(rels), key=lambda r: (r.count("/") if r else -1, natural_key(r)))
+    if "" in unique:
+        return [""]
+    kept: list[str] = []
+    for rel in unique:
+        if any(rel == parent or rel.startswith(parent + "/") for parent in kept):
+            continue
+        kept.append(rel)
+    return sorted(kept, key=natural_key)
+
+
+def _common_ancestor(rels: Sequence[str]) -> str:
+    split = [r.split("/") if r else [] for r in rels]
+    common: list[str] = []
+    for parts in zip(*split, strict=False):
+        if len(set(parts)) == 1:
+            common.append(parts[0])
+        else:
+            break
+    return "/".join(common)
+
+
+def _multi_name(rels: Sequence[str]) -> str:
+    names = [r.rsplit("/", 1)[-1] if r else "source" for r in rels]
+    if len(names) <= 2:
+        return ", ".join(names)
+    return f"{names[0]}, {names[1]} (+{len(names) - 2})"
 
 
 @dataclass

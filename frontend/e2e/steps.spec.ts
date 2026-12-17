@@ -75,6 +75,6 @@ test("steps: one Workspace nav item, in-page steps, export history under Tools",
 test("steps: with no workspace the Export page lands on the Workspace page", async ({ page }) => {
   await page.goto("/#/export");
   await expect(page).toHaveURL(/#\/$/);
-  await expect(page.getByRole("heading", { name: "Nuovi acquisti" })).toBeVisible();
+  await expect(page.getByTestId("catalog-view")).toBeVisible();
   await expect(page.getByTestId("flow-steps")).toHaveCount(0);
 });

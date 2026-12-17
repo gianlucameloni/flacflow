@@ -22,6 +22,7 @@ export function useServerEvents() {
     });
     es.addEventListener("workspace.changed", () => {
       void qc.invalidateQueries({ queryKey: ["purchases"] });
+      void qc.invalidateQueries({ queryKey: ["source-catalog"] });
       // workspace first: the queries scoped to it are enabled only while it is loaded (no 404 on a closed one)
       void qc.invalidateQueries({ queryKey: ["workspace"] }).then(() => {
         void qc.invalidateQueries({ queryKey: ["edit-timeline"] });
@@ -34,6 +35,7 @@ export function useServerEvents() {
     es.addEventListener("automatic.changed", () => {
       void qc.invalidateQueries({ queryKey: ["automatic"] });
       void qc.invalidateQueries({ queryKey: ["purchases"] });
+      void qc.invalidateQueries({ queryKey: ["source-catalog"] });
       void qc.invalidateQueries({ queryKey: ["export-history"] });
     });
     es.addEventListener("history.changed", () => refreshAfterHistory(qc));
@@ -189,7 +191,10 @@ export function useServerEvents() {
       void qc.invalidateQueries({ queryKey: ["compare-session"] });
       void qc.invalidateQueries({ queryKey: ["compare-report"] });
     });
-    es.addEventListener("purchases.changed", () => void qc.invalidateQueries({ queryKey: ["purchases"] }));
+    es.addEventListener("purchases.changed", () => {
+      void qc.invalidateQueries({ queryKey: ["purchases"] });
+      void qc.invalidateQueries({ queryKey: ["source-catalog"] });
+    });
     // After a reconnect we may have missed events.
     let missedEvents = false;
     es.onerror = () => {

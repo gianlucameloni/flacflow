@@ -8,12 +8,10 @@ test("the empty workspace guide shows configured paths and can be dismissed", as
   await expect(guide.getByTestId("first-export-destinations")).toContainText(state.exportFlac);
   await expect(guide.getByTestId("first-export-destinations")).toContainText(state.exportMp3);
 
-  const browse = page.getByTestId("browse-source");
-  await browse.locator("summary").click();
-  await expect(browse).not.toHaveAttribute("open", "");
+  await expect(page.getByTestId("catalog-view")).toBeVisible();
   await guide.getByRole("button", { name: "Sfoglia la sorgente" }).click();
-  await expect(browse).toHaveAttribute("open", "");
-  await expect(browse.locator("summary")).toBeFocused();
+  const browse = page.getByTestId("browse-source");
+  await expect(browse).toBeVisible();
 
   await guide.getByRole("link", { name: "Modifica i profili di export" }).click();
   await expect(page.getByTestId("section-profiles")).toBeVisible();
@@ -23,7 +21,7 @@ test("the empty workspace guide shows configured paths and can be dismissed", as
   await expect(guide.getByRole("heading", { name: "Your first export" })).toBeVisible();
   await guide.getByRole("button", { name: "Hide setup guide" }).click();
   await page.reload();
-  await expect(browse).toBeVisible();
+  await expect(page.getByTestId("catalog-view")).toBeVisible();
   await expect(guide).toHaveCount(0);
   await page.getByRole("button", { name: "Show setup guide" }).click();
   await expect(guide).toBeVisible();

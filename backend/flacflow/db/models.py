@@ -55,6 +55,7 @@ class Workspace(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     root_rel: str  # relative to FLACFLOW_SOURCE ('' = the source root itself)
+    source_roots: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     name: str
     status: str = "loading"  # loading | loaded | error
     error: Any = Field(default=None, sa_column=msg_column())
@@ -567,3 +568,14 @@ class LibrarySharedPlaylist(SQLModel, table=True):
 class LibrarySharedFavorite(SQLModel, table=True):
     track_id: int = Field(primary_key=True)
     created_at: int = Field(sa_type=BigInteger)
+
+
+class SourceAlbumCache(SQLModel, table=True):
+    """Lightweight cached header metadata for album folders in FLACFLOW_SOURCE."""
+
+    folder_rel: str = Field(primary_key=True)
+    sig_mtime_ns: int = Field(sa_type=BigInteger)
+    sig_size: int = Field(sa_type=BigInteger)
+    sig_count: int = 0
+    sample_rel: str = ""
+    meta: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))

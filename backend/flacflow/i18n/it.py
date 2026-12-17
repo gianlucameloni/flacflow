@@ -1083,6 +1083,8 @@ IT: dict[str, Any] = {
     "workspace.load_interrupted": "Caricamento interrotto: richiudi il workspace e riaprilo.",
     "workspace.staging_missing": "Staging mancante: riapri lo ZIP",
     "workspace.folder_not_found": "Cartella non trovata",
+    "workspace.no_selection": "Seleziona almeno un album o una cartella da aprire",
+    "workspace.multi_folders_only": "Gli archivi ZIP e i fogli CUE si aprono singolarmente in un workspace dedicato",
     "workspace.already_open": "Un workspace è già aperto: chiudilo prima.",
     "workspace.read_failed": "{name}: {error}",
     "workspace.exception": "{type}: {error}",
