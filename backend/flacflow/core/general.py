@@ -14,6 +14,7 @@ from ..settings import Settings
 from . import fanart, intl_compose, intl_import, tag_formats, tag_schema
 from .export import destinations as dst
 from .export import profiles as prof
+from .online import DEFAULT_DURATION_PERCENT
 from .scan import COVER_NAMES, disc_number
 
 SETTING_ACCURATERIP_ENABLED = "accuraterip_enabled"
@@ -25,6 +26,7 @@ SETTING_COVER_MIN_SIDE = "cover_min_side"  # px; 0 = no size check (DESIGN 17.7)
 DEFAULT_COVER_MIN_SIDE = 500
 SETTING_FANART_KEY = "fanart_api_key"
 SETTING_DISCOGS_TOKEN = "discogs_token"  # write-only (DESIGN 18.10); the environment variable wins
+SETTING_DURATION_PERCENT = "edition_duration_percent"
 SETTING_INTL_PREFERENCE = "intl_preference"
 IntlPreference = Literal["automatic", "prefer_official", "prefer_transliteration"]
 INTL_PREFERENCES = ("automatic", "prefer_official", "prefer_transliteration")
@@ -126,6 +128,20 @@ def get_intl_format(session: Session) -> str:
     return prof.get_intl_format(session)
 
 
+def validate_duration_percent(value: object) -> float:
+    if type(value) not in (int, float) or not 0 <= value <= 100:
+        raise LocalizedValueError(Msg("intl.duration_percent_invalid"))
+    return float(value)
+
+
+def duration_percent(session: Session) -> float:
+    value = prof.get_setting(session, SETTING_DURATION_PERCENT, DEFAULT_DURATION_PERCENT)
+    try:
+        return validate_duration_percent(value)
+    except ValueError:
+        return DEFAULT_DURATION_PERCENT
+
+
 def validate_intl_preference(value: object) -> IntlPreference:
     if value not in INTL_PREFERENCES:
         raise LocalizedValueError(Msg("intl.preference_invalid"))
@@ -225,6 +241,7 @@ def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> di
         "intl_format": get_intl_format(session),
         "intl_import_mode": intl_import.get_mode(session),
         "default_intl_format": intl_compose.DEFAULT_FORMAT,
+        "edition_duration_percent": duration_percent(session),
         "intl_preference": get_intl_preference(session),
         "fanart_api_key": fanart_key(session)[1],
         "discogs_token": discogs_token(session)[1],  # never the value: "env" | "setting" | "none"

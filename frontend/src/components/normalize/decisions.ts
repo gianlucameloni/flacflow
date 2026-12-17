@@ -25,7 +25,6 @@ export interface Proposal {
   replace?: boolean;
   intl?: IntlField;
   editionStyle?: number;
-  bulkStyle?: boolean;
   consensus?: boolean;
   safe?: boolean;
   conflict?: boolean;
@@ -38,6 +37,10 @@ const idOf = (tag: string, ids: number[], replace = false) => [tag, replace ? "r
 export function selection(p: Proposal, choices: Choices): PickValue {
   const prior = choices[p.key];
   if (prior && (prior.manual || prior.sourceId === sourceOf(p))) return prior;
+  // Drafts from before international preselection include the old default in their source ID.
+  if (prior && p.intl && p.selected && prior.sourceId === sourceOf({ ...p, selected: false })) {
+    return { ...prior, sourceId: sourceOf(p) };
+  }
   return {
     checked: !prior && p.selected,
     value: p.value,
@@ -54,6 +57,10 @@ export function sourceOf(p: Proposal) {
     p.selected,
     p.intl?.candidates.map((c) => [c.release, c.value, c.source, c.kind, c.market, c.track_ref]),
   ]);
+}
+
+export function selectable(p: Proposal, pick: PickValue) {
+  return p.ids.length > 0 && !!pick.value.trim() && pick.value.trim() !== p.current;
 }
 
 export function optionalOffers(rows: Proposal[], choices: Choices) {
@@ -232,11 +239,13 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
   }
   const offer = (f: IntlField) => {
     if (f.ambiguous || !["TITLE", "ALBUM"].includes(f.tag) || !keys.has(f.tag)) return;
-    // A style-only candidate is never a translation or an automatic selection.
+    // Only the chosen edition can supply a spelling change.
     const styleOptions = intl?.chosen && (f.tag === "ALBUM" || f.track_ids.length === 1)
       ? f.candidates.flatMap((c, i) =>
-          c.style_only && !c.note && c.kind === "official" && c.confidence === "full" && c.release === intl.chosen &&
-          c.value !== f.current && (c.edition_style ?? (c.value.normalize().toLowerCase() === f.current.normalize().toLowerCase()))
+          c.style_only && c.release === intl.chosen && c.value !== f.current &&
+          (c.source === "discogs" ? c.edition_style :
+            !c.note && c.kind === "official" && c.confidence === "full" &&
+            (c.edition_style ?? (c.value.normalize().toLowerCase() === f.current.normalize().toLowerCase())))
             ? [i] : [])
       : [];
     if (!styleOptions.length && !hasCjk(f.current) && !f.existing && !f.candidates.some((c) => !c.style_only)) return;
@@ -255,6 +264,10 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
       ? spellings[0] : undefined;
     const value = editionStyle !== undefined ? f.candidates[editionStyle]!.value
       : rec?.value ?? f.existing ?? f.candidates[0]?.value ?? "";
+    const candidate = editionStyle !== undefined ? f.candidates[editionStyle] : rec ?? f.candidates[0];
+    const unique = editionStyle !== undefined
+      ? spellings.every(i => f.candidates[i]!.value === value)
+      : f.candidates.every(c => c.value === value || c.release !== intl?.chosen);
     add({
       key: idOf(f.intl_tag, f.track_ids),
       tag: f.intl_tag,
@@ -265,18 +278,14 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
       required: required.includes(f.intl_tag),
       selected:
         !f.existing &&
-        !!rec &&
-        rec.kind === "official" &&
-        !!intl?.chosen &&
-        (!rec.release || rec.release === intl.chosen) &&
-        rec.value.trim() !== f.current.trim() &&
+        !!intl?.chosen && candidate?.release === intl.chosen &&
+        !candidate.note && unique && !!value.trim() && value.trim() !== f.current.trim() &&
+        (!candidate.style_only || editionStyle !== undefined) &&
         !removed(f.track_ids, f.intl_tag) &&
         !f.track_ids.some((id) => filled(id, f.intl_tag)),
       scope: f.tag === "ALBUM" ? "album" : "track",
       intl: f,
       editionStyle,
-      bulkStyle: editionStyle !== undefined && !removed(f.track_ids, f.intl_tag) &&
-        spellings.every(i => f.candidates[i]!.value === value),
     });
   };
   const intlCovered = new Set<string>();

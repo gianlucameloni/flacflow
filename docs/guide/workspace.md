@@ -229,7 +229,7 @@ Select **Normalize album**. When the effective provider or shared rules would ch
 
 You can navigate the six review steps in either direction. Returning to preparation and switching the starting values asks before resetting dependent edits. Closing without saving or applying leaves the workspace unchanged.
 
-1. **Identification** compares the purchase with catalog editions. Search by metadata or paste a supported release link. Compare track order, durations, dates and identifiers. A recognized track can also appear on a compilation. Check the full edition before taking its label or release date. You can continue with local data alone.
+1. **Identification** compares the purchase with catalog editions. Search by metadata or paste a supported release link. Compare track order, durations, dates and identifiers. For matching disc and track numbers, the default tolerance is ±5% of the local duration. Adjust *Track duration tolerance (%)* in the online settings. When only duration is available, the limit stays at 2 seconds. A recognized track can also appear on a compilation. Check the full edition before taking its label or release date. Select *Use local metadata* or *Search online*, then choose *Next*. Online mode requires an edition selection. FlacFlow asks for confirmation if required online fields are missing.
    If required fields could still be found online, confirm once to proceed locally. A partial lookup leaves available results usable. Expand the details or retry if a catalog is unavailable.
 2. **Artists** separates names and join phrases. Confirm the boundaries or enter individual names. Keep the order of each credit, including reversed track credits. Review international names where applicable.
 3. **Album** shows shared fields under the active tag schema. Safe missing required values and verified missing language variants can be selected in advance. Review replacements individually. DATE follows your precision setting. ORIGINALDATE keeps its own precision.
@@ -403,8 +403,10 @@ changed unless you look it up (the *Look up* button of the *Suggestions* row) an
 
 - **Edition spellings.** You can also open *International titles* from *Advanced tools* for an album written entirely in Latin script.
   In normalization, choose an edition and review its spellings in *Album*, *Tracks* and *Artists*. A spelling can change capitalization, spacing or the shape of a quotation mark.
-  For example, choose `River Song` for `RiverSong` to store it in `TITLE_INTL`. These choices start unchecked.
-  *Use edition spelling* selects unambiguous suggestions together and respects previous choices. International and combined exports display the selected spelling once.
+  For example, FlacFlow preselects `River Song` for `RiverSong` in `TITLE_INTL` when the edition offers a single spelling.
+  Unambiguous international suggestions start selected for missing values. Titles with duration or version warnings start unchecked.
+  In *Album* and *Tracks*, *Select all* and *Deselect all* toggle every available checkbox in the section, including warnings and rows hidden by the filter. Your typed values stay in place.
+  In *Artists*, these controls apply to catalog variants and preserve manually entered names. You can undo a bulk action in one step.
 - **What is stored.** The originals stay where they are. The international value of `ARTIST`, `ALBUMARTIST`, `ALBUM` and `TITLE` goes in a separate tag next to it:
   `ARTIST_INTL`, `ALBUMARTIST_INTL`, `ALBUM_INTL`, `TITLE_INTL` (a multi-value `ARTIST` gets its `ARTIST_INTL` value by value, in the same order). Applying the choices is one change,
   "International titles from … (N tags)", so one *Undo* takes it all back. When you reorder or remove artists, FlacFlow keeps alternatives matched to unambiguous original names. The seeded `tag_whitelist` keeps them (an update adds them to the

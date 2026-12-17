@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from ..db.models import Track
 from . import tag_formats
 from . import tags as T
+from .online import DEFAULT_DURATION_PERCENT
 from .online.identity import AlbumIn, TrackIn
 
 _KEYS = (
@@ -50,7 +51,7 @@ def product_ref(value: str) -> str | None:
     return None
 
 
-def album_in(tracks: list[Track]) -> AlbumIn:
+def album_in(tracks: list[Track], *, duration_percent: float = DEFAULT_DURATION_PERCENT) -> AlbumIn:
     def values(t: Track, key: str, original: bool = False) -> list[str]:
         tags = t.original_tags if original else t.current_tags
         return [v.strip() for v in T.get_values(tags, key) if v.strip()]
@@ -68,6 +69,7 @@ def album_in(tracks: list[Track]) -> AlbumIn:
         return (tag_formats.canonical(key, vals[0]) or "") if len(vals) == 1 else ""
 
     album = AlbumIn(
+        duration_percent=duration_percent,
         artist=first("ARTIST") or first("ALBUMARTIST"),
         albumartist=first("ALBUMARTIST") or first("ARTIST"),
         album=first("ALBUM"), date=first("DATE") or first("YEAR"), tracks=[],

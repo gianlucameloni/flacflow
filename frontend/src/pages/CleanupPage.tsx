@@ -292,7 +292,7 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
           : "border-zinc-200 dark:border-zinc-700"
       }`}
     >
-      <input type="radio" name="cleanup-mode" checked={mode === v} disabled={disabled || busy} onChange={() => setMode(v)} />
+      <input type="radio" name="cleanup-mode" checked={mode === v} disabled={disabled || busy} onChange={() => { setIncludeUnverified(false); setMode(v); }} />
       <span>
         <span className="block font-medium">{title}</span>
         <span className="text-zinc-500 dark:text-zinc-400">{desc}</span>
@@ -304,12 +304,14 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
 
   // the albums the chosen mode takes, from the preview
   const archive = ap ?? p.archive;
+  const unverified = mode === "archive" ? p.archive.unverified : p.unverified;
+  const canReviewArchive = p.archive.allowed || (p.archive.configured && p.archive.unverified.length > 0);
   const candidates = p.archive.archive_only_candidates ?? [];
   const modeIds = new Set(mode === "keep" ? p.keep_album_ids : mode === "archive" ? archive.album_ids : p.album_ids);
   const unexported = new Set(p.unexported_album_ids);
   const rows = [...p.albums, ...(mode === "archive" ? candidates : [])].filter((a) => modeIds.has(a.album_id));
-  const blockedIds = new Map(p.blocked.map((b) => [b.album_id, b]));
-  const unverifiedIds = new Set(p.unverified.map((u) => u.album_id));
+  const blockedIds = new Map(p.blocked.filter(b => mode !== "archive" || b.kind !== "output_unavailable").map((b) => [b.album_id, b]));
+  const unverifiedIds = new Set(unverified.map((u) => u.album_id));
   const q = filter.trim().toLowerCase();
   const match = (...s: string[]) => !q || s.some((x) => x.toLowerCase().includes(q));
   const shown = rows.filter((a) => match(a.name, a.folder));
@@ -329,7 +331,7 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
   const files = mode === "keep" ? rows.reduce((n, a) => n + a.files, 0) : mode === "archive" ? archive.file_count : p.file_count;
   const albumsN = mode === "keep" ? p.keep_album_count : mode === "archive" ? archive.album_ids.length : p.album_ids.length;
   const exclusions = [
-    ...(includeUnverified ? [] : p.unverified),
+    ...(includeUnverified ? [] : unverified),
     ...(mode === "delete" ? p.forced_albums : []),
     ...p.blocked.filter((b) => b.kind !== "output_unavailable"),
   ].filter((b) => !modeIds.has(b.album_id));
@@ -368,10 +370,10 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
           {zipReason && <p className="mt-1 font-medium text-amber-700 dark:text-amber-400" data-testid="cleanup-zip-reason">{t.msg(zipReason)}</p>}
         </div>
       )}
-      {mode === "archive" && p.unverified.length > 0 && (
+      {mode === "archive" && unverified.length > 0 && (
         <div className="rounded-md border border-sky-300 bg-sky-50 p-2 text-xs dark:border-sky-800 dark:bg-sky-950/40" data-testid="cleanup-unverified">
           <ul className="space-y-0.5">
-            {p.unverified.map((u) => (
+            {unverified.map((u) => (
               <li key={u.album_id} className="flex items-start gap-1">
                 <Info size={13} aria-hidden className="mt-0.5 shrink-0" /> {t("export.skippedAtDestination", { name: u.name })}
               </li>
@@ -399,12 +401,13 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
             LABEL.archive,
             p.archive.configured ? (
               <>
+                {!p.archive.allowed && canReviewArchive && <strong className="block">{t("cleanup.reviewUnverified")}</strong>}
                 {t(p.zip ? "export.archiveDescZip" : "export.archiveDescFolders")}{" "}
                 <Link to="/settings" search={{ tab: "cleanup", section: "archive" }} className="link inline-flex items-center gap-0.5" data-testid="cleanup-archive-rules-link">
                   <Settings size={12} aria-hidden /> {t("settingsSec.archiveRulesLink")}
                 </Link>
                 {p.archive.error && <span className="block text-red-700 dark:text-red-400">{t.msg(p.archive.error)}</span>}
-                {!p.archive.allowed && !p.archive.error && <span className="block">{t("export.notAvailableNo")}</span>}
+                {!canReviewArchive && !p.archive.error && <span className="block">{t("export.notAvailableNo")}</span>}
               </>
             ) : (
               <>
@@ -415,7 +418,7 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
                 </Link>
               </>
             ),
-            !p.archive.allowed,
+            !canReviewArchive,
           )}
           {!p.cue && opt(
             "delete",
@@ -426,7 +429,8 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
             !p.delete_allowed,
           )}
         </div>
-        {p.blocked.filter((b) => b.kind === "output_unavailable").map((b) => (
+        {p.blocked.filter(b => b.kind === "output_unavailable" &&
+          (mode !== "archive" || (typeof b.reason === "object" && b.reason?.code === "cleanup.quality"))).map((b) => (
           <div key={b.album_id} role="status" className="break-words rounded-md border border-amber-400 p-2 text-sm" data-testid="cleanup-delete-blocked">
             <strong>{b.name}</strong> · {t.msg(b.reason)}
             {b.files && b.files.length > 1 && (

@@ -16,6 +16,7 @@ import { Spinner } from "./ui/Spinner";
 interface Props {
   includeRules?: boolean;
   simulatedTracks?: TrackView[];
+  edition?: string;
   albumId: number;
   edits: CreditEdit[];
   onChange: (edits: CreditEdit[]) => void;
@@ -142,6 +143,42 @@ export function artistVariants(rows: Occurrence[], suggestions?: IntlArtistCredi
   return { allVariants, available };
 }
 
+// Only change catalog-backed positions. Manual variants, splits and unrelated tracks stay intact.
+export function editionVariants(
+  rows: Occurrence[], variants: ReturnType<typeof artistVariants>, edition: string,
+  action: "defaults" | "select" | "deselect", removed?: Record<number, string[]>,
+) {
+  const changes = new Map<string, CreditEdit | null>();
+  for (const { person, choices } of variants.allVariants) {
+    if (person.ambiguous) continue;
+    const offers = choices.filter(c => c.release === edition && c.value.trim());
+    for (const { row, index } of person.positions) {
+      const current = changes.get(row.key) ?? row.current;
+      const previous = current.variant_sources?.[index];
+      const international = current.names.map((_, i) => current.international[i] ?? "");
+      const variant_sources = current.names.map((_, i) => current.variant_sources?.[i] ?? null);
+      if (action === "deselect") {
+        if (!previous) continue;
+        international[index] = row.base.international[row.base.names.indexOf(person.name)] ?? "";
+        variant_sources[index] = null;
+      } else {
+        if (previous || international[index] || offers.length !== 1 || (person.value && person.value !== offers[0]!.value)) continue;
+        const candidate = variants.available(row, person.name).find(c =>
+          c.release === edition && c.value === offers[0]!.value && c.proposal_id);
+        if (!candidate?.proposal_id) continue;
+        if (action === "defaults" && (candidate.note || removed?.[row.track]?.includes(row.base.tag + "_INTL"))) continue;
+        international[index] = candidate.value;
+        variant_sources[index] = candidate.proposal_id;
+      }
+      const restored = action === "deselect" && !variant_sources.some(Boolean) && !current.replace_plural &&
+        row.base.parts.length === 1 && current.names.length === 1 && current.names[0] === row.base.names[0] &&
+        international[0] === (row.base.international[0] ?? "");
+      changes.set(row.key, restored ? null : { ...current, international, variant_sources });
+    }
+  }
+  return changes.size ? updateCredits(rows, changes) : undefined;
+}
+
 export function useAlbumCredits(albumId: number, includeRules = false, enabled = true) {
   return useQuery({
     queryKey: ["album-credits", albumId, includeRules],
@@ -150,7 +187,7 @@ export function useAlbumCredits(albumId: number, includeRules = false, enabled =
   });
 }
 
-export function AlbumArtists({ albumId, includeRules, simulatedTracks, edits, onChange, onContext, onEditingChange, suggestions, disabled }: Props) {
+export function AlbumArtists({ albumId, includeRules, simulatedTracks, edition, edits, onChange, onContext, onEditingChange, suggestions, disabled }: Props) {
   const t = useT();
   const query = useAlbumCredits(albumId, includeRules);
   const tracks = useQuery({ queryKey: ["album-tracks", albumId], queryFn: () => api.albumTracks(albumId), staleTime: Infinity });
@@ -173,7 +210,10 @@ export function AlbumArtists({ albumId, includeRules, simulatedTracks, edits, on
   const label = (row: Occurrence) => row.base.tag + " · " + (trackNames.get(row.track) ?? row.track);
   const rows = occurrences(query.data.credits, edits);
   const groups = distinctCredits(rows);
-  const { allVariants, available } = artistVariants(rows, suggestions);
+  const review = artistVariants(rows, suggestions);
+  const { allVariants, available } = review;
+  const select = edition && editionVariants(rows, review, edition, "select");
+  const deselect = edition && editionVariants(rows, review, edition, "deselect");
   const variants = allVariants.filter(({person, choices}) => aliases || choices.length || person.value && person.value !== person.name || /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(person.name));
   return <fieldset disabled={disabled} data-testid="album-artists" className="mx-auto min-w-0 max-w-5xl space-y-4 wrap-anywhere">
     <div>
@@ -213,6 +253,12 @@ export function AlbumArtists({ albumId, includeRules, simulatedTracks, edits, on
     </div>
     {!!allVariants.length && <div className="flex flex-wrap items-center justify-between gap-2">
       <h4 className="font-semibold">{t("credits.variants")}</h4>
+      {(select || deselect) && <div className="flex gap-2">
+        <Button size="sm" data-testid="norm-select-all" disabled={!!open || !select}
+          onClick={() => select && onChange(select)}>{t("norm.selectAll")}</Button>
+        <Button size="sm" data-testid="norm-deselect-all" disabled={!!open || !deselect}
+          onClick={() => deselect && onChange(deselect)}>{t("norm.deselectAll")}</Button>
+      </div>}
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={aliases} onChange={() => setAliases(!aliases)} />{t("credits.aliases")}</label>
     </div>}
     {variants.length > 0 && <>

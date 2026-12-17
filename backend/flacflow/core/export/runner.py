@@ -810,7 +810,7 @@ class ExportManager:
                 assert row is not None
                 row.status = "skipped"
                 row.message = Msg("export.recovery_kept") if fp else job.message or Msg("export.retry_untouched")
-                row.output_sha256 = fp[2] if fp else None
+                row.output_sha256 = fp[2] if fp else recovery.expected.get(key)
                 rows[job.item_id] = (*rows[job.item_id][:4], "skipped")
                 session.add(row)
             jobs = pending

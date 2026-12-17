@@ -103,7 +103,7 @@ test("missing track totals group by known disc and never assume the purchase is 
     [{tag:"TRACKTOTAL",track_ids:[1,2],value:"12",source:"manual"}]);
 });
 
-test("edition capitalization requires explicit consent and preserves the selected source",()=>{
+test("edition capitalization is preselected and preserves the selected source",()=>{
   const base={...ctx,schema:{...schema,required:["TITLE"]},tags:{1:{TITLE:["pure circle"]}}};
   const chosen="itunes:123";
   const candidate={release:chosen,source:"itunes",kind:"official",value:"Pure Circle",confidence:"full",
@@ -113,18 +113,19 @@ test("edition capitalization requires explicit consent and preserves the selecte
   const rows=review([{...candidate,release:"itunes:other",market:"GB"},candidate]);
   assert.equal(rows.length,1);
   const [row]=rows;
-  assert.equal(row.bulkStyle,true);
-  assert.equal(selection(row,{}).checked,false);
-  assert.deepEqual(compile(rows,{}).intl_edits,[]);
+  assert.equal(selection(row,{}).checked,true);
+  const old = selection({...row,selected:false},{});
+  for (const checked of [true,false]) {
+    assert.equal(selection(row,{[row.key]:{...old,checked}}).checked,checked);
+  }
   assert.deepEqual(optionalOffers(rows,{}),[]);
-  const choices={[row.key]:{...selection(row,{}),checked:true}};
-  const [edit]=compile(rows,choices).intl_edits;
+  const [edit]=compile(rows,{}).intl_edits;
   assert.equal(edit.value,"Pure Circle");
   assert.equal(edit.evidence.market,"US");
   assert.equal(edit.evidence.release,chosen);
   assert.equal(edit.evidence.track_ref,"456");
-  assert.equal(review([candidate,{...candidate,value:"PURE CIRCLE"}])[0].bulkStyle,false);
-  assert.equal(review([candidate],{...base,removed:{1:["TITLE_INTL"]}})[0].bulkStyle,false);
+  assert.equal(review([candidate,{...candidate,value:"PURE CIRCLE"}])[0].selected,false);
+  assert.equal(review([candidate],{...base,removed:{1:["TITLE_INTL"]}})[0].selected,false);
   for(const patch of [{confidence:"low"},{note:"different version"},{release:"itunes:other"},{value:"Pure Circle!"},{value:"pure circle"}]){
     assert.deepEqual(review([{...candidate,...patch}]),[]);
   }
@@ -158,16 +159,45 @@ test("album and track spellings use the selected market and never overwrite exis
       candidates:[{...candidate,value:"tree, stone",market:"JP"},{...candidate,value:"Tree, Stone",market:"US"}]},
   ]};
   const rows = propose(base,[tracks[0]],undefined,edition).filter(p => p.intl);
-  assert.deepEqual(rows.map(p=>[p.scope,p.value,p.bulkStyle]),[
+  assert.deepEqual(rows.map(p=>[p.scope,p.value,p.selected]),[
     ["album","Loop Lullaby",true],["track","Tree, Stone",true],
   ]);
-  assert.deepEqual(compile(rows,{}).intl_edits,[]);
-  const picks = Object.fromEntries(rows.map(p => [p.key,{...selection(p,{}),checked:true}]));
-  assert.deepEqual(compile(rows,picks).intl_edits.map(e=>[e.value,e.evidence.market]),[
+  assert.deepEqual(compile(rows,{}).intl_edits.map(e=>[e.value,e.evidence.market]),[
     ["Loop Lullaby","US"],["Tree, Stone","US"],
   ]);
   const stored = propose({...base,tags:{1:{...tags,TITLE_INTL:["My title"]}}},[tracks[0]],undefined,
     {...edition,fields:[{...edition.fields[1],existing:"My title"}]}).find(p=>p.intl);
   assert.equal(stored.value,"My title");
-  assert.equal(stored.bulkStyle,false);
+  assert.equal(stored.selected,false);
+});
+
+test("a single edition translation is preselected even when a different track reduced album confidence", () => {
+  const base = {...ctx,schema:{...schema,required:["TITLE"]},tags:{1:{TITLE:["東京"]}}};
+  const candidate = {release,source:"itunes",kind:"official",value:"Tokyo",confidence:"low"};
+  const row = (...candidates) => propose(base,[tracks[0]],undefined,{chosen:release,fields:[
+    {tag:"TITLE",intl_tag:"TITLE_INTL",track_ids:[1],current:"東京",existing:null,recommended:null,candidates}
+  ]}).find(p=>p.intl);
+  assert.equal(row(candidate).selected,true);
+  assert.equal(row({...candidate,kind:"translation",source:"discogs"}).selected,true);
+  assert.equal(row({...candidate,note:{code:"intl.note_duration"}}).selected,false);
+  assert.equal(row(candidate,{...candidate,value:"Tokyo City"}).selected,false);
+  assert.equal(row({...candidate,release:"other"}).selected,false);
+});
+
+test("selected Discogs spellings retain translation evidence and duration warnings", () => {
+  const chosen = "discogs:38754273";
+  const base = {...ctx,schema:{...schema,required:["TITLE"]},tags:{2:{TITLE:["EverythingChanges"]}}};
+  const candidate = {release:chosen,source:"discogs",kind:"translation",value:"Everything Changes",
+    confidence:"low",style_only:true,edition_style:true};
+  const rows = patch => propose(base,[tracks[1]],undefined,{chosen,fields:[
+    {tag:"TITLE",intl_tag:"TITLE_INTL",track_ids:[2],current:"EverythingChanges",existing:null,
+      recommended:null,candidates:[{...candidate,...patch}]}
+  ]}).filter(p=>p.intl);
+  const [edit] = compile(rows({}),{}).intl_edits;
+  assert.equal(edit.value,"Everything Changes");
+  assert.equal(edit.evidence.release,chosen);
+  assert.equal(edit.evidence.kind,"translation");
+  assert.equal(rows({note:{code:"intl.note_duration"}})[0].selected,false);
+  assert.deepEqual(rows({edition_style:false}),[]);
+  assert.deepEqual(rows({release:"discogs:1"}),[]);
 });

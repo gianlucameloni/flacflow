@@ -134,3 +134,20 @@ def test_upc_to_ean_search(monkeypatch):
     use(monkeypatch, mb_night(barcode="0036000291452"))
     found = ident.mb_barcode_releases(night(), "036000291452", "test")
     assert found[0].ref == MB_REF
+
+
+def test_duration_percent_uses_local_length_for_matching_positions_only():
+    from flacflow.core.online import identity as ident
+
+    local = [ident.TrackIn(1, 1, 1, 76.973, "はじめての、東京"), ident.TrackIn(2, 1, 2, 600, "B")]
+    remote = [ident.RemoteTrack(1, 1, 79.8, "First View of Tokyo"), ident.RemoteTrack(1, 2, 630, "B")]
+    assert all(r["verified"] for r in ident.align_tracks(local, remote))
+    assert ident.track_durations_match(ident.positioned_durations(local), remote)
+    assert not ident.track_durations_match(ident.positioned_durations(local), remote, 2)
+    assert ident.align_tracks(local, remote, 2)[0]["reason"] == "duration_conflict"
+    assert ident.duration_matches(20, 19, 5) and not ident.duration_matches(20, 18.99, 5)
+    assert not ident.duration_matches(600, 630.01, 5)
+    remote[0].number = None
+    assert not ident.align_tracks(local, remote)[0]["verified"]
+    remote[0].duration = 78
+    assert ident.align_tracks(local, remote)[0]["reason"] == "unique_duration"

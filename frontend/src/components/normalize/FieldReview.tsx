@@ -5,7 +5,7 @@ import { lookup } from "../../grid/tags";
 import { MatchReasons, SourceChip, SOURCE_NAME } from "../intlShared";
 import { Button } from "../ui/Button";
 import { numberOf } from "./MatrixReview";
-import { optionalOffers, plainDate, selection, sourceOf, type Choices, type PickValue, type Proposal } from "./decisions";
+import { optionalOffers, plainDate, selectable, selection, sourceOf, type Choices, type PickValue, type Proposal } from "./decisions";
 
 interface Props {
   tracks: TrackView[];
@@ -42,10 +42,10 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
     return !pick.checked && (p.conflict || (p.ids.length > 0 && (!p.current || p.current !== pick.value)));
   });
   const optional = optionalOffers(fields, choices);
-  const spellings = fields.filter(p => p.bulkStyle && !choices[p.key]);
-  const check = (offers: Proposal[]) => setChoices({
+  const eligible = fields.filter(p => selectable(p, selection(p, choices)));
+  const check = (offers: Proposal[], checked = true) => setChoices({
     ...choices,
-    ...Object.fromEntries(offers.map(p => [p.key, { ...selection(p, choices), checked: true }])),
+    ...Object.fromEntries(offers.map(p => [p.key, { ...selection(p, choices), checked }])),
   });
   const positions = new Map(tracks.map((track) => [track.id, numberOf(track)]));
   const displayed = album ? rows : trackRows(tracks, rows, pending);
@@ -56,6 +56,12 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
         <label>
           <input type="checkbox" checked={pending} onChange={(e) => setPending(e.target.checked)} /> {t("norm.pending")}
         </label>
+        {!!eligible.length && <>
+          <Button size="sm" data-testid="norm-select-all" disabled={eligible.every(p => selection(p, choices).checked)}
+            onClick={() => check(eligible)}>{t("norm.selectAll")}</Button>
+          <Button size="sm" data-testid="norm-deselect-all" disabled={!eligible.some(p => selection(p, choices).checked)}
+            onClick={() => check(eligible, false)}>{t("norm.deselectAll")}</Button>
+        </>}
         {!!optional.length && (
           <Button size="sm" onClick={() => check(optional)}>
             {t("norm.optional", { n: optional.length })}
@@ -66,9 +72,6 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
       {fields.some(p => p.editionStyle !== undefined) && (
         <div className="norm-card flex flex-wrap items-center justify-between gap-2">
           <span>{t("norm.styleHint")}</span>
-          {spellings.length > 1 && (
-            <Button size="sm" onClick={() => check(spellings)}>{t("norm.useStyle", { n: spellings.length })}</Button>
-          )}
         </div>
       )}
       {!rows.length && (pending || album) && <p role="status">{t("norm.empty")}</p>}
@@ -135,7 +138,7 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
                           type="checkbox"
                           aria-label={t("norm.use") + " " + label}
                           checked={pick.checked}
-                          disabled={!pick.value.trim() || pick.value.trim() === p.current}
+                          disabled={!selectable(p, pick)}
                           onChange={(e) => set(p, { ...pick, checked: e.target.checked })}
                         />
                       )}

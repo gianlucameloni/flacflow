@@ -139,6 +139,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   );
   const [modal, setModal] = useState<"prepare" | "baseline" | "local" | "change" | "close" | "apply" | "restart" | null>(null);
   const [search, setSearch] = useState<string>();
+  // "none" uses local metadata. An empty selection is an online search awaiting a release.
   const [selected, setSelected] = useState(draft.reference);
   const [editing, setEditing] = useState(false);
   const [parts, setParts] = useState<Parts>({});
@@ -305,7 +306,8 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
     setDirty(true);
     scroll();
   };
-  const change = (next: number, ref = reference, acceptLocal = false) => {
+  const change = (next: number, ref = reference, acceptLocal = false,
+    defaults: (edits: CreditEdit[]) => CreditEdit[] = edits => edits) => {
     const replaced = ref !== reference;
     if (replaced) {
       section.reset();
@@ -323,7 +325,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
         ? {
             cover: undefined,
             reviewNames: prev.credits.some((c) => c.variant_sources?.some(Boolean)),
-            credits: prev.credits.map((c) =>
+            credits: defaults(prev.credits.map((c) =>
               c.variant_sources?.some(Boolean)
                 ? {
                     ...c,
@@ -331,10 +333,10 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                     international: c.international.map((name, i) => (c.variant_sources?.[i] ? "" : name)),
                   }
                 : c,
-            ),
+            )),
             choices: Object.fromEntries(Object.entries(prev.choices).filter(([, v]) => v.manual)),
           }
-        : {}),
+        : !prev.visited.includes(0) ? { credits: defaults(prev.credits) } : {}),
     }));
     setModal(null);
     scroll();
@@ -379,8 +381,10 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
     setTarget(next);
     setModal("prepare");
   };
+  const needsEdition = step === 0 && selected !== "none" && (!selected || lookup.isFetching);
   const move = (next: number) => {
     if (editing || locked || revision || invalid) return;
+    if (needsEdition && next > 0) return;
     if (step === 0 && next > 0 && selected === "none" && reference === "none" &&
         shouldConfirmLocal(localFields, !!draft.local_confirmed, found, !!lookup.error || lookup.isPaused || lookup.isFetching)) {
       setTarget(next);
@@ -449,16 +453,12 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
       <Button
         data-testid="norm-next"
         variant="primary"
-        disabled={step === 5 ? !canApply : invalid || editing || locked || !!parts.cover?.nested || !!parts.cover?.busy}
+        disabled={step === 5 ? !canApply : needsEdition || invalid || editing || locked || !!parts.cover?.nested || !!parts.cover?.busy}
         onClick={() => (step === 5 ? confirmApply() : move(step + 1))}
       >
         {step === 5
           ? t("norm.apply")
-          : step === 0
-            ? selected === "none"
-              ? t("norm.local")
-              : t("norm.useEdition")
-            : t("norm.next") + " →"}
+          : t("norm.next") + " →"}
       </Button>
     </>
   );
@@ -504,7 +504,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
             </button>}
             {stages.map((k, i) => (
               <button
-                disabled={invalid || editing || !!revision || !!parts.cover?.nested}
+                disabled={invalid || editing || !!revision || !!parts.cover?.nested || (i > 0 && needsEdition)}
                 key={k}
                 aria-current={i === step ? "step" : undefined}
                 data-testid={"norm-step-" + i}
@@ -518,7 +518,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
         </div>
         <div className="min-w-0 space-y-4">
           <small>
-            {step < 0 ? t("norm.start") : <>{t("norm.stage", { n: step + 1 })} · {remote ? reference : t("norm.local")}
+            {step < 0 ? t("norm.start") : <>{t("norm.stage", { n: step + 1 })} · {step === 0 ? (selected === "none" ? t("norm.local") : selected || t("metadata.lookup")) : remote ? reference : t("norm.local")}
               {hasRules && <> · {t(includeRules ? "norm.rulesIn" : "norm.rulesOut")}</>}</>}
           </small>
           <h2>{t(step < 0 ? "norm.prepare" : stages[step]!)}</h2>
@@ -591,7 +591,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                   ))}
                 </Alert>
               )}
-              {step >= 0 && <ProviderIssues issues={issues} errors={[lookup.error, fill.error, names.error]}
+              {step >= 0 && (step !== 0 || selected !== "none") && <ProviderIssues issues={issues} errors={[step === 0 ? lookup.error : null, fill.error, names.error]}
                 partial={!!(found?.release_candidates.length || active || lang?.fields.length)}
                 busy={busy} retry={() => setRefresh(v => v + 1)} />}
               {matrix.error && step === 5 && (
@@ -645,7 +645,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                     <Identify includeRules={includeRules} required={required}
                       album={data}
                       busy={busy}
-                      result={found ?? album}
+                      result={selected === "none" ? undefined : found ?? album}
                       selected={selected}
                       select={setSelected}
                       search={(term) => {
@@ -660,6 +660,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                       edits={credits}
                       onChange={section.changeCredits}
                       onEditingChange={setEditing}
+                      edition={lang?.chosen ?? undefined}
                       suggestions={lang?.artist_credits}
                       disabled={locked}
                     />
@@ -752,7 +753,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
       </div>
       {modal === "prepare" && (
         <EditionPreparation request={editionRequest} release={selected} album={data} ctx={ctx} credits={credits}
-          onBack={() => setModal(null)} onContinue={() => change(target, selected)} />
+          onBack={() => setModal(null)} onContinue={defaults => change(target, selected, false, defaults)} />
       )}
       {modal === "local" && <LocalConfirmation fields={step === 5 ? finalGaps() : localFields}
         onBack={() => step === 5 ? change(0) : setModal(null)}

@@ -46,8 +46,9 @@ Safety rules:
   only if verification was off for that destination in that run; *verification failed* never
   counts, and blocks the album even for *Remove from workspace*). Files *skipped* because they were already
   present at the destination count only for FLAC, and only if the existing FLAC has the same audio MD5
-  (STREAMINFO, non-null) as the source; skipped MP3 files cannot be verified.
-  You can explicitly include albums with unverified skipped files in *Archive originals*.
+  (STREAMINFO, non-null) as the source.
+  After a retry, *Archive originals* compares untouched audio files, including MP3s, with the SHA-256 fingerprints recorded by the earlier export.
+  If a copy is missing, has changed or lacks a fingerprint, check the destination. You can select *Archive originals* and explicitly include albums with unverified skipped files, even when this applies to every album.
   They can also be removed from the workspace. They cannot be deleted.
 - If tags, covers, album grouping or the source file were modified after the export,
   the album is blocked for *Delete sources and remove* (“modified after the export: export again”); *Remove from workspace*

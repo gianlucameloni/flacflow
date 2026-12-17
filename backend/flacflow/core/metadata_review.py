@@ -25,12 +25,17 @@ def track_versions(tracks: list[Track]) -> dict[str, str]:
 
 
 def decision_config(session: Session) -> list[Any]:
-    return [
+    config = [
         tag_schema.get_schema(session), tag_formats.get_date_precision(session),
         general.get_intl_preference(session), general.get_intl_format(session),
         general.itunes_metadata(session), general.itunes_covers(session),
         general.discogs_token(session)[1], general.fanart_key(session)[1],
     ]
+    # Preserve the revision of existing drafts until the user changes the tolerance.
+    percent = general.duration_percent(session)
+    if percent != general.DEFAULT_DURATION_PERCENT:
+        config.append({general.SETTING_DURATION_PERCENT: percent})
+    return config
 
 
 def decision_revision(album: Album, saved: str | None, config: list[Any], versions: dict[str, str]) -> str:

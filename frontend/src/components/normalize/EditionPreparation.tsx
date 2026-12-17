@@ -6,7 +6,7 @@ import type { AlbumContext } from "../../api/normalization";
 import type { AlbumTracks, OnlineFill } from "../../api/types";
 import { useT } from "../../i18n";
 import { occurrences } from "../albumCreditDraft";
-import { artistVariants, useAlbumCredits } from "../AlbumArtists";
+import { artistVariants, editionVariants, useAlbumCredits } from "../AlbumArtists";
 import { releaseLabel } from "../intlShared";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
@@ -53,7 +53,7 @@ interface Props {
   album: AlbumTracks;
   credits: CreditEdit[];
   onBack: () => void;
-  onContinue: () => void;
+  onContinue: (defaults: (edits: CreditEdit[]) => CreditEdit[]) => void;
 }
 
 export function EditionPreparation({ request, release, ctx, album, credits, onBack, onContinue }: Props) {
@@ -76,6 +76,10 @@ export function EditionPreparation({ request, release, ctx, album, credits, onBa
     if (!artists.data || artists.error) void artists.refetch();
   };
 
+  const defaults = (edits: CreditEdit[]) => {
+    const rows = occurrences(artists.data?.credits ?? [], edits);
+    return editionVariants(rows, artistVariants(rows, intl?.artist_credits), release, "defaults", ctx.removed) ?? edits;
+  };
   const offers = propose(ctx, album.tracks, metadata, intl);
   const fields = new Set(offers.filter(p => p.online && p.scope === "album").map(p => p.tag));
   const titles = new Set(offers.flatMap(p => p.intl?.tag === "TITLE" && p.intl.candidates.some(c => !c.style_only) ? p.ids : []));
@@ -100,7 +104,7 @@ export function EditionPreparation({ request, release, ctx, album, credits, onBa
       footer={<div className="flex flex-wrap justify-end gap-2">
         <Button onClick={onBack} data-testid="norm-edition-back">{t(loading ? "common.cancel" : "norm.returnToIdentify")}</Button>
         {!loading && !stale && !failed && (blocked || partial) && <Button onClick={retry}>{t("common.retry")}</Button>}
-        {!loading && !blocked && <Button variant="primary" data-testid="norm-edition-continue" onClick={onContinue}>
+        {!loading && !blocked && <Button variant="primary" data-testid="norm-edition-continue" onClick={() => onContinue(defaults)}>
           {t(partial ? "norm.prepContinuePartial" : "norm.prepContinue")}
         </Button>}
       </div>}>

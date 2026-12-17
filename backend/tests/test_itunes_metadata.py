@@ -139,7 +139,7 @@ def test_international_titles_checks_track_durations_before_preferring_a_differe
             return {"results": [unrelated, correct] if params["country"] == "us" else []}
         if params["id"] == str(correct["collectionId"]):
             collection, titles = correct, expected_titles
-            milliseconds = [201000, 223493, 160507, 355000 if evidence == "different_duration" else 340000]
+            milliseconds = [201000, 223493, 160507, 360000 if evidence == "different_duration" else 340000]
         else:
             collection, titles = unrelated, wrong_titles
             milliseconds = [286493, 311053, 338373, 165653]
@@ -188,6 +188,7 @@ def test_selected_edition_ignores_other_providers_and_offers_duration_conflict(m
     from flacflow.core import tag_schema
 
     album, tags = album_from("rad_songs_jp", "RADWIMPS", "君の名は。", "2016-08-24")
+    album.duration_percent = 2  # 76.973 vs 79.8 exceeds 2%, but fits the default 5%.
     us = 1434005560
     jp = 1440719364
 
@@ -236,7 +237,7 @@ def test_duration_options_require_compatible_positions_and_recordings(conflict):
     album = identity.AlbumIn("A", "A", "B", "", [
         identity.TrackIn(1, 1, 1, 70, "一", recording_id="original"), identity.TrackIn(2, 1, 2, 85, "二"),
     ])
-    tracks = [identity.RemoteTrack(1, 1, 73, "One"), identity.RemoteTrack(1, 2, 85, "Two")]
+    tracks = [identity.RemoteTrack(1, 1, 74, "One"), identity.RemoteTrack(1, 2, 85, "Two")]
     rel = identity.Release("itunes", "123", "B", "A", "", 2, "low", None, {}, {}, tracklist=tracks)
     assert len(intl_titles._duration_options(album, rel)) == 1
     if conflict == "duplicate":

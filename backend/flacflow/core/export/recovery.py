@@ -21,6 +21,9 @@ DEFERRED = {
 
 @dataclass
 class Recovery:
+    # Unaffected files are outside a failed-only retry. Keep the expected digest
+    # for Cleanup without treating the file as verified or opening it during retry.
+    expected: dict[OutputKey, str] = field(default_factory=dict)
     confirmed: dict[OutputKey, tuple[int, int, str]] = field(default_factory=dict)
     missing: Counter[str] = field(default_factory=Counter)
     conflicts: list[dict[str, str]] = field(default_factory=list)
@@ -76,9 +79,11 @@ def _inspect_failures(run: ExportRun, plan: ExportPlan, rows: list[ExportItem]) 
     # A deferred sidecar may need outputs from the original run as well as the retry.
     affected = {(row.destination, row.album_id) for row in failed}
     for row in rows:
+        key = (row.destination, row.path)
+        if row.kind == "track" and row.output_sha256 and row.status in ("verified", "written", "skipped"):
+            result.expected[key] = row.output_sha256
         if (row.destination, row.album_id) not in affected or row.status in FAILED:
             continue
-        key = (row.destination, row.path)
         code = code_of(row.message)
         base = plan.bases[row.destination]
         path = resolve_inside(base, row.path)

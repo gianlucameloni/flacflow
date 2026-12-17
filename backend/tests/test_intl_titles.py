@@ -215,9 +215,9 @@ def test_radwimps_musicbrainz_release_and_recording_aliases(monkeypatch):
     ]
     assert album_row["recommended"] == 0
     t1 = field(res, "TITLE", "夢灯籠")
-    assert values(t1) == [("Yumetourou", "musicbrainz", "alias", "low")]
-    # The recorded first track differs by 2.479 s. Identical name, unverified recording.
-    assert t1["recommended"] is None and t1["track_ids"] == [1] and t1["intl_tag"] == "TITLE_INTL"
+    assert values(t1) == [("Yumetourou", "musicbrainz", "alias", "full")]
+    # The 2.479 second difference is within 5% of the recorded local track.
+    assert t1["recommended"] == 0 and t1["track_ids"] == [1] and t1["intl_tag"] == "TITLE_INTL"
     assert len([f for f in res["fields"] if f["tag"] == "TITLE"]) == 27
     assert field(res, "ARTIST", "RADWIMPS")["candidates"] == []
     assert field(res, "ALBUMARTIST", "RADWIMPS")["recommended"] is None
@@ -1626,3 +1626,26 @@ def test_edition_spelling_never_transfers_a_different_version(suffix):
     album = it.AlbumIn("Daijiro Nakagawa", "Daijiro Nakagawa", "Loop Lullaby", "2022", [track])
     remote = it.RemoteTrack(1, 1, 220, f"River Song ({suffix})")
     assert it._title_pairs(album, [remote]) == {}
+
+
+@pytest.mark.parametrize("duration", ["", "3:00", "3:10"])
+def test_selected_discogs_edition_preserves_spacing_variant(monkeypatch, duration):
+    album = it.AlbumIn("宇宙コンビニ", "宇宙コンビニ", "月の反射でみてた", "2014", [
+        it.TrackIn(1, 1, 1, 90, "Intro"), it.TrackIn(2, 1, 2, 180, "EverythingChanges"),
+    ])
+    tags = {t.id: {"TITLE": [t.title], "ALBUM": [album.album], "ARTIST": [album.artist]} for t in album.tracks}
+
+    def release(url):
+        assert urlsplit(url).path == "/releases/38754273"
+        return {"id": 38754273, "title": album.album, "artists": [{"name": album.artist}], "year": 2026,
+                "tracklist": [{"position": "1", "title": "Intro", "duration": "1:30"},
+                              {"position": "2", "title": "Everything Changes", "duration": duration}]}
+
+    use(monkeypatch, release)
+    result = it.search(album, tags, "test", token="test", release="discogs:38754273", selected_only=True)
+    row = field(result, "TITLE", "EverythingChanges")
+    [candidate] = row["candidates"]
+    assert candidate["edition_style"] and candidate["style_only"]
+    assert candidate["value"] == "Everything Changes" and candidate["release"] == "discogs:38754273"
+    assert candidate["kind"] == "translation" and row["recommended"] is None
+    assert (candidate.get("note", {}).get("code") == "intl.note_duration") == (duration == "3:10")

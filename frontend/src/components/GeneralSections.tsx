@@ -562,11 +562,16 @@ function OnlineForm({ d }: { d: GeneralSettings }) {
   const [discogs, setDiscogs] = useState<string | null>("");
   const [fanart, setFanart] = useState<string | null>("");
   const [preference, setPreference] = useState(d.intl_preference);
+  const [percent, setPercent] = useState(String(d.edition_duration_percent));
+  const tolerance = Number(percent);
+  const validPercent = percent.trim() !== "" && tolerance >= 0 && tolerance <= 100;
+  const percentChanged = !validPercent || tolerance !== d.edition_duration_percent;
   const check = useMutation({ mutationFn: () => api.checkFanart(fanart?.trim() || undefined), gcTime: 0 });
   const reset = () => {
     setDiscogs("");
     setFanart("");
     setPreference(d.intl_preference);
+    setPercent(String(d.edition_duration_percent));
     check.reset();
   };
   useEffect(reset, [d]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -576,9 +581,10 @@ function OnlineForm({ d }: { d: GeneralSettings }) {
   useGeneralForm({
     id: "general:online",
     label: t("settingsNav.online"),
-    dirty: token !== undefined || key !== undefined || preferenceChanged,
-    valid: true,
-    body: () => ({ discogs_token: token, fanart_api_key: key, intl_preference: preferenceChanged ? preference : undefined }),
+    dirty: token !== undefined || key !== undefined || preferenceChanged || percentChanged,
+    valid: validPercent,
+    body: () => ({ discogs_token: token, fanart_api_key: key, intl_preference: preferenceChanged ? preference : undefined,
+      edition_duration_percent: percentChanged ? tolerance : undefined }),
     reset,
   });
   return (
@@ -593,6 +599,11 @@ function OnlineForm({ d }: { d: GeneralSettings }) {
           </select>
         </Field>
         <p className={hint}>{t("settings.intlPreferenceExample")}</p>
+        <Field label={t("settings.durationPercent")} hint={t("settings.durationPercentHint")}>
+          <input type="number" className="input w-28" min={0} max={100} step="any" value={percent}
+            data-testid="edition-duration-percent" aria-invalid={!validPercent} onChange={e => setPercent(e.target.value)} />
+          {!validPercent && <p role="alert">{t("be.intl.duration_percent_invalid")}</p>}
+        </Field>
         <CredentialField origin={d.discogs_token} label={t("settings.discogsToken")} testId="discogs-token"
           help={d.discogs_token === "env" ? t("settings.discogsTokenEnv") : t("settings.discogsTokenHint")}
           draft={discogs} change={setDiscogs} />
