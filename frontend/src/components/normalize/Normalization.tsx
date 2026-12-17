@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Undo2 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import type { CreditEdit } from "../../api/artistCredits";
@@ -24,6 +25,7 @@ import { RuleBaseline } from "./RuleBaseline";
 import { lookup as tagValues } from "../../grid/tags";
 import { MatrixReview, ruleImpact } from "./MatrixReview";
 import { type Choices, compile, propose, selection } from "./decisions";
+import { useSectionUndo } from "./useSectionUndo";
 import { guideStages } from "./stages";
 import "./normalize.css";
 
@@ -176,6 +178,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   const lang = names.data?.chosen === reference ? names.data : undefined;
   const active = album?.chosen === reference ? album : undefined;
   const proposals = propose(ctx, data.tracks, active, lang);
+  const section = useSectionUndo(step, draft, proposals, update);
   const cover = parts.cover?.cover ?? draft.cover;
   const coverExpired = !!cover && cover.candidate_id === expired;
   const state = {
@@ -243,6 +246,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
       setDirty(false);
       setModal(null);
       if (action === "restart") {
+        section.reset();
         setInvalid(false);
         setParts({});
         setArt(false);
@@ -299,6 +303,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   const scroll = () => root.current?.closest("[data-dialog-body]")?.scrollTo(0, 0);
   const switchRules = () => {
     const next = restore({ ...base, draft: null });
+    section.reset();
     setIncludeRules(!includeRules);
     setDraft(next);
     setSelected(next.reference);
@@ -313,6 +318,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   const change = (next: number, ref = reference, acceptLocal = false) => {
     const replaced = ref !== reference;
     if (replaced) {
+      section.reset();
       setArt(false);
       setParts({});
       setDirty(true);
@@ -345,6 +351,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   };
   const changedTracks = new Set(ctx.changed_tracks ?? []);
   const recover = () => {
+    section.reset();
     // Restore only edits whose local inputs are intact. No old offer or artwork token is reused.
     const intact = (id: number) => !changedTracks.has(id) && !!ctx.tags[id];
     const fields = Object.entries(choices).filter(([key, choice]) => {
@@ -481,7 +488,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
         </div>
       }
     >
-      <div ref={root} className="norm-layout" inert={locked}>
+      <div ref={root} onFocusCapture={section.endTyping} className="norm-layout" inert={locked}>
         <div className="norm-nav">
           <div className="norm-album">
             <Cover albumId={id} has={!!data.album.cover} size={256} px={164} />
@@ -610,6 +617,24 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                 </div>
               ) : (
                 <>
+                  {step >= 1 && step <= 3 && !revision && (
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" icon={Undo2} data-testid="norm-section-undo"
+                        disabled={editing || locked || !section.canUndo} onClick={section.undo}>
+                        {t("norm.sectionUndo")}
+                      </Button>
+                      {section.hasIntl && (
+                        <Button size="sm" data-testid="norm-uncheck-intl" disabled={editing || locked || busy}
+                          onClick={section.uncheckIntl}>
+                          {t("norm.uncheckIntl", { tag: step === 2 ? "ALBUM_INTL" : "TITLE_INTL" })}
+                        </Button>
+                      )}
+                      <Button size="sm" variant="ghost" data-testid="norm-section-clear"
+                        disabled={editing || locked || busy || !section.canClear} onClick={section.clearSection}>
+                        {t("norm.sectionClear", { section: t(stages[step]!) })}
+                      </Button>
+                    </div>
+                  )}
                   {draft.reviewNames && <Alert tone="warn">{t("norm.reviewAgain")}</Alert>}
                   {step === -1 && preview && (
                     <RuleBaseline preview={preview} includeRules={includeRules} disabled={locked}
@@ -636,7 +661,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                     <AlbumArtists includeRules={includeRules} simulatedTracks={data.tracks}
                       albumId={id}
                       edits={credits}
-                      onChange={(v) => update({ credits: v, reviewNames: false })}
+                      onChange={section.changeCredits}
                       onEditingChange={setEditing}
                       suggestions={lang?.artist_credits}
                       disabled={locked}
@@ -649,7 +674,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                       tracks={data.tracks}
                       proposals={proposals}
                       choices={choices}
-                      setChoices={(v) => update({ choices: v })}
+                      setChoices={section.changeChoices}
                       precision={ctx.precision}
                     />
                   )}

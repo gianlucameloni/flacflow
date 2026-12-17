@@ -129,3 +129,19 @@ test("edition capitalization requires explicit consent and preserves the selecte
     assert.deepEqual(review([{...candidate,...patch}]),[]);
   }
 });
+
+test("Album preselects required gaps from the confirmed edition and remembers opting out", () => {
+  const base = { ...ctx, tags: { 1: { YEAR: ["2003"] }, 2: {} },
+    schema: { ...schema, required: ["DATE", "BARCODE", "TITLE"] } };
+  const date = { ...field, tag: "DATE", value: "2003", ticked: false, reasons: ["year_only"] };
+  const barcode = { ...field, tag: "BARCODE", value: "4006381333931", ticked: false };
+  const remote = online(date, barcode, { ...field, ticked: false }, { ...field, tag: "TITLE", ticked: false });
+  const rows = propose(base, tracks, remote);
+  assert.deepEqual(compile(rows, {}).edits.map(e => e.tag), ["DATE", "BARCODE"]);
+  const choice = { [rows[0].key]: { ...selection(rows[0], {}), checked: false } };
+  assert.deepEqual(compile(rows, choice).edits.map(e => e.tag), ["BARCODE"]);
+  for (const patch of [{ reasons: ["removed"] }, { level: "hint" }, { current: ["2002"] }, { release: "other" }]) {
+    assert.deepEqual(compile(propose(base, tracks, online({ ...date, ...patch })), {}).edits, []);
+  }
+  assert.deepEqual(compile(propose(base, tracks, { ...remote, confirmed: false }), {}).edits, []);
+});
