@@ -157,7 +157,11 @@ def test_international_titles_checks_track_durations_before_preferring_a_differe
         chosen = releases[result["chosen"]]
         assert chosen["confidence"] == "full" and chosen["tracklist_matches"] is True
         assert chosen["date_checked"] is True and chosen["date_matches"] is False
-        assert chosen["provides"] == {"album": True, "artist": False, "tracks": 4, "tracks_total": 4}
+        assert chosen["provides"] == {"album": True, "artist": True, "tracks": 4, "tracks_total": 4}
+        artist = field(result, "ARTIST", "JYOCHO")
+        assert artist["recommended"] is None
+        assert any(c["value"] == "Jyocho" and c.get("edition_style") and c["release"] == chosen["id"]
+                   for c in artist["candidates"])
         assert [f["candidates"][f["recommended"]]["value"] for f in fields] == ["Guide and Devote EP", *expected_titles]
     else:
         assert releases["itunes:1719047624"]["confidence"] == "low"
