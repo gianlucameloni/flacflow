@@ -18,6 +18,7 @@ import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Spinner } from "../ui/Spinner";
+import { EditionPreparation, useEditionData } from "./EditionPreparation";
 import { FieldReview } from "./FieldReview";
 import { Identify, requiredOnlineTags, shouldConfirmLocal } from "./Identify";
 import { LocalConfirmation, ProviderIssues } from "./ReviewAlerts";
@@ -136,7 +137,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
       ctx.review_revision !== ctx.draft.revision &&
       (!ctx.decision_revision || ctx.decision_revision !== ctx.draft.decision_revision),
   );
-  const [modal, setModal] = useState<"baseline" | "local" | "change" | "close" | "apply" | "restart" | null>(null);
+  const [modal, setModal] = useState<"prepare" | "baseline" | "local" | "change" | "close" | "apply" | "restart" | null>(null);
   const [search, setSearch] = useState<string>();
   const [selected, setSelected] = useState(draft.reference);
   const [editing, setEditing] = useState(false);
@@ -161,20 +162,9 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
     ...keep,
   });
   const found = lookup.data;
-  const sameMatch = found?.chosen === reference && found.confirmed;
-  const fill = useQuery({
-    queryKey: ["normalize-release", id, ctx.review_revision, reference, refresh],
-    queryFn: () => api.onlineFill(id, "", reference, "validate", includeRules),
-    enabled: step >= 0 && remote && !sameMatch && !revision && !invalid,
-    ...keep,
-  });
-  const album = sameMatch ? found : fill.data;
-  const names = useQuery({
-    queryKey: ["normalize-intl", id, ctx.review_revision, reference, refresh],
-    queryFn: () => api.intlTitles(id, "", reference, includeRules),
-    enabled: step >= 0 && remote && !revision && !invalid,
-    ...keep,
-  });
+  const editionRequest = { id, revision: ctx.review_revision, includeRules, refresh, found };
+  const { fill, names } = useEditionData(editionRequest, reference, step >= 0 && remote && !revision && !invalid);
+  const album = fill.data;
   const lang = names.data?.chosen === reference ? names.data : undefined;
   const active = album?.chosen === reference ? album : undefined;
   const proposals = propose(ctx, data.tracks, active, lang);
@@ -384,6 +374,11 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
       setModal("local");
     } else setModal("apply");
   };
+  const prepare = (next: number) => {
+    if (selected === "none") return change(next, selected, true);
+    setTarget(next);
+    setModal("prepare");
+  };
   const move = (next: number) => {
     if (editing || locked || revision || invalid) return;
     if (step === 0 && next > 0 && selected === "none" && reference === "none" &&
@@ -392,14 +387,16 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
       setModal("local");
       return;
     }
-    if (step === 0 && selected !== reference && next >= 0) {
+    if (step === 0 && next === 0) return;
+    if (step === 0 && selected !== reference && next > 0) {
       if (draft.visited.some(i => i > 0) || credits.length || Object.keys(choices).length || cover || saved) {
         setTarget(next);
         setModal("change");
         return;
       }
-      return change(next, selected);
+      return prepare(next);
     }
+    if (step === 0 && next > 0 && remote && (!draft.visited.includes(0) || unavailable)) return prepare(next);
     change(next);
   };
   const dismiss = () => {
@@ -465,7 +462,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
       </Button>
     </>
   );
-  const issues = [...((found ?? album)?.errors ?? []), ...(names.data?.errors ?? [])];
+  const issues = [...((step === 0 ? found ?? album : album)?.errors ?? []), ...(names.data?.errors ?? [])];
   return (
     <Dialog
       open
@@ -753,6 +750,10 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
           )}
         </div>
       </div>
+      {modal === "prepare" && (
+        <EditionPreparation request={editionRequest} release={selected} album={data} ctx={ctx} credits={credits}
+          onBack={() => setModal(null)} onContinue={() => change(target, selected)} />
+      )}
       {modal === "local" && <LocalConfirmation fields={step === 5 ? finalGaps() : localFields}
         onBack={() => step === 5 ? change(0) : setModal(null)}
         onContinue={() => {
@@ -760,7 +761,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
           if (step === 5) setModal("apply");
         }} />}
       <Dialog
-        open={!!modal && modal !== "local"}
+        open={!!modal && modal !== "local" && modal !== "prepare"}
         onClose={() => setModal(null)}
         busy={locked}
         size={modal === "apply" ? "lg" : "md"}
@@ -796,7 +797,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                     ? save.mutate("restart")
                     : modal === "apply"
                       ? apply.mutate()
-                      : change(target, selected, selected === "none")
+                      : prepare(target)
                 }
               >
                 {t(modal === "baseline" ? "norm.switchRules" : modal === "restart" ? "norm.restart" : modal === "apply" ? "norm.apply" : "norm.change")}

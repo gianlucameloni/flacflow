@@ -35,9 +35,7 @@ function summarize(album: AlbumDiff) {
 export function RuleBaseline({ preview, includeRules, onChange, disabled }: Props) {
   const t = useT();
   const hint = useId();
-  const [expanded, setExpanded] = useState(false);
   const { plan, provider } = preview;
-  const { keys, lost, pictures, totals } = useMemo(() => summarize(plan), [plan]);
   const profile = [
     provider.name,
     provider.use_common && t("be.label.pipeline_common"),
@@ -61,11 +59,22 @@ export function RuleBaseline({ preview, includeRules, onChange, disabled }: Prop
             <span className="text-sm">{profile}{provider.source !== "none" && " · " + t(`pipeDiff.${provider.source}`)}</span>
           </span>
         </label>
-        {provider.source === "suggested" && (
+        {includeRules && provider.source === "suggested" && (
           <p className="text-sm">{plan.suggestion_reason && t.msg(plan.suggestion_reason)} {t("norm.noAssignment")}</p>
         )}
         <p id={hint} role="status">{t(includeRules ? "norm.withRules" : "norm.withoutRules")}</p>
       </div>
+      {includeRules && <RuleChanges plan={plan} />}
+    </section>
+  );
+}
+
+function RuleChanges({ plan }: { plan: AlbumDiff }) {
+  const t = useT();
+  const [expanded, setExpanded] = useState(false);
+  const { keys, lost, pictures, totals } = useMemo(() => summarize(plan), [plan]);
+  return (
+    <>
       <div className="space-y-2">
         <h3>{t("guide.preview")} · {t("workspace.tracksToChange", { n: plan.tracks.length, total: plan.track_count })}</h3>
         <dl className="divide-y divide-zinc-500/20 text-sm">
@@ -112,6 +121,6 @@ export function RuleBaseline({ preview, includeRules, onChange, disabled }: Prop
         {expanded && <DiffTable album={plan} showTrace />}
       </details>
       <p className="text-sm text-zinc-600 dark:text-zinc-300">{t("norm.ruleUndo")}</p>
-    </section>
+    </>
   );
 }

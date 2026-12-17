@@ -16,6 +16,7 @@ test("guided normalization saves a draft, previews all tracks and writes only on
   await page.getByTestId("norm-lookup").click();
   await page.getByTestId("norm-candidate").first().click();
   await next.click();
+  await page.getByTestId("norm-edition-continue").click();
   await page.getByTestId("norm-step-2").click();
   const label=dialog.getByRole("row").filter({hasText:"LABEL"}).first();
   await expect(label.locator("input.input")).toHaveValue("Aurora Records");
@@ -196,6 +197,7 @@ test("Album preselects a required DATE from the chosen edition and keeps an expl
   await page.getByTestId("norm-lookup").click();
   await page.getByTestId("norm-candidate").first().click();
   await page.getByTestId("norm-step-2").click();
+  await page.getByTestId("norm-edition-continue").click();
   const date = page.getByTestId("normalization").getByRole("checkbox", { name: /\bDATE\b/ });
   await expect(date).toBeChecked();
   await date.uncheck();
@@ -243,4 +245,90 @@ test("artist edits can be undone and the album menu deletes only the saved draft
   await expect(remove).toHaveCount(0);
   expect((await api.json<{draft:unknown}>("get", url + "/normalization")).draft).toBeNull();
   expect(await read()).toEqual(before);
+});
+
+test("edition preparation can be cancelled, retried and accepted without repeating the lookups", async ({ page, api }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const url = "/api/albums/" + album!.id;
+  const alternate = "discogs:112233";
+  let attempts = 0;
+  let translations = 0;
+  let resolveFirst!: () => void;
+  const hold = new Promise<void>(resolve => { resolveFirst = resolve; });
+  await page.route("**/online-fill?**", async route => {
+    const release = new URL(route.request().url()).searchParams.get("release");
+    if (release === alternate) {
+      attempts++;
+      return route.fulfill({ json: {
+        chosen: attempts === 1 ? null : alternate, confirmed: attempts > 1,
+        fields: [], differs: [], errors: [], release_candidates: [],
+      } });
+    }
+    const response = await route.fetch();
+    const data = await response.json();
+    data.release_candidates.push({ ...data.release_candidates[0], id: alternate, source: "discogs", title: "Alternate edition" });
+    await route.fulfill({ response, json: data });
+  });
+  await page.route("**/intl-titles?**", async route => {
+    const release = new URL(route.request().url()).searchParams.get("release");
+    if (release !== alternate) {
+      await hold;
+      return route.abort();
+    }
+    translations++;
+    await route.fulfill({ json: { chosen: release, fields: [], errors: [] } });
+  });
+  await page.goto("/#/album/" + album!.id + "?review=normalize");
+  const next = page.getByTestId("norm-next");
+  await next.click();
+  await page.getByTestId("norm-lookup").click();
+  await page.getByTestId("norm-candidate").first().click();
+  await next.click();
+  const prep = page.getByTestId("norm-edition-preparation");
+  await expect(prep).toContainText("Preparing edition");
+  await prep.getByRole("button", { name: "Cancel" }).click();
+  resolveFirst();
+  await page.getByTestId("norm-candidate").filter({hasText:"Alternate edition"}).click();
+  await page.getByTestId("norm-step-2").click();
+  await expect(prep).toContainText("Edition unavailable");
+  await expect(page.getByTestId("norm-edition-continue")).toHaveCount(0);
+  expect((await api.json<{draft:unknown}>("get", url + "/normalization")).draft).toBeNull();
+  await prep.getByRole("button", {name:"Retry"}).click();
+  await expect(prep).toContainText("Edition ready");
+  await expect(prep).toContainText("0 of 6");
+  await page.getByTestId("norm-edition-continue").click();
+  await expect(page.getByTestId("norm-step-2")).toHaveAttribute("aria-current", "step");
+  await page.getByTestId("norm-step-3").click();
+  await page.getByTestId("norm-step-1").click();
+  await expect(page.getByTestId("album-artists")).toBeVisible();
+  expect(attempts).toBe(2);
+  expect(translations).toBe(1);
+});
+
+test("partial edition results allow explicit continuation without a second request", async ({ page, api }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  let requests = 0;
+  await page.route("**/intl-titles?**", route => {
+    requests++;
+    return route.fulfill({status:503, json:{detail:"internal diagnostic"}});
+  });
+  await page.goto("/#/album/" + album!.id + "?review=normalize");
+  const next = page.getByTestId("norm-next");
+  await next.click();
+  await page.getByTestId("norm-lookup").click();
+  await page.getByTestId("norm-candidate").first().click();
+  await next.click();
+  const prep = page.getByTestId("norm-edition-preparation");
+  await expect(prep).toContainText("Partial results");
+  await expect(prep).not.toContainText("internal diagnostic");
+  await expect(prep.getByRole("button", {name:"Retry"})).toBeVisible();
+  await prep.getByRole("button", {name:"Continue with available data"}).click();
+  await expect(page.getByTestId("album-artists")).toBeVisible();
+  await page.getByTestId("norm-step-2").click();
+  await expect(page.getByTestId("norm-provider-issues")).toBeVisible();
+  expect(requests).toBe(1);
 });
