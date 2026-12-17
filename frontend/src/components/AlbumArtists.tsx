@@ -128,9 +128,31 @@ function EditCredit({ group, label, onConfirm, onCancel }: {
   </div>;
 }
 
+export function artistVariants(rows: Occurrence[], suggestions?: IntlArtistCredit[]) {
+  const identities = people(rows);
+  const available = (row: Occurrence, name: string) => suggestions?.flatMap((credit) =>
+    !credit.ambiguous && row.base.tag === credit.tag && row.base.original === credit.original && credit.track_ids.includes(row.track)
+      ? credit.suggestions?.[name] ?? [] : []) ?? [];
+  const allVariants = identities.map((person) => {
+    const candidates = person.ambiguous ? [] : person.positions.flatMap(({ row }) => available(row, person.name));
+    const choices = [...new Map(candidates.filter((c) => c.value !== person.name).map((c) => [c.value, c])).values()];
+    const source = candidates.find((candidate) => candidate.proposal_id && person.positions.some(({ row, index }) => row.current.variant_sources?.[index] === candidate.proposal_id));
+    return { person, choices, source };
+  });
+  return { allVariants, available };
+}
+
+export function useAlbumCredits(albumId: number, includeRules = false, enabled = true) {
+  return useQuery({
+    queryKey: ["album-credits", albumId, includeRules],
+    queryFn: ({ signal }) => api.albumCredits(albumId, includeRules, signal),
+    enabled: query => enabled && query.state.status !== "error", gcTime: 0, staleTime: Infinity, retry: false,
+  });
+}
+
 export function AlbumArtists({ albumId, includeRules, simulatedTracks, edits, onChange, onContext, onEditingChange, suggestions, disabled }: Props) {
   const t = useT();
-  const query = useQuery({ queryKey: ["album-credits", albumId, !!includeRules], queryFn: () => api.albumCredits(albumId, includeRules), gcTime: 0, staleTime: Infinity, retry: false });
+  const query = useAlbumCredits(albumId, includeRules);
   const tracks = useQuery({ queryKey: ["album-tracks", albumId], queryFn: () => api.albumTracks(albumId), staleTime: Infinity });
   const [open, setOpen] = useState<string>();
   const [aliases, setAliases] = useState(false);
@@ -151,16 +173,8 @@ export function AlbumArtists({ albumId, includeRules, simulatedTracks, edits, on
   const label = (row: Occurrence) => row.base.tag + " · " + (trackNames.get(row.track) ?? row.track);
   const rows = occurrences(query.data.credits, edits);
   const groups = distinctCredits(rows);
-  const identities = people(rows);
-  const available = (row: Occurrence, name: string) => suggestions?.flatMap((credit) =>
-    !credit.ambiguous && row.base.tag === credit.tag && row.base.original === credit.original && credit.track_ids.includes(row.track)
-      ? credit.suggestions?.[name] ?? [] : []) ?? [];
-  const variants = identities.map((person) => {
-    const candidates = person.ambiguous ? [] : person.positions.flatMap(({ row }) => available(row, person.name));
-    const choices = [...new Map(candidates.filter((c) => c.value !== person.name).map((c) => [c.value, c])).values()];
-    const source = candidates.find((candidate) => candidate.proposal_id && person.positions.some(({ row, index }) => row.current.variant_sources?.[index] === candidate.proposal_id));
-    return { person, choices, source };
-  }).filter(({person, choices}) => aliases || choices.length || person.value && person.value !== person.name || /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(person.name));
+  const { allVariants, available } = artistVariants(rows, suggestions);
+  const variants = allVariants.filter(({person, choices}) => aliases || choices.length || person.value && person.value !== person.name || /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(person.name));
   return <fieldset disabled={disabled} data-testid="album-artists" className="mx-auto min-w-0 max-w-5xl space-y-4 wrap-anywhere">
     <div>
       <h3 className="text-xl font-semibold">{t("credits.title")}</h3>
@@ -197,7 +211,7 @@ export function AlbumArtists({ albumId, includeRules, simulatedTracks, edits, on
         </div>;
       })}
     </div>
-    {!!identities.length && <div className="flex flex-wrap items-center justify-between gap-2">
+    {!!allVariants.length && <div className="flex flex-wrap items-center justify-between gap-2">
       <h4 className="font-semibold">{t("credits.variants")}</h4>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={aliases} onChange={() => setAliases(!aliases)} />{t("credits.aliases")}</label>
     </div>}

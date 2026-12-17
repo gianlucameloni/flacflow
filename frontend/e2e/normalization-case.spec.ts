@@ -25,6 +25,7 @@ test("edition capitalization is previewed, opt-in and independent from original 
   await page.getByTestId("norm-lookup").click();
   await page.getByTestId("norm-candidate").first().click();
   await page.getByTestId("norm-next").click();
+  await page.getByTestId("norm-edition-continue").click();
   await page.getByTestId("norm-step-3").click();
   const dialog = page.getByTestId("normalization");
   const rows = dialog.getByRole("row").filter({hasText:"Style only"});
