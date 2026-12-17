@@ -2,6 +2,12 @@ import type { Message, MessageKey } from "./core";
 
 /** English catalog: a missing or extra key is a type error. */
 export const en: Record<MessageKey, Message> = {
+  "append.title": "Add source",
+  "append.action": "Add to workspace",
+  "append.overlap": "Already in use",
+  "append.browse": "Browse",
+  "append.release": "Free ZIP space",
+  "append.restore": "Extract verified ZIPs again? Estimated temporary space {size}.",
   "sessions.discard": "Remove the suspended workspace? Edits and temporary files will be lost. Originals and exported copies will remain on disk.",
   "sessions.title": "Suspended workspaces",
   "sessions.pending": "To review · {n}",
@@ -5096,6 +5102,9 @@ export const en: Record<MessageKey, Message> = {
   "be.versions.changed": "The copies available for review have changed. Reopen the comparison and try again.",
   "be.versions.excluded": "An album in this selection was set aside. Review that copy again to include it.",
   "be.versions.pending": "Review the possible copies of the selected albums before continuing.",
+  "be.workspace.add_formats": "Add FLAC or lossy folders and FLAC ZIP archives. Open CUE and sources requiring conversion separately.",
+  "be.workspace.add_incomplete": "Addition cancelled. Check for readable tracks and available space.",
+  "be.workspace.add_overlap": "Source already included or contains a folder in use.",
   "be.workspace.already_open": "A workspace is already open: close it first.",
   "be.workspace.busy_automatic": "Automatic processing of a purchase is running: wait for it to finish.",
   "be.workspace.busy_cleanup": "Cleanup running: wait for it to finish.",
@@ -5105,6 +5114,7 @@ export const en: Record<MessageKey, Message> = {
   "be.workspace.exception": "{type}: {error}",
   "be.workspace.folder_not_found": "Folder not found",
   "be.workspace.load_interrupted": "Loading interrupted: close the workspace and reopen it.",
+  "be.workspace.mixed_keep": "With multiple sources including ZIPs, only remove tracks from the workspace. Originals stay in place.",
   "be.workspace.multi_folders_only": "ZIP archives and CUE sheets open individually in their own workspace",
   "be.workspace.no_selection": "Select at least one album or folder to open",
   "be.workspace.none": "No workspace open",

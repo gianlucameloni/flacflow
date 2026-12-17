@@ -391,10 +391,11 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
       {candidates.length === 0 && run.data && run.data.status === "done" && run.data.totals.error === 0 && run.data.totals.verify_failed === 0 && (run.data.forced?.length ?? 0) === 0 && <AutoModeSuggestion run={run.data as ExportRun} />}
 
       <Section title={t("cleanup.sources")} subtitle={mode === "keep" ? t("export.keepAlbumsMessage", { n: p.keep_album_count }) : undefined} testId="cleanup-step-mode">
+        {p.mixed && <p className="text-sm">{t("be.workspace.mixed_keep")}</p>}
         {p.cue && <p className="text-sm" data-testid="cleanup-cue">{t("be.cue.keep_only")}</p>}
         <div className="grid gap-2 md:grid-cols-3" role="radiogroup">
           {opt("keep", LABEL.keep, t("export.theAlbumsAre"))}
-          {!p.cue && opt(
+          {!p.cue && !p.mixed && opt(
             "archive",
             LABEL.archive,
             p.archive.configured ? (
@@ -418,7 +419,7 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
             ),
             !canReviewArchive,
           )}
-          {!p.cue && opt(
+          {!p.cue && !p.mixed && opt(
             "delete",
             LABEL.delete,
             p.delete_allowed

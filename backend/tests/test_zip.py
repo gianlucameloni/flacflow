@@ -646,3 +646,50 @@ def test_suspended_zip_keeps_staging(client, bandcamp, settings):
     assert client.post(f"/api/suspended/{key}/resume", params={"saved": saved["saved"]}).status_code == 204
     aid = album_id(client, "Night")
     assert client.get(f"/api/albums/{aid}/cover").status_code == 200
+
+
+def test_append_and_rebuild_two_zips(client, settings, library, bandcamp, mkzip):
+    from test_history import set_date
+
+    mkzip("Other.zip", {"Night/01 a.flac": tags("Another", 1)})
+    key = open_zip(client)["id"]
+    set_date(client, "Night", "2005")
+    url = f"/api/workspace/{key}/append"
+    for path in ["Other.zip", "Acquisti/Nested/Rina/Blue"]:
+        r = client.post(url, json={"path": path})
+        assert r.status_code == 204, r.text
+    assert client.post(url, json={"path": "Other.zip"}).status_code == 422
+    assert len(client.get("/api/albums").json()) == 3
+    assert client.post(f"/api/workspace/{key}/suspend").status_code == 204
+    saved = client.get("/api/suspended").json()[0]
+    assert saved["archives"] == 2
+    assert client.post(f"/api/suspended/{key}/release", params={"saved": saved["saved"]}).status_code == 204
+    assert not staging_dirs(settings)
+    saved = client.get("/api/suspended").json()[0]
+    result = client.post(f"/api/suspended/{key}/resume", params={"saved": saved["saved"]})
+    assert result.status_code == 204, result.text
+    assert len(staging_dirs(settings)) == 2
+    assert client.get("/api/workspace").json()["can_undo"]
+    assert client.post("/api/workspace/undo").is_success
+    assert len(client.get("/api/albums").json()) == 3
+    assert plan(client, ("flac",), [album_id(client, "Another")])["ok"]
+    assert client.delete("/api/workspace?discard=true").is_success
+    assert not staging_dirs(settings)
+
+
+def test_changed_zip_does_not_destroy_saved_session(client, settings, bandcamp):
+    key = open_zip(client)["id"]
+    assert client.post(f"/api/workspace/{key}/suspend").status_code == 204
+    saved = client.get("/api/suspended").json()[0]
+    params = {"saved": saved["saved"]}
+    original = bandcamp.read_bytes()
+    bandcamp.write_bytes(b"other")
+    assert client.post(f"/api/suspended/{key}/release", params=params).status_code == 409
+    assert staging_dirs(settings)
+    bandcamp.write_bytes(original)
+    assert client.post(f"/api/suspended/{key}/release", params=params).status_code == 204
+    saved = client.get("/api/suspended").json()[0]
+    bandcamp.write_bytes(b"other")
+    assert client.post(f"/api/suspended/{key}/resume", params={"saved": saved["saved"]}).status_code == 409
+    assert not staging_dirs(settings)
+    assert client.get("/api/suspended").json()[0]["id"] == key

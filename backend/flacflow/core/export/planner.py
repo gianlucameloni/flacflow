@@ -839,6 +839,9 @@ def make_plan(
             return real, False
         return real, there
 
+    from ..paths import split_zip_rel
+
+    problems = sources.mount_problems(settings, ws)
     zip_err = sources.zip_problem(settings, ws)  # a ZIP replaced/modified after opening
     for album in albums:
         tracks = by_album[album.id]  # type: ignore[index]
@@ -890,7 +893,9 @@ def make_plan(
                 suffix_by_dest[d] = _edition_suffix(suffix_template, contexts, cfg)
         for t in tracks:
             # the source must be unchanged since it was loaded
-            src_errors: list[str] = [zip_err] if zip_err else []
+            archive = split_zip_rel(t.rel_path)
+            problem = problems.get(archive[0]) if archive and ws.mounts else zip_err
+            src_errors: list[str] = [problem] if problem else []
             try:
                 st = sources.resolve_source(settings, t.rel_path).stat()
                 if st.st_size != t.size or st.st_mtime_ns != t.mtime_ns:

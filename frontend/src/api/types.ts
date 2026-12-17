@@ -97,7 +97,7 @@ export interface WorkspaceInfo {
   id?: number;
   root_rel?: string;
   source_roots?: string[];
-  source_kind?: "folder" | "zip" | "cue";
+  source_kind?: "folder" | "zip" | "cue" | "mixed";
   intl_import_status?: "pending" | "skipped" | "done";
   assisted?: {
     provider: string;
@@ -1671,6 +1671,7 @@ export interface CleanupPreview {
   /** albums with forced tracks (corrupt sources exported on request): keep only */
   forced_albums: { album_id: number; name: string; reason: MsgText }[];
   delete_allowed: boolean;
+  mixed?: boolean;
   cue?: boolean;
   has_flac: boolean;
   extra_files: string[];

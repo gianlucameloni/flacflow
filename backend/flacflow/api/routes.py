@@ -346,7 +346,7 @@ def resolve_intl_import(
 
 @router.get("/suspended")
 def saved_workspaces(session: Session = Depends(get_session)) -> list[dict[str, Any]]:
-    rows = [{"id": key, **{k: v for k, v in info.items() if k != "staging"}}
+    rows = [{"id": key, "archives": len(info.get("mounts", {})), **{k: v for k, v in info.items() if k not in {"staging", "mounts"}}}
             for key, info in session.exec(select(Suspended.id, Suspended.info))]
     return sorted(rows, key=lambda row: row["saved"], reverse=True)
 
@@ -382,10 +382,13 @@ def discard_saved(key: int, saved: str, manager: WorkspaceManager = Depends(get_
         row = session.get(Suspended, key)
         if not row or row.info["saved"] != saved:
             raise fail(409, "workspace.switch_busy")
+        mounts = row.info.get("mounts", {})
         staging = row.info["staging"]
         session.delete(row)
         session.commit()
         zipimport.remove_staging(staging)
+        for item in mounts.values():
+            zipimport.remove_staging(item.get("stage"))
         manager.bus.publish("workspace.changed", {})
 
 
@@ -401,12 +404,43 @@ def resume_workspace(key: int, request: Request, saved: str, manager: WorkspaceM
             raise fail(409, "workspace.switch_busy")
         try:
             suspended.restore(session, row, manager.settings)
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, zipimport.ZipImportError) as exc:
             raise fail(409, "workspace.snapshot_error") from exc
         manager.recover()
         state.integrity.enqueue_workspace()
         state.dest_check.start_default()
         manager.bus.publish("workspace.changed", {"status": "loaded", "id": key})
+
+
+@router.post("/suspended/{key}/release", status_code=204)
+def release_saved(key: int, saved: str, manager: WorkspaceManager = Depends(get_manager),
+                  session: Session = Depends(get_session)) -> None:
+    with JOB_SLOT:
+        row = session.get(Suspended, key)
+        if not row or row.info["saved"] != saved or row.info.get("released"):
+            raise fail(409, "workspace.switch_busy")
+        try:
+            suspended.release(session, row, manager.settings)
+        except (OSError, ValueError) as exc:
+            raise fail(409, "workspace.snapshot_error") from exc
+
+
+@router.post("/workspace/{key}/append", status_code=204)
+def append_source(key: int, request: Request, body: OpenWorkspaceRequest,
+                  manager: WorkspaceManager = Depends(get_manager),
+                  session: Session = Depends(get_session)) -> None:
+    with JOB_SLOT:
+        state = request.app.state
+        ws = manager.current(session)
+        if (not ws or ws.id != key or ws.status != "loaded" or manager.is_loading()
+                or state.exporter.is_running() or state.cleanup.is_running() or state.automatic.is_active()):
+            raise fail(409, "workspace.switch_busy")
+        try:
+            manager.append_source(session, ws, body.path)
+        except (WorkspaceError, UnsafePathError, zipimport.ZipImportError) as exc:
+            raise HTTPException(422, detail(exc)) from exc
+        except OSError as exc:
+            raise fail(409, "workspace.add_incomplete") from exc
 
 
 @router.post("/workspace/open", status_code=202)

@@ -2,6 +2,12 @@ import type { Message } from "./core";
 
 /** Italian catalog: the source of truth (today's wording). Keys are typed from this object. */
 export const it = {
+  "append.title": "Aggiungi sorgente",
+  "append.action": "Aggiungi al workspace",
+  "append.overlap": "Già in uso",
+  "append.browse": "Sfoglia",
+  "append.release": "Libera spazio ZIP",
+  "append.restore": "Estrarre di nuovo gli ZIP verificati? Spazio temporaneo stimato {size}.",
   "sessions.discard": "Rimuovere il lavoro sospeso? Le modifiche e i file temporanei andranno persi. Gli originali e le esportazioni restano sul disco.",
   "sessions.title": "Workspace sospesi",
   "sessions.pending": "Da esaminare · {n}",
@@ -5096,6 +5102,9 @@ export const it = {
   "be.versions.changed": "Le copie da rivedere sono cambiate. Riapri il confronto e riprova.",
   "be.versions.excluded": "Un album selezionato è stato messo da parte. Rivedi la copia per includerla.",
   "be.versions.pending": "Rivedi le possibili copie degli album selezionati prima di continuare.",
+  "be.workspace.add_formats": "Aggiungi cartelle FLAC o lossy e ZIP con FLAC. Apri separatamente CUE e sorgenti che richiedono conversione.",
+  "be.workspace.add_incomplete": "Aggiunta annullata. Verifica che ci siano tracce leggibili e spazio disponibile.",
+  "be.workspace.add_overlap": "La sorgente è già inclusa o contiene una cartella in uso.",
   "be.workspace.already_open": "Un workspace è già aperto: chiudilo prima.",
   "be.workspace.busy_automatic": "Elaborazione automatica di un acquisto in corso: attendi la fine.",
   "be.workspace.busy_cleanup": "Pulizia in corso: attendi la fine.",
@@ -5105,6 +5114,7 @@ export const it = {
   "be.workspace.exception": "{type}: {error}",
   "be.workspace.folder_not_found": "Cartella non trovata",
   "be.workspace.load_interrupted": "Caricamento interrotto: richiudi il workspace e riaprilo.",
+  "be.workspace.mixed_keep": "Con più sorgenti e ZIP puoi solo rimuovere le tracce dal workspace. Gli originali rimangono al loro posto.",
   "be.workspace.multi_folders_only": "Gli archivi ZIP e i fogli CUE si aprono singolarmente in un workspace dedicato",
   "be.workspace.no_selection": "Seleziona almeno un album o una cartella da aprire",
   "be.workspace.none": "Nessun workspace aperto",

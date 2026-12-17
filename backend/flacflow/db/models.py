@@ -55,6 +55,7 @@ class Workspace(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     root_rel: str  # relative to FLACFLOW_SOURCE ('' = the source root itself)
+    mounts: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     source_roots: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     name: str
     status: str = "loading"  # loading | loaded | error

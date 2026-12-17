@@ -8,6 +8,14 @@ Choose *Suspend*, name the workspace and select *Save and suspend*. The home pag
 
 Only one workspace can be active on the server. A suspended purchase reserves its source folders, including their contents, against manual and automatic processing. Keep the originals and staging directory available. *Remove* on a suspended workspace discards its saved work and temporary files after confirmation. Originals and exports stay on disk.
 
+## Add a source
+
+Choose *Add source* in a loaded workspace. Browse to another folder or a ZIP, check the selection and choose *Add to workspace*. Add one source at a time. Folders containing FLAC or lossy files and ZIPs containing FLAC are supported. Open sources that require conversion or a CUE split separately. A failed addition leaves the previous albums and edit timeline in place.
+
+Each archive has its own temporary directory, even when two archives use identical filenames. With several sources including a ZIP, cleanup offers *Remove from workspace* only. Archive or delete originals separately outside this mixed workspace.
+
+To recover disk space, suspend the workspace and choose *Free ZIP space*. FlacFlow checks the original archives before removing extracted files. On resume, review the estimated temporary space. FlacFlow verifies and extracts the archives again. Keep the original ZIPs unchanged at the same paths. If rebuilding fails, the saved edits remain available for another attempt.
+
 ## Command palette
 
 Open the command palette with the command icon in the header or press Ctrl+K (⌘K on Mac). Type part of a command name, use the arrow keys to select it, and press Enter. Press Esc to return to the previous control. Commands depend on where you are. For example, *Go to the filter* appears when a track grid is open. Type a settings section name to open it directly. In the workspace you can open the rules dialog or, with one album in scope, search for metadata and international titles when applicable.

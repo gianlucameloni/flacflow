@@ -195,10 +195,14 @@ function writeHistory<T extends HistoryResult = HistoryResult>(url: string, init
 }
 
 export type SavedWorkspace = {
-  id: number; saved: string; name: string; roots: string[]; albums: number; pending: number; size: number;
+  archives: number; released?: boolean; restore_bytes?: number; id: number; saved: string; name: string; roots: string[]; albums: number; pending: number; size: number;
 };
 
 export const api = {
+  appendSource: (id: number, path: string) =>
+    request<void>(`api/workspace/${id}/append`, { method: "POST", ...json({ path }) }),
+  releaseSaved: ({ id, saved }: SavedWorkspace) =>
+    request<void>(`api/suspended/${id}/release?${new URLSearchParams({ saved })}`, { method: "POST" }),
   discardSaved: ({ id, saved }: SavedWorkspace) =>
     request<void>(`api/suspended/${id}?${new URLSearchParams({ saved })}`, { method: "DELETE" }),
   suspended: () => request<SavedWorkspace[]>("api/suspended"),

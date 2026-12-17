@@ -50,6 +50,14 @@ def register(zip_rel: str, staging: Path) -> None:
         _active[zip_rel] = staging
 
 
+def attach(rel: str, staging: Path | None) -> None:
+    with _lock:
+        if staging:
+            _active[rel] = staging
+        else:
+            _active.pop(rel, None)
+
+
 def unregister() -> None:
     with _lock:
         _active.clear()
@@ -130,6 +138,18 @@ def guard_dir(settings: Settings, ws: Workspace | None) -> Path | None:
 
 def zip_path(settings: Settings, ws: Workspace) -> Path:
     return resolve_inside(settings.source, ws.root_rel)
+
+
+def mount_problems(settings: Settings, ws: Workspace) -> dict[str, Msg]:
+    problems = {}
+    for rel, item in ws.mounts.items():
+        try:
+            st = resolve_inside(settings.source, rel).stat()
+            if st.st_size != item["size"] or st.st_mtime_ns != item["mtime"]:
+                problems[rel] = Msg("zip.changed")
+        except (OSError, UnsafePathError):
+            problems[rel] = Msg("zip.missing")
+    return problems
 
 
 def zip_problem(settings: Settings, ws: Workspace) -> Msg | None:
