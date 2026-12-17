@@ -1,0 +1,569 @@
+"""Lightweight catalog of albums, ZIPs and CUE sheets in ``FLACFLOW_SOURCE``.
+
+Reads header metadata from a single sample track per album folder (never decodes audio) and
+caches results in SQLite keyed by folder signature (mtime, size, track count, sample path).
+ZIPs are inspected through their central directory only; CUE sheets are parsed as text.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import os
+import re
+from collections import OrderedDict
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from PIL import Image
+from sqlmodel import Session, col, select
+
+from ..db.models import SourceAlbumCache, Workspace
+from ..i18n import Msg
+from ..settings import Settings
+from . import cueimport, general, lossy, zipimport
+from . import tags as T
+from .convert import _id3_to_tags
+from .export import profiles as prof
+from .export.lossy_encoder import atoms_to_tags
+from .paths import UnsafePathError, is_inside, resolve_inside, to_rel
+from .purchases import INBOX, PurchaseWatcher, get_interval
+from .scan import COVER_EXTS, LOSSY_EXTS, ScannedAlbum, natural_key, scan_tree
+
+_YEAR_RE = re.compile(r"\b(1\d{3}|2\d{3})\b")
+_WALK_CAP = 50000
+_THUMB_MAX = 160
+_THUMB_CACHE_MAX = 256
+_thumb_cache: OrderedDict[tuple[str, int, int], bytes] = OrderedDict()
+
+
+def _format_rate(rate: int) -> str:
+    if not rate:
+        return ""
+    khz = rate / 1000
+    return f"{int(khz)}" if khz.is_integer() else f"{khz:.1f}"
+
+
+def _pcm_label(fmt: str, bit_depth: int, sample_rate: int) -> str:
+    rate_s = _format_rate(sample_rate)
+    if bit_depth and rate_s:
+        return f"{fmt} {bit_depth}/{rate_s}"
+    if rate_s:
+        return f"{fmt} {rate_s} kHz"
+    return fmt
+
+
+def _extract_year(raw: str | None) -> int | None:
+    if not raw:
+        return None
+    m = _YEAR_RE.search(raw)
+    return int(m.group(1)) if m else None
+
+
+def _folder_fallback(folder_rel: str) -> tuple[str, str]:
+    parts = [p for p in folder_rel.split("/") if p]
+    if not parts:
+        return "", ""
+    leaf = parts[-1]
+    if " - " in leaf:
+        left, right = leaf.split(" - ", 1)
+        if left.strip() and right.strip():
+            return left.strip(), right.strip()
+    parent = parts[-2] if len(parts) >= 2 else ""
+    return parent, leaf
+
+
+def _read_sample_header(path: Path) -> dict[str, Any]:
+    """Read lightweight tags and stream info from a single audio file (header-only)."""
+    ext = path.suffix.lower()
+    tags: T.Tags = {}
+    source_kind = "lossless"
+    codec = ext.lstrip(".")
+    sample_rate = 0
+    bit_depth = 0
+    bitrate: int | None = None
+    hi_res = False
+    format_label = ext.lstrip(".").upper()
+    format_rank = 2000
+
+    try:
+        if ext == ".flac":
+            from mutagen.flac import FLAC
+
+            audio = FLAC(path)
+            if audio.tags:
+                tags = T.merge_duplicate_keys(list(audio.tags))
+            sample_rate = int(getattr(audio.info, "sample_rate", 0) or 0)
+            bit_depth = int(getattr(audio.info, "bits_per_sample", 0) or 0)
+            hi_res = bit_depth >= 24 or sample_rate > 48000
+            format_label = _pcm_label("FLAC", bit_depth, sample_rate)
+            format_rank = (3000 if hi_res else 2000) + bit_depth * 10 + min(sample_rate // 1000, 999)
+        elif ext == ".mp3":
+            from mutagen.mp3 import MP3
+
+            audio = MP3(path)
+            tags, _ = _id3_to_tags(audio.tags)
+            lp = lossy._mp3_probe(path)
+            source_kind = "lossy"
+            codec = "mp3"
+            sample_rate = lp.sample_rate
+            bitrate = lp.bitrate
+            format_label = lp.label
+            format_rank = 1000 + min(bitrate or 0, 999)
+        elif ext == ".m4a":
+            from mutagen.mp4 import MP4
+
+            audio = MP4(path)
+            tags = atoms_to_tags(audio.tags) if audio.tags else {}
+            c = str(getattr(audio.info, "codec", "") or "").lower()
+            sample_rate = int(getattr(audio.info, "sample_rate", 0) or 0)
+            bit_depth = int(getattr(audio.info, "bits_per_sample", 0) or 0)
+            br = round((getattr(audio.info, "bitrate", 0) or 0) / 1000) or None
+            if c.startswith("alac"):
+                source_kind = "lossless"
+                codec = "alac"
+                hi_res = bit_depth >= 24 or sample_rate > 48000
+                format_label = _pcm_label("ALAC", bit_depth, sample_rate)
+                format_rank = (3000 if hi_res else 2000) + bit_depth * 10 + min(sample_rate // 1000, 999)
+            else:
+                source_kind = "lossy"
+                codec = "aac"
+                bitrate = br
+                format_label = lossy.format_label("aac", bitrate)
+                format_rank = 1000 + min(bitrate or 0, 999)
+        elif ext in (".opus", ".ogg"):
+            import mutagen
+
+            audio = mutagen.File(path)
+            if audio is not None:
+                if audio.tags:
+                    tags = T.merge_duplicate_keys(list(audio.tags))
+                name = type(audio).__name__.lower()
+                is_opus = "opus" in name or ext == ".opus"
+                source_kind = "lossy"
+                codec = "opus" if is_opus else "vorbis"
+                sample_rate = int(getattr(audio.info, "sample_rate", 0) or (48000 if is_opus else 0))
+                raw_br = getattr(audio.info, "bitrate", 0) or 0
+                bitrate = round(raw_br / 1000) if raw_br else None
+                format_label = lossy.format_label(codec, bitrate)
+                format_rank = 1000 + min(bitrate or 0, 999)
+        elif ext in (".aiff", ".aif"):
+            from mutagen.aiff import AIFF
+
+            audio = AIFF(path)
+            tags, _ = _id3_to_tags(audio.tags)
+            sample_rate = int(getattr(audio.info, "sample_rate", 0) or 0)
+            bit_depth = int(getattr(audio.info, "bits_per_sample", 0) or 0)
+            hi_res = bit_depth >= 24 or sample_rate > 48000
+            format_label = _pcm_label("AIFF", bit_depth, sample_rate)
+            format_rank = (3000 if hi_res else 2000) + bit_depth * 10 + min(sample_rate // 1000, 999)
+        elif ext == ".wav":
+            from mutagen.wave import WAVE
+
+            audio = WAVE(path)
+            tags, _ = _id3_to_tags(audio.tags)
+            sample_rate = int(getattr(audio.info, "sample_rate", 0) or 0)
+            bit_depth = int(getattr(audio.info, "bits_per_sample", 0) or 0)
+            hi_res = bit_depth >= 24 or sample_rate > 48000
+            format_label = _pcm_label("WAV", bit_depth, sample_rate)
+            format_rank = (3000 if hi_res else 2000) + bit_depth * 10 + min(sample_rate // 1000, 999)
+        elif ext == ".dsf":
+            from mutagen.dsf import DSF
+
+            audio = DSF(path)
+            tags, _ = _id3_to_tags(audio.tags)
+            sample_rate = int(getattr(audio.info, "sample_rate", 0) or 0)
+            mult = round(sample_rate / 44100) if sample_rate else 64
+            hi_res = True
+            codec = "dsd"
+            format_label = f"DSD{mult}" if mult in (64, 128, 256, 512, 1024) else "DSD"
+            format_rank = 4000 + mult
+        elif ext == ".dff":
+            hi_res = True
+            codec = "dsd"
+            format_label = "DSD"
+            format_rank = 4064
+    except Exception:  # noqa: BLE001 - unreadable/corrupt file falls back to extension/folder info
+        pass
+
+    aa = T.artist_credit(T.get_values(tags, "ALBUMARTIST"))
+    art = T.artist_credit(T.get_values(tags, "ARTIST"))
+    tag_artist = aa or art
+    tag_artist_sort = T.get_first(tags, "ALBUMARTISTSORT") or T.get_first(tags, "ARTISTSORT") or ""
+    tag_album = (T.get_first(tags, "ALBUM") or "").strip()
+    raw_date = (
+        T.get_first(tags, "ORIGINALDATE")
+        or T.get_first(tags, "DATE")
+        or T.get_first(tags, "YEAR")
+        or ""
+    ).strip()
+    year = _extract_year(raw_date) or _extract_year(T.get_first(tags, "DATE"))
+    genres = list(dict.fromkeys(g.strip() for g in T.get_values(tags, "GENRE") if g.strip()))
+
+    return {
+        "tag_artist": tag_artist,
+        "tag_artist_sort": tag_artist_sort.strip(),
+        "tag_album": tag_album,
+        "date": raw_date,
+        "year": year,
+        "genres": genres,
+        "source_kind": source_kind,
+        "codec": codec,
+        "sample_rate": sample_rate,
+        "bit_depth": bit_depth,
+        "bitrate": bitrate,
+        "hi_res": hi_res,
+        "format_label": format_label,
+        "format_rank": format_rank,
+    }
+
+
+def _album_kind(sample_kind: str, tracks: list[Path]) -> str:
+    exts = {p.suffix.lower() for p in tracks}
+    if len(exts) <= 1:
+        return sample_kind
+    has_lossy = any(e in LOSSY_EXTS for e in exts) or sample_kind == "lossy"
+    has_lossless = any(e not in LOSSY_EXTS and e != ".m4a" for e in exts) or sample_kind == "lossless"
+    if has_lossy and has_lossless:
+        return "mixed"
+    return sample_kind
+
+
+def _collect_standalone(
+    source: Path, disc_re: re.Pattern[str]
+) -> tuple[list[dict[str, Any]], set[tuple[str, str]]]:
+    """Find all ``.zip`` and ``.cue`` files under ``source``.
+
+    Also returns ``(folder_rel, image_name)`` pairs for valid CUE sheets so the catalog
+    does not duplicate a single-image FLAC that belongs to a CUE sheet.
+    """
+    root = source.resolve()
+    standalone: list[dict[str, Any]] = []
+    cue_images: set[tuple[str, str]] = set()
+    seen = 0
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames[:] = sorted(
+            (d for d in dirnames if not d.startswith(".")),
+            key=natural_key,
+        )
+        cur = Path(dirpath)
+        if not is_inside(root, cur):
+            dirnames[:] = []
+            continue
+        for name in sorted(filenames, key=natural_key):
+            seen += 1
+            if seen > _WALK_CAP:
+                return standalone, cue_images
+            if name.startswith(".") or name.startswith("._"):
+                continue
+            low = name.lower()
+            if not low.endswith((".zip", ".cue")):
+                continue
+            p = cur / name
+            if not is_inside(root, p):
+                continue
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            rel = to_rel(root, p)
+            parent_rel = rel.rsplit("/", 1)[0] if "/" in rel else ""
+            if low.endswith(".zip"):
+                item: dict[str, Any] = {
+                    "kind": "zip",
+                    "path": rel,
+                    "name": name,
+                    "parent_rel": parent_rel,
+                    "size": st.st_size,
+                    "mtime_ns": st.st_mtime_ns,
+                    "modified_at": datetime.fromtimestamp(st.st_mtime_ns / 1e9, UTC).isoformat(),
+                    "track_count": 0,
+                    "capped": False,
+                    "artist": "",
+                    "album": name[:-4],
+                    "year": None,
+                    "error": None,
+                }
+                try:
+                    info = zipimport.browse_info(p, disc_re)
+                    item["track_count"] = int(info["flac_count"])  # type: ignore[arg-type]
+                    item["capped"] = bool(info["capped"])
+                    item["size"] = max(st.st_size, int(info["size"]))  # type: ignore[arg-type]
+                except zipimport.ZipImportError as exc:
+                    item["error"] = exc.msg if hasattr(exc, "msg") else str(exc)
+                standalone.append(item)
+            else:
+                item = {
+                    "kind": "cue",
+                    "path": rel,
+                    "name": name,
+                    "parent_rel": parent_rel,
+                    "size": st.st_size,
+                    "mtime_ns": st.st_mtime_ns,
+                    "modified_at": datetime.fromtimestamp(st.st_mtime_ns / 1e9, UTC).isoformat(),
+                    "track_count": 0,
+                    "capped": False,
+                    "artist": "",
+                    "album": name[:-4],
+                    "year": None,
+                    "error": None,
+                }
+                try:
+                    sheet = cueimport.inspect_sheet(p)
+                    item["track_count"] = len(sheet.tracks)
+                    item["artist"] = (sheet.performer or "").strip()
+                    item["album"] = (sheet.title or name[:-4]).strip()
+                    item["year"] = _extract_year(sheet.metadata.get("DATE"))
+                    with contextlib.suppress(OSError):
+                        item["size"] = sheet.image.stat().st_size
+                    cue_images.add((parent_rel, sheet.image.name))
+                except cueimport.CueError as exc:
+                    item["error"] = exc.msg if hasattr(exc, "msg") else str(exc)
+                standalone.append(item)
+    return standalone, cue_images
+
+
+def _covered_by_workspace(ws: Workspace | None, rel: str) -> bool:
+    if ws is None:
+        return False
+    roots = ws.source_roots or ([ws.root_rel] if ws.root_rel != "" else [""])
+    return any(r == "" or rel == r or rel.startswith(r + "/") for r in roots)
+
+
+def _resolve_state(
+    rel: str,
+    states: dict[str, Any],
+    watcher: PurchaseWatcher | None,
+) -> tuple[str, Any, dict[str, Any] | None]:
+    """Resolve inbox state, reason and automatic status for ``rel`` or its ancestor purchase."""
+    prefixes: list[str] = [rel]
+    cur = rel
+    while "/" in cur:
+        cur = cur.rsplit("/", 1)[0]
+        prefixes.append(cur)
+
+    state = "inbox"
+    reason: Any = None
+    for p in prefixes:
+        saved = states.get(p)
+        if isinstance(saved, dict) and saved.get("state"):
+            state = str(saved["state"])
+            reason = saved.get("reason")
+            break
+
+    auto: dict[str, Any] | None = None
+    if watcher is not None and watcher.auto_state is not None:
+        for p in prefixes:
+            a = watcher.auto_state(p)
+            if a is not None:
+                auto = a
+                break
+    return state, reason, auto
+
+
+def _album_stats(sa: ScannedAlbum, root: Path) -> tuple[int, int, int, int, str]:
+    """Return ``(total_size, latest_mtime_ns, track_count, disc_count, sample_rel)``."""
+    total_size = 0
+    latest_mtime = 0
+    with contextlib.suppress(OSError):
+        latest_mtime = max(latest_mtime, sa.folder.stat().st_mtime_ns)
+    discs: set[int | str] = set()
+    for st in sa.tracks:
+        if st.disc_folder:
+            discs.add(st.suggested_disc if st.suggested_disc is not None else st.disc_folder)
+        try:
+            stat = st.path.stat()
+            total_size += stat.st_size
+            latest_mtime = max(latest_mtime, stat.st_mtime_ns)
+        except OSError:
+            continue
+    sample_rel = to_rel(root, sa.tracks[0].path) if sa.tracks else ""
+    return total_size, latest_mtime, len(sa.tracks), max(1, len(discs)), sample_rel
+
+
+def build_catalog(
+    session: Session,
+    settings: Settings,
+    watcher: PurchaseWatcher | None = None,
+) -> dict[str, Any]:
+    """Build the complete lightweight source catalog for the workspace picker."""
+    source = settings.source
+    interval_min = get_interval(session)
+    last_check = (
+        datetime.fromtimestamp(watcher.last_check, UTC).isoformat()
+        if watcher is not None and watcher.last_check
+        else None
+    )
+    if not source.is_dir():
+        return {
+            "albums": [],
+            "standalone": [],
+            "genres": [],
+            "last_check": last_check,
+            "interval_min": interval_min,
+            "error": Msg("purchases.no_source"),
+        }
+
+    root = source.resolve()
+    disc_regex = general.get_disc_regex(session, settings)
+    disc_re = re.compile(disc_regex, re.IGNORECASE)
+    cover_names = general.get_cover_names(session)
+    states = prof.get_setting(session, INBOX, {})
+    ws = session.exec(
+        select(Workspace).where(col(Workspace.automatic).is_(False)).order_by(col(Workspace.id))
+    ).first()
+
+    scanned = scan_tree(root, disc_regex, cover_names=cover_names)
+    standalone_raw, cue_images = _collect_standalone(root, disc_re)
+
+    # Load existing cache in one query
+    cached_rows = {row.folder_rel: row for row in session.exec(select(SourceAlbumCache)).all()}
+    alive_folders: set[str] = set()
+    dirty = False
+
+    albums_out: list[dict[str, Any]] = []
+    all_genres: set[str] = set()
+
+    for sa in scanned:
+        if not sa.tracks:
+            continue
+        folder_rel = to_rel(root, sa.folder)
+        # Skip single-image FLAC folder that belongs to a valid CUE sheet in the same folder
+        if len(sa.tracks) == 1 and (folder_rel, sa.tracks[0].path.name) in cue_images:
+            continue
+        alive_folders.add(folder_rel)
+        if _covered_by_workspace(ws, folder_rel):
+            continue
+
+        total_size, latest_mtime, track_count, disc_count, sample_rel = _album_stats(sa, root)
+        row = cached_rows.get(folder_rel)
+        if (
+            row is not None
+            and row.sig_mtime_ns == latest_mtime
+            and row.sig_size == total_size
+            and row.sig_count == track_count
+            and row.sample_rel == sample_rel
+        ):
+            meta = dict(row.meta)
+        else:
+            meta = _read_sample_header(sa.tracks[0].path)
+            meta["source_kind"] = _album_kind(meta["source_kind"], [t.path for t in sa.tracks])
+            if meta["source_kind"] == "mixed":
+                meta["format_rank"] = 1500
+            if row is None:
+                row = SourceAlbumCache(
+                    folder_rel=folder_rel,
+                    sig_mtime_ns=latest_mtime,
+                    sig_size=total_size,
+                    sig_count=track_count,
+                    sample_rel=sample_rel,
+                    meta=meta,
+                )
+            else:
+                row.sig_mtime_ns = latest_mtime
+                row.sig_size = total_size
+                row.sig_count = track_count
+                row.sample_rel = sample_rel
+                row.meta = meta
+            session.add(row)
+            dirty = True
+
+        fb_artist, fb_album = _folder_fallback(folder_rel)
+        tag_artist = str(meta.get("tag_artist") or "").strip()
+        tag_album = str(meta.get("tag_album") or "").strip()
+        artist = tag_artist or fb_artist
+        artist_sort = str(meta.get("tag_artist_sort") or "").strip() or artist
+        album = tag_album or fb_album or (sa.folder.name if folder_rel else (root.name or "source"))
+        from_tags = bool(tag_artist or tag_album)
+        genres = [str(g) for g in (meta.get("genres") or []) if g]
+        all_genres.update(genres)
+
+        parts = [p for p in folder_rel.split("/") if p]
+        store = parts[0] if len(parts) >= 2 else ""
+        parent_rel = "/".join(parts[:-1]) if len(parts) >= 2 else ""
+        cover_rel = to_rel(root, sa.cover_file) if sa.cover_file is not None else None
+        state, reason, auto = _resolve_state(folder_rel, states, watcher)
+
+        albums_out.append(
+            {
+                "path": folder_rel,
+                "name": sa.folder.name if folder_rel else (root.name or "source"),
+                "parent_rel": parent_rel,
+                "store": store,
+                "artist": artist,
+                "artist_sort": artist_sort,
+                "album": album,
+                "date": str(meta.get("date") or ""),
+                "year": meta.get("year"),
+                "genres": genres,
+                "from_tags": from_tags,
+                "track_count": track_count,
+                "disc_count": disc_count,
+                "size": total_size,
+                "mtime_ns": latest_mtime,
+                "modified_at": (
+                    datetime.fromtimestamp(latest_mtime / 1e9, UTC).isoformat() if latest_mtime else None
+                ),
+                "source_kind": str(meta.get("source_kind") or "lossless"),
+                "hi_res": bool(meta.get("hi_res")),
+                "format_label": str(meta.get("format_label") or ""),
+                "format_rank": int(meta.get("format_rank") or 0),
+                "sample_rate": int(meta.get("sample_rate") or 0),
+                "bit_depth": int(meta.get("bit_depth") or 0),
+                "bitrate": meta.get("bitrate"),
+                "codec": str(meta.get("codec") or ""),
+                "cover_rel": cover_rel,
+                "state": state,
+                "reason": reason,
+                "auto": auto,
+            }
+        )
+
+    # Prune stale cache rows for folders no longer present
+    for folder_rel, row in cached_rows.items():
+        if folder_rel not in alive_folders:
+            session.delete(row)
+            dirty = True
+    if dirty:
+        session.commit()
+
+    standalone_out: list[dict[str, Any]] = []
+    for item in standalone_raw:
+        rel = item["path"]
+        if _covered_by_workspace(ws, rel):
+            continue
+        state, reason, auto = _resolve_state(rel, states, watcher)
+        standalone_out.append({**item, "state": state, "reason": reason, "auto": auto})
+
+    return {
+        "albums": albums_out,
+        "standalone": standalone_out,
+        "genres": sorted(all_genres, key=str.casefold),
+        "last_check": last_check,
+        "interval_min": interval_min,
+        "error": watcher.last_error if watcher is not None else None,
+    }
+
+
+def cover_thumbnail(settings: Settings, rel: str) -> bytes:
+    """Safely read and resize a folder cover image inside ``settings.source``."""
+    target = resolve_inside(settings.source, rel)
+    if target.name.startswith(".") or target.suffix.lower() not in COVER_EXTS or not target.is_file():
+        raise UnsafePathError(Msg("cover.not_image"))
+    st = target.stat()
+    key = (str(target), st.st_size, st.st_mtime_ns)
+    cached = _thumb_cache.get(key)
+    if cached is not None:
+        _thumb_cache.move_to_end(key)
+        return cached
+    with Image.open(target) as img:
+        im = img.convert("RGB")
+        im.thumbnail((_THUMB_MAX, _THUMB_MAX), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG", quality=85)
+        data = buf.getvalue()
+    _thumb_cache[key] = data
+    if len(_thumb_cache) > _THUMB_CACHE_MAX:
+        _thumb_cache.popitem(last=False)
+    return data

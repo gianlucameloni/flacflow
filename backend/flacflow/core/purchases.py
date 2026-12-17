@@ -39,7 +39,7 @@ from ..settings import Settings
 from . import general, zipimport
 from .events import EventBus
 from .export import profiles as prof
-from .paths import to_rel
+from .paths import UnsafePathError, resolve_inside, to_rel
 from .scan import counts_as_source, disc_number, natural_key
 
 log = logging.getLogger("flacflow.purchases")
@@ -314,7 +314,11 @@ class PurchaseWatcher:
         for rel in list(self._memo):
             if rel not in alive:
                 del self._memo[rel]
-        states = {p: v for p, v in states.items() if p in alive}
+        states = {
+            p: v
+            for p, v in states.items()
+            if p in alive or (not (p.startswith("/") or ".." in p.split("/")) and (src / p).exists())
+        }
         if states != original:
             with Session(self.engine) as s:
                 prof.set_setting(s, INBOX, states)
@@ -344,12 +348,21 @@ class PurchaseWatcher:
         ws = session.exec(
             select(Workspace).where(col(Workspace.automatic).is_(False)).order_by(col(Workspace.id))
         ).first()
+        ws_roots = (
+            ws.source_roots
+            if ws is not None and ws.source_roots
+            else ([ws.root_rel] if ws is not None else [])
+        )
         states = prof.get_setting(session, INBOX, {})
         out: list[tuple[datetime, dict[str, Any]]] = []
         for r in list(self._items.values()):
             saved = states.get(r.path, {})
             state = saved.get("state", "inbox")
-            if (not include_held and state in ("ignored", "deferred")) or (ws is not None and ws.root_rel == r.path):
+            ws_open = any(
+                root == "" or r.path == root or r.path.startswith(root + "/")
+                for root in ws_roots
+            )
+            if (not include_held and state in ("ignored", "deferred")) or ws_open:
                 continue
             if not (self.settings.source / r.path).exists():
                 continue
@@ -378,12 +391,36 @@ class PurchaseWatcher:
             updated = 0
             for path in selected:
                 item = self._items.get(path)
-                if item is None:
-                    continue
+                sig: str | None = item.signature if item is not None else None
+                if sig is None:
+                    try:
+                        resolved = resolve_inside(self.settings.source, path)
+                    except UnsafePathError:
+                        continue
+                    if not resolved.exists():
+                        continue
+                    norm = to_rel(self.settings.source, resolved)
+                    path = norm
+                    try:
+                        sig = f"fs:{resolved.stat().st_mtime_ns}"
+                    except OSError:
+                        continue
                 if state == "inbox":
-                    states.pop(path, None)
+                    # If an ancestor path is held, record an explicit inbox override; otherwise clear.
+                    cur = path
+                    ancestor_held = False
+                    while "/" in cur:
+                        cur = cur.rsplit("/", 1)[0]
+                        anc = states.get(cur)
+                        if isinstance(anc, dict) and anc.get("state") in ("ignored", "deferred"):
+                            ancestor_held = True
+                            break
+                    if ancestor_held:
+                        states[path] = {"state": "inbox", "signature": sig, "reason": None}
+                    else:
+                        states.pop(path, None)
                 else:
-                    states[path] = {"state": state, "signature": item.signature, "reason": reason}
+                    states[path] = {"state": state, "signature": sig, "reason": reason}
                 updated += 1
             if updated:
                 prof.set_setting(session, INBOX, states)

@@ -461,7 +461,16 @@ export function WorkspacePage() {
         title={t("common.workspace")}
         subtitle={
           <>
-            {t("workspace.workAreaLabel")} <span className="font-mono text-xs" data-testid="ws-source">{w.root_rel || w.name}</span>
+            {t("workspace.workAreaLabel")}{" "}
+            <span
+              className="font-mono text-xs"
+              data-testid="ws-source"
+              title={w.source_roots && w.source_roots.length > 1 ? w.source_roots.join("\n") : undefined}
+            >
+              {w.source_roots && w.source_roots.length > 1
+                ? t("workspace.selectedFoldersN", { n: w.source_roots.length })
+                : (w.root_rel || w.name)}
+            </span>
             {w.source_kind === "cue" && <Badge tone="info" className="ml-1.5" data-testid="cue-badge">{t("cue.label")}</Badge>}
             {w.source_kind === "zip" && (
               <Badge tone="info" className="ml-1.5 align-middle" title={t("workspace.theWorkspaceWorks")} data-testid="zip-badge">

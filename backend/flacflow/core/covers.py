@@ -108,13 +108,16 @@ def workspace_root(source: Path, ws: Workspace) -> Path:
 
 
 def safe_source_image(source: Path, ws: Workspace, rel: str) -> Path:
-    """Resolve an image path of the source tree, which must be inside the workspace folder."""
+    """Resolve an image path of the source tree, which must be inside the workspace folder(s)."""
     try:
         path = resolve_in(source, rel)
     except UnsafePathError as exc:
         raise CoverError(exc.msg) from exc
-    root = workspace_root(source, ws)
-    if not (path == root or path.is_relative_to(root)):
+    if ws.source_kind == "zip" or not ws.source_roots:
+        roots = [workspace_root(source, ws)]
+    else:
+        roots = [resolve_in(source, r) for r in ws.source_roots]
+    if not any(path == r or path.is_relative_to(r) for r in roots):
         raise CoverError(Msg("cover.outside"))
     if path.suffix.lower() not in IMAGE_EXTS or not path.is_file():
         raise CoverError(Msg("cover.not_image"))

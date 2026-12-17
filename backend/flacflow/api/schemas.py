@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 class OpenWorkspaceRequest(BaseModel):
     from_queue: bool = False
     path: str = ""
+    paths: list[str] | None = None
 
 
 class TagOpModel(BaseModel):

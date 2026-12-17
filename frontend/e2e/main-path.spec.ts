@@ -4,11 +4,12 @@ import { expect, listFiles, test } from "./fixtures";
 
 test("main path: purchase -> pipeline -> export -> clean up (Italian UI)", async ({ page, state }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Nuovi acquisti" })).toBeVisible();
+  await expect(page.getByTestId("catalog-view")).toBeVisible();
 
-  // open the HDtracks purchase (one album, 96 kHz / 24 bit)
-  await page.getByTestId("purchase-item").filter({ hasText: "HDtracks" }).getByTestId("purchase-open").click();
-  await expect(page.getByTestId("ws-source")).toHaveText("Acquisti/HDtracks");
+  // select the HDtracks album (one album, 96 kHz / 24 bit) and open it via the selection bar
+  await page.getByTestId("catalog-album").filter({ hasText: "Spectrum" }).click();
+  await page.getByTestId("open-selected").click();
+  await expect(page.getByTestId("ws-source")).toHaveText("Acquisti/HDtracks/Aria Nova - Spectrum");
   const row = page.locator("tr[data-album-id]").filter({ hasText: "Spectrum" });
   await expect(row.getByTestId("status-pill")).toHaveText("Regole da applicare");
 
@@ -64,7 +65,7 @@ test("main path: purchase -> pipeline -> export -> clean up (Italian UI)", async
   await expect(page.getByText("Workspace pulito. Apri il prossimo acquisto.")).toBeVisible();
   await page.getByTestId("cleanup-continue").click();
   await expect(page).toHaveURL(/#\/$/);
-  await expect(page.getByRole("heading", { name: "Nuovi acquisti" })).toBeVisible();
+  await expect(page.getByTestId("catalog-view")).toBeVisible();
   const ws = await (await page.request.get("/api/workspace")).json();
   expect(ws.status).toBe("empty");
   expect(fs.existsSync(path.join(state.source, "Acquisti", "HDtracks", "Aria Nova - Spectrum"))).toBe(true);

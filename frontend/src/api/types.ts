@@ -22,6 +22,66 @@ export interface BrowseResult {
   entries: BrowseEntry[];
 }
 
+export interface SourceAlbum {
+  path: string;
+  name: string;
+  parent_rel: string;
+  store: string;
+  artist: string;
+  artist_sort: string;
+  album: string;
+  date: string;
+  year: number | null;
+  genres: string[];
+  from_tags: boolean;
+  track_count: number;
+  disc_count: number;
+  size: number;
+  mtime_ns: number;
+  modified_at: string | null;
+  source_kind: "lossless" | "lossy" | "mixed";
+  hi_res: boolean;
+  format_label: string;
+  format_rank: number;
+  sample_rate: number;
+  bit_depth: number;
+  bitrate: number | null;
+  codec: string;
+  cover_rel: string | null;
+  state: PurchaseState;
+  reason?: MsgText | null;
+  auto?: PurchaseAuto | null;
+}
+
+export interface SourceStandaloneItem {
+  kind: "zip" | "cue";
+  path: string;
+  name: string;
+  parent_rel: string;
+  size: number;
+  mtime_ns: number;
+  modified_at: string | null;
+  track_count: number;
+  capped: boolean;
+  artist: string;
+  album: string;
+  year: number | null;
+  error: MsgText | null;
+  state: PurchaseState;
+  reason?: MsgText | null;
+  auto?: PurchaseAuto | null;
+}
+
+export interface SourceCatalog {
+  albums: SourceAlbum[];
+  standalone: SourceStandaloneItem[];
+  genres: string[];
+  last_check: string | null;
+  interval_min: number;
+  error: MsgText | null;
+  found?: number;
+}
+
 export interface Progress {
   stage: string;
   done: number;
@@ -36,6 +96,7 @@ export interface WorkspaceInfo {
   status: WorkspaceStatus;
   id?: number;
   root_rel?: string;
+  source_roots?: string[];
   source_kind?: "folder" | "zip" | "cue";
   intl_import_status?: "pending" | "skipped" | "done";
   assisted?: {

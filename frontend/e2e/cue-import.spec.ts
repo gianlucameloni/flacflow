@@ -13,8 +13,10 @@ test("a CUE sheet opens as two tracks and exports without moving the originals",
     const audio = fs.readFileSync(image);
     const cue = fs.readFileSync(sheet);
     await page.goto("/#/");
+    await page.getByRole("tab", { name: "Filesystem" }).click();
     await page.getByRole("button", { name: new RegExp(path.basename(source)) }).click();
-    await page.getByTestId("cue-entry").getByRole("button", { name: "Apri foglio CUE" }).click();
+    await page.getByTestId("cue-entry").click();
+    await page.getByTestId("open-selected").click();
     await expect(page.getByTestId("cue-badge")).toBeVisible();
     await expect(page.getByRole("link", { name: "CUE Album", exact: true })).toBeVisible();
     const [album] = await api.albums();

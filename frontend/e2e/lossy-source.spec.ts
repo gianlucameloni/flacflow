@@ -8,8 +8,9 @@ const pcmMd5 = (file: string) =>
 
 test("lossy purchase: Source column, export only to the MP3 destination, no re-encoding (Italian UI)", async ({ page, api, state }) => {
   await page.goto("/");
-  await page.getByTestId("purchase-item").filter({ hasText: "Amazon" }).getByTestId("purchase-open").click();
-  await expect(page.getByTestId("ws-source")).toHaveText("Acquisti/Amazon");
+  await page.getByTestId("catalog-album").filter({ hasText: "Paper Boats" }).click();
+  await page.getByTestId("open-selected").click();
+  await expect(page.getByTestId("ws-source")).toHaveText("Acquisti/Amazon/Lena Moss - Paper Boats");
 
   // Workspace > By album: the Source column says what the files are
   const row = page.locator("tr[data-album-id]").filter({ hasText: "Paper Boats" });

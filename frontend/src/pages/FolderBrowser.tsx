@@ -1,157 +1,428 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, ArrowUp, Folder } from "lucide-react";
-import { useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { ChevronsDownUp, ChevronsUpDown, FolderTree, Library, RefreshCw, Search } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
+import type { PurchaseState, SourceStandaloneItem } from "../api/types";
+import { FirstExportGuide } from "../components/FirstExportGuide";
+import { SourceCatalogView } from "../components/SourceCatalogView";
+import { SourceFilesystemView } from "../components/SourceFilesystemView";
+import { SourceSelectionBar } from "../components/SourceSelectionBar";
+import { toast } from "../components/Toast";
+import {
+  type CatalogFormatFilter,
+  type CatalogGroupBy,
+  type CatalogSortBy,
+  type CatalogSortDir,
+  type CatalogStatusFilter,
+  filterCatalogAlbums,
+  filterStandaloneItems,
+  groupCatalogAlbums,
+  matchesStatus,
+  pruneSelectedFolders,
+  toggleFolderInSelection,
+} from "../components/sourceCatalogModel";
 import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Spinner } from "../components/ui/Spinner";
-import { FirstExportGuide } from "../components/FirstExportGuide";
-import { PurchaseList } from "../components/PurchaseList";
-import { fmtSize } from "../lib";
+import { Segmented, TabPanel } from "../components/ui/Tabs";
+import { usePersistentState } from "../hooks/usePersistentState";
 import { useT } from "../i18n";
+import { fmtDateTime } from "../lib";
+
+type PickerTab = "catalog" | "filesystem";
+
+const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function FolderBrowser() {
   const t = useT();
-  const [path, setPath] = useState("");
   const qc = useQueryClient();
-  const browse = useQuery({ queryKey: ["browse", path], queryFn: () => api.browse(path) });
-  const open = useMutation({ meta: { inline: true },
-    mutationFn: (p: string) => api.openWorkspace(p),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["workspace"] }),
+
+  const [tab, setTab] = useState<PickerTab>("catalog");
+  const [fsPath, setFsPath] = useState("");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<CatalogStatusFilter>("active");
+  const [formatFilter, setFormatFilter] = useState<CatalogFormatFilter>("all");
+  const [genreFilter, setGenreFilter] = useState("");
+  const [groupBy, setGroupBy] = usePersistentState<CatalogGroupBy>("flacflow.picker.groupBy", "artist");
+  const [sortBy, setSortBy] = usePersistentState<CatalogSortBy>("flacflow.picker.sortBy", "artist");
+  const [sortDir, setSortDir] = usePersistentState<CatalogSortDir>("flacflow.picker.sortDir", "asc");
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+
+  // Shared selection across Catalog and Filesystem tabs
+  const [selectedFolders, setSelectedFolders] = useState<string[]>([]);
+  const [selectedStandalone, setSelectedStandalone] = useState<SourceStandaloneItem | null>(null);
+  const lastClickedAlbum = useRef<string | null>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
+
+  const catalog = useQuery({
+    queryKey: ["source-catalog"],
+    queryFn: () => api.sourceCatalog(false),
+    refetchInterval: 60_000,
   });
 
-  // all supported source formats are counted, not only FLAC; "+" when the scan hit its cap
-  const audioCount = (n: number, capped: boolean) => (capped ? `${n}+ ${t("workspace.audioFilesCapped")}` : t("tools.audioFilesN", { n }));
-  const crumbs = path ? path.split("/") : [];
-  const data = browse.data;
-  // Show new purchases first and open the source browser below them by default.
-  const [browseOpen, setBrowseOpen] = useState<boolean | null>(null);
-  const browseSummary = useRef<HTMLElement>(null);
-  const browseShown = browseOpen ?? true; // open from the start, also next to new purchases
+  const refresh = useMutation({
+    mutationFn: () => api.sourceCatalog(true),
+    onSuccess: (v) => {
+      qc.setQueryData(["source-catalog"], v);
+      void qc.invalidateQueries({ queryKey: ["purchases"] });
+      void qc.invalidateQueries({ queryKey: ["browse"] });
+      const activeTotal =
+        v.albums.filter((a) => matchesStatus(a.state, "active")).length +
+        v.standalone.filter((s) => matchesStatus(s.state, "active")).length;
+      const found = v.found ?? 0;
+      toast(
+        found
+          ? found === 1
+            ? t("common.found1New")
+            : t("common.foundNNew", { n: found })
+          : activeTotal > 0
+            ? t("common.noOtherNew")
+            : t("common.noNewPurchases"),
+      );
+    },
+    onError: (e) => toast(errMsg(e), "error"),
+  });
+
+  const open = useMutation({
+    meta: { inline: true },
+    mutationFn: (target: string | string[]) => api.openWorkspace(target),
+    onSuccess: () => {
+      setSelectedFolders([]);
+      setSelectedStandalone(null);
+      void qc.invalidateQueries({ queryKey: ["workspace"] });
+      void qc.invalidateQueries({ queryKey: ["purchases"] });
+      void qc.invalidateQueries({ queryKey: ["source-catalog"] });
+    },
+  });
+
+  const changeState = useMutation({
+    mutationFn: ({ paths, state }: { paths: string[]; state: PurchaseState }) => api.purchaseState(paths, state),
+    onSuccess: (_data, vars) => {
+      setSelectedFolders((prev) => prev.filter((p) => !vars.paths.includes(p)));
+      if (selectedStandalone && vars.paths.includes(selectedStandalone.path)) {
+        setSelectedStandalone(null);
+      }
+      void qc.invalidateQueries({ queryKey: ["source-catalog"] });
+      void qc.invalidateQueries({ queryKey: ["purchases"] });
+    },
+    onError: (e) => toast(errMsg(e), "error"),
+  });
+
+  const allAlbums = catalog.data?.albums ?? [];
+  const allStandalone = catalog.data?.standalone ?? [];
+  const genres = catalog.data?.genres ?? [];
+
+  const counts = useMemo(() => {
+    const items = [...allAlbums, ...allStandalone];
+    return {
+      active: items.filter((i) => matchesStatus(i.state, "active")).length,
+      attention: items.filter((i) => i.state === "attention").length,
+      held: items.filter((i) => i.state === "deferred" || i.state === "ignored").length,
+      total: items.length,
+    };
+  }, [allAlbums, allStandalone]);
+
+  const visibleAlbums = useMemo(
+    () =>
+      filterCatalogAlbums(allAlbums, {
+        search,
+        status: statusFilter,
+        format: formatFilter,
+        genre: genreFilter,
+      }),
+    [allAlbums, search, statusFilter, formatFilter, genreFilter],
+  );
+
+  const visibleStandalone = useMemo(
+    () => (formatFilter === "all" && !genreFilter ? filterStandaloneItems(allStandalone, search, statusFilter) : []),
+    [allStandalone, search, statusFilter, formatFilter, genreFilter],
+  );
+
+  const groups = useMemo(
+    () =>
+      groupCatalogAlbums(visibleAlbums, groupBy, sortBy, sortDir, {
+        unknownArtist: t("workspace.unknownArtist"),
+        rootFolder: t("common.source"),
+      }),
+    [visibleAlbums, groupBy, sortBy, sortDir, t],
+  );
+
+  // Ordered visible album paths for Shift+Click range selection
+  const orderedVisiblePaths = useMemo(
+    () => groups.flatMap((g) => (collapsed.has(g.key) && groupBy !== "none" ? [] : g.albums.map((a) => a.path))),
+    [groups, collapsed, groupBy],
+  );
+
+  const handleToggleAlbum = (path: string, shiftKey: boolean) => {
+    if (selectedStandalone) return;
+    if (shiftKey && lastClickedAlbum.current) {
+      const a = orderedVisiblePaths.indexOf(lastClickedAlbum.current);
+      const b = orderedVisiblePaths.indexOf(path);
+      if (a >= 0 && b >= 0) {
+        const [lo, hi] = a < b ? [a, b] : [b, a];
+        const range = orderedVisiblePaths.slice(lo, hi + 1);
+        setSelectedFolders((prev) => pruneSelectedFolders([...prev, ...range]));
+        lastClickedAlbum.current = path;
+        return;
+      }
+    }
+    lastClickedAlbum.current = path;
+    setSelectedFolders((prev) => toggleFolderInSelection(prev, path));
+  };
+
+  const handleToggleGroup = (paths: string[]) => {
+    if (selectedStandalone) return;
+    setSelectedFolders((prev) => {
+      const allIn = paths.every((p) => prev.includes(p));
+      if (allIn) {
+        return prev.filter((p) => !paths.includes(p));
+      }
+      return pruneSelectedFolders([...prev, ...paths]);
+    });
+  };
+
+  const handleToggleFolder = (path: string) => {
+    if (selectedStandalone) return;
+    setSelectedFolders((prev) => toggleFolderInSelection(prev, path));
+  };
+
+  const handleSelectStandalone = (item: SourceStandaloneItem) => {
+    if (selectedFolders.length > 0) return;
+    setSelectedStandalone((prev) => (prev?.path === item.path ? null : item));
+  };
+
+  const handleOpenSelected = () => {
+    if (open.isPending) return;
+    if (selectedStandalone) {
+      open.mutate(selectedStandalone.path);
+    } else if (selectedFolders.length === 1) {
+      open.mutate(selectedFolders[0]!);
+    } else if (selectedFolders.length > 1) {
+      open.mutate(selectedFolders);
+    }
+  };
+
+  const handleQuickOpen = (path: string) => {
+    if (open.isPending) return;
+    open.mutate(path);
+  };
+
+  const allGroupKeys = groups.map((g) => g.key);
+  const allCollapsed = groupBy !== "none" && allGroupKeys.length > 0 && allGroupKeys.every((k) => collapsed.has(k));
+
+  const toggleAllGroups = () => {
+    if (allCollapsed) setCollapsed(new Set());
+    else setCollapsed(new Set(allGroupKeys));
+  };
+
+  const handleSortChange = (next: CatalogSortBy) => {
+    setSortBy(next);
+    // Natural default direction for each criterion
+    setSortDir(next === "modified" || next === "date" || next === "quality" || next === "size" || next === "tracks" ? "desc" : "asc");
+  };
+
+  const hasSelection = selectedFolders.length > 0 || selectedStandalone !== null;
 
   return (
-    <div className="space-y-4">
+    <div className={`space-y-4 ${hasSelection ? "pb-20" : ""}`} data-testid="source-picker">
       <PageHeader
         title={t("common.workspace")}
         subtitle={t("workspace.chooseASubfolder")}
-      />
-
-      <PurchaseList />
-      <FirstExportGuide onBrowse={() => {
-        setBrowseOpen(true);
-        browseSummary.current?.focus();
-      }} />
-
-      <details open={browseShown} onToggle={(e) => setBrowseOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="browse-source">
-      <summary ref={browseSummary} className="mb-2 cursor-pointer text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("purchases.browseSource")}</summary>
-      <div className="card overflow-hidden">
-        <div className="flex flex-wrap items-center gap-1 border-b border-zinc-200 px-4 py-2 text-sm dark:border-zinc-800">
-          <button className="rounded px-1.5 py-0.5 font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800" onClick={() => setPath("")}>
-            {t("common.source")}
-          </button>
-          {crumbs.map((c, i) => (
-            <span key={i} className="flex items-center gap-1">
-              <span className="text-zinc-500 dark:text-zinc-400">/</span>
-              <button
-                className="rounded px-1.5 py-0.5 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                onClick={() => setPath(crumbs.slice(0, i + 1).join("/"))}
-              >
-                {c}
-              </button>
-            </span>
-          ))}
-          <div className="ml-auto">
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {catalog.data?.last_check && (
+              <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                {t("common.lastCheck", { when: fmtDateTime(catalog.data.last_check) })}
+                {catalog.data.interval_min > 0 && (
+                  <>
+                    {" · "}
+                    <Link
+                      to="/settings"
+                      search={{ tab: "automation", section: "purchases" }}
+                      className="link"
+                      data-testid="purchases-interval-link"
+                    >
+                      {t("common.everyMin", { n: catalog.data.interval_min })}
+                    </Link>
+                  </>
+                )}
+              </span>
+            )}
             <Button
-              variant={path === "" ? "secondary" : "primary"}
-              disabled={open.isPending || !data || (data.entries.length === 0 && data.direct_flac_count === 0)}
-              onClick={() => open.mutate(path)}
+              size="sm"
+              icon={RefreshCw}
+              disabled={refresh.isPending}
+              onClick={() => refresh.mutate()}
+              data-testid="purchases-check"
             >
-              {t("common.openAsWorkspace")}
+              {refresh.isPending ? t("common.checking") : t("common.checkNow")}
             </Button>
           </div>
-        </div>
+        }
+      />
 
-        {browse.isLoading && (
-          <p className="flex items-center gap-2 p-4 text-sm text-zinc-500 dark:text-zinc-400">
-            <Spinner /> {t("common.loading")}
-          </p>
-        )}
-        {browse.error && <Alert tone="error" className="m-4">{browse.error.message}</Alert>}
-        {open.error && <Alert tone="error" className="m-4">{open.error.message}</Alert>}
+      <FirstExportGuide
+        onBrowse={() => {
+          setTab("filesystem");
+          window.requestAnimationFrame(() => pickerRef.current?.focus());
+        }}
+      />
 
-        {data && (
-          <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
-            {path !== "" && (
-              <li>
-                <button
-                  className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/60"
-                  onClick={() => setPath(data.parent ?? "")}
-                >
-                  <ArrowUp size={14} aria-hidden /> {t("common.upOneLevel")}
-                </button>
-              </li>
-            )}
-            {data.direct_flac_count > 0 && (
-              <li className="px-4 py-2 text-sm text-zinc-500 dark:text-zinc-400">
-                {t("workspace.folderDirectFlac", { n: data.direct_flac_count })}
-              </li>
-            )}
-            {data.entries.length === 0 && (
-              <li className="px-4 py-6 text-center text-sm text-zinc-500 dark:text-zinc-400">{t("common.noSubfolders")}</li>
-            )}
-            {data.entries.map((e) =>
-              e.kind === "cue" ? (
-                <li key={e.path} className="flex items-center justify-between gap-2 px-4 py-1.5" data-testid="cue-entry">
-                  <div className="flex min-w-0 items-center gap-2 text-sm">
-                    <span className="break-all font-medium">{e.name}</span>
-                    <Badge tone="info">{t("cue.label")}</Badge>
-                  </div>
-                  <Button disabled={open.isPending} onClick={() => open.mutate(e.path)}>
-                    {t("cue.open")}
-                  </Button>
-                </li>
-              ) : e.kind === "zip" ? (
-                <li key={e.path} className="flex items-center gap-2 px-4 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-800/60" data-testid="zip-entry">
-                  <div className="flex flex-1 flex-wrap items-center gap-2 py-1 text-sm">
-                    <Archive size={16} aria-hidden className="text-zinc-500 dark:text-zinc-400" />
-                    <span className="font-medium">{e.name}</span>
-                    <Badge tone="info">{t("common.zip")}</Badge>
-                    {e.error ? (
-                      <Badge tone="error" title={t.msg(e.error)}>
-                        {t("workspace.notReadable")}
-                      </Badge>
-                    ) : (
-                      <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                        {e.flac_count}
-                        {e.capped ? "+" : ""} FLAC · {fmtSize(e.size ?? 0)}
-                      </span>
-                    )}
-                  </div>
-                  <Button disabled={open.isPending || e.flac_count === 0} onClick={() => open.mutate(e.path)}>
-                    {t("common.openAsWorkspace")}
-                  </Button>
-                </li>
-              ) : (
-              <li key={e.path} className="flex items-center gap-2 px-4 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-800/60">
-                <button className="flex flex-1 items-center gap-2 py-1 text-left text-sm" onClick={() => setPath(e.path)}>
-                  <Folder size={16} aria-hidden className="text-zinc-500 dark:text-zinc-400" />
-                  <span className="font-medium">{e.name}</span>
-                  <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                    {audioCount(e.flac_count, e.capped)}
-                  </span>
-                </button>
-                <Button disabled={open.isPending || e.flac_count === 0} onClick={() => open.mutate(e.path)}>
-                  {t("common.openAsWorkspace")}
-                </Button>
-              </li>
+      {open.error && <Alert tone="error">{open.error.message}</Alert>}
+      {catalog.error && <Alert tone="error">{catalog.error.message}</Alert>}
+      {catalog.data?.error && <Alert tone="warn">{t.msg(catalog.data.error)}</Alert>}
+
+      {/* Tab switcher + Search */}
+      <div
+        ref={pickerRef}
+        tabIndex={-1}
+        className="flex flex-wrap items-center gap-3 outline-none"
+      >
+        <Segmented<PickerTab>
+          idPrefix="source-picker"
+          label={t("picker.modeLabel")}
+          value={tab}
+          onChange={setTab}
+          items={[
+            {
+              value: "catalog",
+              label: (
+                <>
+                  <Library size={15} aria-hidden />
+                  <span>{t("picker.tabCatalog")}</span>
+                  {counts.active > 0 && (
+                    <Badge tone={tab === "catalog" ? "neutral" : "accent"} className="ml-0.5">
+                      {counts.active}
+                    </Badge>
+                  )}
+                </>
               ),
+            },
+            {
+              value: "filesystem",
+              label: (
+                <>
+                  <FolderTree size={15} aria-hidden />
+                  <span>{t("picker.tabFilesystem")}</span>
+                </>
+              ),
+            },
+          ]}
+        />
+
+        {tab === "catalog" && (
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:justify-end">
+            <div className="relative min-w-[12rem] flex-1 sm:max-w-xs">
+              <Search
+                size={14}
+                aria-hidden
+                className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-zinc-400"
+              />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t("picker.searchPlaceholder")}
+                aria-label={t("picker.searchPlaceholder")}
+                data-testid="catalog-search"
+                className="input w-full pl-8 text-sm"
+              />
+            </div>
+
+            {groupBy !== "none" && groups.length > 1 && (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={allCollapsed ? ChevronsUpDown : ChevronsDownUp}
+                onClick={toggleAllGroups}
+                data-testid="catalog-toggle-groups"
+              >
+                {allCollapsed ? t("picker.expandAll") : t("picker.collapseAll")}
+              </Button>
             )}
-          </ul>
+          </div>
         )}
       </div>
-      </details>
+
+      <TabPanel idPrefix="source-picker" value="catalog" active={tab === "catalog"}>
+        {catalog.isLoading ? (
+          <p className="flex items-center gap-2 py-8 text-sm text-zinc-500 dark:text-zinc-400">
+            <Spinner /> {t("common.loading")}
+          </p>
+        ) : (
+          <SourceCatalogView
+            groups={groups}
+            visibleAlbums={visibleAlbums}
+            standalone={visibleStandalone}
+            genres={genres}
+            counts={counts}
+            statusFilter={statusFilter}
+            onStatusFilter={setStatusFilter}
+            formatFilter={formatFilter}
+            onFormatFilter={setFormatFilter}
+            genreFilter={genreFilter}
+            onGenreFilter={setGenreFilter}
+            groupBy={groupBy}
+            onGroupBy={setGroupBy}
+            sortBy={sortBy}
+            onSortBy={handleSortChange}
+            sortDir={sortDir}
+            onToggleSortDir={() => setSortDir(sortDir === "asc" ? "desc" : "asc")}
+            collapsed={collapsed}
+            onToggleCollapse={(key) =>
+              setCollapsed((prev) => {
+                const next = new Set(prev);
+                if (next.has(key)) next.delete(key);
+                else next.add(key);
+                return next;
+              })
+            }
+            selectedFolders={selectedFolders}
+            selectedStandalone={selectedStandalone}
+            onToggleAlbum={handleToggleAlbum}
+            onToggleGroup={handleToggleGroup}
+            onSelectStandalone={handleSelectStandalone}
+            onQuickOpen={handleQuickOpen}
+            onInspectInFs={(parentRel) => {
+              setFsPath(parentRel);
+              setTab("filesystem");
+            }}
+            onChangeState={(paths, state) => changeState.mutate({ paths, state })}
+            busy={open.isPending}
+          />
+        )}
+      </TabPanel>
+
+      <TabPanel idPrefix="source-picker" value="filesystem" active={tab === "filesystem"}>
+        <SourceFilesystemView
+          path={fsPath}
+          onPathChange={setFsPath}
+          selectedFolders={selectedFolders}
+          selectedStandalone={selectedStandalone}
+          onToggleFolder={handleToggleFolder}
+          onSelectStandalone={handleSelectStandalone}
+          onQuickOpen={handleQuickOpen}
+          busy={open.isPending}
+        />
+      </TabPanel>
+
+      <SourceSelectionBar
+        selectedFolders={selectedFolders}
+        selectedStandalone={selectedStandalone}
+        allAlbums={allAlbums}
+        onRemoveFolder={(p) => setSelectedFolders((prev) => prev.filter((x) => x !== p))}
+        onClear={() => {
+          setSelectedFolders([]);
+          setSelectedStandalone(null);
+        }}
+        onOpen={handleOpenSelected}
+        onChangeState={(paths, state) => changeState.mutate({ paths, state })}
+        opening={open.isPending}
+        mutatingState={changeState.isPending}
+      />
     </div>
   );
 }

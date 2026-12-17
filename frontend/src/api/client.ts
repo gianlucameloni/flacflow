@@ -87,6 +87,7 @@ import type {
   NotificationsView,
   PurchasesView,
   PurchaseState,
+  SourceCatalog,
   ImportMode,
   ImportPreview,
   RegexTestResult,
@@ -197,6 +198,9 @@ export const api = {
   version: () => request<{ version: string }>("api/version"),
   browse: (path: string) =>
     request<BrowseResult>(`api/browse?path=${encodeURIComponent(path)}`),
+  sourceCatalog: (refresh = false) =>
+    request<SourceCatalog>(refresh ? "api/source/catalog?refresh=true" : "api/source/catalog"),
+  sourceCoverUrl: (path: string) => `api/source/cover?path=${encodeURIComponent(path)}`,
   workspace: () => request<WorkspaceInfo>("api/workspace"),
   previewIntlImport: (workspace_id: number, offset: number) =>
     request<IntlImportPreview>(`api/workspace/intl-import?${new URLSearchParams({ workspace_id: String(workspace_id), offset: String(offset) })}`),
@@ -207,10 +211,10 @@ export const api = {
     writeHistory<HistoryResult & { tracks_changed: number }>("api/workspace/artist-credits", {
       method: "POST", ...json(decision),
     }),
-  openWorkspace: (path: string) =>
+  openWorkspace: (path: string | string[]) =>
     request<WorkspaceInfo>("api/workspace/open", {
       method: "POST",
-      body: JSON.stringify({ path }),
+      body: JSON.stringify(Array.isArray(path) ? { paths: path } : { path }),
     }),
   previewRemoveAlbums: (workspace_id: number, album_ids: number[]) =>
     request<{ token: string; track_count: number; unexported: number; close: boolean; reset_history: boolean }>(
@@ -536,8 +540,6 @@ export const api = {
     request<BackupView>("api/backup/settings", { method: "PUT", ...json(b) }),
   runBackup: () => request<BackupView>("api/backup/run", { method: "POST" }),
   deleteBackup: (name: string) => request<void>(`api/backup/${name}`, { method: "DELETE" }),
-  purchaseQueue: (paths: string[], action: "add" | "remove") => request<PurchasesView>("api/purchases/queue", { method: "POST", ...json({ paths, action }) }),
-  openQueuedPurchase: (path: string) => request<WorkspaceInfo>("api/workspace/open", { method: "POST", ...json({ path, from_queue: true }) }),
   purchaseState: (paths: string[], state: PurchaseState) => request<PurchasesView>("api/purchases/state", { method: "POST", ...json({ paths, state }) }),
   purchases: () => request<PurchasesView>("api/purchases"),
   checkPurchases: () => request<PurchasesView>("api/purchases/check", { method: "POST" }),

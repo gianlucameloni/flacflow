@@ -5,7 +5,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { ArchiveGroup, ArchiveGroupChoice, ArchiveKeepFrom, CleanupAlbumStatus, CleanupJobState, CleanupPreview, ConflictPolicy, ExportRun } from "../api/types";
 import { AutoModeSuggestion } from "../components/AutoModeSuggestion";
-import { PurchaseQueue } from "../components/PurchaseQueue";
 import { CleanupReportView } from "../components/CleanupReportView";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ExportFolderPicker } from "../components/ExportFolderPicker";
@@ -139,7 +138,6 @@ function CleanupDone({ job, onContinue }: { job: CleanupJobState; onContinue: ()
     <div className="space-y-3" data-testid="cleanup-report">
       <Section title={t("cleanup.reportTitle")} subtitle={job.report?.copy_only ? t("cleanup.copyOriginals") : LABEL[job.mode ?? "keep"]} testId="cleanup-step-report">
         <CleanupReportView report={job.report!} />
-        {job.report?.workspace_closed && <PurchaseQueue onOpened={onContinue} />}
       </Section>
       <div className="flex justify-end">
         <Button variant="primary" onClick={onContinue} data-testid="cleanup-continue">
