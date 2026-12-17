@@ -390,5 +390,9 @@ test("switching editions regenerates titles and keeps manual edits, with duratio
   const row = page.getByRole("row").filter({has: page.locator('input[value="First View of Tokyo"]')});
   await expect(row.getByRole("checkbox")).not.toBeChecked();
   await expect(row).toContainText("Different durations");
-  await row.getByRole("checkbox").check();
+  await page.getByTestId("norm-select-all").click();
+  await expect(row.getByRole("checkbox")).toBeChecked();
+  await page.getByTestId("norm-deselect-all").click();
+  await expect(row.getByRole("checkbox")).not.toBeChecked();
+  await expect(page.locator('input[value="My title"]')).toBeVisible();
 });

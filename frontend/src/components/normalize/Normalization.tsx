@@ -305,7 +305,8 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
     setDirty(true);
     scroll();
   };
-  const change = (next: number, ref = reference, acceptLocal = false) => {
+  const change = (next: number, ref = reference, acceptLocal = false,
+    defaults: (edits: CreditEdit[]) => CreditEdit[] = edits => edits) => {
     const replaced = ref !== reference;
     if (replaced) {
       section.reset();
@@ -323,7 +324,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
         ? {
             cover: undefined,
             reviewNames: prev.credits.some((c) => c.variant_sources?.some(Boolean)),
-            credits: prev.credits.map((c) =>
+            credits: defaults(prev.credits.map((c) =>
               c.variant_sources?.some(Boolean)
                 ? {
                     ...c,
@@ -331,10 +332,10 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                     international: c.international.map((name, i) => (c.variant_sources?.[i] ? "" : name)),
                   }
                 : c,
-            ),
+            )),
             choices: Object.fromEntries(Object.entries(prev.choices).filter(([, v]) => v.manual)),
           }
-        : {}),
+        : !prev.visited.includes(0) ? { credits: defaults(prev.credits) } : {}),
     }));
     setModal(null);
     scroll();
@@ -660,6 +661,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                       edits={credits}
                       onChange={section.changeCredits}
                       onEditingChange={setEditing}
+                      edition={lang?.chosen ?? undefined}
                       suggestions={lang?.artist_credits}
                       disabled={locked}
                     />
@@ -752,7 +754,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
       </div>
       {modal === "prepare" && (
         <EditionPreparation request={editionRequest} release={selected} album={data} ctx={ctx} credits={credits}
-          onBack={() => setModal(null)} onContinue={() => change(target, selected)} />
+          onBack={() => setModal(null)} onContinue={defaults => change(target, selected, false, defaults)} />
       )}
       {modal === "local" && <LocalConfirmation fields={step === 5 ? finalGaps() : localFields}
         onBack={() => step === 5 ? change(0) : setModal(null)}

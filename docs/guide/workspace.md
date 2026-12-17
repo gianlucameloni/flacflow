@@ -403,8 +403,10 @@ changed unless you look it up (the *Look up* button of the *Suggestions* row) an
 
 - **Edition spellings.** You can also open *International titles* from *Advanced tools* for an album written entirely in Latin script.
   In normalization, choose an edition and review its spellings in *Album*, *Tracks* and *Artists*. A spelling can change capitalization, spacing or the shape of a quotation mark.
-  For example, choose `River Song` for `RiverSong` to store it in `TITLE_INTL`. These choices start unchecked.
-  *Use edition spelling* selects unambiguous suggestions together and respects previous choices. International and combined exports display the selected spelling once.
+  For example, FlacFlow preselects `River Song` for `RiverSong` in `TITLE_INTL` when the edition offers a single spelling.
+  Unambiguous international suggestions start selected for missing values. Titles with duration or version warnings start unchecked.
+  In *Album* and *Tracks*, *Select all* and *Deselect all* toggle every available checkbox in the section, including warnings and rows hidden by the filter. Your typed values stay in place.
+  In *Artists*, these controls apply to catalog variants and preserve manually entered names. You can undo a bulk action in one step.
 - **What is stored.** The originals stay where they are. The international value of `ARTIST`, `ALBUMARTIST`, `ALBUM` and `TITLE` goes in a separate tag next to it:
   `ARTIST_INTL`, `ALBUMARTIST_INTL`, `ALBUM_INTL`, `TITLE_INTL` (a multi-value `ARTIST` gets its `ARTIST_INTL` value by value, in the same order). Applying the choices is one change,
   "International titles from … (N tags)", so one *Undo* takes it all back. When you reorder or remove artists, FlacFlow keeps alternatives matched to unambiguous original names. The seeded `tag_whitelist` keeps them (an update adds them to the
