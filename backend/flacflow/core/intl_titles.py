@@ -28,6 +28,7 @@ from . import tags as T
 from .general import IntlPreference
 from .intl_compose import same
 from .intl_style import editorial_variant, same_spelling
+from .online import discovery
 from .online import identity as ident
 from .online import itunes as store
 from .online.http import (  # noqa: F401 - re-exported: the callers and the tests use these names from here
@@ -162,6 +163,7 @@ def _title_pairs(album: AlbumIn, tracks: list[RemoteTrack]) -> dict[int, RemoteT
 
 def _itunes_cands(
     album: AlbumIn, rel: Release, ua: str, on_error: Callable[[Exception], None] | None = None,
+    *, selected_only: bool = False,
 ) -> list[Cand]:
     market = rel.info.get("store", "US")
     tracks = rel.tracklist if rel.tracklist is not None else store.tracks(rel.id, ua, market)
@@ -190,7 +192,7 @@ def _itunes_cands(
     add(market, rel.title, rel.artist, rel.date, paired, rel.confidence)
     # The market alone is not a language. Require matching store track IDs, positions and
     # durations before attaching another storefront's commercial titles to local tracks.
-    if not any(t.store_track_id for t in paired.values()):
+    if selected_only or not any(t.store_track_id for t in paired.values()):
         return out
     other = "JP" if market == "US" else "US"
     try:
@@ -392,7 +394,8 @@ def _mb_tracklist_cands(
 
 
 def _mb_release_cands(
-    album: AlbumIn, rel: Release, ua: str, names: list[str], on_error: Callable[[Exception], None]
+    album: AlbumIn, rel: Release, ua: str, names: list[str], on_error: Callable[[Exception], None],
+    *, selected_only: bool = False,
 ) -> tuple[list[Cand], list[Cand]]:
     """Keep the matched edition's names separate from names found on other editions in its release group."""
     rec = _mb_lookup(rel.id, ua, anchor=True)
@@ -422,7 +425,7 @@ def _mb_release_cands(
     group_id = _mb_id(group.get("id"))
     alternatives: list[Cand] = []
     anchor_kind = _mb_tracklist_kind(rec)
-    if group_id and any(t.recording_id for t in matched.values()):
+    if not selected_only and group_id and any(t.recording_id for t in matched.values()):
         query = _q(**{"release-group": group_id}, fmt="json", limit=MB_BROWSE_LIMIT)
         try:
             data = _mb_json(f"{MUSICBRAINZ_URL}/release?{query}", ua)
@@ -620,6 +623,34 @@ def provides_of(album: AlbumIn, rel: Release, cands: list[Cand] | None) -> dict[
     return {"album": has_album, "artist": has_artist, "tracks": tracks, "tracks_total": len(album.tracks)}
 
 
+def _duration_options(album: AlbumIn, rel: Release) -> list[Cand]:
+    """Offer position-only titles for a complete edition. Keep all other alignment safeguards."""
+    remote = rel.tracklist or []
+    local = ident.positioned_durations(album.tracks)
+    lengths = ident.positioned_durations(remote)
+    if (not local or local.keys() != lengths.keys() or (rel.tracks and rel.tracks != len(local))
+            or (album.declared_tracks and album.declared_tracks != len(local))
+            or (album.declared_discs and album.declared_discs != len({t.disc for t in album.tracks}))):
+        return []
+    positions = [replace(t, duration=None) for t in album.tracks]
+    rows = ident.align_tracks(positions, remote)
+    if any(row["reason"] not in ("position", "corroborated") for row in rows):
+        return []
+    options = []
+    for track, row in zip(album.tracks, rows, strict=True):
+        song = remote[row["remote_index"]]
+        if not track.duration or not song.duration or abs(track.duration - song.duration) <= ident.DURATION_TOLERANCE:
+            continue
+        if _QUALIFIER.search(song.title) and not _QUALIFIER.search(track.title):
+            continue
+        kind = "translation" if rel.source == "discogs" else "official"
+        value, kind = _val(song.title, [track.title], kind)
+        note = Msg("intl.note_duration", local=round(track.duration, 3), remote=round(song.duration, 3))
+        options.append(Cand("TITLE", value, rel.source, kind, "low", rel.detail, note, track.id,
+                            release=rel.ref, market=rel.info.get("store", ""), track_ref=song.store_track_id))
+    return options
+
+
 def search(
     album: AlbumIn,
     tags_by_track: dict[int, T.Tags],
@@ -629,6 +660,7 @@ def search(
     release: str | None = None,
     preference: IntlPreference = "automatic",
     itunes: bool = False,
+    selected_only: bool = False,
 ) -> dict[str, Any]:
     """Ask the sources (one after the other; a failing source only adds an entry to ``errors``).
 
@@ -649,6 +681,8 @@ def search(
             errors.append({"source": "musicbrainz", "error": cs_.provider_error(exc)})
 
     def add(rel: Release, new: list[Cand]) -> None:
+        if selected_only:
+            new.extend(_duration_options(album, rel))
         if rel.ref == release:  # the user picked this edition: its names are confirmed
             for c in new:
                 c.confirmed = True
@@ -671,16 +705,19 @@ def search(
                 else:
                     r.provides = provides_of(album, r, _discogs_cands(album, r, remote))
         elif source == "itunes":
+            if selected_only:
+                _confirm_tracklist(album, chosen, chosen.tracklist or [], known_names)
             add(chosen, _itunes_cands(album, chosen, ua, lambda exc: errors.append({
                 "source": "itunes", "error": cs_.provider_error(exc),
-            })))
+            }), selected_only=selected_only))
         else:
-            direct, alternatives = _mb_release_cands(album, chosen, ua, known_names, mb_error)
+            direct, alternatives = _mb_release_cands(album, chosen, ua, known_names, mb_error, selected_only=selected_only)
             add(chosen, direct)
             cands.extend(alternatives)
 
     try:
-        cands.extend(_mb_artist_cands(album, names, ua))
+        if not selected_only:
+            cands.extend(_mb_artist_cands(album, names, ua))
     except Exception as exc:  # noqa: BLE001 - one source never fails the whole lookup
         mb_error(exc)
 
@@ -691,10 +728,18 @@ def search(
         and any(same(original, name) for original in local_names for name in c.names)
     ]
     known_names = [*local_names, *aliases]
-    result = find_release(
-        album, asked, release, query, token=token, ua=ua, itunes=itunes, extra_artist_names=aliases,
-        verify_itunes_tracks=True, on_source=enrich,
-    )
+    if selected_only:
+        result = discovery.selected(album, release, token, ua, itunes)
+        if result.chosen:
+            try:
+                enrich(result.chosen.source, result.releases, result.chosen)
+            except Exception as exc:
+                result.errors.append({"source": result.chosen.source, "error": cs_.provider_error(exc)})
+    else:
+        result = find_release(
+            album, asked, release, query, token=token, ua=ua, itunes=itunes, extra_artist_names=aliases,
+            verify_itunes_tracks=True, on_source=enrich,
+        )
     # an error of the artist search comes first, and a source reports only its first error
     errors += [e for e in result.errors if not any(x["source"] == e["source"] for x in errors)]
 

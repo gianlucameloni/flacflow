@@ -332,7 +332,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                   }
                 : c,
             ),
-            choices: Object.fromEntries(Object.entries(prev.choices).filter(([, v]) => v.manual || !v.checked)),
+            choices: Object.fromEntries(Object.entries(prev.choices).filter(([, v]) => v.manual)),
           }
         : {}),
     }));

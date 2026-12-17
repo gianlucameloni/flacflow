@@ -332,3 +332,63 @@ test("partial edition results allow explicit continuation without a second reque
   await expect(page.getByTestId("norm-provider-issues")).toBeVisible();
   expect(requests).toBe(1);
 });
+
+test("switching editions regenerates titles and keeps manual edits, with duration conflicts opt-in", async ({ page, api }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const url = "/api/albums/" + album!.id;
+  const { tracks } = await api.json<{tracks:{id:number}[]}>("get", url + "/tracks");
+  const jp = "itunes:1440719364", us = "itunes:1434005560";
+  await page.route("**/online-fill?**", async route => {
+    const params = new URL(route.request().url()).searchParams;
+    const chosen = params.get("release");
+    if (chosen === "none") {
+      const response = await route.fetch();
+      const data = await response.json();
+      data.release_candidates = [jp, us].map(id => ({
+        ...data.release_candidates[0], id, source: "itunes", title: id === jp ? "Japan edition" : "US edition",
+      }));
+      return route.fulfill({ json: { ...data, chosen: jp, confirmed: true, errors: [
+        {source: "musicbrainz", error: {code: "cover_search.http", params: {code: 503}}},
+      ] } });
+    }
+    expect(params.get("selected_only")).toBe("true");
+    await route.fulfill({ json: {chosen, confirmed: true, fields: [], differs: [], errors: [], release_candidates: []} });
+  });
+  await page.route("**/intl-titles?**", async route => {
+    const params = new URL(route.request().url()).searchParams;
+    expect(params.get("selected_only")).toBe("true");
+    const chosen = params.get("release");
+    const fields = [3, 4].map(i => {
+      const conflict = i === 3 && chosen === us;
+      const value = i === 4 ? "Fifth" : conflict ? "First View of Tokyo" : "Hajimeteno Tokyo";
+      return {tag: "TITLE", intl_tag: "TITLE_INTL", current: "はじめての、東京", track_ids: [tracks[i]!.id],
+        recommended: conflict ? null : 0, candidates: [{ release: chosen, source: "itunes", kind: "official",
+          value, confidence: conflict ? "low" : "full",
+          note: conflict ? {code: "intl.note_duration", params: {local: 76.973, remote: 79.8}} : undefined }]};
+    });
+    await route.fulfill({ json: {chosen, fields, errors: []} });
+  });
+  await page.goto("/#/album/" + album!.id + "?review=normalize");
+  await page.getByTestId("norm-next").click();
+  await page.getByTestId("norm-lookup").click();
+  for (const edition of ["Japan edition", "US edition"]) {
+    await page.getByTestId("norm-candidate").filter({hasText: edition}).click();
+    await page.getByTestId("norm-step-3").click();
+    if (edition === "US edition") await page.getByTestId("norm-confirm-ok").click();
+    await expect(page.getByTestId("norm-edition-preparation")).toContainText("Edition ready");
+    await page.getByTestId("norm-edition-continue").click();
+    if (edition === "Japan edition") {
+      await expect(page.locator('input[value="Hajimeteno Tokyo"]')).toBeVisible();
+      await page.locator('input[value="Fifth"]').fill("My title");
+      await page.getByTestId("norm-step-0").click();
+    }
+  }
+  await expect(page.locator('input[value="My title"]')).toBeVisible();
+  await expect(page.locator('input[value="Hajimeteno Tokyo"]')).toHaveCount(0);
+  const row = page.getByRole("row").filter({has: page.locator('input[value="First View of Tokyo"]')});
+  await expect(row.getByRole("checkbox")).not.toBeChecked();
+  await expect(row).toContainText("Different durations");
+  await row.getByRole("checkbox").check();
+});

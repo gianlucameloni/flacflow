@@ -25,7 +25,7 @@ interface Request {
 // Staging and review observe the same queries. Accepting a partial result must not
 // silently start a second request when the review mounts.
 export function useEditionData(request: Request, release: string, enabled: boolean) {
-  const { id, revision, includeRules, refresh, found } = request;
+  const { id, revision, includeRules, refresh } = request;
   const options = {
     enabled: (query: { state: { status: string } }) => enabled && query.state.status !== "error",
     staleTime: Infinity, gcTime: 0, retry: false,
@@ -35,13 +35,12 @@ export function useEditionData(request: Request, release: string, enabled: boole
   const fill = useQuery({
     ...options,
     queryKey: ["normalize-release", ...key],
-    queryFn: ({ signal }) => api.onlineFill(id, "", release, "validate", includeRules, signal),
-    initialData: found?.chosen === release && found.confirmed ? found : undefined,
+    queryFn: ({ signal }) => api.onlineFill(id, "", release, "validate", includeRules, signal, true),
   });
   const names = useQuery({
     ...options,
     queryKey: ["normalize-intl", ...key],
-    queryFn: ({ signal }) => api.intlTitles(id, "", release, includeRules, signal),
+    queryFn: ({ signal }) => api.intlTitles(id, "", release, includeRules, signal, true),
   });
   const artists = useAlbumCredits(id, includeRules, enabled);
   return { fill, names, artists };

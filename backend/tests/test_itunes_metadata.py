@@ -65,6 +65,12 @@ def test_itunes_metadata_requires_opt_in_for_reviews_and_edition_comparison(clie
     assert net.hosts("itunes.apple.com") == []
 
     assert client.put(settings, json={"itunes_metadata": True, "itunes_covers": False}).status_code == 200
+    net.calls.clear()
+    for endpoint in ("online-fill", "intl-titles"):
+        response = client.get(f"{base}/{endpoint}", params={**ref, "selected_only": True}).json()
+        assert response["chosen"] == ref["release"] and response["errors"] == []
+        assert [r["id"] for r in response["release_candidates"]] == [ref["release"]]
+    assert net.calls == net.hosts("itunes.apple.com")
     metadata = client.get(f"{base}/online-fill", params=ref).json()
     assert metadata["asked"] == ["MusicBrainz", "iTunes"]
     assert metadata["chosen"] == ref["release"]
@@ -172,3 +178,75 @@ def test_international_titles_checks_track_durations_before_preferring_a_differe
     assert {r.id: r.confidence for r in metadata.releases} == {
         "1355557274": "low", "1719047624": "low",
     }
+
+
+def test_selected_edition_ignores_other_providers_and_offers_duration_conflict(monkeypatch):
+    from urllib.error import HTTPError
+
+    from test_intl_titles import album_from
+
+    from flacflow.core import tag_schema
+
+    album, tags = album_from("rad_songs_jp", "RADWIMPS", "君の名は。", "2016-08-24")
+    us = 1434005560
+    jp = 1440719364
+
+    def catalog(url):
+        params = _q(url)
+        assert urlsplit(url).netloc == "itunes.apple.com" and params["entity"] == "song"
+        rid = int(params["id"])
+        if rid not in (us, jp) or params["country"] != ("us" if rid == us else "jp"):
+            return {"results": []}
+        record = {**COLLECTION, "collectionId": rid, "trackCount": len(album.tracks),
+                  "artistName": "RADWIMPS", "collectionArtistName": "RADWIMPS"}
+        songs = [{"wrapperType": "track", "collectionId": rid, "discNumber": t.disc, "trackNumber": t.number,
+                  "trackName": t.title, "trackTimeMillis": round(t.duration * 1000)} for t in album.tracks]
+        if rid == us:
+            songs[3].update(trackName="First View of Tokyo", trackTimeMillis=79800, trackId=1434005776)
+        else:
+            songs[3].update(trackName="Hajimeteno Tokyo")
+        return {"results": [record, *songs]}
+
+    net = use(monkeypatch, catalog)
+    net.fail["musicbrainz.org"] = HTTPError("https://musicbrainz.org", 503, "unavailable", {}, None)
+    for rid, fresh in [(jp, False), (us, False), (us, True), (999, False)]:
+        if fresh:
+            http.clear_cache()
+        opts = dict(release=f"itunes:{rid}", itunes=True, selected_only=True, token="test")
+        meta = online_fill.lookup(album, tags, "test", tag_schema.default_schema(), "keep", validate=True, **opts)
+        result = intl_titles.search(album, tags, "test", **opts)
+        assert meta["errors"] == result["errors"] == []
+        assert meta["chosen"] == result["chosen"] == (opts["release"] if rid != 999 else None)
+        assert meta["asked"] == ["iTunes"]
+        row = field(result, "TITLE", "はじめての、東京")
+        if rid == 999:
+            assert not row["candidates"]
+            continue
+        [candidate] = row["candidates"]
+        assert candidate["release"] == opts["release"]
+        assert candidate["value"] == ("First View of Tokyo" if rid == us else "Hajimeteno Tokyo")
+        if rid == us:
+            assert candidate["confidence"] == "low" and row["recommended"] is None
+            assert candidate["note"] == {"code": "intl.note_duration", "params": {"local": 76.973, "remote": 79.8}}
+    assert net.calls and net.calls == net.hosts("itunes.apple.com")
+
+
+@pytest.mark.parametrize("conflict", ["duplicate", "version", "order", "partial", "recording"])
+def test_duration_options_require_compatible_positions_and_recordings(conflict):
+    album = identity.AlbumIn("A", "A", "B", "", [
+        identity.TrackIn(1, 1, 1, 70, "一", recording_id="original"), identity.TrackIn(2, 1, 2, 85, "二"),
+    ])
+    tracks = [identity.RemoteTrack(1, 1, 73, "One"), identity.RemoteTrack(1, 2, 85, "Two")]
+    rel = identity.Release("itunes", "123", "B", "A", "", 2, "low", None, {}, {}, tracklist=tracks)
+    assert len(intl_titles._duration_options(album, rel)) == 1
+    if conflict == "duplicate":
+        tracks[1].number = 1
+    elif conflict == "version":
+        tracks[0].title = "One (Live)"
+    elif conflict == "order":
+        tracks[1].title = "一"
+    elif conflict == "partial":
+        tracks.pop()
+    else:
+        tracks[0].recording_id = "different"
+    assert not intl_titles._duration_options(album, rel)

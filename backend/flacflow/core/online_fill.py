@@ -345,13 +345,18 @@ def lookup(
     release: str | None = None,
     validate: bool = False,
     edition: bool = False,
+    selected_only: bool = False,
     itunes: bool = False,
 ) -> dict[str, Any]:
     """Ask the sources (one after the other; a failing source only adds an entry to ``errors``). ``release``
     (``<source>:<id>``) is the release the user picked or stored for the album."""
     ua = cs_.user_agent(version)
     barcode = local_barcode(tags_by_track) or album.identifiers.get("BARCODE")
-    res, by_barcode = identify(album, barcode, release, query, token, ua, itunes=itunes)
+    if selected_only:
+        res = discovery.selected(album, release, token, ua, itunes, barcode)
+        by_barcode = False
+    else:
+        res, by_barcode = identify(album, barcode, release, query, token, ua, itunes=itunes)
     errors = list(res.errors)
     chosen = res.chosen
     rels: list[ident.Release] = []
