@@ -117,6 +117,7 @@ def scan_tree(
     on_progress: Callable[[int], None] | None = None,
     cancelled: Callable[[], bool] | None = None,
     cover_names: Sequence[str] = COVER_NAMES,
+    listdir: Callable[[Path], tuple[list[Path], list[Path]]] = _listdir,
 ) -> list[ScannedAlbum]:
     """Scan ``root`` and group audio sources (FLAC and the other accepted formats) into albums.
 
@@ -144,14 +145,14 @@ def scan_tree(
         if real in visited or not is_inside(root, real):
             return
         visited.add(real)
-        dirs, files = _listdir(folder)
+        dirs, files = listdir(folder)
         direct = flacs_in(files)
         # direct audio-containing subfolders (one level) decide disc grouping
         sub_info: list[tuple[Path, list[Path], Path | None]] = []
         for d in dirs:
             if not is_inside(root, d):
                 continue
-            sd, sf = _listdir(d)
+            sd, sf = listdir(d)
             fl = flacs_in(sf)
             if fl:
                 sub_info.append((d, fl, find_cover_file(d, sf, cover_names)))

@@ -797,3 +797,30 @@ def test_interrupted_automatic_export_reopens_for_manual_recovery(aset):
         with Session(client.app.state.engine) as session:
             assert session.exec(select(ExportRun)).one().status == "interrupted"
             assert not session.exec(select(Workspace)).one().automatic
+
+
+@pytest.mark.parametrize(("album", "held", "state"), [
+    ("Store/Album", "Store/Album", "ignored"),
+    ("Store/Artist/Album", "Store/Artist/Album", "deferred"),
+    ("Store/Album", "Store", "ignored"),
+])
+def test_catalog_hold_before_first_detection_blocks_auto_archive(aclient, aset, make_flac, album, held, state):
+    enable(aclient, cleanup="archive")
+    watcher = aclient.app.state.purchases
+    watcher.stop()
+    watcher.settle_seconds = 0
+    auto = aclient.app.state.automatic
+    auto.stop()
+    auto._stop.clear()
+    src = bandcamp_album(make_flac, aset.source / album)
+    assert aclient.post("/api/purchases/state", json={"paths": [held], "state": state}).is_success
+    catalog = aclient.get("/api/source/catalog?refresh=true").json()
+    assert catalog["albums"][0]["state"] == state
+    assert auto._take() is None
+    assert auto.view()["queued"] == 0
+    assert len(flacs(src)) == 2 and not flacs(aset.export_flac)
+    assert aclient.post("/api/purchases/state", json={"paths": ["Store"], "state": "inbox"}).is_success
+    assert aclient.get("/api/source/catalog").json()["albums"][0]["state"] == "inbox"
+    purchase = "/".join(album.split("/")[:2])
+    assert auto.submit([purchase]) == 1
+    assert auto._take() == purchase

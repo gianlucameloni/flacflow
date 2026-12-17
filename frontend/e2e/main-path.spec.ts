@@ -7,7 +7,7 @@ test("main path: purchase -> pipeline -> export -> clean up (Italian UI)", async
   await expect(page.getByTestId("catalog-view")).toBeVisible();
 
   // select the HDtracks album (one album, 96 kHz / 24 bit) and open it via the selection bar
-  await page.getByTestId("catalog-album").filter({ hasText: "Spectrum" }).click();
+  await page.locator('[data-album-path="Acquisti/HDtracks/Aria Nova - Spectrum"]').click();
   await page.getByTestId("open-selected").click();
   await expect(page.getByTestId("ws-source")).toHaveText("Acquisti/HDtracks/Aria Nova - Spectrum");
   const row = page.locator("tr[data-album-id]").filter({ hasText: "Spectrum" });

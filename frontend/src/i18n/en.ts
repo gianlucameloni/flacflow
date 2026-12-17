@@ -3262,6 +3262,9 @@ export const en: Record<MessageKey, Message> = {
   "purchases.browseSource": "Browse source",
   "purchases.closeWorkspaceFirst": "Close the open workspace to open a purchase.",
 
+  "picker.manualQueue": "Manual purchase queue",
+  "picker.manualQueueHint": "Automatic mode skips these paths. Removing them from the queue allows future automatic processing and leaves the files in place.",
+  "picker.clearQueue": "Clear queue",
   "picker.modeLabel": "Selection mode",
   "picker.tabCatalog": "Catalog",
   "picker.tabFilesystem": "Filesystem",

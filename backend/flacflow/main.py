@@ -80,6 +80,7 @@ from .core.procgate import ProcessGate
 from .core.providers import seed_providers
 from .core.purchases import PurchaseWatcher
 from .core.restructure import RestructureManager
+from .core.source_catalog import SourceCatalog
 from .core.subsonic_devices import Devices
 from .core.workspace import WorkspaceManager
 from .db.session import make_engine, run_migrations
@@ -308,6 +309,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         purchases.on_new = auto.submit
         purchases.auto_state = auto.outcome
         auto.on_attention = purchases.mark_attention
+        app.state.source_catalog = SourceCatalog()
         app.state.purchases = purchases
         app.state.automatic = auto
         auto.start()

@@ -22,11 +22,11 @@ test("catalog groups by artist, sorts, filters, and opens multi-album selection 
   // Format filter isolates lossy albums
   await page.getByTestId("format-filter-lossy").click();
   await expect(page.getByTestId("catalog-album").filter({ hasText: "Paper Boats" })).toBeVisible();
-  await expect(page.getByTestId("catalog-album").filter({ hasText: "Spectrum" })).toHaveCount(0);
+  await expect(page.locator('[data-album-path="Acquisti/HDtracks/Aria Nova - Spectrum"]')).toHaveCount(0);
   await page.getByTestId("format-filter-all").click();
 
   // Select two albums from different artists -> shared sticky selection bar -> open together
-  await page.getByTestId("catalog-album").filter({ hasText: "Spectrum" }).click();
+  await page.locator('[data-album-path="Acquisti/HDtracks/Aria Nova - Spectrum"]').click();
   await page.getByTestId("catalog-album").filter({ hasText: "Tidal Maps" }).click();
   const bar = page.getByTestId("selection-bar");
   await expect(bar).toBeVisible();
@@ -78,20 +78,20 @@ test("standalone CUE/ZIP section is mutually exclusive with folder selection and
     await expect(cueRow).toBeVisible();
 
     // Selecting an album folder disables standalone selection
-    await page.getByTestId("catalog-album").filter({ hasText: "Spectrum" }).click();
+    await page.locator('[data-album-path="Acquisti/HDtracks/Aria Nova - Spectrum"]').click();
     await expect(cueRow.locator('input[type="radio"]')).toBeDisabled();
 
     // Deferring the selected album hides it from active and shows it under held
     await page.getByTestId("selection-bar").getByRole("button", { name: "Rimanda" }).click();
-    await expect(page.getByTestId("catalog-album").filter({ hasText: "Spectrum" })).toHaveCount(0);
+    await expect(page.locator('[data-album-path="Acquisti/HDtracks/Aria Nova - Spectrum"]')).toHaveCount(0);
     await page.getByTestId("status-filter-held").click();
-    await expect(page.getByTestId("catalog-album").filter({ hasText: "Spectrum" })).toBeVisible();
+    await expect(page.locator('[data-album-path="Acquisti/HDtracks/Aria Nova - Spectrum"]')).toBeVisible();
 
     // Restore back to active
-    await page.getByTestId("catalog-album").filter({ hasText: "Spectrum" }).click();
+    await page.locator('[data-album-path="Acquisti/HDtracks/Aria Nova - Spectrum"]').click();
     await page.getByTestId("selection-bar").getByRole("button", { name: "Ripristina negli acquisti" }).click();
     await page.getByTestId("status-filter-active").click();
-    await expect(page.getByTestId("catalog-album").filter({ hasText: "Spectrum" })).toBeVisible();
+    await expect(page.locator('[data-album-path="Acquisti/HDtracks/Aria Nova - Spectrum"]')).toBeVisible();
 
     // Now with no folder selected, the standalone CUE can be selected and opened
     await expect(cueRow.locator('input[type="radio"]')).toBeEnabled();
@@ -102,5 +102,33 @@ test("standalone CUE/ZIP section is mutually exclusive with folder selection and
   } finally {
     await api.closeWorkspace();
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the picker exposes and clears an existing manual purchase queue", async ({ api, page, state }) => {
+  const paths = ["Queued One", "Queued Two"];
+  const album = path.join(state.source, "Acquisti/HDtracks/Aria Nova - Spectrum");
+  const sample = fs.readdirSync(album).find((name) => name.endsWith(".flac"))!;
+  const old = new Date(Date.now() - 120_000);
+  try {
+    for (const name of paths) {
+      const folder = path.join(state.source, name);
+      fs.mkdirSync(folder);
+      const track = path.join(folder, "01.flac");
+      fs.copyFileSync(path.join(album, sample), track);
+      fs.utimesSync(track, old, old);
+      fs.utimesSync(folder, old, old);
+    }
+    await api.json("post", "/api/purchases/check");
+    await api.json("post", "/api/purchases/queue", { paths, action: "add" });
+    await page.goto("/#/");
+    const queue = page.getByTestId("manual-purchase-queue");
+    await expect(queue).toContainText("Queued One");
+    await queue.getByRole("button", { name: "Svuota coda" }).click();
+    await expect(queue).toHaveCount(0);
+    expect((await api.json<{ queue: string[] }>("get", "/api/purchases")).queue).toEqual([]);
+  } finally {
+    await api.json("post", "/api/purchases/queue", { paths, action: "remove" });
+    for (const name of paths) fs.rmSync(path.join(state.source, name), { recursive: true, force: true });
   }
 });

@@ -1,6 +1,6 @@
 """Lightweight catalog of albums, ZIPs and CUE sheets in ``FLACFLOW_SOURCE``.
 
-Reads header metadata from a single sample track per album folder (never decodes audio) and
+Reads tags from a sample track and probes additional M4A headers for mixed albums. It
 caches results in SQLite keyed by folder signature (mtime, size, track count, sample path).
 ZIPs are inspected through their central directory only; CUE sheets are parsed as text.
 """
@@ -9,14 +9,16 @@ from __future__ import annotations
 
 import contextlib
 import io
-import os
 import re
+import threading
 from collections import OrderedDict
+from concurrent.futures import Future
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from PIL import Image
+from sqlalchemy.dialects.sqlite import insert
 from sqlmodel import Session, col, select
 
 from ..db.models import SourceAlbumCache, Workspace
@@ -27,12 +29,11 @@ from . import tags as T
 from .convert import _id3_to_tags
 from .export import profiles as prof
 from .export.lossy_encoder import atoms_to_tags
-from .paths import UnsafePathError, is_inside, resolve_inside, to_rel
-from .purchases import INBOX, PurchaseWatcher, get_interval
-from .scan import COVER_EXTS, LOSSY_EXTS, ScannedAlbum, natural_key, scan_tree
+from .paths import UnsafePathError, resolve_inside, to_rel
+from .purchases import INBOX, PurchaseWatcher, get_interval, inbox_entry
+from .scan import COVER_EXTS, LOSSY_EXTS, ScannedAlbum, _listdir, is_alac, scan_tree
 
 _YEAR_RE = re.compile(r"\b(1\d{3}|2\d{3})\b")
-_WALK_CAP = 50000
 _THUMB_MAX = 160
 _THUMB_CACHE_MAX = 256
 _thumb_cache: OrderedDict[tuple[str, int, int], bytes] = OrderedDict()
@@ -220,107 +221,154 @@ def _read_sample_header(path: Path) -> dict[str, Any]:
 
 
 def _album_kind(sample_kind: str, tracks: list[Path]) -> str:
-    exts = {p.suffix.lower() for p in tracks}
-    if len(exts) <= 1:
-        return sample_kind
-    has_lossy = any(e in LOSSY_EXTS for e in exts) or sample_kind == "lossy"
-    has_lossless = any(e not in LOSSY_EXTS and e != ".m4a" for e in exts) or sample_kind == "lossless"
-    if has_lossy and has_lossless:
-        return "mixed"
+    for path in tracks[1:]:
+        ext = path.suffix.lower()
+        lossy_track = ext in LOSSY_EXTS or (ext == ".m4a" and not is_alac(path))
+        if lossy_track != (sample_kind == "lossy"):
+            return "mixed"
     return sample_kind
 
 
-def _collect_standalone(
-    source: Path, disc_re: re.Pattern[str]
-) -> tuple[list[dict[str, Any]], set[tuple[str, str]]]:
-    """Find all ``.zip`` and ``.cue`` files under ``source``.
+Listing = tuple[list[Path], list[Path]]
+Inventory = tuple[list[dict[str, Any]], list[dict[str, Any]]]
+ZipCache = dict[Path, tuple[tuple[int, int, str], dict[str, Any]]]
 
-    Also returns ``(folder_rel, image_name)`` pairs for valid CUE sheets so the catalog
-    does not duplicate a single-image FLAC that belongs to a CUE sheet.
-    """
-    root = source.resolve()
-    standalone: list[dict[str, Any]] = []
-    cue_images: set[tuple[str, str]] = set()
-    seen = 0
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        dirnames[:] = sorted(
-            (d for d in dirnames if not d.startswith(".")),
-            key=natural_key,
-        )
-        cur = Path(dirpath)
-        if not is_inside(root, cur):
-            dirnames[:] = []
-            continue
-        for name in sorted(filenames, key=natural_key):
-            seen += 1
-            if seen > _WALK_CAP:
-                return standalone, cue_images
-            if name.startswith(".") or name.startswith("._"):
-                continue
-            low = name.lower()
-            if not low.endswith((".zip", ".cue")):
-                continue
-            p = cur / name
-            if not is_inside(root, p):
-                continue
+
+class SourceCatalog:
+    """One per app. Share overlapping scans, never a request's workspace or inbox state."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._pending: Future[Inventory] | None = None
+        self._refreshing = False
+        self._zips: ZipCache = {}
+        self._directories: dict[Path, tuple[tuple[int, int, int], Listing]] = {}
+
+    def inventory(self, session: Session, settings: Settings, refresh: bool) -> Inventory:
+        while True:
+            with self._lock:
+                pending = self._pending
+                if pending is None:
+                    self._pending = current = Future()
+                    self._refreshing = refresh
+                    break
+                retry = refresh and not self._refreshing
+            result = pending.result()
+            if not retry:
+                return result
+            # A manual refresh must bypass listings reused by a periodic scan.
+        try:
+            result = self._scan(session, settings, refresh)
+        except BaseException as exc:
+            with self._lock:
+                self._pending = None
+                current.set_exception(exc)
+            raise
+        with self._lock:
+            self._pending = None
+            current.set_result(result)
+        return result
+
+    def _scan(self, session: Session, settings: Settings, refresh: bool) -> Inventory:
+        root = settings.source.resolve()
+        disc_regex = general.get_disc_regex(session, settings)
+        cover_names = general.get_cover_names(session)
+        # Directory mtimes track membership only. Always stat tracks for in-place edits.
+        # Share listings across disc detection, recursion and ZIP/CUE discovery, including
+        # files below disc folders that the album scanner deliberately skips.
+        previous, self._directories = self._directories, {}
+        listings: dict[Path, Listing] = {}
+        standalone: list[Path] = []
+        todo = [root]
+        visited: set[Path] = set()
+        while todo:
+            folder = todo.pop()
             try:
-                st = p.stat()
+                real = folder.resolve()
+                if real in visited or not real.is_relative_to(root):
+                    continue
+                visited.add(real)
+                stat = folder.stat()
             except OSError:
                 continue
+            key = (stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns)
+            cached = previous.get(folder)
+            listing = cached[1] if not refresh and cached and cached[0] == key else _listdir(folder)
+            listings[folder] = listing
+            dirs, files = listing
+            if dirs or files:
+                self._directories[folder] = (key, listing)
+            todo.extend(reversed(dirs))
+            standalone.extend(f for f in files if f.suffix.lower() in (".zip", ".cue"))
+
+        scanned = scan_tree(
+            root, disc_regex, cover_names=cover_names, listdir=lambda p: listings.get(p, ([], []))
+        )
+        self._zips = {} if refresh else {p: self._zips[p] for p in standalone if p in self._zips}
+        items, images = _collect_standalone(
+            root, re.compile(disc_regex, re.IGNORECASE), standalone, self._zips
+        )
+        return _albums(session, root, scanned, images), items
+
+
+def _collect_standalone(
+    root: Path, disc_re: re.Pattern[str], paths: list[Path], zips: ZipCache
+) -> tuple[list[dict[str, Any]], set[tuple[str, str]]]:
+    """Collect standalone items and single-image FLACs already represented by a CUE."""
+    standalone: list[dict[str, Any]] = []
+    cue_images: set[tuple[str, str]] = set()
+    for p in paths:
+        name = p.name
+        try:
             rel = to_rel(root, p)
-            parent_rel = rel.rsplit("/", 1)[0] if "/" in rel else ""
-            if low.endswith(".zip"):
-                item: dict[str, Any] = {
-                    "kind": "zip",
-                    "path": rel,
-                    "name": name,
-                    "parent_rel": parent_rel,
-                    "size": st.st_size,
-                    "mtime_ns": st.st_mtime_ns,
-                    "modified_at": datetime.fromtimestamp(st.st_mtime_ns / 1e9, UTC).isoformat(),
-                    "track_count": 0,
-                    "capped": False,
-                    "artist": "",
-                    "album": name[:-4],
-                    "year": None,
-                    "error": None,
-                }
-                try:
-                    info = zipimport.browse_info(p, disc_re)
-                    item["track_count"] = int(info["flac_count"])  # type: ignore[arg-type]
-                    item["capped"] = bool(info["capped"])
-                    item["size"] = max(st.st_size, int(info["size"]))  # type: ignore[arg-type]
-                except zipimport.ZipImportError as exc:
-                    item["error"] = exc.msg if hasattr(exc, "msg") else str(exc)
-                standalone.append(item)
-            else:
-                item = {
-                    "kind": "cue",
-                    "path": rel,
-                    "name": name,
-                    "parent_rel": parent_rel,
-                    "size": st.st_size,
-                    "mtime_ns": st.st_mtime_ns,
-                    "modified_at": datetime.fromtimestamp(st.st_mtime_ns / 1e9, UTC).isoformat(),
-                    "track_count": 0,
-                    "capped": False,
-                    "artist": "",
-                    "album": name[:-4],
-                    "year": None,
-                    "error": None,
-                }
-                try:
-                    sheet = cueimport.inspect_sheet(p)
-                    item["track_count"] = len(sheet.tracks)
-                    item["artist"] = (sheet.performer or "").strip()
-                    item["album"] = (sheet.title or name[:-4]).strip()
-                    item["year"] = _extract_year(sheet.metadata.get("DATE"))
-                    with contextlib.suppress(OSError):
-                        item["size"] = sheet.image.stat().st_size
-                    cue_images.add((parent_rel, sheet.image.name))
-                except cueimport.CueError as exc:
-                    item["error"] = exc.msg if hasattr(exc, "msg") else str(exc)
-                standalone.append(item)
+            st = p.stat()
+        except (ValueError, OSError):
+            continue
+        parent_rel = rel.rpartition("/")[0]
+        kind = p.suffix.lower()[1:]
+        item: dict[str, Any] = {
+            "kind": kind,
+            "path": rel,
+            "name": name,
+            "parent_rel": parent_rel,
+            "size": st.st_size,
+            "mtime_ns": st.st_mtime_ns,
+            "modified_at": datetime.fromtimestamp(st.st_mtime_ns / 1e9, UTC).isoformat(),
+            "track_count": 0,
+            "capped": False,
+            "artist": "",
+            "album": name[:-4],
+            "year": None,
+            "error": None,
+        }
+        if kind == "zip":
+            key = (st.st_size, st.st_mtime_ns, disc_re.pattern)
+            cached = zips.get(p)
+            if cached and cached[0] == key:
+                standalone.append(cached[1])
+                continue
+            try:
+                info = zipimport.browse_info(p, disc_re)
+                item["track_count"] = int(info["flac_count"])  # type: ignore[arg-type]
+                item["capped"] = bool(info["capped"])
+                item["size"] = max(st.st_size, int(info["size"]))  # type: ignore[arg-type]
+                zips[p] = (key, item)
+            except zipimport.ZipImportError as exc:
+                item["error"] = exc.msg if hasattr(exc, "msg") else str(exc)
+        else:
+            # Even an unchanged CUE may now reference a different or missing image.
+            try:
+                sheet = cueimport.inspect_sheet(p)
+                item["track_count"] = len(sheet.tracks)
+                item["artist"] = (sheet.performer or "").strip()
+                item["album"] = (sheet.title or name[:-4]).strip()
+                item["year"] = _extract_year(sheet.metadata.get("DATE"))
+                with contextlib.suppress(OSError):
+                    item["size"] = sheet.image.stat().st_size
+                cue_images.add((parent_rel, sheet.image.name))
+            except cueimport.CueError as exc:
+                item["error"] = exc.msg if hasattr(exc, "msg") else str(exc)
+        standalone.append(item)
     return standalone, cue_images
 
 
@@ -334,7 +382,7 @@ def _covered_by_workspace(ws: Workspace | None, rel: str) -> bool:
 def _resolve_state(
     rel: str,
     states: dict[str, Any],
-    watcher: PurchaseWatcher | None,
+    watcher: PurchaseWatcher,
 ) -> tuple[str, Any, dict[str, Any] | None]:
     """Resolve inbox state, reason and automatic status for ``rel`` or its ancestor purchase."""
     prefixes: list[str] = [rel]
@@ -343,17 +391,11 @@ def _resolve_state(
         cur = cur.rsplit("/", 1)[0]
         prefixes.append(cur)
 
-    state = "inbox"
-    reason: Any = None
-    for p in prefixes:
-        saved = states.get(p)
-        if isinstance(saved, dict) and saved.get("state"):
-            state = str(saved["state"])
-            reason = saved.get("reason")
-            break
-
+    saved = inbox_entry(states, rel)
+    state = saved.get("state", "inbox")
+    reason = saved.get("reason")
     auto: dict[str, Any] | None = None
-    if watcher is not None and watcher.auto_state is not None:
+    if watcher.auto_state is not None:
         for p in prefixes:
             a = watcher.auto_state(p)
             if a is not None:
@@ -382,48 +424,15 @@ def _album_stats(sa: ScannedAlbum, root: Path) -> tuple[int, int, int, int, str]
     return total_size, latest_mtime, len(sa.tracks), max(1, len(discs)), sample_rel
 
 
-def build_catalog(
-    session: Session,
-    settings: Settings,
-    watcher: PurchaseWatcher | None = None,
-) -> dict[str, Any]:
-    """Build the complete lightweight source catalog for the workspace picker."""
-    source = settings.source
-    interval_min = get_interval(session)
-    last_check = (
-        datetime.fromtimestamp(watcher.last_check, UTC).isoformat()
-        if watcher is not None and watcher.last_check
-        else None
-    )
-    if not source.is_dir():
-        return {
-            "albums": [],
-            "standalone": [],
-            "genres": [],
-            "last_check": last_check,
-            "interval_min": interval_min,
-            "error": Msg("purchases.no_source"),
-        }
-
-    root = source.resolve()
-    disc_regex = general.get_disc_regex(session, settings)
-    disc_re = re.compile(disc_regex, re.IGNORECASE)
-    cover_names = general.get_cover_names(session)
-    states = prof.get_setting(session, INBOX, {})
-    ws = session.exec(
-        select(Workspace).where(col(Workspace.automatic).is_(False)).order_by(col(Workspace.id))
-    ).first()
-
-    scanned = scan_tree(root, disc_regex, cover_names=cover_names)
-    standalone_raw, cue_images = _collect_standalone(root, disc_re)
-
+def _albums(
+    session: Session, root: Path, scanned: list[ScannedAlbum], cue_images: set[tuple[str, str]]
+) -> list[dict[str, Any]]:
     # Load existing cache in one query
     cached_rows = {row.folder_rel: row for row in session.exec(select(SourceAlbumCache)).all()}
     alive_folders: set[str] = set()
-    dirty = False
+    updates = []
 
     albums_out: list[dict[str, Any]] = []
-    all_genres: set[str] = set()
 
     for sa in scanned:
         if not sa.tracks:
@@ -433,13 +442,12 @@ def build_catalog(
         if len(sa.tracks) == 1 and (folder_rel, sa.tracks[0].path.name) in cue_images:
             continue
         alive_folders.add(folder_rel)
-        if _covered_by_workspace(ws, folder_rel):
-            continue
 
         total_size, latest_mtime, track_count, disc_count, sample_rel = _album_stats(sa, root)
         row = cached_rows.get(folder_rel)
         if (
             row is not None
+            and row.meta.get("version") == 2
             and row.sig_mtime_ns == latest_mtime
             and row.sig_size == total_size
             and row.sig_count == track_count
@@ -451,23 +459,16 @@ def build_catalog(
             meta["source_kind"] = _album_kind(meta["source_kind"], [t.path for t in sa.tracks])
             if meta["source_kind"] == "mixed":
                 meta["format_rank"] = 1500
-            if row is None:
-                row = SourceAlbumCache(
-                    folder_rel=folder_rel,
-                    sig_mtime_ns=latest_mtime,
-                    sig_size=total_size,
-                    sig_count=track_count,
-                    sample_rel=sample_rel,
-                    meta=meta,
-                )
-            else:
-                row.sig_mtime_ns = latest_mtime
-                row.sig_size = total_size
-                row.sig_count = track_count
-                row.sample_rel = sample_rel
-                row.meta = meta
-            session.add(row)
-            dirty = True
+                meta["hi_res"] = False
+            meta["version"] = 2
+            updates.append({
+                "folder_rel": folder_rel,
+                "sig_mtime_ns": latest_mtime,
+                "sig_size": total_size,
+                "sig_count": track_count,
+                "sample_rel": sample_rel,
+                "meta": meta,
+            })
 
         fb_artist, fb_album = _folder_fallback(folder_rel)
         tag_artist = str(meta.get("tag_artist") or "").strip()
@@ -477,13 +478,14 @@ def build_catalog(
         album = tag_album or fb_album or (sa.folder.name if folder_rel else (root.name or "source"))
         from_tags = bool(tag_artist or tag_album)
         genres = [str(g) for g in (meta.get("genres") or []) if g]
-        all_genres.update(genres)
 
         parts = [p for p in folder_rel.split("/") if p]
         store = parts[0] if len(parts) >= 2 else ""
         parent_rel = "/".join(parts[:-1]) if len(parts) >= 2 else ""
-        cover_rel = to_rel(root, sa.cover_file) if sa.cover_file is not None else None
-        state, reason, auto = _resolve_state(folder_rel, states, watcher)
+        cover_rel = None
+        if sa.cover_file is not None:
+            with contextlib.suppress(ValueError, OSError):
+                cover_rel = to_rel(root, sa.cover_file)
 
         albums_out.append(
             {
@@ -514,35 +516,72 @@ def build_catalog(
                 "bitrate": meta.get("bitrate"),
                 "codec": str(meta.get("codec") or ""),
                 "cover_rel": cover_rel,
-                "state": state,
-                "reason": reason,
-                "auto": auto,
             }
         )
 
-    # Prune stale cache rows for folders no longer present
-    for folder_rel, row in cached_rows.items():
-        if folder_rel not in alive_folders:
-            session.delete(row)
-            dirty = True
-    if dirty:
+    stale = cached_rows.keys() - alive_folders
+    for folder_rel in stale:
+        session.delete(cached_rows[folder_rel])
+    if updates:
+        stmt = insert(SourceAlbumCache.__table__)
+        session.execute(stmt.on_conflict_do_update(
+            index_elements=["folder_rel"],
+            set_={c.name: c for c in stmt.excluded if c.name != "folder_rel"},
+        ), updates)
+    if stale or updates:
         session.commit()
+    return albums_out
 
-    standalone_out: list[dict[str, Any]] = []
-    for item in standalone_raw:
-        rel = item["path"]
-        if _covered_by_workspace(ws, rel):
-            continue
-        state, reason, auto = _resolve_state(rel, states, watcher)
-        standalone_out.append({**item, "state": state, "reason": reason, "auto": auto})
 
+def build_catalog(
+    session: Session,
+    settings: Settings,
+    watcher: PurchaseWatcher,
+    catalog: SourceCatalog,
+    refresh: bool = False,
+) -> dict[str, Any]:
+    """Build the complete lightweight source catalog for the workspace picker."""
+    source = settings.source
+    interval_min = get_interval(session)
+    last_check = (
+        datetime.fromtimestamp(watcher.last_check, UTC).isoformat()
+        if watcher.last_check
+        else None
+    )
+    if not source.is_dir():
+        return {
+            "albums": [],
+            "standalone": [],
+            "genres": [],
+            "last_check": last_check,
+            "interval_min": interval_min,
+            "error": Msg("purchases.no_source"),
+        }
+
+    albums, standalone = catalog.inventory(session, settings, refresh)
+    states = prof.get_setting(session, INBOX, {})
+    ws = session.exec(
+        select(Workspace).where(col(Workspace.automatic).is_(False)).order_by(col(Workspace.id))
+    ).first()
+
+    def visible(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out = []
+        for item in items:
+            rel = item["path"]
+            if _covered_by_workspace(ws, rel):
+                continue
+            state, reason, auto = _resolve_state(rel, states, watcher)
+            out.append({**item, "state": state, "reason": reason, "auto": auto})
+        return out
+
+    albums_out = visible(albums)
     return {
         "albums": albums_out,
-        "standalone": standalone_out,
-        "genres": sorted(all_genres, key=str.casefold),
+        "standalone": visible(standalone),
+        "genres": sorted({g for a in albums_out for g in a["genres"]}, key=str.casefold),
         "last_check": last_check,
         "interval_min": interval_min,
-        "error": watcher.last_error if watcher is not None else None,
+        "error": watcher.last_error,
     }
 
 

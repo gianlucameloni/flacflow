@@ -3262,6 +3262,9 @@ export const it = {
   "purchases.browseSource": "Sfoglia la sorgente",
   "purchases.closeWorkspaceFirst": "Chiudi il workspace aperto per aprire un acquisto.",
 
+  "picker.manualQueue": "Coda manuale degli acquisti",
+  "picker.manualQueueHint": "Questi percorsi sono esclusi dalla modalità automatica. Rimuoverli dalla coda riabilita l’automazione per i prossimi rilevamenti e lascia i file al loro posto.",
+  "picker.clearQueue": "Svuota coda",
   "picker.modeLabel": "Modalità di scelta",
   "picker.tabCatalog": "Catalogo",
   "picker.tabFilesystem": "Filesystem",

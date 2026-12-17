@@ -49,7 +49,6 @@ from .assisted_workspace import handoff
 from .events import EventBus
 from .export import planner
 from .export import profiles as prof
-from .export.profiles import get_setting
 from .export.runner import ExportBusy, ExportManager
 from .jobslot import JOB_SLOT
 from .pipeline_service import (
@@ -61,7 +60,7 @@ from .pipeline_service import (
     tracks_by_album,
 )
 from .providers import AUTO_CLEANUPS, auto_of, load_book
-from .purchases import INBOX, QUEUE
+from .purchases import automation_held
 from .workspace import WorkspaceBusy, WorkspaceManager
 
 log = logging.getLogger("flacflow.automatic")
@@ -194,8 +193,7 @@ class AutoManager:
         with JOB_SLOT:
             free = not self.manager.is_busy() and not self.exporter.is_running() and not self.others_running()
             with Session(self.engine) as session:
-                state = get_setting(session, INBOX, {}).get(path, {}).get("state")
-                held = state in ("ignored", "deferred") or path in get_setting(session, QUEUE, [])
+                held = automation_held(session, path)
             with self._lock:
                 if held:
                     self._queue.popleft()

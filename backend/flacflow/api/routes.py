@@ -123,7 +123,7 @@ def get_source_catalog(
     if refresh:
         res = watcher.scan(force=True)
         found = len(res.found)
-    data = source_catalog.build_catalog(session, settings, watcher)
+    data = source_catalog.build_catalog(session, settings, watcher, request.app.state.source_catalog, refresh)
     if refresh:
         data["found"] = found
     return data
