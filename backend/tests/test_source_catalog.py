@@ -1,24 +1,13 @@
 from __future__ import annotations
 
 import subprocess
-import time
 import zipfile
 from pathlib import Path
 
+from conftest import jpeg_bytes, wait_loaded
 from sqlmodel import Session, select
 
 from flacflow.db.models import SourceAlbumCache
-from tests.conftest import jpeg_bytes
-
-
-def wait_loaded(client, timeout: float = 15.0) -> dict:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        ws = client.get("/api/workspace").json()
-        if ws["status"] in ("loaded", "error"):
-            return ws
-        time.sleep(0.05)
-    raise AssertionError("workspace did not finish loading")
 
 
 def _make_mp3(path: Path, artist: str, album: str, year: str = "2022") -> Path:
