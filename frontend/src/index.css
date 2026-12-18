@@ -1,5 +1,16 @@
 @import "tailwindcss";
 
+@custom-variant dark {
+  &:where(html[data-theme="console"], html[data-theme="console"] *, html[data-theme="vetro"], html[data-theme="vetro"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(html:not([data-theme]), html:not([data-theme]) *, html[data-theme="default"], html[data-theme="default"] *) {
+      @slot;
+    }
+  }
+}
+
 :root {
   color-scheme: light dark;
 }

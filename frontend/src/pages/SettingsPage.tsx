@@ -13,7 +13,7 @@ import { EqSection } from "../components/EqPresets";
 import { SettingsFilePanel } from "../components/SettingsFile";
 import { SettingsGuard } from "../components/SettingsSaveBar";
 import { SubsonicSection } from "../components/SubsonicSettings";
-import { ExperimentalSection, InfoSection, LanguageSection } from "../components/SystemSettings";
+import { AppearanceSection, ExperimentalSection, InfoSection, LanguageSection } from "../components/SystemSettings";
 import { PageHeader } from "../components/ui/PageHeader";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useT } from "../i18n";
@@ -92,6 +92,8 @@ function Section({ id }: { id: SectionId }): ReactNode {
       );
     case "language":
       return <LanguageSection />;
+    case "appearance":
+      return <AppearanceSection />;
     case "equalizer":
       return <EqSection />;
     case "backup":
@@ -128,7 +130,7 @@ function SettingsNavigation({ target, onGo }: { target: SettingsTarget; onGo: (t
   })).filter((g) => g.sections.length);
   return (
     <>
-      <nav aria-label={t("settings.settingsSections")} className="card hidden h-fit space-y-3 p-3 md:sticky md:top-[calc(var(--header-h)+1rem)] md:block md:max-h-[calc(100dvh-var(--header-h)-var(--player-h,0px)-2rem)] md:overflow-auto" data-testid="settings-nav">
+      <nav aria-label={t("settings.settingsSections")} className="ff-settings-nav card hidden h-fit space-y-3 p-3 md:sticky md:top-[calc(var(--header-h)+1rem)] md:block md:max-h-[calc(100dvh-var(--header-h)-var(--player-h,0px)-2rem)] md:overflow-auto" data-testid="settings-nav">
         <input type="search" className="input w-full" aria-label={t("ui.searchSettings")} placeholder={t("ui.searchSettings")}
           value={filter} onChange={(e) => setFilter(e.target.value)} />
         {!groups.length && <p role="status" className="text-sm">{t("commands.empty")}</p>}

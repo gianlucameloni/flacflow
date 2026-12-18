@@ -35,7 +35,7 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { FlowSteps } from "../components/FlowSteps";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Progress } from "../components/ui/Progress";
-import { preparationFields, isBlocked } from "../components/statusModel";
+import { albumStatus, isBlocked, preparationFields } from "../components/statusModel";
 import { Spinner } from "../components/ui/Spinner";
 import { Segmented, TabPanel } from "../components/ui/Tabs";
 import { WorkspaceReview, workspaceReviewItems } from "./WorkspaceReview";
@@ -109,7 +109,11 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
     a.unexported_changes > 0 ? t("status.unexportedChanges", { n: a.unexported_changes }) : null,
   ].filter(Boolean);
   return (
-    <tr className={`border-t border-zinc-100 dark:border-zinc-800 ${checked ? "bg-indigo-50 dark:bg-indigo-950/40" : "hover:bg-zinc-50 dark:hover:bg-zinc-800/50"}`} data-album-id={a.id}>
+    <tr
+      className={`border-t border-zinc-100 dark:border-zinc-800 ${checked ? "bg-indigo-50 dark:bg-indigo-950/40" : "hover:bg-zinc-50 dark:hover:bg-zinc-800/50"}`}
+      data-album-id={a.id}
+      data-album-status={albumStatus(a).level}
+    >
       <td className="px-3 py-2">
         <input type="checkbox" checked={checked} onChange={onToggle} aria-label={t("tools.selectNamed", { name: albumTitle(a) })} />
       </td>
