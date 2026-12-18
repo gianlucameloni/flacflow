@@ -371,10 +371,19 @@ Under *Multiple artists*, choose how players should see a collaboration.
   while indexing the two names separately from `ARTISTS`. Album credits use
   `ALBUMARTISTS`. A guest on one song stays on that song.
 - **Full credit only** omits the two list tags.
+- **Separate artists in the main tags** writes one value per name in `ARTIST`
+  and `ALBUMARTIST` and omits `ARTISTS` and `ALBUMARTISTS`. FlacFlow uses the
+  existing list in order, or the individual values and splits you confirmed
+  in the workspace. It keeps an unsplit credit intact. For example, a confirmed
+  split of “Jay-Z feat. Alicia Keys” gives two values, “Jay-Z” and “Alicia Keys”.
+  The tag loses “feat.” and some players show only the first name.
+  FLAC, FLAC Lite and Opus repeat the main fields. MP3 requires ID3v2.4
+  and stores the names in `TPE1` and `TPE2`. AAC and ALAC use multiple values
+  in the M4A fields `©ART` and `aART`.
 - **Keep workspace grouping** preserves the current arrangement of artist tags.
   Your international name settings and the file format still apply.
 
-FLAC, FLAC Lite and Opus repeat the list field for each name. MP3 with ID3v2.4
+With **Full credit and separate names where supported**, FLAC, FLAC Lite and Opus repeat the list field for each name. MP3 with ID3v2.4
 stores multiple values in a user-defined text frame. M4A uses custom fields.
 Some players ignore these lists.
 

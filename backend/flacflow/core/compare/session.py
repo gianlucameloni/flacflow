@@ -499,6 +499,8 @@ class CompareManager:
                     enc = db.get(EncoderProfile, mp3.encoder_profile_id) if mp3.encoder_profile_id else None
                     if enc is None:
                         raise CompareError(Msg("cmp.no_encoder"))
+                    if not mp3.supports_artist_mode(enc.id3_version):
+                        raise CompareError(Msg("profile.artist_requires_v24"))
                     enc = EncoderProfile(
                         name=enc.name, mode=enc.mode, vbr_quality=enc.vbr_quality, min_bitrate=enc.min_bitrate,
                         max_bitrate=enc.max_bitrate, bitrate=enc.bitrate, crc=enc.crc,

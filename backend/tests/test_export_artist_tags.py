@@ -67,6 +67,31 @@ def test_source_name_recovery_uses_the_exported_plural_as_evidence():
     assert recovered["ARTIST_INTL"] == tags["ARTIST_INTL"]
 
 
+def test_primary_list_round_trip_recovers_individual_original_names():
+    tags = {"ARTIST": ["雪", "風"], "ARTIST_INTL": ["Yuki", "Wind"]}
+    cfg = FlacConfig(artist_mode="primary_list", intl_titles="intl_keep")
+    written = destination_tags(tags, cfg, DEFAULT_FORMAT)
+    assert written == {"ARTIST": ["Yuki", "Wind"], "ARTIST_ORIGINAL": ["雪", "風"]}
+    recovered = source_names(written, "intl_keep", DEFAULT_FORMAT)
+    assert recovered["ARTIST"] == tags["ARTIST"]
+    assert recovered["ARTIST_INTL"] == tags["ARTIST_INTL"]
+
+
+def test_primary_list_uses_confirmed_names_and_preserves_unsplit_credits():
+    cfg = FlacConfig(artist_mode="primary_list", intl_titles="intl")
+    credit = artist_credits.Credit("雪 feat. 風", [1], ["Yuki", "Wind"])
+    tags = {"ARTIST": [credit.original], "ARTIST_INTL": [credit.alternate],
+            artist_credits.layout_key("ARTIST"): [credit.serialized()],
+            "ALBUMARTIST": ["Earth, Wind & Fire"]}
+    assert destination_tags(tags, cfg, DEFAULT_FORMAT) == {
+        "ARTIST": ["Yuki", "Wind"], "ALBUMARTIST": ["Earth, Wind & Fire"],
+    }
+    tags.update(ARTISTS=["風", "雪"], ALBUMARTISTS=["Jay-Z", "Kanye West"])
+    assert destination_tags(tags, cfg, DEFAULT_FORMAT) == {
+        "ARTIST": ["Wind", "Yuki"], "ALBUMARTIST": ["Jay-Z", "Kanye West"],
+    }
+
+
 def test_artist_settings_round_trip_and_separator_validation(client):
     profile = put_profile(client, flac={"artist_mode": "keep"}, mp3={"artist_mode": "credit_only", "artist_separator": " | "})
     document = client.get("/api/settings/file").json()

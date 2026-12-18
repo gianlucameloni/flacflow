@@ -139,12 +139,13 @@ function ArtistOutputField({ ext, config, onChange, id3Version }: {
     <div className="space-y-2 rounded-md border border-zinc-200 p-3 text-xs dark:border-zinc-700" data-testid={`artist-output-${ext}`}>
       <Field label={t("artistOut.title")}>
         <select className="input" value={mode} onChange={(e) => onChange({ artist_mode: e.target.value as DestinationConfig["artist_mode"] })}>
-          {(["credit_list", "credit_only", "keep"] as const).map((m) => (
-            <option key={m} value={m}>{t(`artistOut.${m}`)}</option>
+          {(["credit_list", "credit_only", "primary_list", "keep"] as const).map((m) => (
+            <option key={m} value={m} disabled={legacy && m === "primary_list"}>{t(`artistOut.${m}`)}</option>
           ))}
         </select>
       </Field>
       <p className="text-zinc-600 dark:text-zinc-400">{t(`artistOut.help.${mode}`)}</p>
+      {legacy && <p>{t("be.profile.artist_requires_v24")}</p>}
       {mode === "credit_list" && legacy && (
         <Field label={t("artistOut.separator")} hint={t("artistOut.legacy")}>
           <input className="input font-mono" maxLength={32} placeholder="; " value={separator}
@@ -154,10 +155,10 @@ function ArtistOutputField({ ext, config, onChange, id3Version }: {
       {mode !== "keep" && (
         <div className="space-y-1">
           <div className="text-zinc-600 dark:text-zinc-400">{t("artistOut.example")}{id3Version && t("artistOut.idVersion", { version: id3Version })}</div>
-          <div><code>{t("artistOut.tag")}</code>　{t("artistOut.display")}</div>
-          {mode === "credit_list" && (!legacy || separator) && (
+          {mode !== "primary_list" && <div><code>{t("artistOut.tag")}</code>　{t("artistOut.display")}</div>}
+          {((mode === "primary_list" && !legacy) || (mode === "credit_list" && (!legacy || separator))) && (
             <div className="flex flex-wrap items-center gap-1">
-              <code className="mr-2">{t("artistOut.plural")}</code>
+              <code className="mr-2">{t(mode === "primary_list" ? "artistOut.tag" : "artistOut.plural")}</code>
               {(legacy ? [t("artistOut.first") + separator + t("artistOut.second")] : [t("artistOut.first"), t("artistOut.second")]).map((v) =>
                 <span key={v} className="wrap-anywhere whitespace-pre-wrap rounded bg-zinc-100 px-2 py-0.5 dark:bg-zinc-800">{v}</span>)}
             </div>

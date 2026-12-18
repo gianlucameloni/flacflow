@@ -407,6 +407,7 @@ IT: dict[str, Any] = {
     "profile.cbr_invalid": "bitrate CBR non valido: {value}",
     "profile.abr_range": "bitrate ABR fuori intervallo (8-320)",
     "profile.base_invalid": "cartella base non valida",
+    "profile.artist_requires_v24": "Per separare gli artisti nei tag principali degli MP3, scegli un encoder con ID3v2.4.",
     "profile.artist_separator_invalid": "il separatore dell'elenco artisti può contenere al massimo 32 caratteri stampabili",
     "profile.template_empty": "template vuoto",
     "profile.template_invalid": "template non valido: {error}",

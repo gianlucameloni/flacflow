@@ -7,7 +7,7 @@ from io import BytesIO
 from mutagen.id3 import ID3
 
 from ...db.models import Track
-from .. import replaygain, tags
+from .. import artist_credits, replaygain, tags
 from ..convert import _finish
 from ..intl_compose import COMPOSE_MODES, primary_tags, same
 from ..lossy import _id3_tags
@@ -38,7 +38,8 @@ def planned_tags(
     if cfg.intl_titles in COMPOSE_MODES:
         # Compare in the destination's representation so merged ID3v2.3 text and ordinary punctuation
         # in source tags don't look like names composed by the export.
-        source = {k: v for k, v in track.current_tags.items() if k.upper() in (*SCROBBLE_KEYS, "ARTISTS")}
+        keys = (*SCROBBLE_KEYS, "ARTISTS", artist_credits.layout_key("ARTIST"))
+        source = {k: v for k, v in track.current_tags.items() if k.upper() in keys}
         original = _project(project_artists(source, source, cfg, intl_format, id3_version), codec, id3_version)
         for key in SCROBBLE_KEYS:
             if key in missing:

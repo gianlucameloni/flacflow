@@ -45,7 +45,7 @@ MD5_EXT = "md5"
 OPUS_DEFAULT_BITRATE = 160
 AAC_DEFAULT_BITRATE = 256
 OPUS_SAMPLE_RATE = 48000  # Opus always runs at 48 kHz
-ArtistMode = Literal["credit_list", "credit_only", "keep"]
+ArtistMode = Literal["credit_list", "credit_only", "primary_list", "keep"]
 
 
 class EncoderProfileIn(BaseModel):
@@ -205,6 +205,9 @@ class FlacConfig(DestinationConfig):
 class Mp3Config(DestinationConfig):
     cover_mode: Literal["source", "max"] = "source"
     encoder_profile_id: int | None = None
+
+    def supports_artist_mode(self, id3_version: str) -> bool:
+        return self.artist_mode != "primary_list" or id3_version == "2.4"
 
 
 class OpusConfig(DestinationConfig):

@@ -982,6 +982,8 @@ def resolve_job(
             if enc is None and update_tags:
                 raise RestructureError(Msg("restructure.mp3_no_encoder"))
             if enc is not None:
+                if update_tags and not cfgs["mp3"].supports_artist_mode(enc.id3_version):
+                    raise RestructureError(Msg("profile.artist_requires_v24"))
                 spec.id3_version, spec.id3v1 = enc.id3_version, bool(enc.id3v1)
         roots.append(DerivedRoot(spec, folder, _prefix(settings, guard, cfgs[dest], dest, folder), cfgs[dest].template))
     everything = [flac_dir, *(r.folder for r in roots)]

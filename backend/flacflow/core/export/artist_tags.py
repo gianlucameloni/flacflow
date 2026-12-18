@@ -70,6 +70,12 @@ def project_artists(
             if T.get_values(source, plural):
                 out = T.set_values(out, plural, _list_values(source, base, cfg.intl_titles, fmt))
             continue
+        if cfg.artist_mode == "primary_list":
+            names = [v for v in _list_values(source, base, cfg.intl_titles, fmt) if v.strip()]
+            if names:
+                out = T.set_values(out, base, names)
+            out = T.set_values(out, plural, [])
+            continue
         credit = [value for value in T.get_values(out, base) if value.strip()]
         if not credit:
             credit = [value for value in T.get_values(source, plural) if value.strip()]

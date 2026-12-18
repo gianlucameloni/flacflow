@@ -1,7 +1,7 @@
 import type { EncoderProfile, ExportProfile, TrackView } from "../src/api/types";
 import { expect, test } from "./fixtures";
 
-test("separate artist names in FLAC and optional single-field list in MP3 ID3v2.3", async ({ page, api }) => {
+for (const mode of ["credit_list", "primary_list"]) test(`FLAC ${mode} and single-field list in MP3 ID3v2.3`, async ({ page, api }) => {
   await api.openWorkspace("Acquisti/HDtracks");
   await api.applyPipeline();
   const [album] = await api.albums();
@@ -32,7 +32,8 @@ test("separate artist names in FLAC and optional single-field list in MP3 ID3v2.
     const flac = page.getByTestId("artist-output-flac");
     const mp3 = page.getByTestId("artist-output-mp3");
     await expect(flac.getByRole("combobox")).toHaveValue("credit_only");
-    await flac.getByRole("combobox").selectOption("credit_list");
+    await flac.getByRole("combobox").selectOption(mode);
+    await expect(mp3.locator('option[value="primary_list"]')).toBeDisabled();
     await expect(flac.getByRole("textbox")).toHaveCount(0);
     await expect(mp3.getByRole("textbox")).toHaveValue("");
     await mp3.getByRole("textbox").fill("; ");
@@ -46,8 +47,14 @@ test("separate artist names in FLAC and optional single-field list in MP3 ID3v2.
     const drawer = page.getByTestId("track-tags-drawer");
     const artists = drawer.locator('[data-tag="ARTISTS" i] dd');
     await rows.filter({ hasText: /Artist pair\.flac$/ }).click();
-    await expect(drawer.locator('[data-tag="ARTIST" i] dd')).toHaveText("AC/DC, RADWIMPS");
-    await expect(artists).toHaveText(["AC/DC", "RADWIMPS"]);
+    const main = drawer.locator('[data-tag="ARTIST" i] dd');
+    if (mode === "primary_list") {
+      await expect(main).toHaveText(["AC/DC", "RADWIMPS"]);
+      await expect(artists).toHaveCount(0);
+    } else {
+      await expect(main).toHaveText("AC/DC, RADWIMPS");
+      await expect(artists).toHaveText(["AC/DC", "RADWIMPS"]);
+    }
     await rows.filter({ hasText: /Artist pair\.mp3$/ }).click();
     await expect(drawer.getByTestId("artist-output-summary")).toContainText("ID3v2.3");
     await expect(artists).toHaveText(["AC/DC; RADWIMPS"]);
