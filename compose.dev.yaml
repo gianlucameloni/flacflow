@@ -37,7 +37,8 @@ services:
       PUID: "0"
       PGID: "0"
       UMASK: "022"
-      MAX_ENCODERS: "2"
+      MAX_ENCODERS: "${MAX_ENCODERS:-2}"  # Shared limit for audio processes
+      MAX_INTEGRITY_WORKERS: "${MAX_INTEGRITY_WORKERS:-2}"
       FLACFLOW_ALLOWED_HOSTS: "localhost,127.0.0.1"
 
       # Optional provider credentials. Leave unset to test entry through Settings.

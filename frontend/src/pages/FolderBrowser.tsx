@@ -66,11 +66,24 @@ export function FolderBrowser() {
     onError: (e) => toast(errMsg(e), "error"),
   });
 
-  const catalog = useQuery({
+  const inventory = useQuery({
     queryKey: ["source-catalog"],
     queryFn: () => api.sourceCatalog(false),
     refetchInterval: 60_000,
   });
+
+  const preview = useQuery({
+    queryKey: ["source-preview"],
+    queryFn: api.sourcePreview,
+    enabled: inventory.isFetching && !inventory.data,
+    gcTime: 0,
+    refetchInterval: 1000,
+  });
+  const catalog = {
+    data: inventory.data ?? preview.data,
+    error: inventory.error,
+    isLoading: inventory.isLoading && !preview.data?.albums.length && !preview.data?.standalone.length,
+  };
 
   const refresh = useMutation({
     mutationFn: () => api.sourceCatalog(true),
@@ -284,6 +297,11 @@ export function FolderBrowser() {
       />
 
       {open.error && <Alert tone="error">{open.error.message}</Alert>}
+      {inventory.isFetching && !catalog.isLoading && (
+        <p role="status" className="flex items-center gap-2 text-sm">
+          <Spinner /> {t("common.updatingCatalog", { n: allAlbums.length })}
+        </p>
+      )}
       {catalog.error && <Alert tone="error">{catalog.error.message}</Alert>}
       {catalog.data?.error && <Alert tone="warn">{t.msg(catalog.data.error)}</Alert>}
 

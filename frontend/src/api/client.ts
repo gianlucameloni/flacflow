@@ -95,7 +95,7 @@ import type {
   EncoderProfileInput,
   ExportPlan,
   Tags,
-  IntegrityState,
+  IntegrityState, AlbumIntegrity, TrackIntegrity, AlbumAnalysis, TrackAnalysis,
   AnalysisState,
   LyricsRequest,
   LyricsState,
@@ -234,7 +234,8 @@ export const api = {
   browse: (path: string) =>
     request<BrowseResult>(`api/browse?path=${encodeURIComponent(path)}`),
   sourceCatalog: (refresh = false) =>
-    request<SourceCatalog>(refresh ? "api/source/catalog?refresh=true" : "api/source/catalog"),
+    request<SourceCatalog>(refresh ? "api/source/catalog?refresh=true" : "api/source/catalog?incremental=true"),
+  sourcePreview: () => request<SourceCatalog>("api/source/catalog?preview=true"),
   sourceCoverUrl: (path: string) => `api/source/cover?path=${encodeURIComponent(path)}`,
   workspace: () => request<WorkspaceInfo>("api/workspace"),
   previewIntlImport: (workspace_id: number, offset: number) =>
@@ -626,6 +627,13 @@ export const api = {
     request<ImportPreview>("api/settings/file/import", { method: "POST", ...json({ document, mode }) }),
   fixAlbumArtist: (album_id: number) =>
     writeHistory("api/export/fix-albumartist", { method: "POST", ...json({ album_id }) }),
+  checkUpdates: (kind: "integrity" | "analysis", ids: number[]) =>
+    request<{
+      albums: Record<number, { integrity?: AlbumIntegrity; analysis?: AlbumAnalysis }>;
+      tracks: Record<number, { integrity?: TrackIntegrity; analysis?: TrackAnalysis }>;
+    }>(
+      `api/workspace/checks?kind=${kind}`, { method: "POST", ...json(ids) },
+    ),
   integrity: () => request<IntegrityState>("api/integrity"),
   integrityCheck: (b: { all?: boolean; album_ids?: number[]; track_ids?: number[] }) =>
     request<{ queued: number; matched: number }>("api/integrity/check", { method: "POST", ...json(b) }),

@@ -147,7 +147,6 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: wsLoaded });
   const providers = useProviders();
   const [request, setRequest] = useState<PipelineRequest | null>(null);
-  const allTracks = useQuery({ queryKey: ["all-tracks"], queryFn: api.allTracks, enabled: wsLoaded });
   const coverage = useQuery({ queryKey: ["tag-coverage"], queryFn: api.tagCoverage, enabled: wsLoaded && !!missing });
   const player = usePlayer();
   const listen = useMutation({
@@ -192,7 +191,7 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
   const scoped = !!todo || picked.size > 0;
   const scope = scoped ? { album_ids: targets.map(a => a.id) } : { all: true };
   const flow = albumFlow(targets, workspaceId, scoped);
-  const tracks = allTracks.data?.tracks ?? [];
+  const tracks = all.flatMap(album => (album.track_ids ?? []).map(id => ({ id, album_id: album.id })));
   const visible = todo ? tracks.filter(track => todo.has(track.album_id)) : tracks;
   const blocked = targets.filter(isBlocked);
   const stage = targets.some(a => a.pipeline_pending) ? "pipeline" : "export";
@@ -216,7 +215,7 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
             <span className="text-sm text-zinc-500 dark:text-zinc-400" data-testid="album-count">
               {t("count.album", { n: list.length })}
             </span>
-            <ChangedLegend n={new Set(visible.filter((x) => x.modified_keys.length > 0).map((x) => x.album_id)).size} />
+            <ChangedLegend n={list.filter(album => album.tags_changed).length} />
           </>
         }
         selectionLabel={t("workspace.albumsSelectedN", { n: picked.size })}
@@ -237,7 +236,7 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
           </>
         }
         allTracks={picked.size ? tracks : visible}
-        tracksReady={allTracks.isSuccess}
+        tagKeys={(picked.size ? all : list).flatMap(album => album.tag_keys ?? [])}
         selectedTrackIds={() => tracks.filter((x) => picked.has(x.album_id)).map((x) => x.id)}
         visibleTrackIds={() => visible.map((x) => x.id)}
         selectedAlbumIds={() => [...picked]}

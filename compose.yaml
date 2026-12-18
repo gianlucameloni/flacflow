@@ -46,7 +46,8 @@ services:
       PUID: "99"                   # Unraid nobody
       PGID: "100"                  # Unraid users
       UMASK: "002"                 # Files 664, directories 775
-      MAX_ENCODERS: "2"            # Parallel MP3 encoders
+      MAX_ENCODERS: "${MAX_ENCODERS:-2}"  # Shared limit for audio processes
+      MAX_INTEGRITY_WORKERS: "${MAX_INTEGRITY_WORKERS:-2}"
       TZ: "Europe/Rome"
 
       # Optional. Set these in .env or enter them in Settings. Nonempty environment values win.

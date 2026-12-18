@@ -106,6 +106,14 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("FLACFLOW_ZIP_FREE_MARGIN", "zip_free_margin"),
     )
     max_encoders: int = Field(2, validation_alias=AliasChoices("MAX_ENCODERS", "max_encoders"))
+    max_integrity_workers: int = Field(
+        2, ge=1, validation_alias=AliasChoices("MAX_INTEGRITY_WORKERS", "max_integrity_workers")
+    )
+
+    @property
+    def integrity_workers(self) -> int:
+        return max(1, min(self.max_encoders, self.max_integrity_workers))
+
     root_path: str = Field("", validation_alias=AliasChoices("ROOT_PATH", "root_path"))
     # comma-separated Host header allow-list (DNS-rebinding protection); "*" = no check
     allowed_hosts: str = Field(

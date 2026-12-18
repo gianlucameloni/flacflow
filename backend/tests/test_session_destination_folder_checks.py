@@ -772,3 +772,15 @@ def test_scheduled_folder_check(client, settings, monkeypatch, tmp_path):
     assert client.put(url, json={"days": 0}).json() == {"days": 0}
     state.audits.tick(due + timedelta(days=10))
     assert client.get(url).json() == {"days": 0}
+
+
+def test_folder_check_respects_lower_integrity_limit(client, settings, make_flac):
+    settings.max_integrity_workers = 1
+    for i in range(6):
+        make_flac(settings.export_flac / f"{i}.flac")
+    before = hash_tree(settings.export_flac)
+    assert start_check(client, settings.export_flac).status_code == 202
+    wait_folder(client)
+    assert client.app.state.gate.peak == 1
+    assert report(client)["totals"]["files"] == 6
+    assert hash_tree(settings.export_flac) == before

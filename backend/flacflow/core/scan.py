@@ -137,7 +137,7 @@ def scan_tree(
         # (``.m4a`` is accepted here and judged when the file is read: ALAC is converted, AAC loaded as it is)
         return [f for f in files if f.suffix.lower() in SOURCE_EXTS and is_inside(root, f)]
 
-    def walk(folder: Path) -> None:
+    def walk(folder: Path, checked: list[Path] | None = None) -> None:
         nonlocal found
         if cancelled and cancelled():
             return
@@ -146,7 +146,8 @@ def scan_tree(
             return
         visited.add(real)
         dirs, files = listdir(folder)
-        direct = flacs_in(files)
+        # The parent has already checked each child for disc grouping, including path safety.
+        direct = checked if checked is not None else flacs_in(files)
         # direct audio-containing subfolders (one level) decide disc grouping
         sub_info: list[tuple[Path, list[Path], Path | None]] = []
         for d in dirs:
@@ -193,8 +194,9 @@ def scan_tree(
             found += len(direct)
             if on_progress:
                 on_progress(found)
+        checked_children = {d: audio for d, audio, _ in sub_info}
         for d in dirs:
-            walk(d)
+            walk(d, checked_children.get(d))
 
     walk(root)
     albums.sort(key=lambda a: natural_key(a.folder.relative_to(root).as_posix()))

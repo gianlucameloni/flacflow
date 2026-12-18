@@ -179,19 +179,25 @@ def alive(pid: int) -> bool:
 
 def test_cancel_kills_processes(settings, library, tmp_path, monkeypatch):
     pidfile = _fake_flac(tmp_path, monkeypatch)
+    settings.max_encoders = 8
+    settings.max_integrity_workers = 2
     with TestClient(create_app(settings)) as c:
+        finished = []
+        c.app.state.bus.listen("integrity.finished", lambda _: finished.append(c.app.state.integrity.progress()))
         open_ws(c)
         end = time.time() + 10
         while time.time() < end and (not pidfile.exists() or len(pidfile.read_text().split()) < 2):
             time.sleep(0.05)
         pids = [int(p) for p in pidfile.read_text().split()]
-        assert len(pids) == settings.max_encoders  # concurrency limit
+        assert len(pids) == 2  # independent of the eight shared slots
         assert all(alive(p) for p in pids)
         assert c.post("/api/integrity/cancel").json()["cancelling"] is True
         end = time.time() + 10
         while time.time() < end and c.app.state.integrity.is_running():
             time.sleep(0.05)
         assert not c.app.state.integrity.is_running()
+        wait_until(lambda: finished)
+        assert not finished[-1]["running"] and not finished[-1]["cancelling"]
         assert not any(alive(p) for p in pids)
         st = c.get("/api/integrity").json()["summary"]
         assert st["running"] == 0 and st["pending"] == 11  # nothing was recorded for the killed ones
@@ -554,3 +560,19 @@ def test_verify_cancel_between_spawn_and_register_still_stops_the_decoder(flac_o
     with pytest.raises(verify.VerifyCancelled):
         verify.verify_flac(flac_ok, flac_ok, {}, [], verify.CoverOptions(), registry=ProcessRegistry(), cancel=cancel)
     assert time.monotonic() - t0 < 10
+
+
+def test_integrity_batch_only_returns_affected_rows(client, library):
+    open_ws(client)
+    wait_integrity(client)
+    album = client.get("/api/albums").json()[0]
+    tracks = client.get(f"/api/albums/{album['id']}/tracks").json()["tracks"]
+    assert album["track_ids"] == [t["id"] for t in tracks]
+    assert set(album["tag_keys"]) == {k for track in tracks for k in track["tags"]}
+    first = tracks[0]
+    result = client.post("/api/workspace/checks?kind=integrity", json=[first["id"], -1]).json()
+    assert result["albums"] == {str(album["id"]): {"integrity": album["integrity"]}}
+    assert result["tracks"] == {str(first["id"]): {"integrity": first["integrity"]}}
+    analysis = client.post("/api/workspace/checks?kind=analysis", json=[first["id"]]).json()
+    assert analysis["albums"] == {str(album["id"]): {"analysis": album["analysis"]}}
+    assert analysis["tracks"] == {str(first["id"]): {"analysis": first["analysis"]}}

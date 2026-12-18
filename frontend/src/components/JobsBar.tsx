@@ -153,8 +153,13 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
       onStop: () => closeWs.mutate(),
       stopping: closeWs.isPending,
     });
-  if (integrity.data?.running)
-    jobs.push({ key: "integrity", label: t("common.integrityCheck"), done: integrity.data.done, total: integrity.data.total, onStop: () => stopIntegrity.mutate(), stopping: stopIntegrity.isPending });
+  if (integrity.data?.running) {
+    const stopping = stopIntegrity.isPending || !!integrity.data.cancelling;
+    jobs.push({
+      key: "integrity", label: t("common.integrityCheck"), done: integrity.data.done, total: integrity.data.total,
+      onStop: () => stopIntegrity.mutate(), stopping, stopLabel: stopping ? t("common.stoppingCheck") : undefined,
+    });
+  }
   if (analysis.data?.running)
     jobs.push({ key: "analysis", label: t("common.spectralAnalysis"), done: analysis.data.done, total: analysis.data.total, onStop: () => stopAnalysis.mutate(), stopping: stopAnalysis.isPending });
   if (lyrics.data?.running)

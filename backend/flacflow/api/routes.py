@@ -86,7 +86,7 @@ def _safe_src(settings: Settings, rel: str) -> Path:
 
 
 @router.get("/health")
-def health() -> dict[str, str]:
+async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
@@ -103,6 +103,7 @@ def config(settings: Settings = Depends(get_settings_dep)) -> dict[str, Any]:
         "source_exists": settings.source.is_dir(),
         "source_path": str(settings.source),
         "max_encoders": settings.max_encoders,
+        "max_integrity_workers": settings.integrity_workers,
         "disc_regex": settings.disc_regex,
         "export_roots": [r.view() for r in dst.check_roots(settings)],
         "local": isinstance(settings, LocalSettings),
@@ -119,6 +120,8 @@ def config(settings: Settings = Depends(get_settings_dep)) -> dict[str, Any]:
 def get_source_catalog(
     request: Request,
     refresh: bool = Query(False, description="re-check the source before building the catalog"),
+    preview: bool = False,
+    incremental: bool = False,
     settings: Settings = Depends(get_settings_dep),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
@@ -127,7 +130,9 @@ def get_source_catalog(
     if refresh:
         res = watcher.scan(force=True)
         found = len(res.found)
-    data = source_catalog.build_catalog(session, settings, watcher, request.app.state.source_catalog, refresh)
+    data = source_catalog.build_catalog(
+        session, settings, watcher, request.app.state.source_catalog, refresh, preview, incremental,
+    )
     if refresh:
         data["found"] = found
     return data
@@ -917,7 +922,15 @@ def list_albums(
     check = request.app.state.dest_check
     return [
         {
-            **album_summary(a, by_album.get(a.id, [])),  # type: ignore[arg-type]
+            **album_summary(a, by_album[a.id]),  # type: ignore[index]
+            # Album actions only need identities and the list of editable fields.
+            "track_ids": [t.id for t in by_album[a.id]],  # type: ignore[index]
+            "tag_keys": list(dict.fromkeys(
+                k for t in by_album[a.id] for k in T.visible(t.current_tags)  # type: ignore[index]
+            )),
+            "tags_changed": any(
+                overlay.modified_keys(t.original_tags, t.current_tags) for t in by_album[a.id]  # type: ignore[index]
+            ),
             **extras[a.id],  # type: ignore[index]
             "version_status": version_review.status(a.id),
             "purchase_choice": purchase_compare.valid_choice(session, request.app.state.manager.settings, a),

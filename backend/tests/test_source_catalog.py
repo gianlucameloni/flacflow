@@ -306,3 +306,68 @@ def test_concurrent_cold_catalog_shares_inventory(client, settings, make_flac, m
         assert first.result().json()["albums"] == second.result().json()["albums"]
     with Session(client.app.state.engine) as session:
         assert len(session.exec(select(SourceAlbumCache)).all()) == 1
+
+
+def test_incremental_picker_and_persistent_preview(client, settings, make_flac, monkeypatch):
+    from flacflow.core import source_catalog
+
+    path = settings.source / "A/01.flac"
+    make_flac(path, tags=[("ALBUM", "Original")])
+    url = "/api/source/catalog"
+    quick = url + "?incremental=true"
+    initial = client.get(quick).json()["albums"]
+    assert initial[0]["album"] == "Original"
+    # A new app can render the previous result before touching any audio.
+    client.app.state.source_catalog = source_catalog.SourceCatalog()
+    assert client.get(url + "?preview=true").json()["albums"] == initial
+    assert client.get(quick).json()["albums"] == initial
+    checks = []
+    stats = source_catalog._album_stats
+
+    def counted(album, root):
+        checks.append(album.folder.name)
+        return stats(album, root)
+
+    monkeypatch.setattr(source_catalog, "_album_stats", counted)
+    assert client.get(quick).json()["albums"] == initial
+    assert not checks
+    make_flac(settings.source / "B/01.flac")
+    assert len(client.get(quick).json()["albums"]) == 2
+    assert checks == ["B"]
+    make_flac(path, tags=[("ALBUM", "Updated")])
+    client.app.state.source_catalog._verified -= 901
+    assert client.get(quick).json()["albums"][0]["album"] == "Updated"
+    path.unlink()
+    assert [a["path"] for a in client.get(quick).json()["albums"]] == ["B"]
+    checks.clear()
+    client.get(url + "?refresh=true").raise_for_status()
+    assert checks == ["B"]
+
+
+def test_preview_does_not_wait_for_cold_scan(client, settings, make_flac, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from flacflow.core import source_catalog
+
+    for folder in ("A", "B"):
+        make_flac(settings.source / folder / "01.flac")
+    started, release = Event(), Event()
+    read = source_catalog._read_sample_header
+
+    def pause(path):
+        if path.parent.name == "B":
+            started.set()
+            assert release.wait(5)
+        return read(path)
+
+    monkeypatch.setattr(source_catalog, "_read_sample_header", pause)
+    with ThreadPoolExecutor(1) as pool:
+        scan = pool.submit(client.get, "/api/source/catalog?incremental=true")
+        try:
+            assert started.wait(5)
+            preview = client.get("/api/source/catalog?preview=true").json()
+            assert [a["path"] for a in preview["albums"]] == ["A"]
+        finally:
+            release.set()
+        assert len(scan.result().json()["albums"]) == 2

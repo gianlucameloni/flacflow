@@ -132,3 +132,18 @@ test("the picker exposes and clears an existing manual purchase queue", async ({
     for (const name of paths) fs.rmSync(path.join(state.source, name), { recursive: true, force: true });
   }
 });
+
+test("album actions and opening an album do not download the full track grid", async ({ api, page }) => {
+  await api.openWorkspace("Acquisti");
+  const grids: string[] = [];
+  page.on("request", request => {
+    if (new URL(request.url()).pathname === "/api/tracks") grids.push(request.url());
+  });
+  await page.goto("/#/");
+  const row = page.locator("tr[data-album-id]").first();
+  await row.getByRole("checkbox").check();
+  await expect(page.getByTestId("tools-button")).toBeEnabled();
+  await row.getByTestId("workspace-manual-row").click();
+  await expect(page.getByText("Info album", { exact: true }).first()).toBeVisible();
+  expect(grids).toEqual([]);
+});
