@@ -43,6 +43,12 @@ Expand the library notice in the workspace and choose *Compare purchase*. Each r
 
 *Save pairing* keeps the selection in the workspace. *Skip by default* leaves this purchase unticked when exporting the whole workspace. *Keep both* suggests a new folder suffix. Inspect the actual paths and any conflicts in Export before writing. A manual selection can override these defaults. If the files change or a root goes offline, refresh the index and compare again.
 
+### Complete an existing album
+
+Choose *Preview additions* in a comparison with an indexed export. Pair at least one track first. Check the target folder and select the missing FLAC tracks, external artwork or documents to add. The preview uses the source filenames. It marks existing names as conflicts. You can choose only the booklet or artwork. Confirm the same edition only after checking track positions and release information.
+
+FlacFlow verifies each new FLAC with its workspace tags and embedded pictures before publishing it. Existing files are left untouched. For separate editions use *Keep both* and review the regular Export preview. For interrupted additions, refresh the index and preview the remaining files again. Reverse verified additions from *Library activity*. Adding files never authorizes cleanup of the purchase.
+
 ### Library statistics
 
 Open *Library statistics* to explore all indexed exports. The album, track,

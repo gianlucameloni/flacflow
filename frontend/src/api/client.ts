@@ -313,6 +313,9 @@ export const api = {
     request<{ contents: string; skipped: number }>("api/library/playlists/m3u8", { method: "POST", ...json({ track_ids }) }),
   libraryTrackReplayGain: (id: number, signal?: AbortSignal) =>
     request<Tags>(`api/library/tracks/${id}/replaygain`, { signal }),
+  addPurchase: (id: number, other: number, comparison: string, pairs: PurchaseChoice["pairs"], token?: string, selected: number[] = [], same_edition = false) =>
+    request<{ token: string; target: string; files: { index: number; name: string; status: string; size: number; audio: boolean }[] }>(
+      `api/library/matches/${id}/${other}/add`, { method: "POST", ...json({ comparison, pairs, token, selected, same_edition }) }),
   purchaseCompare: (id: number, other: number) => request<PurchaseComparison>(`api/library/matches/${id}/${other}`),
   savePurchase: (id: number, other: number, choice: PurchaseChoice) =>
     request<PurchaseComparison>(`api/library/matches/${id}/${other}`, { method: "POST", ...json(choice) }),

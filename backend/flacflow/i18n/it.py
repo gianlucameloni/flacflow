@@ -1090,6 +1090,7 @@ IT: dict[str, Any] = {
     "workspace.add_overlap": "La sorgente è già inclusa o contiene una cartella in uso.",
     "workspace.mixed_keep": "Con più sorgenti e ZIP puoi solo rimuovere le tracce dal workspace. Gli originali rimangono al loro posto.",
     "activity.conflict": "Ripristino sospeso. Controlla i percorsi, le copie di recupero e i file modificati prima di riprovare.",
+    "purchase.verify": "Impossibile verificare il file. Controlla lo spazio disponibile e aggiorna il confronto prima di riprovare.",
     "purchase.stale": "Il confronto non è più valido. Aggiorna l’indice e riapri la scheda.",
     "purchase.suffix": "Scegli un suffisso di cartella senza separatori.",
     "workspace.reserved": "Sorgente già in uso in un workspace sospeso. Riprendilo dalla home.",
