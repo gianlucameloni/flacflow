@@ -110,7 +110,7 @@ function trackValue(tr: LibraryTrackResult, column: TrackColumn) {
 export function LibraryTrackResults({ tracks, columns, open, selected, toggle }: Selection & {
   tracks: LibraryTrackResult[];
   columns: TrackColumn[];
-  open: (album: LibraryTrackResult["album"]) => void;
+  open: (album: LibraryTrackResult["album"], track: number) => void;
 }) {
   const t = useT();
   const player = usePlayer();
@@ -135,7 +135,7 @@ export function LibraryTrackResults({ tracks, columns, open, selected, toggle }:
                   player.play(item, [item], 0);
                 }} />
               <div><strong>{tr.title}</strong>
-                <button type="button" className={`link block text-left ${muted}`} onClick={() => open(tr.album)}>
+                <button type="button" className={`link block text-left ${muted}`} onClick={() => open(tr.album, tr.id)}>
                   {t("library.openAlbum")}
                 </button>
                 {!tr.available && <Badge tone="warn">{t("library.offline")}</Badge>}

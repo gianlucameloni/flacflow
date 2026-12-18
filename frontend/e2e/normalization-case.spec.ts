@@ -1,3 +1,4 @@
+import { checkMobileThemes } from "./mobileThemes";
 import { expect, test } from "./fixtures";
 
 test("Latin edition spellings are previewed, preselected and applied to standard titles only", async ({ page, api }) => {
@@ -38,6 +39,24 @@ test("Latin edition spellings are previewed, preselected and applied to standard
   const dialog = page.getByTestId("normalization");
   const rows = dialog.getByRole("row").filter({hasText:"Style only"});
   await expect(rows).toHaveCount(3);
+  await checkMobileThemes(page, async () => {
+    await expect(page.getByTestId("norm-group-style")).toBeChecked();
+    await expect(page.getByTestId("norm-group-warning")).not.toBeChecked();
+    const contrast = await dialog.locator(".norm-nav").evaluate(nav => {
+      const ctx = document.createElement("canvas").getContext("2d")!;
+      function luminance(color: string) {
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        const channels = Array.from(ctx.getImageData(0, 0, 1, 1).data, n => n / 255)
+          .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * channels[0]! + 0.7152 * channels[1]! + 0.0722 * channels[2]!;
+      }
+      const bg = luminance(getComputedStyle(nav).backgroundColor);
+      const fg = luminance(getComputedStyle(nav.querySelector("nav button")!).color);
+      return (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05);
+    });
+    expect(contrast).toBeGreaterThanOrEqual(4.5);
+  });
   const first = rows.first().getByRole("checkbox");
   await expect(first).toBeChecked();
   for (const [index, title] of spellings.entries()) {

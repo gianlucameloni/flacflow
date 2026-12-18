@@ -157,7 +157,7 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
                     <td>
                       {(!album || artist) && <small>{pos}</small>}
                       <strong>{p.tag}</strong>
-                      {p.online?.name_class && <small className={p.online.name_class === "warning" ? "text-amber-600" : ""}>
+                      {p.online?.name_class && <small className={p.online.name_class === "warning" ? "text-amber-800 dark:text-amber-300" : ""}>
                         {p.online.name_class === "warning"
                           ? t(p.online.alignment === "duration_conflict" ? "norm.durationWarning" : "norm.versionWarning")
                           : t(`norm.group.${p.online.name_class}`)}
@@ -165,7 +165,7 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
                       {p.disc && <small>{t("norm.forDisc", { disc: p.disc, n: p.ids.length })}</small>}
                       {p.required && <small className="norm-required">{t("norm.required")}</small>}
                       {(p.conflict || (p.current && editable && p.current !== pick.value)) && (
-                        <small className="text-amber-600">{t("metadata.conflicts")}</small>
+                        <small className="text-amber-800 dark:text-amber-300">{t("metadata.conflicts")}</small>
                       )}
                       {!editable && !p.conflict && <small className="norm-ok">{t("norm.matches")}</small>}
                       {album && editable && p.ids.length !== tracks.length && (

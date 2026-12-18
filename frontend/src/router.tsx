@@ -22,6 +22,7 @@ const FolderCheckPage = lazy(() => import("./pages/ToolPages").then((m) => ({ de
 const PlayerCopyPage = lazy(() => import("./pages/ToolPages").then((m) => ({ default: m.PlayerCopyPage })));
 const HistoryPage = lazy(() => import("./pages/ToolPages").then((m) => ({ default: m.HistoryPage })));
 const ApplyStructurePage = lazy(() => import("./pages/ToolPages").then((m) => ({ default: m.ApplyStructurePage })));
+const LibraryBrowseDetail = lazy(() => import("./components/LibraryBrowseDetail").then(m => ({ default: m.LibraryBrowseDetail })));
 const LibraryPage = lazy(() => import("./pages/LibraryPage").then((m) => ({ default: m.LibraryPage })));
 const ToolsPage = lazy(() => import("./pages/ToolsPage").then((m) => ({ default: m.ToolsPage })));
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
@@ -112,6 +113,19 @@ const libraryRoute = createRoute({
   path: "/library",
   component: () => lazyPage(<LibraryPage />),
 });
+const libraryAlbumRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/library/album/$albumId",
+  validateSearch: (s: Record<string, unknown>) => ({
+    ...(s.tab === "metadata" || s.tab === "files" ? { tab: s.tab as "metadata" | "files" } : {}),
+    ...(Number.isSafeInteger(Number(s.track)) && Number(s.track) > 0 ? { track: Number(s.track) } : {}),
+  }),
+  component: function LibraryAlbumRoute() {
+    const { albumId } = libraryAlbumRoute.useParams();
+    const { tab, track } = libraryAlbumRoute.useSearch();
+    return lazyPage(<LibraryBrowseDetail key={albumId} albumId={Number(albumId)} tab={tab ?? "tracks"} trackId={track} />);
+  },
+});
 const toolsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/tools",
@@ -155,7 +169,7 @@ const settingsRoute = createRoute({
   component: () => lazyPage(<SettingsPage />),
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, albumRoute, exportRoute, cleanupRoute, oldCompareRoute, libraryRoute, toolsRoute, compareRoute, folderCheckRoute, playerCopyRoute, historyRoute, applyStructureRoute, settingsRoute]);
+const routeTree = rootRoute.addChildren([indexRoute, albumRoute, exportRoute, cleanupRoute, oldCompareRoute, libraryRoute, libraryAlbumRoute, toolsRoute, compareRoute, folderCheckRoute, playerCopyRoute, historyRoute, applyStructureRoute, settingsRoute]);
 
 // Hash history keeps every URL relative to the page, so the app works behind any reverse-proxy path.
 export const router = createRouter({ routeTree, defaultErrorComponent: PageError, history: createHashHistory() });

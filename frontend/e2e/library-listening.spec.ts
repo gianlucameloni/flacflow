@@ -33,7 +33,7 @@ test("shared history measures actual browser playback, excludes seeks and respec
     await page.getByTestId("library-album").click();
     const library = page.getByTestId("library-detail");
     await library.getByRole("button", { name: "Play album", exact: true }).click();
-    await library.getByRole("button", { name: "Close", exact: true }).click();
+    await library.getByTestId("library-back").click();
     const player = page.getByTestId("player-bar");
     await expect(player.getByTestId("player-time")).not.toHaveText("0:00");
     const seek = player.getByTestId("player-seek");

@@ -41,8 +41,7 @@ dialog.norm-drawer{margin:0 0 0 auto;height:100dvh;max-height:100dvh;border-radi
 @media(max-width:850px){
   dialog.norm-dialog{height:100dvh;max-height:100dvh;width:100vw;border-radius:0}
   .norm-layout{display:block;padding:0 12px}
-  .norm-nav{z-index:4;padding:7px 0;background:white;border-bottom:1px solid #8883;border-right:none}
-  @media (prefers-color-scheme: dark){.norm-nav{background:#18181b}}
+  .norm-nav{z-index:4;padding:7px 0;background:light-dark(var(--color-white),var(--color-zinc-900));border-bottom:1px solid #8883;border-right:none}
   .norm-album{display:none}
   .norm-nav nav{display:flex;overflow:auto;gap:6px}
   .norm-nav nav button{width:auto;white-space:nowrap;padding:6px}
@@ -59,4 +58,21 @@ dialog.norm-drawer{margin:0 0 0 auto;height:100dvh;max-height:100dvh;border-radi
   .norm-required{color:#b4a7ff}
   .norm-scroll td:first-child .link{color:#c7d2fe}
   .norm-delta{background:#10b9811a}
+}
+
+/* A pinned appearance can have the opposite color scheme to the operating system. */
+html:is([data-theme="archivio"],[data-theme="console"],[data-theme="vetro"]) .norm-dialog {
+  --norm-surface: light-dark(var(--color-zinc-100),var(--color-zinc-800));
+  --norm-accent: light-dark(var(--color-indigo-700),var(--color-indigo-300));
+  & .norm-table thead, & .norm-table thead th, & .norm-scroll :is(td,th):first-child {
+    background:var(--norm-surface);
+    color:light-dark(var(--color-zinc-800),var(--color-zinc-100));
+  }
+  & .norm-scroll td:first-child .link, & .norm-required {color:var(--norm-accent)}
+  & :is(.norm-delta,.norm-ok){color:light-dark(#056347,#70e1c4)}
+  & .norm-nav [aria-current], & .norm-card[data-active=true] {
+    background:color-mix(in srgb,var(--norm-accent) 12%,transparent);
+    border-color:var(--norm-accent);
+  }
+  & .norm-nav [aria-current] span {background:var(--norm-accent);color:var(--norm-surface)}
 }

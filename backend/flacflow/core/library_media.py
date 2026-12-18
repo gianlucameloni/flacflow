@@ -198,9 +198,14 @@ def read_lyrics(path: Path, sidecar: Path | None) -> dict[str, str | None]:
     return {"lyrics": plain[:limit] if plain else None, "synced_lyrics": synced[:limit] if synced else None}
 
 
-def recommendation_tags(path: Path) -> T.Tags:
+def file_tags(path: Path) -> T.Tags:
+    """Read the same format mappings as the index without limiting keys or value lengths."""
     audio = mutagen.File(path)
     if audio is None:
-        return {}
-    tags, *_ = _metadata(audio)
+        raise ValueError("unrecognized audio")
+    return _metadata(audio)[0]
+
+
+def recommendation_tags(path: Path) -> T.Tags:
+    tags = file_tags(path)
     return {key: T.get_values(tags, key) for key in ("TITLE", "ARTIST", "MUSICBRAINZ_ARTISTID", "MUSICBRAINZ_TRACKID")}

@@ -17,7 +17,7 @@ test("manage local playlists, favorites and opt-in Library listening history", a
     await page.getByTestId("library-album").click();
     const library = page.getByTestId("library-detail");
     await library.getByRole("button", { name: "Add to queue", exact: true }).click();
-    await library.getByRole("button", { name: "Close", exact: true }).click();
+    await library.getByTestId("library-back").click();
     const open = page.getByTestId("player-bar").getByRole("button", { name: "Now playing" });
     await open.click();
     const player = page.getByTestId("player-details");
