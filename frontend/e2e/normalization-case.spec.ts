@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 
-test("Latin edition spellings are previewed, preselected and independent from original titles", async ({ page, api }) => {
+test("Latin edition spellings are previewed, preselected and applied to standard titles only", async ({ page, api }) => {
   await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
   await api.openWorkspace("Acquisti/2026-12 OTOTOY");
   const [album] = await api.albums();
@@ -12,17 +12,17 @@ test("Latin edition spellings are previewed, preselected and independent from or
     track_id: track.id, ops: [{op:"set", key:"TITLE", values:[titles[i]]}],
   }))});
   const before = await read();
-  await page.route("**/intl-titles?**", async route => {
+  await page.route("**/online-fill?**", async route => {
     const response = await route.fetch();
     const data = await response.json();
-    data.fields = before.slice(0, 3).map((track, i) => {
-      const current = track.tags.TITLE![0]!;
-      return {
-        tag: "TITLE", intl_tag: "TITLE_INTL", current, track_ids: [track.id], recommended: null, existing: null,
-        candidates: [{ source: "musicbrainz", release: data.chosen, chosen: true, kind: "official",
-          value: spellings[i], style_only: true, edition_style: true, confidence: "full" }],
-      };
-    });
+    if (new URL(route.request().url()).searchParams.has("selected_only")) {
+      data.differs = before.slice(0, 3).map((track, i) => ({
+        tag: "TITLE", current: track.tags.TITLE, track_ids: [track.id], severity: "info",
+        source: "musicbrainz", release: data.chosen, value: spellings[i], ticked: true, name_class: "style",
+      }));
+      data.differs.push({ ...data.differs[0], track_ids: [before[3]!.id], current: before[3]!.tags.TITLE,
+        name_class: "warning", alignment: "duration_conflict", value: "Different song", ticked: false });
+    }
     await route.fulfill({response, json: data});
   });
   await page.goto("/#/album/" + album!.id + "?review=normalize");
@@ -32,7 +32,7 @@ test("Latin edition spellings are previewed, preselected and independent from or
   await page.getByTestId("norm-next").click();
   const prep = page.getByTestId("norm-edition-preparation");
   await expect(prep.getByText("Edition spellings").locator("..")).toContainText("3");
-  await expect(prep.getByText("Tracks with alternate titles").locator("..")).toContainText("0 of 6");
+  await expect(prep.getByText("Tracks with alternate titles").locator("..")).toContainText("4 of 6");
   await page.getByTestId("norm-edition-continue").click();
   await page.getByTestId("norm-step-3").click();
   const dialog = page.getByTestId("normalization");
@@ -46,6 +46,7 @@ test("Latin edition spellings are previewed, preselected and independent from or
   const select = page.getByTestId("norm-select-all");
   const deselect = page.getByTestId("norm-deselect-all");
   const pending = dialog.getByRole("checkbox", { name: "Needs review only" });
+  await page.getByTestId("norm-group-warning").check();
   await pending.check();
   await expect(rows).toHaveCount(0);
   await deselect.click();
@@ -88,7 +89,10 @@ test("Latin edition spellings are previewed, preselected and independent from or
   await dialog.getByRole("button", {name: "Close", exact: true}).click();
   await page.getByTestId("normalize-album").click();
   await expect(undo).toBeDisabled();
-  await page.getByTestId("norm-uncheck-intl").click();
+  await expect(rows.first()).not.toContainText("TITLE_INTL");
+  await page.getByTestId("norm-group-warning").check();
+  await page.getByTestId("norm-group-style").uncheck();
+  await expect(page.getByTestId("norm-group-warning")).toBeChecked();
   await expect(rows.nth(1).getByRole("checkbox")).not.toBeChecked();
   await undo.click();
   await expect(rows.nth(1).getByRole("checkbox")).toBeChecked();
@@ -97,10 +101,23 @@ test("Latin edition spellings are previewed, preselected and independent from or
   expect((await read()).map(t => [t.id, t.tags])).toEqual(before.map(t => [t.id, t.tags]));
 });
 
-test("artist variants are preselected only once and can be toggled together", async ({ page, api }) => {
+test("artist spellings are opt-in for international names and can be toggled together", async ({ page, api }) => {
   await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
   await api.openWorkspace("Acquisti/2026-12 OTOTOY");
   const [album] = await api.albums();
+  const tracks = (await api.json<{tracks:{id:number;tags:Record<string,string[]>}[]}>(
+    "get", "/api/albums/" + album!.id + "/tracks")).tracks;
+  await page.route("**/online-fill?**", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    if (new URL(route.request().url()).searchParams.has("selected_only")) {
+      data.differs = tracks.slice(0, 2).map(track => ({
+        tag: "ARTIST", current: track.tags.ARTIST, track_ids: [track.id], severity: "info",
+        source: "musicbrainz", release: data.chosen, value: "New Artist", ticked: false, name_class: "review",
+      }));
+    }
+    await route.fulfill({response, json: data});
+  });
   await page.route("**/intl-titles?**", async route => {
     const response = await route.fetch();
     const data = await response.json();
@@ -118,7 +135,16 @@ test("artist variants are preselected only once and can be toggled together", as
   await page.getByTestId("norm-candidate").first().click();
   await page.getByTestId("norm-next").click();
   await page.getByTestId("norm-edition-continue").click();
+  const group = page.getByTestId("norm-group-review");
+  await group.check();
+  const standard = page.getByRole("row").filter({has: page.locator('input[value="New Artist"]')});
+  await expect(standard).toHaveCount(2);
+  await expect(standard.first().getByRole("checkbox")).toBeChecked();
+  await group.uncheck();
+  await expect(standard.last().getByRole("checkbox")).not.toBeChecked();
   const variant = page.getByTestId("credit-variant").first();
+  await expect(variant).toHaveValue("");
+  await page.getByTestId("norm-select-all").click();
   await expect(variant).toHaveValue("YUKI TANAKA");
   await page.getByTestId("norm-deselect-all").click();
   await expect(variant).toHaveValue("");

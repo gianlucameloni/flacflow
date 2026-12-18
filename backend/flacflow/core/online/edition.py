@@ -72,10 +72,16 @@ def mb_tracks(release: dict[str, Any]) -> list[ident.RemoteTrack]:
                 continue
             recording = track.get("recording") or {}
             millis = track.get("length") or recording.get("length")
+            credit = track.get("artist-credit") or recording.get("artist-credit") or []
+            artist = "".join(
+                str(c.get("name") or (c.get("artist") or {}).get("name") or "") + str(c.get("joinphrase") or "")
+                for c in credit if isinstance(c, dict)
+            )
             tracks.append(ident.RemoteTrack(
                 disc, track.get("position"),
                 millis / 1000 if isinstance(millis, int | float) else None,
-                ident._clean(track.get("title") or recording.get("title")), recording_id=ident._clean(recording.get("id")),
+                ident._clean(track.get("title") or recording.get("title")), artist=artist.strip(),
+                recording_id=ident._clean(recording.get("id")),
             ))
     return tracks
 

@@ -103,32 +103,28 @@ test("missing track totals group by known disc and never assume the purchase is 
     [{tag:"TRACKTOTAL",track_ids:[1,2],value:"12",source:"manual"}]);
 });
 
-test("edition capitalization is preselected and preserves the selected source",()=>{
-  const base={...ctx,schema:{...schema,required:["TITLE"]},tags:{1:{TITLE:["pure circle"]}}};
-  const chosen="itunes:123";
-  const candidate={release:chosen,source:"itunes",kind:"official",value:"Pure Circle",confidence:"full",
-    market:"US",track_ref:"456",style_only:true};
-  const title={tag:"TITLE",intl_tag:"TITLE_INTL",track_ids:[1],current:"pure circle",existing:null,recommended:null};
-  const review=(candidates,context=base)=>propose(context,[tracks[0]],undefined,{chosen,fields:[{...title,candidates}]}).filter(p=>p.tag==="TITLE_INTL");
-  const rows=review([{...candidate,release:"itunes:other",market:"GB"},candidate]);
+test("selected spellings target standard fields and retain the release and exact expected values",()=>{
+  const base={...ctx,schema:{...schema,recommended:[],required:["TITLE"]},tags:{1:{TITLE:["pure circle"]}}};
+  const candidate={release,source:"musicbrainz",kind:"official",value:"Pure Circle",confidence:"full",style_only:true};
+  const title={tag:"TITLE",intl_tag:"TITLE_INTL",track_ids:[1],current:"pure circle",existing:null,recommended:null,candidates:[candidate]};
+  const offer={...field,tag:"TITLE",value:candidate.value,track_ids:[1],current:["pure circle"],
+    expected:{1:["pure circle"]},severity:"info",name_class:"style"};
+  const review=(patch={},context=base)=>propose(context,[tracks[0]],{...online(),differs:[{...offer,...patch}]},
+    {chosen:release,fields:[title]});
+  const rows=review();
   assert.equal(rows.length,1);
   const [row]=rows;
   assert.equal(selection(row,{}).checked,true);
-  const old = selection({...row,selected:false},{});
-  for (const checked of [true,false]) {
-    assert.equal(selection(row,{[row.key]:{...old,checked}}).checked,checked);
-  }
-  assert.deepEqual(optionalOffers(rows,{}),[]);
-  const [edit]=compile(rows,{}).intl_edits;
+  assert.deepEqual(compile(rows,{}).intl_edits,[]);
+  const [edit]=compile(rows,{}).edits;
   assert.equal(edit.value,"Pure Circle");
-  assert.equal(edit.evidence.market,"US");
-  assert.equal(edit.evidence.release,chosen);
-  assert.equal(edit.evidence.track_ref,"456");
-  assert.equal(review([candidate,{...candidate,value:"PURE CIRCLE"}])[0].selected,false);
-  assert.equal(review([candidate],{...base,removed:{1:["TITLE_INTL"]}})[0].selected,false);
-  for(const patch of [{confidence:"low"},{note:"different version"},{release:"itunes:other"},{value:"Pure Circle!"},{value:"pure circle"}]){
-    assert.deepEqual(review([{...candidate,...patch}]),[]);
-  }
+  assert.equal(edit.tag,"TITLE");
+  assert.equal(edit.release,release);
+  assert.deepEqual(edit.expected,offer.expected);
+  assert.equal(edit.replace,true);
+  assert.equal(compile(rows,{[row.key]:{...selection(row,{}),checked:false}}).edits.length,0);
+  assert.deepEqual(review({release:"itunes:other"}),[]);
+  assert.equal(review({}, {...base,removed:{1:["TITLE"]}})[0].selected,false);
 });
 
 test("Album preselects required gaps from the confirmed edition and remembers opting out", () => {
@@ -147,7 +143,7 @@ test("Album preselects required gaps from the confirmed edition and remembers op
   assert.deepEqual(compile(propose(base, tracks, { ...remote, confirmed: false }), {}).edits, []);
 });
 
-test("album and track spellings use the selected market and never overwrite existing international tags", () => {
+test("regional spellings alone never create an international tag", () => {
   const chosen = "itunes:1273975257";
   const tags = { ALBUM:["LoopLullaby"], TITLE:["tree,stone"] };
   const base = { ...ctx, schema:{...schema,required:["ALBUM","TITLE"]}, tags:{1:tags} };
@@ -158,13 +154,7 @@ test("album and track spellings use the selected market and never overwrite exis
     {tag:"TITLE",intl_tag:"TITLE_INTL",track_ids:[1],current:"tree,stone",existing:null,recommended:null,
       candidates:[{...candidate,value:"tree, stone",market:"JP"},{...candidate,value:"Tree, Stone",market:"US"}]},
   ]};
-  const rows = propose(base,[tracks[0]],undefined,edition).filter(p => p.intl);
-  assert.deepEqual(rows.map(p=>[p.scope,p.value,p.selected]),[
-    ["album","Loop Lullaby",true],["track","Tree, Stone",true],
-  ]);
-  assert.deepEqual(compile(rows,{}).intl_edits.map(e=>[e.value,e.evidence.market]),[
-    ["Loop Lullaby","US"],["Tree, Stone","US"],
-  ]);
+  assert.deepEqual(compile(propose(base,[tracks[0]],undefined,edition),{}).intl_edits,[]);
   const stored = propose({...base,tags:{1:{...tags,TITLE_INTL:["My title"]}}},[tracks[0]],undefined,
     {...edition,fields:[{...edition.fields[1],existing:"My title"}]}).find(p=>p.intl);
   assert.equal(stored.value,"My title");
@@ -184,20 +174,16 @@ test("a single edition translation is preselected even when a different track re
   assert.equal(row({...candidate,release:"other"}).selected,false);
 });
 
-test("selected Discogs spellings retain translation evidence and duration warnings", () => {
-  const chosen = "discogs:38754273";
-  const base = {...ctx,schema:{...schema,required:["TITLE"]},tags:{2:{TITLE:["EverythingChanges"]}}};
-  const candidate = {release:chosen,source:"discogs",kind:"translation",value:"Everything Changes",
-    confidence:"low",style_only:true,edition_style:true};
-  const rows = patch => propose(base,[tracks[1]],undefined,{chosen,fields:[
-    {tag:"TITLE",intl_tag:"TITLE_INTL",track_ids:[2],current:"EverythingChanges",existing:null,
-      recommended:null,candidates:[{...candidate,...patch}]}
-  ]}).filter(p=>p.intl);
-  const [edit] = compile(rows({}),{}).intl_edits;
-  assert.equal(edit.value,"Everything Changes");
-  assert.equal(edit.evidence.release,chosen);
-  assert.equal(edit.evidence.kind,"translation");
-  assert.equal(rows({note:{code:"intl.note_duration"}})[0].selected,false);
-  assert.deepEqual(rows({edition_style:false}),[]);
-  assert.deepEqual(rows({release:"discogs:1"}),[]);
+test("warnings and substantive changes need explicit selection for each standard field",()=>{
+  for(const tag of ["ALBUM","TITLE","ARTIST","ALBUMARTIST"]){
+    const base={...ctx,schema:{...schema,recommended:[],required:[tag]},tags:{1:{[tag]:["Before"]}}};
+    const offer={...field,tag,value:"After",current:["Before"],track_ids:[1],severity:"warn",ticked:false};
+    for(const name_class of ["review","warning"]){
+      const rows=propose(base,[tracks[0]],{...online(),differs:[{...offer,name_class}]});
+      assert.equal(rows.length,1);
+      const [row]=rows;
+      assert.equal(selection(row,{}).checked,false);
+      assert.equal(compile(rows,{[row.key]:{...selection(row,{}),checked:true}}).edits[0].tag,tag);
+    }
+  }
 });

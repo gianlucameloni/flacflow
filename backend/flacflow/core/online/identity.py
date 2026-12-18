@@ -408,6 +408,14 @@ def _discogs_position(pos: Any) -> tuple[int | None, int | None]:
     return (int(m.group(1)) if m.group(1) else None), int(m.group(2))
 
 
+def _discogs_credit(rec: dict[str, Any]) -> str:
+    return " ".join(
+        part for a in rec.get("artists") or [] if isinstance(a, dict)
+        for part in (_DISCOGS_SUFFIX.sub("", _clean(a.get("anv") or a.get("name"))), _clean(a.get("join")))
+        if part
+    )
+
+
 def _discogs_tracks(rec: dict[str, Any]) -> list[RemoteTrack]:
     out = []
     for t in rec.get("tracklist", []):
@@ -417,7 +425,7 @@ def _discogs_tracks(rec: dict[str, Any]) -> list[RemoteTrack]:
         disc, number = _discogs_position(pos)
         if re.fullmatch(r"[A-Z]\d+", str(pos), re.I):
             disc, number = 1, len(out) + 1
-        out.append(RemoteTrack(disc, number, _duration(t.get("duration")), _clean(t.get("title"))))
+        out.append(RemoteTrack(disc, number, _duration(t.get("duration")), _clean(t.get("title")), _discogs_credit(t)))
     return out
 
 
@@ -467,12 +475,7 @@ def discogs_editions(
             continue
         tracks = len(_discogs_tracks(rec))
         year = rec.get("released") or rec.get("year") or v.get("released") or v.get("year")
-        artists = [a for a in rec.get("artists", []) if isinstance(a, dict)]
-        name = " ".join(
-            part for a in artists
-            for part in (_DISCOGS_SUFFIX.sub("", _clean(a.get("anv") or a.get("name"))), _clean(a.get("join")))
-            if part
-        )
+        name = _discogs_credit(rec)
         title = _clean(rec.get("title"))
         conf = confidence(album, year, tracks, title, name) or ("low" if direct or album.declared_tracks else None)
         if conf is None:

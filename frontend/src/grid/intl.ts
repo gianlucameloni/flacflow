@@ -8,6 +8,7 @@ export type IntlBase = (typeof INTL_BASES)[number];
 // Han (and the extension blocks / compatibility ideographs), Hiragana, Katakana (incl. halfwidth), Hangul:
 // the same ranges as backend core/scripts.py `has_cjk`
 const CJK = /[ᄀ-ᇿ぀-ヿ㄰-㆏ㇰ-ㇿ㐀-䶿一-鿿가-힯豈-﫿ｦ-ﾟ]|[\u{20000}-\u{2fa1f}]/u;
+export const hasNonLatin = (text: string): boolean => /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(text);
 export const hasCjk = (text: string): boolean => CJK.test(text);
 
 /** Does the field of these tracks hold CJK text and no international value yet (a track with text but no `*_INTL`)? */

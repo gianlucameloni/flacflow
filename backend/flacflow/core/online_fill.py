@@ -21,10 +21,11 @@ from sqlmodel import Session, select
 
 from ..db.models import AlbumRelease
 from ..i18n import Msg
+from . import album_credits, artist_credits, tag_compare, tag_formats
 from . import cover_search as cs_
-from . import tag_compare, tag_formats
 from . import tags as T
 from .intl_compose import same
+from .intl_style import editorial_variant
 from .online import discovery
 from .online import identity as ident
 from .online import itunes as store
@@ -334,6 +335,61 @@ def edition_fields(
 
 
 
+def name_fields(
+    album: ident.AlbumIn, tags_by_track: dict[int, T.Tags], release: ident.Release, schema: Schema,
+) -> list[dict[str, Any]]:
+    """Only the chosen pressing supplies standard names. Never infer a track artist from the album."""
+    rows: dict[tuple[Any, ...], dict[str, Any]] = {}
+
+    def add(tid: int, tag: str, value: str, match: str = "corroborated") -> None:
+        value = value.strip()
+        current = T.get_values(tags_by_track[tid], tag)
+        if not value or not in_schema(tag, schema) or current == [value] or len(current) > 1:
+            return
+        before = current[0] if current else ""
+        if tag in T.INTL_ARTIST_BASES:
+            if album_credits.edition_ops(tags_by_track[tid], tag, value) is None:
+                return
+        elif T.get_values(tags_by_track[tid], tag + T.INTL_SUFFIX) and (
+            artist_credits.association_key(before) != artist_credits.association_key(value)
+        ):
+            # Realignment would delete an existing translation for a different subject.
+            return
+        if match in ("duration_conflict", "version_conflict"):
+            category = "warning"
+        elif match != "corroborated" or tag in album.removed:
+            category = "review"
+        elif not before.strip():
+            category = "missing"
+        elif editorial_variant(before, value):
+            category = "style"
+        else:
+            category = "review"
+        shared = tag in ("ALBUM", "ALBUMARTIST")
+        key = (tag, before, value, category, None if shared else tid)
+        row = rows.setdefault(key, {
+            "tag": tag, "value": value, "current": current if before.strip() else [], "track_ids": [],
+            "source": release.source, "release": release.ref, "level": "edition",
+            "scope": "album" if shared else "tracks", "name_class": category,
+            "alignment": match, "ticked": category in ("missing", "style"),
+        })
+        row["track_ids"].append(tid)
+
+    artist = facts_of(release, release.raw.get("detail")).get("ALBUMARTIST") or release.artist
+    for tid in tags_by_track:
+        add(tid, "ALBUM", release.title)
+        add(tid, "ALBUMARTIST", artist)
+    tracks = release.tracklist or []
+    for pair in ident.align_tracks(album.tracks, tracks, album.duration_percent):
+        index, reason = pair["remote_index"], pair["reason"]
+        if index is None or reason in ("recording_conflict", "order_conflict"):
+            continue
+        track = tracks[index]
+        add(pair["local_id"], "TITLE", track.title, reason)
+        add(pair["local_id"], "ARTIST", track.artist, reason)
+    return list(rows.values())
+
+
 def lookup(
     album: ident.AlbumIn,
     tags_by_track: dict[int, T.Tags],
@@ -378,6 +434,14 @@ def lookup(
     else:
         fields = [] if unsure else propose(tags_by_track, rels, details, picked, schema, precision)
         differs = differences(tags_by_track, rels[:1], details, picked, schema, precision) if validate and not unsure else []
+    if selected_only and validate and chosen and chosen.ref == release:
+        fields = [f for f in fields if f["tag"] != "ALBUMARTIST"]
+        differs = [f for f in differs if f["tag"] != "ALBUMARTIST"]
+        for row in name_fields(album, tags_by_track, chosen, schema):
+            if row["current"]:
+                differs.append({**row, "reason": "value_differs", "severity": "info"})
+            else:
+                fields.append(row)
     reasons_by_ref = {r.ref: r.info["reasons"] for r in res.releases}
     for row in fields + differs:
         tag = row["tag"]
@@ -388,7 +452,7 @@ def lookup(
             reasons.append("existing_value")
         if tag == "DATE" and not album.originals.get("DATE") and album.originals.get("YEAR"):
             reasons.append("year_only")
-        if any(reason in reasons for reason in ("removed", "existing_value", "year_only")):
+        if not row.get("name_class") and any(reason in reasons for reason in ("removed", "existing_value", "year_only")):
             row["ticked"] = False
         row["reasons"] = reasons
         row["expected"] = {tid: T.get_values(tags_by_track[tid], tag) for tid in row["track_ids"]}

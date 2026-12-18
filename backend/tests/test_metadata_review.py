@@ -531,3 +531,58 @@ def test_normalization_current_artwork(client, night_album, library):
 
     (library / "Nested" / "Rina" / "Blue" / "cover.jpg").write_bytes(b"broken")
     assert client.get(url + "/normalization").json()["current_cover"] is None
+
+
+def test_selected_names_preview_apply_export_undo(client, night_album, settings, monkeypatch):
+    from test_export import plan, run_export
+    from test_export_opus_aac_playlists import put_profile
+    from test_intl_titles import STD, flac_of
+
+    url = f"/api/albums/{night_album}/metadata-review"
+    tid = next(iter(english(client, night_album).values()))
+    edit(client, tid, [{"op": "set", "key": k, "values": v} for k, v in {
+        "TITLE": ["Sing the sorrow (Album Version)"], "TRACKNUMBER": ["1"], "DISCNUMBER": ["1"],
+        "ARTIST": ["yuki feat. Aya"], "ARTISTS": ["yuki", "Aya"], "ALBUMARTIST": ["yuki"],
+    }.items()])
+    profile = put_profile(client, flac={"template": STD, "intl_titles": "intl_keep"})
+    route = mb_night()
+
+    def catalog(path):
+        data = route(path)
+        if data and "release-group" in data:
+            data.update(title="NIGHT", media=[{"position": 1, "tracks": [{
+                "position": 1, "title": "Sing the Sorrow",
+                "artist-credit": [{"name": "Yuki", "joinphrase": " feat. "}, {"name": "Aya"}],
+            }]}])
+        return data
+
+    use(monkeypatch, catalog)
+    base = f"/api/albums/{night_album}"
+    state = client.get(base + "/normalization").json(raw=True)
+    data = client.get(base + "/online-fill", params={
+        "release": MB_REF, "selected_only": True, "mode": "validate",
+    }).json(raw=True)
+    changes = {r["tag"]: dict(r, replace=True) for r in data["differs"] if tid in r["track_ids"] and "name_class" in r}
+    assert set(changes) == {"ALBUM", "TITLE", "ARTIST", "ALBUMARTIST"}, data
+    assert not changes["TITLE"]["ticked"]
+    assert all(changes[k]["ticked"] for k in ("ALBUM", "ALBUMARTIST"))
+    body = {"revision": state["review_revision"], "matrix": True, "draft_version": state["version"],
+            "release": MB_REF, "save_identity": True, "edits": list(changes.values())}
+    before = tags_of(client, tid)
+    preview = client.post(url + "/preview", json=body)
+    assert preview.is_success, preview.text
+    after = next(t["after"] for t in preview.json(raw=True)["tracks"] if t["id"] == tid)
+    assert after["TITLE"] == ["Sing the Sorrow"] and after["ALBUM"] == ["NIGHT"]
+    after = {k.upper(): v for k, v in after.items()}
+    assert after["ARTISTS"] == ["Yuki", "Aya"] and after["ARTIST"] == ["Yuki feat. Aya"]
+    assert after["ALBUMARTIST"] == ["Yuki"]
+    assert tags_of(client, tid) == before
+    assert client.post(url + "/apply", json=body).is_success
+    assert not any(k.endswith("_INTL") for k in tags_of(client, tid))
+    export = plan(client, ("flac",), [night_album], profile=profile)
+    assert export["ok"], export
+    assert run_export(client, export)["totals"]["error"] == 0
+    file = flac_of(settings.export_flac, "Sing the Sorrow.flac")
+    assert file["TITLE"] == ["Sing the Sorrow"] and "TITLE_INTL" not in file
+    assert client.post("/api/workspace/undo").is_success
+    assert tags_of(client, tid) == before

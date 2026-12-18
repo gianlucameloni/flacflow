@@ -610,3 +610,27 @@ def test_shared_barcode_does_not_confirm_wrong_track_count(client, night, monkey
     result = lookup(client, night)
     assert result["by_barcode"] and not result["confirmed"]
     assert result["fields"] == []
+
+
+def test_standard_names_respect_alignment_and_local_credits():
+    from flacflow.core import album_credits
+    from flacflow.core.online.identity import AlbumIn, Release, RemoteTrack, TrackIn
+    from flacflow.i18n import Msg
+
+    titles = ["RiverSong", "Intro (Live)", "Overture", "", "Wrong recording", "Finale"]
+    album = AlbumIn("A", "A", "Album", "", [
+        TrackIn(i, 1, i, 120, title, recording_id="old" if i == 5 else "")
+        for i, title in enumerate(titles, 1)
+    ])
+    tags = {t.id: {"TITLE": [t.title], "ARTIST": ["A", "B"], "ALBUM": ["Album"]} for t in album.tracks}
+    tags[6]["TITLE_INTL"] = ["Final"]
+    release = Release("discogs", "77", "Album", "Various Artists", "", 6, "full", Msg("intl.detail_bare"))
+    release.tracklist = [
+        RemoteTrack(1, i, 160 if i == 3 else 120, title, "B & A", recording_id="new")
+        for i, title in enumerate(["River Song", "Intro", "OVERTURE", "New", "Other", "Outro"], 1)
+    ]
+    rows = of.name_fields(album, tags, release, {"required": ["TITLE", "ARTIST", "ALBUM"], "recommended": []})
+    assert [(r["track_ids"], r["name_class"], r["ticked"]) for r in rows] == [
+        ([1], "style", True), ([2], "warning", False), ([3], "warning", False), ([4], "missing", True),
+    ]
+    assert album_credits.edition_ops({"ARTIST": ["A & B"], "ARTISTS": ["A", "B"]}, "ARTIST", "B & A") is None

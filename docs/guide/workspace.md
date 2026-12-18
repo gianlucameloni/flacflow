@@ -287,6 +287,19 @@ You can navigate the six review steps in either direction. Returning to preparat
 5. **Cover** keeps the existing artwork unless you select another. Start a search to prepare full images. A saved choice can expire. Prepare it again or keep the current cover.
 6. **Summary** opens on Workspace. Compare shared fields, inspect individual tracks and switch between destination previews. The preview shows what each export profile would write. Switching views does not edit the profile or the draft.
 
+After choosing an edition, review its standard tags in *Artists* (`ARTIST`, `ALBUMARTIST`), *Album* (`ALBUM`) and *Tracks* (`TITLE`). Accepting `River Song` for `RiverSong` changes `TITLE` and leaves `TITLE_INTL` empty. International variants have separate controls.
+
+Use the checkbox beside a group to select or clear all its proposals. The count shows how many are selected. Group controls include rows hidden by the filter and skip values you typed. Undo reverses a group action in one step.
+
+| Group | Starts selected | Example |
+|---|---|---|
+| Style only | Yes, for verified matches | `Girl's Not Grey` → `Girl’s Not Grey` |
+| Missing values | Yes, for verified matches | A missing title on a track matched by position and duration |
+| Needs review | No | `Sing the sorrow (Album Version)` → `Sing the Sorrow` |
+| Warnings | No | The duration differs or one title says “Live” |
+
+FlacFlow skips ambiguous track matches, conflicting recording IDs and track order conflicts. It also skips replacements that would flatten multiple tag values, break confirmed credit boundaries or discard an existing translation. Use the artist editor for custom credits. Your credit edits take precedence over the edition proposal. In *Album* and *Tracks*, *Select all* includes warnings and international variants.
+
 **Save draft** stores the decisions for this album in the workspace. Reopen Normalize album to resume. Changing the edition clears dependent catalog choices and artwork after confirmation. A changed workspace can make a draft obsolete. Review the affected tracks and recover manual corrections and rejections on unchanged fields when the saved information allows it, or discard the draft. Changing rule definitions or export profiles refreshes the previews on reopening. Changing the assigned provider can require review. Use **Advanced tools → Open a step** to reach a specific step in the same draft.
 
 **Apply to workspace** confirms the edition and selected changes together. One Undo restores the previous state. Run **Export** separately when you are ready to create files. The individual review tools and bulk operations remain available.
@@ -453,12 +466,7 @@ Names in the original script (Japanese, Korean, Chinese) are hard to read in a p
 appears when the artist, album artist, album or a title of an album has Han, Hiragana, Katakana or Hangul characters and no international value yet. It is only a note: nothing is
 changed unless you look it up (the *Look up* button of the *Suggestions* row) and choose.
 
-- **Edition spellings.** You can also open *International titles* from *Advanced tools* for an album written entirely in Latin script.
-  In normalization, choose an edition and review its spellings in *Album*, *Tracks* and *Artists*. A spelling can change capitalization, spacing or the shape of a quotation mark.
-  For example, FlacFlow preselects `River Song` for `RiverSong` in `TITLE_INTL` when the edition offers a single spelling.
-  Unambiguous international suggestions start selected for missing values. Titles with duration or version warnings start unchecked.
-  In *Album* and *Tracks*, *Select all* and *Deselect all* toggle every available checkbox in the section, including warnings and rows hidden by the filter. Your typed values stay in place.
-  In *Artists*, these controls apply to catalog variants and preserve manually entered names. You can undo a bulk action in one step.
+- **Edition spellings.** To save an alternate spelling in a separate tag, open *International titles* from *Advanced tools*. This also works for albums written entirely in Latin script.
 - **What is stored.** The originals stay where they are. The international value of `ARTIST`, `ALBUMARTIST`, `ALBUM` and `TITLE` goes in a separate tag next to it:
   `ARTIST_INTL`, `ALBUMARTIST_INTL`, `ALBUM_INTL`, `TITLE_INTL` (a multi-value `ARTIST` gets its `ARTIST_INTL` value by value, in the same order). Applying the choices is one change,
   "International titles from … (N tags)", so one *Undo* takes it all back. When you reorder or remove artists, FlacFlow keeps alternatives matched to unambiguous original names. The seeded `tag_whitelist` keeps them (an update adds them to the
