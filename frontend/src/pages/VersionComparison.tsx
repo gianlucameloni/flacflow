@@ -27,13 +27,14 @@ function trackRows(tracks: EditionTrack[][]) {
   return [...rows.values()].sort((a, b) => a.disc - b.disc || a.pos - b.pos);
 }
 
-function useVersionDecision(onSuccess?: () => void) {
+function useVersionDecision(onSuccess?: (remaining: WorkspaceVersions["groups"]) => void) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: api.resolveVersions,
-    onSuccess: async () => {
+    onSuccess: async (_, decision) => {
       await qc.invalidateQueries({ queryKey: ["albums"] });
-      onSuccess?.();
+      const review = qc.getQueryData<WorkspaceVersions>(["albums", "versions", decision.workspace_id]);
+      onSuccess?.(review?.groups ?? []);
     },
   });
 }
@@ -51,22 +52,33 @@ export function RestoreVersion({ workspaceId, albumId }: { workspaceId: number; 
   );
 }
 
-export function VersionComparison({ albums, data, initial, onClose }: {
+export function VersionComparison({ albums, data, initial, continueReview = false, onClose }: {
   albums: AlbumSummary[];
   data: WorkspaceVersions;
   initial: number;
+  continueReview?: boolean;
   onClose: () => void;
 }) {
   const t = useT();
-  const [token, setToken] = useState(data.groups[initial]?.token);
-  const [picked, setPicked] = useState<number | null>(null);
+  const [cursor, setCursor] = useState({ token: data.groups[initial]?.token, index: initial });
+  const [picked, setPicked] = useState<{ token: string; id: number } | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [integration, setIntegration] = useState(false);
-  const resolution = useVersionDecision(onClose);
-  const group = data.groups.find((item) => item.token === token) ?? data.groups[0]!;
+  // The refreshed groups can render before the mutation finishes. The next group
+  // takes the resolved group's slot, wrapping to the first after the last.
+  const group = data.groups.find((item) => item.token === cursor.token) ?? data.groups[cursor.index] ?? data.groups[0]!;
+  const resolution = useVersionDecision((remaining) => {
+    const next = remaining[cursor.index] ?? remaining[0];
+    if (!continueReview || !next) {
+      onClose();
+      return;
+    }
+    setPicked(null);
+    setCursor({ token: next.token, index: remaining.indexOf(next) });
+  });
   const byId = new Map(albums.map((a) => [a.id, a]));
   const list = group.album_ids.flatMap((id) => byId.get(id) ?? []);
-  const selected = list.find((a) => a.id === picked);
+  const selected = picked?.token === group.token ? list.find((a) => a.id === picked.id) : undefined;
   const valid = list.length === group.album_ids.length;
   const context = { workspace_id: data.workspace_id, token: group.token };
   const cell = "border-b border-zinc-200 p-2 text-left align-top dark:border-zinc-700";
@@ -100,7 +112,7 @@ export function VersionComparison({ albums, data, initial, onClose }: {
       </>}>
       {data.groups.length > 1 && (
         <select className="select w-full" aria-label={t("versions.group")} value={group.token} disabled={resolution.isPending} onChange={(e) => {
-          setToken(e.target.value);
+          setCursor({ token: e.target.value, index: e.target.selectedIndex });
           setPicked(null);
           resolution.reset();
         }}>
@@ -121,7 +133,7 @@ export function VersionComparison({ albums, data, initial, onClose }: {
             {list.map((a) => <th key={a.id} scope="col" className={`${cell} min-w-48 max-w-80`}>
               <label className="flex cursor-pointer items-start gap-2">
                 <input type="radio" name="workspace-version" className="mt-1" data-testid="version-select" checked={selected?.id === a.id}
-                  disabled={resolution.isPending} onChange={() => setPicked(a.id)} />
+                  disabled={resolution.isPending} onChange={() => setPicked({ token: group.token, id: a.id })} />
                 <span className="min-w-0 break-words">{albumTitle(a)}
                   <span className="block text-xs font-normal">{[a.artist, a.year, a.provider_name].filter(Boolean).join(" · ")}</span>
                   <span className="mt-1 block break-all text-xs font-normal text-zinc-500 dark:text-zinc-400">{a.folder_rel}</span>
