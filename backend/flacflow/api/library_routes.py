@@ -23,8 +23,10 @@ from ..core import (
     library_stats,
     overlay,
     purchase_compare,
+    purchase_import,
 )
 from ..core.audio_window import WINDOW_SECONDS, read_audio_window
+from ..core.jobslot import JOB_SLOT
 from ..core.online import similar
 from ..core.tags import Tags
 from ..core.workspace import WorkspaceManager
@@ -280,6 +282,44 @@ def choose_purchase(aid: int, other_id: int, choice: PurchaseChoice,
         session.add(album)
         session.commit()
         return {**result, "choice": saved}
+
+
+class AddPurchase(BaseModel):
+    comparison: str
+    pairs: dict[int, int | None]
+    token: str | None = None
+    selected: list[int] = Field(default_factory=list)
+    same_edition: bool = False
+
+
+@router.post("/matches/{aid}/{other_id}/add")
+def add_purchase(aid: int, other_id: int, body: AddPurchase, request: Request,
+                 session: Session = Depends(get_session), manager: WorkspaceManager = Depends(get_manager),
+                 settings: Settings = Depends(get_settings_dep)) -> dict[str, Any]:
+    state = request.app.state
+    with JOB_SLOT, overlay.mutation(session):
+        ws = manager.current(session)
+        album = session.get(Album, aid)
+        if not ws or ws.status != "loaded" or not album or album.workspace_id != ws.id:
+            raise fail(409, "purchase.stale")
+        if (state.exporter.is_running() or state.cleanup.is_running() or state.restructure.is_running()
+                or state.player_copy.is_running() or state.automatic.is_active()
+                or state.library.state()["status"] == "running"):
+            raise fail(409, "workspace.switch_busy")
+        try:
+            plan, items = purchase_import.plan(session, settings, ws, album, other_id, body.pairs, body.comparison)
+            if body.token is None:
+                return plan
+            if body.token != plan["token"] or not body.same_edition:
+                raise fail(409, "purchase.stale")
+            try:
+                batch = purchase_import.apply(session, settings, items, body.selected)
+            finally:
+                state.library.after_export({"flac": [plan["target"]]})
+            state.dest_check.start_default(force=True)
+            return {**plan, "batch": batch}
+        except (OSError, ValueError) as exc:
+            raise fail(409, "purchase.verify") from exc
 
 
 @router.get("/matches")

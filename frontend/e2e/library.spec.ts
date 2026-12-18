@@ -182,3 +182,31 @@ test("browse guest artists, real tag values, and folders with the current filter
     await api.json("delete", `/api/library/folders/${result.folder_id}`);
   }
 });
+
+test("add one missing purchase track without replacing the other five", async ({ api, page, state }) => {
+  const purchase = "Acquisti/2026-12 OTOTOY/Night Signals";
+  const copy = path.join(state.exportFlac, "Incomplete");
+  fs.cpSync(path.join(state.source, purchase), copy, { recursive: true });
+  const files = fs.readdirSync(copy, { recursive: true }).map(String).filter(name => name.endsWith(".flac"));
+  const absent = files.at(-1)!;
+  fs.unlinkSync(path.join(copy, absent));
+  const first = fs.readFileSync(path.join(copy, files[0]!));
+  const result = await api.json<{ folder_id: number }>("post", "/api/library/folders", { path: copy });
+  try {
+    await api.openWorkspace(purchase);
+    await page.goto("/#/");
+    const notice = page.getByTestId("library-notice");
+    await notice.locator("summary").click();
+    await notice.getByRole("button", { name: "Compare purchase" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Compare purchase" });
+    await dialog.getByRole("button", { name: "Preview additions" }).click();
+    await dialog.getByRole("checkbox", { name: path.basename(absent) }).check();
+    await dialog.getByRole("checkbox", { name: "I confirm this is the same edition" }).check();
+    await dialog.getByRole("button", { name: "Add selected files" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(fs.existsSync(path.join(copy, path.basename(absent)))).toBe(true);
+    expect(fs.readFileSync(path.join(copy, files[0]!)).equals(first)).toBe(true);
+  } finally {
+    await api.json("delete", `/api/library/folders/${result.folder_id}`);
+  }
+});

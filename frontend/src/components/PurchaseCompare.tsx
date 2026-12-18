@@ -3,7 +3,7 @@ import { useState } from "react";
 import { api } from "../api/client";
 import type { LibraryAlbum, PurchaseChoice, PurchaseComparison } from "../api/types";
 import { useT } from "../i18n";
-import { formatDuration } from "../lib";
+import { fmtSize, formatDuration } from "../lib";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
@@ -14,11 +14,11 @@ export function PurchaseCompare({ id, other, close }: { id: number; other: Libra
   return <Dialog open title={t("purchase.compare")} subtitle={other.folder} size="lg" onClose={close}>
     {result.isPending && t("common.loading")}
     {result.error && <Alert tone="error">{result.error.message}</Alert>}
-    {result.data && <Comparison key={result.data.token} data={result.data} close={close} />}
+    {result.data && <Comparison key={result.data.token} data={result.data} writable={other.kind === "export"} close={close} />}
   </Dialog>;
 }
 
-function Comparison({ data, close }: { data: PurchaseComparison; close: () => void }) {
+function Comparison({ data, writable, close }: { writable: boolean; data: PurchaseComparison; close: () => void }) {
   const t = useT();
   const qc = useQueryClient();
   const [pairs, pair] = useState<Record<number, number | null>>(() => data.choice?.pairs ?? Object.fromEntries(data.left.map(x => [x.id, x.target])));
@@ -70,5 +70,39 @@ function Comparison({ data, close }: { data: PurchaseComparison; close: () => vo
       {data.choice && <Button disabled={blocked} onClick={() => save.mutate("clear")}>{t("purchase.clear")}</Button>}
     </div>
     <p>{t("purchase.preview")}</p>
+    {writable && !blocked && data.identity !== "different" && targets.length > 0 &&
+      <CompletePurchase key={JSON.stringify(pairs)} data={data} pairs={pairs} close={close} />}
   </div>;
+}
+
+function CompletePurchase({ data, pairs, close }: { data: PurchaseComparison; pairs: PurchaseChoice["pairs"]; close: () => void }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const [picked, setPicked] = useState<number[]>([]);
+  const [same, confirm] = useState(false);
+  const preview = useMutation({
+    mutationFn: () => api.addPurchase(data.album_id, data.library_id, data.token, pairs),
+    onSuccess: () => { setPicked([]); confirm(false); },
+  });
+  const apply = useMutation({
+    mutationFn: () => api.addPurchase(data.album_id, data.library_id, data.token, pairs, preview.data!.token, picked, same),
+    onSuccess: () => { close(); void qc.invalidateQueries(); },
+  });
+  return <section className="space-y-2 border-t pt-3">
+    <Button disabled={preview.isPending || apply.isPending} onClick={() => preview.mutate()}>{t("complete.preview")}</Button>
+    {(preview.error || apply.error) && <Alert tone="error">{(preview.error ?? apply.error)?.message}</Alert>}
+    {preview.data && <fieldset className="space-y-2" disabled={apply.isPending}>
+      <legend>{t("complete.title")}</legend>
+      <p className="break-all font-mono">{preview.data.target}</p>
+      {preview.data.files.map(f => <label className="block break-all" key={f.index}>
+        <input type="checkbox" disabled={f.status !== "new"} checked={picked.includes(f.index)}
+          onChange={e => setPicked(e.target.checked ? [...picked, f.index] : picked.filter(i => i !== f.index))} /> {f.name} · {fmtSize(f.size)}
+        {f.status !== "new" && <span> · {t(f.status === "conflict" ? "complete.conflict" : f.status === "paired" ? "complete.paired" : "complete.unsupported")}</span>}
+      </label>)}
+      {!preview.data.files.some(f => f.status === "new") ? <p>{t("complete.empty")}</p> : <>
+        <label className="block"><input type="checkbox" checked={same} onChange={e => confirm(e.target.checked)} /> {t("complete.confirm")}</label>
+        <Button variant="primary" disabled={!same || !picked.length} onClick={() => apply.mutate()}>{t("complete.add")}</Button>
+      </>}
+    </fieldset>}
+  </section>;
 }
