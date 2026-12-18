@@ -145,10 +145,14 @@ def mount_problems(settings: Settings, ws: Workspace) -> dict[str, Msg]:
     for rel, item in ws.mounts.items():
         try:
             st = resolve_inside(settings.source, rel).stat()
+            if item.get("cue"):
+                image = resolve_inside(settings.source, item["image"]).stat()
+                if image.st_size != item["image_size"] or image.st_mtime_ns != item["image_mtime"]:
+                    problems[rel] = Msg("plan.source_changed")
             if st.st_size != item["size"] or st.st_mtime_ns != item["mtime"]:
                 problems[rel] = Msg("zip.changed")
         except (OSError, UnsafePathError):
-            problems[rel] = Msg("zip.missing")
+            problems[rel] = Msg("plan.source_missing" if item.get("cue") else "zip.missing")
     return problems
 
 

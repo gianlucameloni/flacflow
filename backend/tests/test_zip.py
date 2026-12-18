@@ -728,3 +728,84 @@ def test_relink_moved_zip(client, settings, library, bandcamp, mixed, released):
     assert plan(client, ("flac",), [album_id(client, "Night")])["ok"]
     with Session(client.app.state.engine) as session:
         assert any(t.rel_path.startswith("new.zip!") for t in session.exec(select(Track)))
+
+
+def test_mixed_delete_only_complete_archive_and_exported_folder(client, settings, library, bandcamp, mkzip):
+    partial = mkzip("Other.zip", {"One/01.flac": tags("First", 1), "Two/02.flac": tags("Second", 2)})
+    key = open_zip(client)["id"]
+    for path in ["Other.zip", "Acquisti/Nested/Rina/Blue"]:
+        assert client.post(f"/api/workspace/{key}/append", json={"path": path}).is_success
+    run = export(client, ["Blue", "Night", "First"])
+    pv = client.get(f"/api/export/runs/{run['id']}/cleanup").json()
+    assert ZIP_REL in pv["whole_folders"] and "Other.zip" not in pv["whole_folders"]
+    assert pv["blocked"] and pv["file_count"] > 7
+    assert do_cleanup(client, run, "delete", pv["file_count"] - 1).status_code == 400
+    assert bandcamp.is_file() and partial.is_file()
+    result = do_cleanup(client, run, "delete", pv["file_count"])
+    assert result.status_code == 200, result.text
+    assert not bandcamp.exists() and partial.is_file()
+    assert len(staging_dirs(settings)) == 1
+    assert len(client.get("/api/albums").json()) == 2
+
+
+def test_mixed_archive_two_zips_independently(aclient, bandcamp, asettings, tmp_path, mkzip):
+    arch = tmp_path / "archive" / "Originali"
+    set_archive(aclient, str(arch))
+    another = mkzip("Other.zip", {"Night/01 a.flac": tags("Another", 1)})
+    key = open_zip(aclient)["id"]
+    assert aclient.post(f"/api/workspace/{key}/append", json={"path": "Other.zip"}).is_success
+    run = export(aclient)
+    another.write_bytes(b"changed")
+    preview = aclient.get(f"/api/export/runs/{run['id']}/cleanup").json()
+    assert [m["from"] for m in preview["archive"]["moves"]] == [ZIP_REL]
+    r = archive(aclient, run)
+    assert r.status_code == 200, r.text
+    assert (arch / ZIP_REL).exists() and not bandcamp.exists()
+    assert another.read_bytes() == b"changed"
+
+
+def test_mixed_cue_conversion_and_zip_stages(client, settings, bandcamp, make_flac):
+    import srcfmt
+    from test_cue_import import SHEET
+
+    image = make_flac(settings.source / "Disc" / "image.flac")
+    sheet = image.parent / "album.cue"
+    sheet.write_text(SHEET)
+    key = open_zip(client)["id"]
+    for folder in ["A", "B"]:
+        srcfmt.make_wav(settings.source / folder / "test.wav", tags={"album": folder, "artist": "Yuki", "title": folder})
+    for path in ["A", "Disc/album.cue", "B"]:
+        result = client.post(f"/api/workspace/{key}/append", json={"path": path})
+        assert result.status_code == 204, result.text
+    for folder in ["A", "B"]:
+        assert sources.resolve_source(settings, folder + "/test.wav").suffix == ".flac"
+    assert client.post(f"/api/workspace/{key}/suspend").is_success
+    saved = client.get("/api/suspended").json()[0]
+    assert saved["archive_paths"] == [ZIP_REL]
+    assert client.post(f"/api/suspended/{key}/release", params={"saved": saved["saved"]}).is_success
+    client.app.state.manager.recover()
+    saved = client.get("/api/suspended").json()[0]
+    assert client.post(f"/api/suspended/{key}/resume", params={"saved": saved["saved"]}).is_success
+    assert len(client.get("/api/albums").json()) == 4
+    run = export(client, ["Test Album", "Night"])
+    pv = client.get(f"/api/export/runs/{run['id']}/cleanup").json()
+    assert pv["whole_folders"] == [ZIP_REL]
+    assert do_cleanup(client, run, "delete", pv["file_count"]).status_code == 200
+    assert sheet.exists() and image.exists() and not bandcamp.exists()
+    assert client.delete("/api/workspace?discard=true").is_success
+    assert not staging_dirs(settings)
+
+
+def test_failed_conversion_keeps_previous_stage(client, settings):
+    import srcfmt
+    from test_cleanup import open_ws
+
+    srcfmt.make_wav(settings.source / "A" / "test.wav", tags={"album": "A", "artist": "Yuki", "title": "A"})
+    open_ws(client, "A")
+    bad = settings.source / "B"
+    bad.mkdir()
+    (bad / "test.wav").write_bytes(b"bad")
+    key = client.get("/api/workspace").json()["id"]
+    assert client.post(f"/api/workspace/{key}/append", json={"path": "B"}).status_code == 422
+    assert sources.resolve_source(settings, "A/test.wav").is_file()
+    assert len(client.get("/api/albums").json()) == 1

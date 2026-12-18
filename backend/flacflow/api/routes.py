@@ -19,6 +19,7 @@ from sqlmodel import Session, col, func, select
 
 from ..core import (
     cleanup,
+    convert,
     cueimport,
     general,
     intl_import,
@@ -348,8 +349,11 @@ def resolve_intl_import(
 
 @router.get("/suspended")
 def saved_workspaces(session: Session = Depends(get_session)) -> list[dict[str, Any]]:
-    rows = [{"id": key, "archive_paths": list(info.get("mounts", {})), "archives": len(info.get("mounts", {})), **{k: v for k, v in info.items() if k not in {"staging", "mounts"}}}
-            for key, info in session.exec(select(Suspended.id, Suspended.info))]
+    rows = []
+    for key, info in session.exec(select(Suspended.id, Suspended.info)):
+        archives = [k for k, v in info.get("mounts", {}).items() if not v.get("cue")]
+        rows.append({"id": key, "archive_paths": archives, "archives": len(archives),
+                     **{k: v for k, v in info.items() if k not in {"staging", "mounts"}}})
     return sorted(rows, key=lambda row: row["saved"], reverse=True)
 
 
@@ -466,9 +470,31 @@ def preview_source(key: int, path: str, manager: WorkspaceManager = Depends(get_
     existing = {folder_name(name).casefold() for name in session.exec(
         select(Album.folder_rel).where(Album.workspace_id == key))}
     if target.is_dir():
+        from ..core import lossy
+        from ..core.scan import scan_tree
+
         _, capped, folders = scan_album_dirs(target, disc)
         names = [Path(folder).name for folder in folders]
-        size = 0
+        size = None
+        if not capped:
+            albums = scan_tree(target, disc.pattern)
+            names = [album.folder.name for album in albums]
+            dsd = general.get_dsd_rate(session)
+            try:
+                size = sum(convert.estimate_bytes(convert.probe(t.path, dsd))
+                           for album in albums for t in album.tracks
+                           if t.path.suffix.lower() != ".flac" and not lossy.is_lossy_file(t.path))
+            except convert.ConvertError as exc:
+                raise HTTPException(422, detail(exc)) from exc
+    elif target.is_file() and target.suffix.lower() == ".cue":
+        try:
+            sheet = cueimport.inspect_sheet(target)
+            audio = cueimport.read_image(sheet).info
+        except cueimport.CueError as exc:
+            raise HTTPException(422, detail(exc)) from exc
+        size = audio.total_samples * audio.channels * (audio.bits_per_sample // 8)
+        return dict(count=1, names=[sheet.title or target.stem], matches=[], capped=False,
+                    size=size, tracks=len(sheet.tracks))
     elif target.is_file() and target.suffix.lower() == ".zip":
         try:
             info = zipimport.browse_info(target, disc)
@@ -495,7 +521,7 @@ def append_source(key: int, request: Request, body: OpenWorkspaceRequest,
             raise fail(409, "workspace.switch_busy")
         try:
             manager.append_source(session, ws, body.path)
-        except (WorkspaceError, UnsafePathError, zipimport.ZipImportError) as exc:
+        except (WorkspaceError, UnsafePathError, zipimport.ZipImportError, convert.ConvertError, cueimport.CueError) as exc:
             raise HTTPException(422, detail(exc)) from exc
         except OSError as exc:
             raise fail(409, "workspace.add_incomplete") from exc

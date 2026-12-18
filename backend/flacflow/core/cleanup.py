@@ -57,7 +57,7 @@ from ..settings import Settings
 from . import archive_rules, general, overlay, sources, zipimport
 from .export import destinations as dst
 from .export.publication import rename_exclusive
-from .paths import is_inside, logical_rel, resolve_inside, to_rel
+from .paths import is_inside, logical_rel, resolve_inside, split_staged_rel, to_rel
 from .scan import SOURCE_EXTS
 from .summary import album_summary
 from .workspace import discard_session_cache
@@ -556,12 +556,13 @@ def plan_cleanup(
         plan.unexported_album_ids = sorted({keep_tracks[tid] for tid in dirty_tracks})
     if mode == "keep":
         return plan
-    if ws.source_kind in {"cue", "mixed"}:
+    if ws.source_kind == "cue":
         plan.album_ids = []
         return plan
     if sources.is_zip(ws):
         return _plan_zip(session, settings, ws, plan, set(fs_albums), mode)
-    fs_set = set(fs_albums)
+    archives = _mixed_archives(session, settings, ws, plan, mode) if ws.mounts else []
+    fs_set = set(plan.album_ids)
     exported_ids = {
         i.track_id
         for i in items
@@ -632,7 +633,55 @@ def plan_cleanup(
         extras.sort()
         plan.extra_files = extras[:EXTRA_CAP]
         plan.extra_files_more = max(0, len(extras) - EXTRA_CAP)
+    for part in archives:
+        plan.album_ids.extend(part.album_ids)
+        plan.track_ids.extend(part.track_ids)
+        plan.track_count += part.track_count
+        plan.whole_folders.extend(part.whole_folders)
+        plan.target_tracks.update(part.target_tracks)
+        plan.file_count += part.file_count
     return plan
+
+
+def _mixed_archives(session: Session, settings: Settings, ws: Workspace, plan: CleanupPlan,
+                    mode: str) -> list[CleanupPlan]:
+    """Partition before walking directories. Virtual members must never become loose filesystem targets."""
+    from dataclasses import replace
+
+    grouped: dict[str, list[Track]] = {}
+    ordinary = set()
+    for track in session.exec(select(Track).where(Track.workspace_id == ws.id)):
+        staged = split_staged_rel(track.rel_path)
+        if staged:
+            grouped.setdefault(staged[0], []).append(track)
+        else:
+            ordinary.add(track.album_id)
+    candidates = set(plan.album_ids)
+    staged_ids = {t.album_id for tracks in grouped.values() for t in tracks}
+    plan.album_ids = sorted(candidates - staged_ids)
+    parts = []
+    for rel, tracks in grouped.items():
+        ids = {track.album_id for track in tracks}
+        selected = ids & candidates
+        if not selected:
+            continue
+        item = ws.mounts.get(rel)
+        if not item or item.get("cue") or ids & ordinary:
+            reason = Msg("cue.keep_only")
+        else:
+            single = ws.model_copy(update=dict(source_kind="zip", root_rel=rel, name=Path(rel).name,
+                                               zip_size=item["size"], zip_mtime_ns=item["mtime"],
+                                               zip_sha256=item["sha"]))
+            part = replace(plan, target_tracks={}, blocked=[b for b in plan.blocked if b["album_id"] in ids])
+            _plan_zip(session, settings, single, part, selected, mode, tracks)
+            assert part.zip is not None
+            reason = part.zip["reason"]
+            if reason is None:
+                parts.append(part)
+                continue
+        for aid in sorted(selected):
+            plan.blocked.append(dict(album_id=aid, name=rel, kind="modified", reason=reason))
+    return parts
 
 
 def _previous_zip_outputs(
@@ -648,6 +697,8 @@ def _previous_zip_outputs(
     ).order_by(col(ExportItem.run_id).desc())).all()
     by_member: dict[str, list[ExportItem]] = {}
     for item in rows:
+        if not item.src_rel.startswith(ws.root_rel + "!"):
+            continue
         member = logical_rel(item.src_rel)
         if member in remaining:
             latest = by_member.setdefault(member, [])
@@ -672,12 +723,14 @@ def _previous_zip_outputs(
 
 
 def _plan_zip(
-    session: Session, settings: Settings, ws: Workspace, plan: CleanupPlan, fs_albums: set[int], mode: str
+    session: Session, settings: Settings, ws: Workspace, plan: CleanupPlan, fs_albums: set[int], mode: str,
+    tracks: list[Track] | None = None,
 ) -> CleanupPlan:
     """A ZIP is indivisible: archive/delete act on the ZIP file and only when *every* album in it
     is exported and verified (and the ZIP is still the one that was opened); otherwise only
     ``keep`` is possible. The extracted copies are never a target: they always go away."""
-    tracks = session.exec(select(Track).where(Track.workspace_id == ws.id)).all()
+    if tracks is None:
+        tracks = list(session.exec(select(Track).where(Track.workspace_id == ws.id)))
     albums = {t.album_id for t in tracks}
     members: list[str] = []
     size = 0
@@ -685,7 +738,8 @@ def _plan_zip(
     try:
         zp = sources.zip_path(settings, ws)
         size = zp.stat().st_size
-        if not ws.zip_sha256 or _sha256(zp) != ws.zip_sha256:
+        if (settings.source.resolve() / ws.root_rel != zp or not zp.is_file()
+                or not ws.zip_sha256 or _sha256(zp) != ws.zip_sha256):
             reason = reason or Msg("zip.changed")
         members = zipimport.member_paths(zp)
     except (OSError, ValueError, zipimport.ZipImportError):
@@ -720,6 +774,18 @@ def _plan_zip(
 def _drop_staging_if_empty(session: Session, ws: Workspace, report: dict[str, Any]) -> None:
     """The extracted ZIP copies and the converted FLACs are removed as soon as the workspace has no
     track left to work on."""
+    if ws.track_count and ws.mounts:
+        live = {pair[0] for rel in session.exec(select(Track.rel_path).where(Track.workspace_id == ws.id))
+                if (pair := split_staged_rel(rel))}
+        retired = {k: v for k, v in ws.mounts.items() if k not in live}
+        if retired:
+            ws.mounts = {k: v for k, v in ws.mounts.items() if k in live}
+            ws.source_roots = [r for r in ws.source_roots if r not in retired]
+            session.add(ws)
+            session.commit()
+            for key, item in retired.items():
+                sources.attach(key, None)
+                zipimport.remove_staging(item.get("stage"))
     if not ws.track_count and ws.mounts:
         for item in ws.mounts.values():
             zipimport.remove_staging(item.get("stage"))
@@ -862,7 +928,7 @@ def _album_folder(ws: Workspace, key: str, path: Path, is_zip: bool, folder_of: 
     """The album folder (relative to the source) a target belongs to: the folder itself, the ZIP itself, or
     for a loose file its album's folder when the file lies inside it, otherwise the file's own folder."""
     if is_zip:
-        return ws.root_rel
+        return key
     if path.is_dir():
         return key
     parent = key.rsplit("/", 1)[0] if "/" in key else ""
@@ -922,7 +988,6 @@ def build_archive_plan(
     default_raw = general.get_archive_dir(session, settings)
     rules = archive_rules.get_rules(session)
     guard = dst.archive_guard(settings, session, root)
-    zip_ws = sources.is_zip(ws)
     tracks = {
         t.id: t for t in session.exec(select(Track).where(col(Track.id).in_(plan.track_ids or [-1]))).all()
     }
@@ -947,6 +1012,7 @@ def build_archive_plan(
         path = resolve_inside(settings.source, key)
         inside = is_inside(root, path) and (path != root or _root_movable(settings, root))
         is_dir = path.is_dir() and not _is_link(path)
+        zip_ws = sources.is_zip(ws) or key in ws.mounts
         album_rel = _album_folder(ws, key, path, zip_ws, folder_of)
         rule = archive_rules.match(rules, album_rel)
         gid = f"rule:{rule['source']}" if rule else GROUP_DEFAULT
@@ -1569,7 +1635,7 @@ def _archive_targets(
     if plan.archive_only_targets:
         report["archive_only_album_ids"] = sorted(set(choice.archive_only_album_ids))
     tracks = {
-        t.id: resolve_inside(settings.source, t.rel_path) if not sources.is_zip(ws) else None
+        t.id: resolve_inside(settings.source, t.rel_path) if not split_staged_rel(t.rel_path) else None
         for t in session.exec(select(Track).where(col(Track.id).in_(plan.track_ids or [-1]))).all()
     }
     handled: set[int] = set()
@@ -1611,6 +1677,18 @@ def _archive_targets(
                     if not t.archive_only and not copy_only:
                         handled.update(plan.target_tracks.get(key, []))  # nothing left to preserve
                     continue
+                if t.is_zip and path != settings.source.resolve() / key:
+                    fail(Msg("zip.changed"))
+                    continue
+                if t.is_zip:
+                    identity = ws.mounts.get(key, {}).get("sha") or ws.zip_sha256
+                    try:
+                        if not identity or _sha256(path) != identity:
+                            fail(Msg("zip.changed"))
+                            continue
+                    except OSError:
+                        fail(Msg("zip.missing"))
+                        continue
                 if t.archive_only:
                     candidate = plan.archive_only_targets[key]
                     source = settings.source.resolve()
@@ -1712,7 +1790,8 @@ def _deletion_inputs(session: Session, settings: Settings, ws: Workspace, run: E
             continue
         paths = stamps.setdefault(item.track_id, {})
         base = Path(item.base_path) if item.base_path else settings.default_base(item.destination)
-        physical = ws.root_rel if sources.is_zip(ws) else item.src_rel
+        staged = split_staged_rel(item.src_rel)
+        physical = staged[0] if staged else item.src_rel
         for path in (settings.source / physical, base / item.path):
             paths[path] = _entry_identity(path)
     return stamps
@@ -1766,8 +1845,6 @@ def execute_cleanup(
     say = progress or (lambda **_: None)
     if mode not in MODES:
         raise CleanupError(Msg("cleanup.invalid_mode", mode=mode))
-    if ws.mounts and mode != "keep":
-        raise CleanupError(Msg("workspace.mixed_keep"))
     if ws.source_kind == "cue" and mode != "keep":
         raise CleanupError(Msg("cue.keep_only"))
     archive_only_ids = archive.archive_only_album_ids if archive is not None else []
@@ -1835,6 +1912,8 @@ def execute_cleanup(
                     for entry, stamp in stamps.get(tid, {}).items()
                     if stamp is None or _entry_identity(entry) != stamp
                 ), None)
+                if key in ws.mounts and path != settings.source.resolve() / key:
+                    changed = path
                 if changed is not None:
                     report["errors"].append(Msg("cleanup.error_line", path=str(changed), reason=MODIFIED_REASON))
                 else:

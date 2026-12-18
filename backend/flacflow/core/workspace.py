@@ -329,9 +329,14 @@ class WorkspaceManager:
             selected.is_relative_to(r) or r.is_relative_to(selected) for r in roots
         ):
             raise WorkspaceError(Msg("workspace.add_overlap"))
-        if ws.id is None or ws.source_kind == "cue":
+        if ws.id is None:
             raise WorkspaceError(Msg("workspace.add_formats"))
-        addition = {"path": rel}
+        addition: dict[str, Any] = {"path": rel}
+        sheet = None
+        if ws.source_kind == "cue":
+            addition["prior_cue"] = _cue_identity(self.settings, ws.root_rel)
+        if ws.staging_dir and not sources.has_staged_tree(ws):
+            addition["parent"] = ws.staging_dir
         job = None
         root = path
         if path.is_file() and path.suffix.lower() == ".zip":
@@ -343,12 +348,25 @@ class WorkspaceManager:
             addition.update(size=stat.st_size, mtime=stat.st_mtime_ns)
             root = zipimport.new_staging_dir(self.settings, ws.id)
             sources.attach(rel, root)
+        elif path.is_file() and path.suffix.lower() == ".cue":
+            sheet = cueimport.inspect_sheet(path)
+            addition["cue"] = _cue_identity(self.settings, rel)
+            if any(m.get("image") == addition["cue"]["image"] for m in [*ws.mounts.values(), addition.get("prior_cue", {})]):
+                raise WorkspaceError(Msg("workspace.add_overlap"))
+            root = zipimport.new_staging_dir(self.settings, ws.id)
+            sources.attach(rel, root)
         elif not path.is_dir():
             raise WorkspaceError(Msg("workspace.folder_not_found"))
         try:
-            self._load(ws.id, root, threading.Event(), Progress(), job, addition=addition)
+            self._load(ws.id, root, threading.Event(), Progress(), job, sheet, addition=addition)
         except Exception:
-            if job:
+            if addition.get("converted"):
+                with Session(self.engine) as check:
+                    current = self.current(check)
+                    if current is None or not check.exec(select(Track.id).where(
+                            col(Track.staged_path).in_(addition.get("outputs", [])))).first():
+                        zipimport.remove_staging(addition["converted"])
+            if job or sheet:
                 with Session(self.engine) as check:
                     current = self.current(check)
                     if current is None or rel not in current.mounts:
@@ -552,10 +570,8 @@ class WorkspaceManager:
             warnings.append(Msg("cue.encoding_guess", encoding=cue_sheet.encoding_guess))
         # lossy files (MP3, AAC, Opus, Ogg) are read as they are: they never go through the conversion
         lossy_idx = {idx for idx, path in jobs if lossy.is_lossy_file(path)}
-        if addition and any(path.suffix.lower() != ".flac" and idx not in lossy_idx for idx, path in jobs):
-            raise WorkspaceError(Msg("workspace.add_formats"))
         converted = self._convert_sources(
-            ws_id, [j for j in jobs if j[0] not in lossy_idx], cancel, p, warnings, zip_job is None
+            ws_id, [j for j in jobs if j[0] not in lossy_idx], cancel, p, warnings, zip_job is None, addition
         )
         jobs = [(idx, path) for idx, path in jobs if idx not in converted.failed]
         p.stage, p.done, p.total, p.message = "reading", 0, len(jobs), Msg("progress.reading")
@@ -597,7 +613,7 @@ class WorkspaceManager:
 
         p.stage, p.message = "saving", Msg("progress.saving")
         self._emit_progress(p, force=True)
-        if addition and (not results or len(results) != len(jobs)):
+        if addition and (converted.failed or not results or len(results) != len(jobs)):
             raise WorkspaceError(Msg("workspace.add_incomplete"))
         self._persist(ws_id, root, scanned, results, warnings, cancel, zip_sha256, addition)
         p.stage, p.message = "done", ""
@@ -615,6 +631,7 @@ class WorkspaceManager:
         p: Progress,
         warnings: list[Any],
         allowed: bool,
+        addition: dict[str, Any] | None = None,
     ) -> _Converted:
         """Convert every non-FLAC source into a FLAC in staging (DESIGN 17.2). Tracks that cannot
         be converted are reported as warnings and left out. Plain FLAC workspaces do nothing."""
@@ -646,14 +663,22 @@ class WorkspaceManager:
                 Msg("convert.no_space", need=convert.fmt_gb(need), free=convert.fmt_gb(free))
             )
         staging = zipimport.new_staging_dir(settings, ws_id)
-        with self._lock, Session(self.engine) as s:
-            ws = s.get(Workspace, ws_id)
-            if ws is None or cancel.is_set():
-                zipimport.remove_staging(staging)
-                raise _Cancelled
-            ws.staging_dir = str(staging)
-            s.add(ws)
-            s.commit()
+        if addition is not None:
+            addition["converted"] = str(staging)
+            if parent := addition.get("parent"):
+                nested = Path(parent) / staging.name
+                staging.rename(nested)
+                staging = nested
+                addition["converted"] = str(staging)
+        else:
+            with self._lock, Session(self.engine) as s:
+                ws = s.get(Workspace, ws_id)
+                if ws is None or cancel.is_set():
+                    zipimport.remove_staging(staging)
+                    raise _Cancelled
+                ws.staging_dir = str(staging)
+                s.add(ws)
+                s.commit()
 
         def one(item: tuple[tuple[int, int], convert.Probe]) -> tuple[tuple[int, int], Any]:
             idx, pr = item
@@ -687,6 +712,8 @@ class WorkspaceManager:
                 self._emit_progress(p)
         if cancel.is_set():
             raise _Cancelled
+        if addition is not None:
+            addition["outputs"] = [str(path) for path in out.staged.values()]
         return out
 
     def _persist(
@@ -723,6 +750,15 @@ class WorkspaceManager:
                     mounts[ws.root_rel] = dict(stage=ws.staging_dir, sha=ws.zip_sha256,
                                                 size=ws.zip_size, mtime=ws.zip_mtime_ns)
                     ws.staging_dir = None
+                if "prior_cue" in addition:
+                    mounts[ws.root_rel] = dict(stage=ws.staging_dir, **addition["prior_cue"])
+                    ws.staging_dir = None
+                if "cue" in addition:
+                    if _cue_identity(settings, addition["path"]) != addition["cue"]:
+                        raise WorkspaceError(Msg("plan.source_changed"))
+                    mounts[addition["path"]] = dict(stage=str(root), **addition["cue"])
+                if addition.get("converted") and not ws.staging_dir:
+                    ws.staging_dir = addition["converted"]
                 if zip_sha256:
                     mounts[addition["path"]] = dict(stage=str(root), sha=zip_sha256,
                                                      size=addition["size"], mtime=addition["mtime"])
@@ -811,7 +847,10 @@ class WorkspaceManager:
             ws.album_count = len(existing) + len(scanned) if addition else n_albums
             ws.warnings = [*ws.warnings, *warnings]  # keeps the ZIP's own (symlinks skipped...)
             s.add(ws)
-            if conv_map:
+            if conv_map and addition:
+                s.flush()
+                self._register_converted(s, ws_id)
+            elif conv_map:
                 sources.register_converted(conv_map)  # before the workspace turns "loaded"
             if imported and import_mode == "restore":
                 s.flush()
@@ -863,6 +902,14 @@ def _prune_folder_rels(rels: Sequence[str]) -> list[str]:
             continue
         kept.append(rel)
     return sorted(kept, key=natural_key)
+
+
+def _cue_identity(cfg: Settings, rel: str) -> dict[str, Any]:
+    path = resolve_inside(cfg.source, rel)
+    image = cueimport.inspect_sheet(path).image
+    stat, audio = path.stat(), image.stat()
+    return dict(cue=True, size=stat.st_size, mtime=stat.st_mtime_ns, image=to_rel(cfg.source, image),
+                image_size=audio.st_size, image_mtime=audio.st_mtime_ns)
 
 
 def _common_ancestor(rels: Sequence[str]) -> str:

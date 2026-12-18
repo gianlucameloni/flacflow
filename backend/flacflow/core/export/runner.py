@@ -40,7 +40,7 @@ from .. import overlay, sources
 from .. import replaygain as rgm
 from .. import tags as T
 from ..events import EventBus
-from ..paths import UnsafePathError, resolve_inside, split_zip_rel
+from ..paths import UnsafePathError, resolve_inside, split_staged_rel
 from ..procgate import ProcessGate
 from ..providers import load_book
 from ..summary import album_summary, effective_disc
@@ -870,13 +870,13 @@ class ExportManager:
             v for v in (T.get_first(t.current_tags, "DATE") or T.get_first(t.current_tags, "YEAR")
                         for t in tracks) if v
         ).most_common(1)
-        z = split_zip_rel(album.folder_rel)
+        z = split_staged_rel(album.folder_rel)
         source: dict[str, Any] = (
             {"kind": "zip", "path": z[1].strip("/"), "zip": z[0]} if z
             else {"kind": "folder", "path": album.folder_rel}
         )
-        if ws.source_kind == "cue":
-            source = {"kind": "cue", "path": ws.root_rel}
+        if z and z[0].lower().endswith(".cue"):
+            source = {"kind": "cue", "path": z[0]}
         conv = [t for t in tracks if t.src_format]
         if conv:  # other lossless / DSD sources (DESIGN 17.2): what the files were and what was done
             kinds = ["dsd→pcm" if (t.conversion or {}).get("kind") == "dsd" else "pcm→flac" for t in conv]

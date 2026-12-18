@@ -57,3 +57,27 @@ test("relink a moved ZIP and resume after freeing space", async ({ api, page, st
     fs.rmSync(moved, { force: true });
   }
 });
+
+test("preview and add a CUE without touching its image", async ({ api, page, state }) => {
+  const cue = path.join(state.source, "Extra.cue");
+  const image = path.join(state.source, "Extra.flac");
+  fs.copyFileSync(path.join(state.source, "Acquisti/2026-12 OTOTOY/Night Signals/1_01_Opening.flac"), image);
+  const bytes = fs.readFileSync(image);
+  try {
+    fs.writeFileSync(cue, 'TITLE "Extra album"\nFILE "Extra.flac" WAVE\n TRACK 01 AUDIO\n TITLE "Extra"\n INDEX 01 00:00:00\n');
+    await api.openWorkspace("Acquisti/HDtracks");
+    const count = (await api.albums()).length;
+    await page.goto("/#/");
+    await page.getByRole("button", { name: "Aggiungi sorgente", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("radio", { name: "Extra.cue" }).check();
+    await expect(dialog.getByText("Extra album", { exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: "Aggiungi al workspace" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect((await api.albums()).length).toBe(count + 1);
+    expect(fs.readFileSync(image).equals(bytes)).toBe(true);
+  } finally {
+    fs.rmSync(cue, { force: true });
+    fs.rmSync(image, { force: true });
+  }
+});
