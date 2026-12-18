@@ -1,11 +1,12 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
 
-export type DialogSize = "sm" | "md" | "lg" | "full";
+export type DialogSize = "sm" | "md" | "lg" | "xl" | "full";
 
 const SIZE: Record<DialogSize, string> = {
   sm: "max-w-md",
   md: "max-w-xl",
   lg: "max-w-4xl",
+  xl: "max-w-[min(96vw,60rem)]",
   full: "max-w-[min(96vw,1400px)]",
 };
 

@@ -20,7 +20,7 @@ import { TagCoverageDialog } from "../components/TagCoverageDialog";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { ProviderPicker, useProviders } from "../components/ProviderPicker";
 import { UndoRedo } from "../components/UndoRedo";
-import { AlbumNextStep, AlbumWorkflow, albumFlow, rememberAlbumOrder } from "../components/AlbumWorkflow";
+import { AlbumRowActions, AlbumWorkflow, albumFlow, rememberAlbumOrder } from "../components/AlbumWorkflow";
 import { LibraryNotice } from "../components/LibraryNotice";
 import { IntlImportReview } from "../components/IntlImportReview";
 import { AlbumGroupingDialog } from "../components/AlbumGroupingDialog";
@@ -129,9 +129,7 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
           </div>
         )}
       </td>
-      <td className="px-3 py-2">
-        <AlbumNextStep album={a} remember={remember} />
-      </td>
+      <AlbumRowActions album={a} remember={remember} />
     </tr>
   );
 }
@@ -278,7 +276,7 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
         </Popover>
       )}
       <div className="card relative max-w-full overflow-x-auto">
-        <table className="w-full min-w-[65rem] table-fixed text-left text-sm">
+        <table className="w-full min-w-[69rem] table-fixed text-left text-sm">
           <colgroup>
             <col className="w-10" />
             <col className="w-20" />
@@ -286,7 +284,8 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
             <col className="w-36 xl:w-44" />
             <col className="w-44" />
             <col className="w-44 xl:w-48" />
-            <col className="w-48" />
+            <col className="w-40" />
+            <col className="w-24" />
           </colgroup>
           <thead className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
             <tr>
@@ -300,7 +299,8 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
               <th className="px-3 py-2 font-medium">{t("source.column")}</th>
               <th className="px-3 py-2 font-medium">{t("workspace.rulesLabel")}</th>
               <th className="px-3 py-2 font-medium">{t("status.column")}</th>
-              <th className="px-3 py-2 text-right font-medium">{t("workspace.nextStep")}</th>
+              <th className="px-2 py-2 text-center font-medium">{t("workspace.nextStep")}</th>
+              <th className="px-2 py-2 text-center font-medium">{t("workspace.actions")}</th>
             </tr>
           </thead>
           <tbody>
