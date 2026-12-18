@@ -207,7 +207,9 @@ Choose **Use selected copy** to apply rules and export that purchase. Other copi
 stay in the workspace. **Review this copy again** brings a copy back into the decision.
 
 Choose **Keep as separate albums** for distinct releases. Give each a different
-export path. **Decide later** leaves the affected albums pending. You can still
+export path. In *By album* and *Review*, either decision opens the next pending
+comparison with no copy selected. The dialog closes after the last comparison.
+Choose **Decide later** to close it early and leave the remaining albums pending. You can still
 apply rules to other albums and export them. Decisions apply to this workspace.
 The comparison runs locally and leaves your purchases untouched.
 

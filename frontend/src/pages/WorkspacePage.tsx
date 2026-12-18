@@ -589,7 +589,7 @@ export function WorkspacePage() {
           </div>
         </Alert>
       )}
-      {matches && versionGroups.length > 0 && comparison !== null && <VersionComparison key={w.id} albums={albums.data ?? []} data={matches}
+      {matches && versionGroups.length > 0 && comparison !== null && <VersionComparison continueReview key={w.id} albums={albums.data ?? []} data={matches}
             initial={comparison} onClose={() => setComparison(null)} />}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segmented

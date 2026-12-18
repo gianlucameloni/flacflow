@@ -85,3 +85,53 @@ test("integrate another purchase and undo the tags and edition choice together",
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("workspace and review continue through pending comparisons without reusing a choice", async ({ api, page, state }) => {
+  const root = fs.mkdtempSync(path.join(state.source, "compare-next-"));
+  try {
+    for (const store of ["Qobuz", "Tidal"]) {
+      for (const album of ["2026-12 OTOTOY/Night Signals", "HDtracks/Aria Nova - Spectrum", "Bandcamp/Glass Harbor - Tidal Maps"]) {
+        fs.cpSync(path.join(state.source, "Acquisti", album), path.join(root, store, path.basename(album)), { recursive: true });
+      }
+    }
+    const originals = listFiles(root);
+    await api.openWorkspace(path.basename(root));
+    await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+    await page.goto("/#/");
+    await page.getByTestId("compare-versions").click();
+    const modal = page.getByTestId("version-comparison");
+    const groups = modal.getByRole("combobox");
+    const choose = modal.getByTestId("versions-choose");
+    const separate = modal.getByRole("button", { name: "Keep as separate albums" });
+    await expect(groups.locator("option")).toHaveCount(3);
+    const next = await groups.locator("option").nth(2).getAttribute("value");
+    await groups.selectOption({ index: 1 });
+    await modal.getByRole("radio", { name: /\/Tidal\// }).check();
+    await modal.getByTestId("version-tracks").click();
+    await choose.click();
+    await expect(groups).toHaveValue(next!);
+    await expect(separate).toBeEnabled();
+    await expect(choose).toBeDisabled();
+    await expect(modal.locator("input:checked")).toHaveCount(0);
+    await modal.getByRole("button", { name: "Decide later" }).click();
+    await expect(modal).toHaveCount(0);
+
+    await page.getByRole("tab", { name: /^Review/ }).click();
+    const review = page.getByTestId("review-versions");
+    const buttons = review.getByRole("button", { name: "Compare versions" });
+    await expect(buttons).toHaveCount(2);
+    await buttons.last().click();
+    await expect(groups).toHaveValue(next!);
+    await separate.click();
+    await expect(groups).toHaveCount(0);
+    await expect(separate).toBeEnabled();
+    await modal.getByRole("radio", { name: /Qobuz/ }).check();
+    await choose.click();
+    await expect(modal).toHaveCount(0);
+    await expect(review).toHaveCount(0);
+    expect(listFiles(root)).toEqual(originals);
+  } finally {
+    await api.closeWorkspace();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
