@@ -216,7 +216,7 @@ function DestinationEditor<T extends DestinationConfig>({
       </fieldset>
     );
   return (
-    <fieldset className="card space-y-3 p-4" data-testid={`dest-${ext}`}>
+    <fieldset className="card min-w-0 space-y-3 p-4" data-testid={`dest-${ext}`}>
       <legend className="sr-only">{title}</legend>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={value.enabled} onChange={(e) => set({ enabled: e.target.checked })} data-testid={`dest-enable-${ext}`} aria-label={t("exportSettings.enabledByDefaultNamed", { title })} />
@@ -226,7 +226,7 @@ function DestinationEditor<T extends DestinationConfig>({
       <Field label={t("exportSettings.baseFolder")}>
         <div className="flex gap-2">
           <input
-            className={`input font-mono`}
+            className="input min-w-0 flex-1 font-mono"
             data-testid={`base-path-${ext}`}
             spellCheck={false}
             value={value.base_path}
@@ -605,7 +605,7 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
             roots: settings.roots.map((r, i) => (
               <span key={r.path}>
                 {i > 0 && ", "}
-                <code>{r.path}</code>
+                <code className="break-all">{r.path}</code>
               </span>
             )),
           })}
@@ -771,7 +771,7 @@ function ExportProfiles() {
   return (
     <div className="space-y-4">
       <StarterExportProfiles profiles={list} encoders={encoders.data} settings={settings.data} onCreated={onCreated} />
-      <div className="grid gap-4 md:grid-cols-[220px_1fr]">
+      <div className="grid gap-4 lg:grid-cols-[220px_1fr]">
         <SideList items={list} selected={current?.id ?? null} onSelect={setSel} onCreate={(n) => create.mutate(n)} placeholder={t("exportSettings.newProfile")} />
         <section className="min-w-0">
           {current ? <ProfileEditor profile={current} encoders={encoders.data} settings={settings.data} /> : <EmptyState title={t("exportSettings.noProfiles")}>{t("exportSettings.createOneWith")}</EmptyState>}
@@ -935,7 +935,7 @@ function EncoderProfiles() {
       </p>
     );
   return (
-    <div className="grid gap-4 md:grid-cols-[220px_1fr]">
+    <div className="grid gap-4 lg:grid-cols-[220px_1fr]">
       <SideList items={list} selected={current?.id ?? null} onSelect={setSel} onCreate={(n) => create.mutate(n)} placeholder={t("exportSettings.newProfile")} />
       <section className="min-w-0">{current && <EncoderEditor profile={current} settings={settings.data} />}</section>
     </div>

@@ -16,6 +16,18 @@ test("review two stores, defer, then choose one copy for rules and export", asyn
     const ototoy = albums.find((album) => album.folder_rel.includes("OTOTOY"))!;
     await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
     await page.goto("/#/");
+    const opener = page.getByTestId("compare-versions");
+    for (const width of [375, 390]) {
+      await page.setViewportSize({ width, height: 812 });
+      await opener.press("Enter");
+      const footer = page.getByTestId("version-comparison").locator("[data-dialog-footer]");
+      await expect(footer.getByRole("button")).toHaveCount(4);
+      for (const button of await footer.getByRole("button").all()) await expect(button).toBeInViewport({ ratio: 1 });
+      if (width === 375) await footer.getByText("Decide later").click();
+      else await page.keyboard.press("Escape");
+      await expect(opener).toBeFocused();
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
     await page.getByTestId("version-badge").first().click();
     const modal = page.getByTestId("version-comparison");
     await expect(modal).toContainText("Same audio MD5s");

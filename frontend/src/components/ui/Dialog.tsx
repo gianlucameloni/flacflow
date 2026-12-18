@@ -57,11 +57,17 @@ export function Dialog({ open, onClose, title, subtitle, headerAside, size = "md
     const d = ref.current;
     if (!d) return;
     if (open && !d.open) {
+      const trigger = document.activeElement;
       d.showModal();
       if (destructive) {
         const sec = d.querySelector<HTMLElement>("[data-dialog-footer] button:not(.btn-danger):not(.btn-primary):not(:disabled)");
         sec?.focus();
       }
+      return () => {
+        if (d.open) d.close();
+        if (trigger instanceof HTMLElement && trigger.isConnected && document.activeElement === document.body)
+          trigger.focus({ preventScroll: true });
+      };
     }
     if (!open && d.open) d.close();
   }, [open, destructive]);
@@ -103,7 +109,7 @@ export function Dialog({ open, onClose, title, subtitle, headerAside, size = "md
             {children}
           </div>
           {footer && (
-            <div data-dialog-footer className="flex items-center justify-end gap-2 border-t border-zinc-200 px-5 py-3 dark:border-zinc-700">
+            <div data-dialog-footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-zinc-200 px-5 py-3 dark:border-zinc-700">
               {footer}
             </div>
           )}
