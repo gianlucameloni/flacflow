@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Archive, ArrowRight, ChevronDown, Play, X } from "lucide-react";
 import { Suspense, lazy, useState } from "react";
-import { api } from "../api/client";
+import { api, type WorkspacePreferences } from "../api/client";
 import type { WorkspaceArtistCredits } from "../api/artistCredits";
 import type { AlbumSummary, PipelineRequest, Progress as LoadProgress } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -352,15 +352,24 @@ export function WorkspacePage() {
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: ws.data?.status === "loaded" });
   const saved = useQuery({ queryKey: ["suspended"], queryFn: api.suspended, enabled: ws.data?.status === "empty" });
   const [name, setName] = useState<string | null>(null);
+  const [outputs, saveOutputs] = usePersistentState<Record<number, Omit<WorkspacePreferences, "view">>>("flacflow.workspaceOutputs", {});
+  const [releaseId, setReleaseId] = useState<number | null>(null);
   const suspend = useMutation({
-    mutationFn: (count: number) => api.suspend(ws.data!.id!, name ?? "", count),
+    mutationFn: (count: number) => api.suspend(ws.data!.id!, name ?? "", count, { view, ...outputs[ws.data!.id!] }),
     onSuccess: () => { setName(null); markWorkspaceClosed(qc); void qc.invalidateQueries(); },
   });
   const [discardId, setDiscardId] = useState<number | null>(null);
   const discard = useMutation({ mutationFn: api.discardSaved, onSuccess: () => { setDiscardId(null); void qc.invalidateQueries(); } });
   const [restoreId, setRestoreId] = useState<number | null>(null);
   const release = useMutation({ mutationFn: api.releaseSaved, onSuccess: () => void qc.invalidateQueries({ queryKey: ["suspended"] }) });
-  const resume = useMutation({ mutationFn: api.resume, onSuccess: () => { void qc.invalidateQueries(); } });
+  const resume = useMutation({ mutationFn: api.resume, onSuccess: (_, item) => {
+    if (item.preferences) {
+      const { view: tab, profileId, destinations } = item.preferences;
+      saveViews({ ...views, [item.id]: tab });
+      if (profileId && destinations) saveOutputs({ ...outputs, [item.id]: { profileId, destinations } });
+    }
+    void qc.invalidateQueries();
+  } });
   const [confirmClose, setConfirmClose] = useState(false);
   const refresh = () => {
     void qc.invalidateQueries();
@@ -426,8 +435,11 @@ export function WorkspacePage() {
               <p className="text-sm">{item.roots.join(" · ")}</p>
               <p className="text-xs text-zinc-500">{t("count.album", { n: item.albums })} · {t("sessions.pending", { n: item.pending })} · {new Date(item.saved).toLocaleString()} · {fmtSize(item.size)}</p>
             </div>
-            <div className="flex gap-2">
-              {item.archives > 0 && !item.released && <Button disabled={release.isPending || resume.isPending} onClick={() => release.mutate(item)}>{t("append.release")}</Button>}
+            <div className="flex flex-wrap gap-2">
+              {item.archive_paths.map(archive => <AppendSource key={archive} id={item.id} roots={item.roots} relink={{ item, archive }} />)}
+              <ConfirmDialog open={releaseId === item.id} title={item.name} message={t("append.confirmRelease", { size: fmtSize(item.zip_bytes ?? item.size) })}
+                confirmLabel={t("append.release")} onConfirm={() => { setReleaseId(null); release.mutate(item); }} onCancel={() => setReleaseId(null)} />
+              {item.archives > 0 && !item.released && <Button disabled={release.isPending || resume.isPending} onClick={() => setReleaseId(item.id)}>{t("append.release")}</Button>}
               <ConfirmDialog open={restoreId === item.id} title={item.name} message={t("append.restore", { size: fmtSize(item.restore_bytes ?? 0) })}
                 confirmLabel={t("sessions.resume")} onConfirm={() => { setRestoreId(null); resume.mutate(item); }} onCancel={() => setRestoreId(null)} />
               <Button variant="danger-ghost" onClick={() => setDiscardId(item.id)}>{t("common.remove")}</Button>

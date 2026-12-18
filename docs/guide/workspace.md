@@ -4,17 +4,17 @@ Each new workspace opens in *By album*. If you switch to *Review* or *All tracks
 
 ## Suspend and resume
 
-Choose *Suspend*, name the workspace and select *Save and suspend*. The home page lists suspended workspaces with the review count at suspension, time saved and temporary space used. Select *Resume* to recover edits, covers, decisions and undo history. The tab, export profile and formats are remembered in this browser.
+Choose *Suspend*, name the workspace and select *Save and suspend*. The home page lists suspended workspaces with the review count at suspension, time saved and temporary space used. Select *Resume* to recover edits, covers, decisions and undo history. The selected tab, export profile and formats are saved with the suspended workspace and restored in the browser that resumes it.
 
 Only one workspace can be active on the server. A suspended purchase reserves its source folders, including their contents, against manual and automatic processing. Keep the originals and staging directory available. *Remove* on a suspended workspace discards its saved work and temporary files after confirmation. Originals and exports stay on disk.
 
 ## Add a source
 
-Choose *Add source* in a loaded workspace. Browse to another folder or a ZIP, check the selection and choose *Add to workspace*. Add one source at a time. Folders containing FLAC or lossy files and ZIPs containing FLAC are supported. Open sources that require conversion or a CUE split separately. A failed addition leaves the previous albums and edit timeline in place.
+Choose *Add source* in a loaded workspace. Browse to another folder or a ZIP, review the estimated album count, folder names, possible name matches and temporary space, then choose *Add to workspace*. Add one source at a time. Folders containing FLAC or lossy files and ZIPs containing FLAC are supported. Open sources that require conversion or a CUE split separately. A failed addition leaves the previous albums and edit timeline in place.
 
 Each archive has its own temporary directory, even when two archives use identical filenames. With several sources including a ZIP, cleanup offers *Remove from workspace* only. Archive or delete originals separately outside this mixed workspace.
 
-To recover disk space, suspend the workspace and choose *Free ZIP space*. FlacFlow checks the original archives before removing extracted files. On resume, review the estimated temporary space. FlacFlow verifies and extracts the archives again. Keep the original ZIPs unchanged at the same paths. If rebuilding fails, the saved edits remain available for another attempt.
+To recover disk space, suspend the workspace and choose *Free ZIP space*. FlacFlow checks the original archives before removing extracted files. On resume, review the estimated temporary space. FlacFlow verifies and extracts the archives again. If an archive has moved, use *Relink* on the suspended workspace. Browse to an identical copy under the source root and select *Verify and relink*. FlacFlow checks its SHA-256 digest before changing the source path. An archive with different contents is rejected. If rebuilding fails, the saved edits remain available for another attempt.
 
 ## Command palette
 
