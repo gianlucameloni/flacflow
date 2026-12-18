@@ -75,17 +75,34 @@ export function TargetSettings({ value, onChange, ext }: Props) {
   );
 }
 
+export function JpegQuality({ value, onChange, ext }: Props) {
+  const t = useT();
+  return (
+    <Field label={t("exportSettings.jpegQuality1")}>
+      <input type="number" min={1} max={100} className="input" data-testid={`jpeg-quality-${ext}`}
+        value={value.jpeg_quality}
+        onChange={e => onChange({ jpeg_quality: Math.max(1, Math.min(100, Number(e.target.value) || 90)) })} />
+    </Field>
+  );
+}
+
 export function FolderArtwork({ value, onChange, ext }: Props) {
   const t = useT();
   const folder = value.folder_cover;
   return (
-    <div className="ml-5 space-y-2 border-l border-zinc-300 pl-3 dark:border-zinc-700">
+    <div data-testid={`folder-artwork-${ext}`} className="ml-5 space-y-2 border-l border-zinc-300 pl-3 dark:border-zinc-700">
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={!!folder} data-testid={`folder-cover-${ext}`}
           onChange={(e) => onChange({ folder_cover: e.target.checked
             ? { mode: "source", max_px: 2000, jpeg_quality: 95 } : null })} />
         {t("usb.folder")}
       </label>
+      {!value.usb && !folder && value.cover_mode === "source" && (
+        <div className="grid items-end gap-2 sm:grid-cols-3">
+          <JpegQuality value={value} onChange={onChange} ext={ext} />
+          <p className="text-xs text-zinc-500 sm:col-span-2 dark:text-zinc-400">{t("exportSettings.folderConversion")}</p>
+        </div>
+      )}
       {value.usb && !folder && <p className="text-xs">{t("usb.independent")}</p>}
       {folder && <>
         <div className="grid gap-3 sm:grid-cols-3">
