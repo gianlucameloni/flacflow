@@ -151,9 +151,9 @@ Open the output filename in the export preview to see the projected tags, image 
 
 ### Standard artwork settings
 
-Outside USB mode, with no separate folder settings, the *JPEG quality* field only matters when a cover is re-encoded: when the cover is resized (*Maximum size*), and when *Also write
-`cover.jpg`* is on and the source cover is not already a JPEG (it is converted). With *Same as source* and no `cover.jpg`, covers
-are embedded byte for byte and the field is disabled. The Export settings show a help line under the cover row with this rule.
+With *Same as source*, JPEG quality has no effect on embedded artwork. If you enable *Also write `cover.jpg`*, the quality field appears under that option. FlacFlow uses it to convert other image formats to JPEG and copies existing JPEGs without recompressing them.
+
+With *Maximum size*, the quality field sits beside the size limit. Both settings also apply to `cover.jpg` unless you enable *Separate cover.jpg settings*. Switching between cover modes keeps your saved quality.
 
 ## Export preview warnings and errors
 

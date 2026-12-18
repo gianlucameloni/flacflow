@@ -5,7 +5,7 @@ import { api } from "../api/client";
 import { AAC_DEFAULT_BITRATE, type ChecksumMode, EXTRA_EXTENSIONS, type ExtraExtension, OPUS_DEFAULT_BITRATE, destLabel } from "../api/types";
 import type { DestinationConfig, EncoderProfile, ExportProfile, FlacConfig, FlacLiteConfig, ExportProfileInput, ExportSettings as Settings, IntlTitleMode, Mp3Config, OpusConfig } from "../api/types";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { FolderArtwork, TargetSettings, folderValid, targetValid } from "./TargetSettings";
+import { FolderArtwork, JpegQuality, TargetSettings, folderValid, targetValid } from "./TargetSettings";
 import { ExportFolderPicker } from "./ExportFolderPicker";
 import { NamingPresets } from "./NamingPresets";
 import { StarterExportProfiles } from "./StarterExportProfiles";
@@ -269,7 +269,7 @@ function DestinationEditor<T extends DestinationConfig>({
       {!value.usb && <>
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label={t("common.cover")}>
-          <select className="input" value={value.cover_mode} onChange={(e) => set({ cover_mode: e.target.value as "source" | "max" })}>
+          <select className="input" data-testid={`cover-mode-${ext}`} value={value.cover_mode} onChange={(e) => set({ cover_mode: e.target.value as "source" | "max" })}>
             <option value="source">{t("exportSettings.sameAsSource")}</option>
             <option value="max">{t("exportSettings.maximumSize")}</option>
           </select>
@@ -283,21 +283,10 @@ function DestinationEditor<T extends DestinationConfig>({
             ))}
           </select>
         </Field>
-        <Field label={t("exportSettings.jpegQuality1")}>
-          <input
-            type="number"
-            min={1}
-            max={100}
-            className="input"
-            data-testid={`jpeg-quality-${ext}`}
-            disabled={value.cover_mode === "source" && (!value.cover_jpg || !!value.folder_cover)}
-            value={value.jpeg_quality}
-            onChange={(e) => set({ jpeg_quality: Math.max(1, Math.min(100, Number(e.target.value) || 90)) })}
-          />
-        </Field>
+        {value.cover_mode === "max" && <JpegQuality value={value} onChange={set} ext={ext} />}
       </div>
       <p className="-mt-1 text-xs text-zinc-500 dark:text-zinc-400" data-testid={`jpeg-quality-help-${ext}`}>
-        {t("exportSettings.jpegQualityHelp")}
+        {value.cover_mode === "source" ? t("exportSettings.sourceHelp") : t("exportSettings.jpegQualityHelp")}
       </p>
       </>}
       <label className="flex items-center gap-2 text-sm">
