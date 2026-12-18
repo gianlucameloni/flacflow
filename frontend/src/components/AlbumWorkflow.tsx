@@ -50,10 +50,10 @@ function GuideAlbumBadge({ album }: { album: AlbumSummary }) {
   const { artist, year } = album;
   return (
     <span data-testid="guide-album-badge" title={[title, artist, year].filter(Boolean).join(" · ")}
-      className="min-w-0 rounded-full bg-indigo-950/60 px-4 py-1 text-center shadow-inner ring-1 ring-inset ring-white/20 max-sm:order-last max-sm:w-full sm:max-w-64">
-      <span className="block truncate text-sm font-semibold leading-4 text-white">{title}</span>
+      className="min-w-0 border-s border-current/30 ps-3 pe-1 text-left max-sm:border-s-0 max-sm:ps-0 max-sm:text-center max-sm:order-last max-sm:w-full sm:max-w-64">
+      <span className="block truncate text-sm font-semibold leading-4">{title}</span>
       {(artist || year) && (
-        <span className="flex items-baseline justify-center gap-1 text-xs leading-4 text-indigo-100">
+        <span className="flex items-baseline max-sm:justify-center gap-1 text-xs leading-4 font-medium">
           {artist && <span className="truncate">{artist}</span>}
           {year && <span className="shrink-0 tabular-nums">{artist && "· "}{year}</span>}
         </span>

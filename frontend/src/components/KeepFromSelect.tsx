@@ -40,7 +40,7 @@ export function KeepFromSelect({
   // Two choices can agree for the sample but differ for other albums in the group.
   const options = KEEP_FROM_ORDER.filter((k) => k !== "rule_folder" || ruleSource || k === value);
   return (
-    <div className="space-y-1">
+    <div className="min-w-0 max-w-full space-y-1">
       <select id={id} className="select w-auto max-w-full" value={value} aria-label={label} data-testid={testId} disabled={disabled} onChange={(e) => onChange(e.target.value as ArchiveKeepFrom)}>
         {options.map((k) => (
           <option key={k} value={k}>

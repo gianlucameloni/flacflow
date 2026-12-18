@@ -3,7 +3,7 @@
    - default : unchanged native light/dark system theme (defined in index.css)
    - archivio: warm editorial paper, left catalog sidebar, OBI status strips
    - console : anodized studio hardware rack, OLED readouts, amber accents
-   - vetro   : adaptive ambient midnight canvas, frosted floating glass pills
+   - vetro   : adaptive ambient midnight canvas, frosted glass controls
    ========================================================================== */
 
 /* ==========================================================================
@@ -202,7 +202,7 @@ html[data-theme="archivio"] .card {
 }
 
 html[data-theme="archivio"] .btn {
-  border-radius: 2px;
+  border-radius: 8px;
   border-color: #9f9482;
   background-color: #fbf8f1;
   color: #1a1816;
@@ -262,7 +262,7 @@ html[data-theme="archivio"] .btn-ghost:hover:not(:disabled) {
 
 html[data-theme="archivio"] .input,
 html[data-theme="archivio"] .select {
-  border-radius: 2px;
+  border-radius: 8px;
   border-color: #9f9482;
   background-color: #fbf8f1;
   color: #1a1816;
@@ -531,7 +531,7 @@ html[data-theme="console"] .card {
 }
 
 html[data-theme="console"] .btn {
-  border-radius: 4px;
+  border-radius: 8px;
   border-color: #3b4352;
   background: linear-gradient(180deg, #262b35 0%, #1c2028 100%);
   color: #eef2f7;
@@ -599,7 +599,7 @@ html[data-theme="console"] .btn-ghost:hover:not(:disabled) {
 
 html[data-theme="console"] .input,
 html[data-theme="console"] .select {
-  border-radius: 4px;
+  border-radius: 8px;
   border-color: #38404f;
   background-color: #0a0c0f;
   color: #eef2f7;
@@ -716,7 +716,7 @@ html[data-theme="vetro"] body {
   font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
-/* Floating top glass capsule header */
+/* Floating glass header */
 html[data-theme="vetro"] .ff-header {
   padding: 10px 16px 4px;
   border-bottom: 0;
@@ -726,7 +726,7 @@ html[data-theme="vetro"] .ff-header {
 }
 
 html[data-theme="vetro"] .ff-header-inner {
-  border-radius: 999px;
+  border-radius: 18px;
   background: rgba(16, 20, 31, 0.72);
   backdrop-filter: blur(22px) saturate(150%);
   -webkit-backdrop-filter: blur(22px) saturate(150%);
@@ -749,7 +749,7 @@ html[data-theme="vetro"] .ff-header > :not(.ff-header-inner) {
 }
 
 html[data-theme="vetro"] .ff-nav .ff-nav-link {
-  border-radius: 999px;
+  border-radius: 9px;
   color: #b4bfd4;
 }
 
@@ -778,11 +778,11 @@ html[data-theme="vetro"] .card {
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
-/* Capsule FlowSteps */
+/* Flow steps */
 html[data-theme="vetro"] .ff-flow {
   display: inline-flex;
   padding: 4px;
-  border-radius: 999px;
+  border-radius: 13px;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.14);
   backdrop-filter: blur(18px);
@@ -790,7 +790,7 @@ html[data-theme="vetro"] .ff-flow {
 }
 
 html[data-theme="vetro"] .ff-flow-step {
-  border-radius: 999px;
+  border-radius: 9px;
   padding: 4px 12px;
 }
 
@@ -801,13 +801,13 @@ html[data-theme="vetro"] .ff-flow-step[aria-current="step"] {
 }
 
 html[data-theme="vetro"] .ff-flow-step[aria-current="step"] .ff-flow-marker {
-  background-color: #ffffff;
-  color: #0d1018;
+  background-color: #a5baff;
+  color: #10172e;
 }
 
-/* Pill buttons & glass fields */
+/* Buttons and glass fields */
 html[data-theme="vetro"] .btn {
-  border-radius: 999px;
+  border-radius: 10px;
   border-color: rgba(255, 255, 255, 0.16);
   background: rgba(255, 255, 255, 0.08);
   color: #f5f7fb;
@@ -820,28 +820,22 @@ html[data-theme="vetro"] .btn:hover:not(:disabled) {
 }
 
 html[data-theme="vetro"] .btn-primary {
-  background: #ffffff;
-  border-color: #ffffff;
-  color: #0d1018;
+  background: #98aeff;
+  border-color: #acbfff;
+  color: #101731;
   font-weight: 600;
-  box-shadow: 0 6px 20px rgba(255, 255, 255, 0.16);
 }
 
 html[data-theme="vetro"] .btn-primary:hover:not(:disabled) {
-  background: #e8eefc;
-  border-color: #e8eefc;
-  color: #0d1018;
-}
-
-html[data-theme="vetro"] .btn-primary [data-testid="guide-album-badge"] {
-  background-color: rgba(13, 16, 24, 0.88);
-  color: #ffffff;
+  background: #afc1ff;
+  border-color: #becdff;
+  color: #101731;
 }
 
 html[data-theme="vetro"] .btn-primary .badge {
-  background-color: rgba(13, 16, 24, 0.1);
-  border-color: rgba(13, 16, 24, 0.18);
-  color: #0d1018;
+  background-color: #10173118;
+  border-color: #10173130;
+  color: inherit;
 }
 
 html[data-theme="vetro"] .btn-danger {
@@ -877,8 +871,8 @@ html[data-theme="vetro"] .btn-ghost:hover:not(:disabled) {
 
 html[data-theme="vetro"] .input,
 html[data-theme="vetro"] .select {
-  border-radius: 12px;
-  border-color: rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  border-color: rgba(193, 207, 255, 0.28);
   background: rgba(10, 13, 22, 0.58);
   color: #f5f7fb;
 }
@@ -939,4 +933,40 @@ html[data-theme="vetro"] optgroup {
 
 html[data-theme="vetro"] .copied-cell {
   --ant: #7aa2ff;
+}
+
+
+/* Shared controls use the active theme's palette, including pinned appearances. */
+html[data-theme] .ff-split > .btn:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+  border-inline-end-width: 0;
+}
+html[data-theme] .ff-split > .btn:nth-child(2) {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  border-inline-start: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+}
+html[data-theme] .ff-split .btn-primary .badge {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  color: inherit;
+  padding: 2px 7px;
+}
+html[data-theme] :is(.input,.select,.btn):focus-visible {
+  outline: 2px solid light-dark(var(--color-indigo-600),var(--color-indigo-300));
+  outline-offset: 2px;
+}
+html[data-theme] :is(.input,.select):hover:not(:disabled) {
+  border-color: light-dark(var(--color-indigo-600),var(--color-indigo-300));
+}
+html[data-theme] .btn:disabled {
+  box-shadow: none;
+  opacity: .56;
+}
+html[data-theme] tr[data-album-status] > td {
+  border-bottom-color: color-mix(in srgb,currentColor 16%,transparent);
+}
+html[data-theme] tr[data-album-status]:hover {
+  background: color-mix(in srgb,var(--color-indigo-500) 8%,transparent);
 }

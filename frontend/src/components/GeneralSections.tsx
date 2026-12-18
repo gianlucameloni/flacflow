@@ -356,7 +356,7 @@ function TagsForm({ d }: { d: GeneralSettings }) {
         <ol className="space-y-1" data-testid="album-field-list">
           {schema.album.map((k, i) => (
             <li key={k} className="flex items-center gap-1" data-testid="album-field-item" data-key={k}>
-              <code className="min-w-0 wrap-anywhere rounded-md bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-800">{k}</code>
+              <code className="min-w-0 flex-1 wrap-anywhere rounded-md bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-800">{k}</code>
               <Button size="sm" variant="ghost" iconOnly icon={ArrowUp} label={t("settings.albumFieldUp", { name: k })} disabled={i === 0} onClick={() => moveAlbum(i, -1)} />
               <Button size="sm" variant="ghost" iconOnly icon={ArrowDown} label={t("settings.albumFieldDown", { name: k })} disabled={i === schema.album.length - 1} onClick={() => moveAlbum(i, 1)} />
               <Button size="sm" variant="ghost" iconOnly icon={X} label={t("settings.albumFieldRemove", { name: k })} data-testid="album-field-remove" onClick={() => toggleAlbum(k)} />

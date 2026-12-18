@@ -1,3 +1,4 @@
+import { checkMobileThemes } from "./mobileThemes";
 import fs from "node:fs";
 import path from "node:path";
 import { expect, listFiles, test } from "./fixtures";
@@ -69,6 +70,9 @@ test("archive copy waits for its own preview, confirms overwrites, and keeps the
     const run = page.getByTestId("cleanup-run");
     await expect(run).toBeEnabled();
     await expect(page.getByTestId("archive-do-not-move")).toHaveCount(0);
+    await checkMobileThemes(page, async () => {
+      await expect(page.getByTestId("cleanup-recheck")).toBeEnabled();
+    });
 
     await page.route("**/cleanup/archive-preview", async (route) => {
       if (route.request().postDataJSON().copy_only) await copyPreview.promise;
