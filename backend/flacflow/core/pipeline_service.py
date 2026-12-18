@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -343,8 +345,30 @@ def dry_run_rules(
 # ------------------------------------------------------------------ album extras (list/detail)
 
 
+class AlbumRuleCache:
+    """Bounded per-server cache of rule badges. Never reuse an edit or export plan."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._entries: OrderedDict[bytes, tuple[bool, list[str]]] = OrderedDict()
+
+    def get(self, key: bytes) -> tuple[bool, list[str]] | None:
+        with self._lock:
+            if key not in self._entries:
+                return None
+            self._entries.move_to_end(key)
+            return self._entries[key]
+
+    def put(self, key: bytes, pending: bool, filled: list[str]) -> None:
+        with self._lock:
+            self._entries[key] = pending, filled
+            if len(self._entries) > 1024:
+                self._entries.popitem(last=False)
+
+
 def album_extras(
-    session: Session, albums: list[Album], by_album: dict[int, list[Track]]
+    session: Session, albums: list[Album], by_album: dict[int, list[Track]],
+    cache: AlbumRuleCache | None = None,
 ) -> dict[int, dict[str, Any]]:
     """Provider assignment, suggestion and the findings (DESIGN 18.9) of each album."""
     book = load_book(session)
@@ -370,27 +394,42 @@ def album_extras(
         )
         prov = book.providers.get(a.provider_id) if a.provider_id is not None else None
         eff, _ = effective_provider(a, ctx, book, sid)
-        full = run_pipeline(ctx, book.pipeline_for(eff), protect_originals=protect_originals)
-        before = {t.id: t for t in ctx.tracks}
-        diffs = []
-        check_impact = a.normalization_draft or any(t.id in normalized for t in ctx.tracks)
-        for t in full.tracks:
-            if check_impact:
-                t.tags = overlay.align_alternatives(before[t.id].tags, t.tags)
-            if (diff := diff_track(before[t.id], t)) is not None:
-                diffs.append(diff)
-                if not check_impact:
-                    break
-        if (a.normalization_draft or {}).get("include_rules"):
-            simulations[a.id] = (eff, normalization_state.project(tracks, full.tracks))
+        rules = book.pipeline_for(eff)
         missing = {f["key"].split(":")[1] for f in findings if not f["dismissed"] and f["key"].startswith("tag_missing:")}
-        filled = sorted(
-            key for key in missing
-            if diffs and full.tracks and all(any(v.strip() for v in T.get_values(t.tags, key)) for t in full.tracks)
-        )
+        check_impact = a.normalization_draft or any(t.id in normalized for t in ctx.tracks)
+        # Keep tag order. Rules see the entire context, including filenames and picture metadata.
+        # Drafts and previous normalization edits require full diffs, not just the two badges.
+        cache_key = None
+        cached = None
+        if cache is not None and not check_impact:
+            inputs = (ctx, rules, protect_originals, sorted(missing))
+            cache_key = hashlib.sha256(json.dumps(inputs, default=vars).encode()).digest()
+            cached = cache.get(cache_key)
+        diffs = []
+        if cached is not None:
+            pending, filled = cached
+        else:
+            full = run_pipeline(ctx, rules, protect_originals=protect_originals)
+            before = {t.id: t for t in ctx.tracks}
+            for t in full.tracks:
+                if check_impact:
+                    t.tags = overlay.align_alternatives(before[t.id].tags, t.tags)
+                if (diff := diff_track(before[t.id], t)) is not None:
+                    diffs.append(diff)
+                    if not check_impact:
+                        break
+            if (a.normalization_draft or {}).get("include_rules"):
+                simulations[a.id] = (eff, normalization_state.project(tracks, full.tracks))
+            pending = bool(diffs)
+            filled = sorted(
+                key for key in missing
+                if pending and full.tracks and all(any(v.strip() for v in T.get_values(t.tags, key)) for t in full.tracks)
+            )
+            if cache is not None and cache_key is not None:
+                cache.put(cache_key, pending, filled)
         out[a.id] = {  # type: ignore[index]
             "rules_fill": filled,
-            "pipeline_pending": bool(diffs),
+            "pipeline_pending": pending,
             "rules_use_common": book.uses_common(eff),
             **normalization_state.conflicts(a, diffs, normalized, precision),
             "provider_id": a.provider_id,

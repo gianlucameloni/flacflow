@@ -13,7 +13,7 @@ import hashlib
 import json
 import re
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -429,7 +429,7 @@ def history(session: Session, ws: Workspace) -> list[Changeset]:
     )
 
 
-def unexported_changes(session: Session, ws: Workspace) -> dict[int, int]:
+def unexported_changes(session: Session, ws: Workspace, *, loaded: Iterable[Track] | None = None) -> dict[int, int]:
     """``{album id: tracks}`` with edits that no successful export carries (DESIGN 14.1).
 
     A track counts when its overlay (tags, pictures, grouping) differs from the state last
@@ -438,13 +438,13 @@ def unexported_changes(session: Session, ws: Workspace) -> dict[int, int]:
     from the originals. Undone changes do not count (the overlay already went back), and edits
     that were exported afterwards do not either: no timestamps are compared."""
     counts: dict[int, int] = {}
-    for aid in unexported_track_albums(session, ws).values():
+    for aid in unexported_track_albums(session, ws, loaded=loaded).values():
         counts[aid] = counts.get(aid, 0) + 1
     return counts
 
 
 def unexported_track_albums(
-    session: Session, ws: Workspace, track_ids: set[int] | None = None,
+    session: Session, ws: Workspace, track_ids: set[int] | None = None, *, loaded: Iterable[Track] | None = None,
 ) -> dict[int, int]:
     """Current album of each edited track, optionally limited to the tracks about to be forgotten."""
     tracks = select(Track).where(Track.workspace_id == ws.id)
@@ -462,7 +462,9 @@ def unexported_track_albums(
         if ok and it.track_id is not None:
             exported[it.track_id] = it.track_digest  # type: ignore[assignment]
     out: dict[int, int] = {}
-    for t in session.exec(tracks).all():
+    for t in loaded if loaded is not None else session.exec(tracks).all():
+        if t.workspace_id != ws.id or (track_ids is not None and t.id not in track_ids):
+            continue
         if t.id in exported:
             dirty = track_digest(t) != exported[t.id]
         else:

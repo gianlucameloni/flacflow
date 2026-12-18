@@ -45,7 +45,7 @@ class TrackState:
             self.folder_name,
             self.disc_folder,
             self.suggested_disc,
-            copy.deepcopy(self.tags),
+            {key: values.copy() for key, values in self.tags.items()},
             copy.deepcopy(self.pictures),
             self.sample_rate,
             self.bit_depth,

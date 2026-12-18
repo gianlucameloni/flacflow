@@ -3,7 +3,7 @@ import { RemoveAlbums } from "../components/RemoveAlbums";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Archive, ArrowRight, ChevronDown, Play, X } from "lucide-react";
-import { Suspense, lazy, useState } from "react";
+import { Suspense, lazy, memo, useState } from "react";
 import { api, type WorkspacePreferences } from "../api/client";
 import type { WorkspaceArtistCredits } from "../api/artistCredits";
 import type { AlbumSummary, PipelineRequest, Progress as LoadProgress } from "../api/types";
@@ -66,13 +66,41 @@ function LoadingView({ progress }: { progress?: LoadProgress | null }) {
   );
 }
 
+// Selection and playback change frequently. Reuse unchanged cells across those renders.
+const AlbumDetails = memo(function AlbumDetails({ a }: { a: AlbumSummary }) {
+  const t = useT();
+  const { missing } = preparationFields(a);
+  const sourceFormats = a.source_kind === "lossless" ? a.source_formats.filter((f) => f !== "FLAC") : [];
+  return (
+    <>
+      <td className="px-3 py-2">
+        <SourceBadge kind={a.source_kind} summary={a.source_summary} />
+        {sourceFormats.length > 0 && a.source_formats.length > 1 && (
+          <div className="text-xs text-zinc-600 dark:text-zinc-400">
+            {t("status.fromFormat", { format: sourceFormats.join(", ") })}
+          </div>
+        )}
+      </td>
+      <td className="px-3 py-2">
+        <ProviderPicker album={a} compact />
+      </td>
+      <td className="px-3 py-2">
+        <AlbumStatus album={a} density="cell" />
+        {a.pipeline_pending && missing.length > 0 && (
+          <div className="mt-1 text-xs text-zinc-600 [overflow-wrap:anywhere] dark:text-zinc-400">
+            {t("workspace.stillMissing", { tags: missing.join(", ") })}
+          </div>
+        )}
+      </td>
+    </>
+  );
+});
+
 function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArtist, reviewCredits }: {
   remember: () => void; onListen: () => void; compare?: () => void; a: AlbumSummary; checked: boolean; onToggle: () => void;
   multiArtist: boolean; reviewCredits?: () => void;
 }) {
   const t = useT();
-  const { missing } = preparationFields(a);
-  const sourceFormats = a.source_kind === "lossless" ? a.source_formats.filter((f) => f !== "FLAC") : [];
   const subtitle = [
     a.artist ?? t("workspace.unknownArtist"),
     a.year,
@@ -110,25 +138,7 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
           </div>
         )}
       </td>
-      <td className="px-3 py-2">
-        <SourceBadge kind={a.source_kind} summary={a.source_summary} />
-        {sourceFormats.length > 0 && a.source_formats.length > 1 && (
-          <div className="text-xs text-zinc-600 dark:text-zinc-400">
-            {t("status.fromFormat", { format: sourceFormats.join(", ") })}
-          </div>
-        )}
-      </td>
-      <td className="px-3 py-2">
-        <ProviderPicker album={a} compact />
-      </td>
-      <td className="px-3 py-2">
-        <AlbumStatus album={a} density="cell" />
-        {a.pipeline_pending && missing.length > 0 && (
-          <div className="mt-1 text-xs text-zinc-600 [overflow-wrap:anywhere] dark:text-zinc-400">
-            {t("workspace.stillMissing", { tags: missing.join(", ") })}
-          </div>
-        )}
-      </td>
+      <AlbumDetails a={a} />
       <AlbumRowActions album={a} remember={remember} />
     </tr>
   );
