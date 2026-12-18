@@ -19,17 +19,19 @@ Keep the primary checkout on `main`. Resolve both paths below from that checkout
 
 Use [Humanizer](https://github.com/blader/humanizer/blob/main/SKILL.md) whenever you write or edit prose, including this file, the README, UI text, commit messages and pull requests. If the skill isn't installed, read the linked instructions and apply them directly. Preserve technical meaning, commands, paths and required formats.
 
-## Verify and submit the change
+## Verify and merge the change
 
-Once the user approves the plan, carry it through the pull request and CI without waiting for approval at each step.
+Once the user approves the plan, handle implementation, review follow-up, merge and release monitoring without asking for approval at each step.
 
 1. Implement the agreed change and run the relevant checks. For a bug fix, repeat the original reproduction with the same inputs and confirm the expected result. Add a regression test where practical.
 2. Follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for commits and the PR title. Choose the type that describes the change.
 3. Push the branch and open a pull request against `main`. Include the reason for the change, how you verified it and any remaining limitations. Share the PR link.
-4. Monitor CI for the latest commit. Investigate failures, fix those within scope and check the new run. Report blockers that need someone else's help. Leave the merge to the maintainer unless the user authorizes it.
+4. Monitor CI for the latest commit. Investigate failures, fix those within scope and check the new run. Report blockers that need someone else's help.
+5. Once all applicable checks pass, squash-merge the PR automatically if there are no conflicts, pending review requests, outstanding change requests or unresolved review threads. Use `gh pr merge <number> --squash --match-head-commit <tested-sha>`. If the PR head changes, verify the new commit before retrying.
+6. Confirm that GitHub merged the tested revision. From the primary checkout, remove the task worktree and then delete its local branch. First verify that the worktree is clean and the branch still points to the tested commit. If either check fails, preserve the work and explain what remains.
 
 ## Follow the release
 
-Track the PR through review and merge. After merge, follow the `CI & release` workflow on `main` and any publication jobs it starts. Verify that the published GitHub release includes the change, then report the version and release link. Flag any failed uploads.
+After the merge, follow the `CI & release` workflow on `main` and any publication jobs it starts. Verify that the published GitHub release includes the change, then report the version and release link. Flag any failed uploads.
 
 If semantic-release skips publication, tell the user that no new version was released. If you lose access or can't keep monitoring, share the last verified status and what remains pending.
