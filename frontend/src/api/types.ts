@@ -1040,7 +1040,7 @@ export interface IntlExportProjection {
     format: Destination;
     label: MsgText;
     enabled: boolean;
-    outputs: { track_ids: number[]; tags: Tags; loss_codes?: ("fallback_original" | "merged_id3" | "work_title" | "ambiguous_credit")[]; error: MsgText | null }[];
+    outputs: { track_ids: number[]; tags: Tags; effects?: Record<string, string>; loss_codes?: ("fallback_original" | "merged_id3" | "work_title" | "ambiguous_credit")[]; error: MsgText | null }[];
   }[];
 }
 

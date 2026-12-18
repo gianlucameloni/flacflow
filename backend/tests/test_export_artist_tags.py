@@ -104,3 +104,21 @@ def test_artist_settings_round_trip_and_separator_validation(client):
     for bad in ("x" * 33, "\n", "\x00"):
         bad_profile = {**profile, "mp3": {**profile["mp3"], "artist_separator": bad}}
         assert not client.put(f"/api/export-profiles/{profile['id']}", json=bad_profile).is_success
+
+
+def test_workspace_hints_follow_destination_projection():
+    from flacflow.core.export.tag_preview import tag_effects
+
+    tags = {"ARTISTS": ["Alice", "Bob"], "ARTIST": ["Alice & Bob"], "TITLE": ["風"], "TITLE_INTL": ["Wind"],
+            "GENRE": ["Pop"], "REPLAYGAIN_TRACK_GAIN": ["-3 dB"]}
+    cfg = FlacConfig(artist_mode="primary_list", intl_titles="compose", replaygain="track")
+    out = destination_tags(tags, cfg, DEFAULT_FORMAT)
+    del out["REPLAYGAIN_TRACK_GAIN"]
+    assert tag_effects(tags, out, cfg, DEFAULT_FORMAT, True) == {
+        "ARTIST": "changed", "ARTISTS": "ARTIST", "TITLE_INTL": "TITLE", "TITLE": "changed",
+        "REPLAYGAIN_TRACK_GAIN": "pending",
+    }
+    cfg = FlacConfig(artist_mode="credit_only", intl_titles="off")
+    assert tag_effects(tags, destination_tags(tags, cfg, DEFAULT_FORMAT), cfg, DEFAULT_FORMAT, False) == {
+        "ARTISTS": "excluded", "TITLE_INTL": "excluded",
+    }

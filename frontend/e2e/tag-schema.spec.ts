@@ -1,3 +1,4 @@
+import { checkMobileThemes } from "./mobileThemes";
 import { expect, test } from "./fixtures";
 
 test("Settings › Albums and tags › Tags: add, move and remove tags of the schema, then save", async ({ page, api }) => {
@@ -117,4 +118,19 @@ test("Keep level: a tag kept when present is preserved by the whitelist and neve
   } finally {
     await api.json("put", "/api/settings/general", { tag_schema: original });
   }
+});
+
+test("schema controls stay aligned with and without the keep action", async ({ page }) => {
+  await page.goto("/#/settings?tab=albums&section=tags");
+  const required = page.getByTestId("schema-required");
+  await expect(required).toBeVisible();
+  const aligned = async () => {
+    for (const id of ["schema-album-toggle", "schema-move", "schema-remove"]) {
+      const positions = await required.getByTestId(id).evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().x));
+      expect(positions.length).toBeGreaterThan(1);
+      expect(new Set(positions).size).toBe(1);
+    }
+  };
+  await aligned();
+  await checkMobileThemes(page, aligned);
 });

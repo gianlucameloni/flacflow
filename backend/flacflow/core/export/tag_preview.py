@@ -100,3 +100,34 @@ def _project(values: tags.Tags, codec: str, id3_version: str) -> tags.Tags:
     if codec in ("aac", "alac"):
         return _finish(atoms_to_tags(build_mp4_atoms(values)))
     return tags.writable(values)
+
+
+def tag_effects(source: tags.Tags, written: tags.Tags, cfg: DestinationConfig, fmt: str, pending: bool) -> dict[str, str]:
+    """Explain differences from the workspace using the actual destination projection."""
+    out = {k.upper(): v for k, v in written.items()}
+    effects = {}
+    primary = primary_tags(source, cfg.intl_titles, fmt)
+    measured: set[str] = set()
+    if pending:
+        # Ask the writer which keys could be measured, without inventing a final value.
+        apply = replaygain.apply_r128 if isinstance(cfg, OpusConfig) and cfg.codec == "opus" else replaygain.apply_replaygain
+        measured.update(apply({}, cfg.replaygain, (0, 0), (0, 0)))
+    for field, values in tags.writable(source).items():
+        key = field.upper()
+        if out.get(key) == values:
+            continue
+        if key in measured:
+            effects[key] = "pending"
+        elif key in out:
+            effects[key] = "changed"
+        elif key in ("ARTISTS", "ALBUMARTISTS") and key[:-1] in out and (
+            cfg.artist_mode == "primary_list" or not tags.get_values(primary, key[:-1])
+        ):
+            effects[key] = key[:-1]
+        elif key in tags.INTL_KEYS and (base := key.removesuffix(tags.INTL_SUFFIX)) in out and (
+            tags.get_values(primary, base) != tags.get_values(source, base)
+        ):
+            effects[key] = base
+        else:
+            effects[key] = "excluded"
+    return effects

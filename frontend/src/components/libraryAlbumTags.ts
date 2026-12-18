@@ -54,3 +54,16 @@ export function albumTags(tracks: LibraryAlbumTrack[], metadata?: LibraryMetadat
 }
 export type AlbumTags = ReturnType<typeof albumTags>;
 export type AlbumRow = AlbumTags["rows"][number];
+
+// A genre represents the album only if it occurs on more than half of all tracks.
+// Count each value independently, even when a file repeats a genre.
+export function albumGenres(rows: AlbumRow[]) {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (row.partial) continue;
+    for (const value of new Set(row.tags.GENRE)) {
+      if (value.trim()) counts.set(value, (counts.get(value) ?? 0) + 1);
+    }
+  }
+  return [...counts].filter(([, count]) => count > rows.length / 2);
+}

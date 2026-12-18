@@ -254,26 +254,26 @@ function SchemaList({ level, tags, album, move, toKeep, remove, add, toggleAlbum
       {tags.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("settings.tagsEmpty")}</p>}
       <ul className="space-y-1" data-testid={`schema-${level}-list`}>
         {tags.map((k) => (
-          <li key={k} className="flex items-center gap-1" data-testid="schema-item" data-key={k}>
-            <code className="min-w-0 flex-1 rounded bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-800">{k}</code>
+          <li key={k} className="grid grid-cols-[minmax(0,1fr)_auto_repeat(3,1.75rem)] items-center gap-1" data-testid="schema-item" data-key={k}>
+            <code className="min-w-0 wrap-anywhere rounded-md bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-800">{k}</code>
             {level !== "keep" && (
               <label className="flex items-center gap-1 text-xs text-zinc-600 dark:text-zinc-400" title={t("settings.albumWideHint")}>
                 <input type="checkbox" checked={album.includes(k)} onChange={() => toggleAlbum(k)} data-testid="schema-album-toggle" aria-label={t("settings.albumWideToggle", { name: k })} />
                 {t("settings.albumWide")}
               </label>
             )}
-            <Button size="sm" variant="ghost" iconOnly icon={other === "required" ? ArrowUp : ArrowDown} label={t(other === "required" ? "settings.tagsMakeRequired" : "settings.tagsMakeRecommended", { name: k })} data-testid="schema-move" onClick={() => move(k)} />
+            <Button size="sm" variant="ghost" iconOnly className="col-start-3" icon={other === "required" ? ArrowUp : ArrowDown} label={t(other === "required" ? "settings.tagsMakeRequired" : "settings.tagsMakeRecommended", { name: k })} data-testid="schema-move" onClick={() => move(k)} />
             {toKeep && level !== "keep" && !album.includes(k) && (
               <Button size="sm" variant="ghost" iconOnly icon={Archive} label={t("settings.tagsMakeKeep", { name: k })} data-testid="schema-to-keep" onClick={() => toKeep(k)} />
             )}
-            <Button size="sm" variant="ghost" iconOnly icon={X} label={t("settings.tagsRemove", { name: k })} data-testid="schema-remove" onClick={() => remove(k)} />
+            <Button size="sm" variant="ghost" iconOnly className="col-start-5" icon={X} label={t("settings.tagsRemove", { name: k })} data-testid="schema-remove" onClick={() => remove(k)} />
           </li>
         ))}
       </ul>
       <Field label={t(L[2])} error={ok ? undefined : t("settings.albumFieldInvalid")}>
         <div className="flex items-center gap-2">
           <input
-            className="input w-56 font-mono"
+            className="input min-w-0 w-56 font-mono"
             spellCheck={false}
             value={draft}
             data-testid={`schema-${level}-input`}
@@ -356,7 +356,7 @@ function TagsForm({ d }: { d: GeneralSettings }) {
         <ol className="space-y-1" data-testid="album-field-list">
           {schema.album.map((k, i) => (
             <li key={k} className="flex items-center gap-1" data-testid="album-field-item" data-key={k}>
-              <code className="min-w-0 flex-1 rounded bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-800">{k}</code>
+              <code className="min-w-0 flex-1 wrap-anywhere rounded-md bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-800">{k}</code>
               <Button size="sm" variant="ghost" iconOnly icon={ArrowUp} label={t("settings.albumFieldUp", { name: k })} disabled={i === 0} onClick={() => moveAlbum(i, -1)} />
               <Button size="sm" variant="ghost" iconOnly icon={ArrowDown} label={t("settings.albumFieldDown", { name: k })} disabled={i === schema.album.length - 1} onClick={() => moveAlbum(i, 1)} />
               <Button size="sm" variant="ghost" iconOnly icon={X} label={t("settings.albumFieldRemove", { name: k })} data-testid="album-field-remove" onClick={() => toggleAlbum(k)} />
@@ -366,7 +366,7 @@ function TagsForm({ d }: { d: GeneralSettings }) {
         <Field label={t("settings.albumWideAdd")} error={newOk ? undefined : t("settings.albumFieldInvalid")}>
           <div className="flex items-center gap-2">
             <input
-              className="input w-56 font-mono"
+              className="input min-w-0 w-56 font-mono"
               spellCheck={false}
               placeholder={t("settings.albumFieldAdd")}
               value={newAlbum}

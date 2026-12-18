@@ -16,7 +16,7 @@ export function GuideSplit({ primary, action, label, testId, children }: Props) 
   const closing = useRef(false);
   const close = useCallback(() => setAnchor(null), []);
   return (
-    <div className="inline-flex max-w-full items-stretch [&>.btn:first-child]:rounded-r-none [&>.btn:first-child]:whitespace-normal [&>.btn:focus-visible]:z-10">
+    <div className="ff-split inline-flex max-w-full items-stretch [&>.btn:first-child]:rounded-r-none [&>.btn:first-child]:whitespace-normal [&>.btn:focus-visible]:z-10">
       {action}
       <button
         type="button"

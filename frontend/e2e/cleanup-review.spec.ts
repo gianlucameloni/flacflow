@@ -1,3 +1,4 @@
+import { checkMobileThemes } from "./mobileThemes";
 import fs from "node:fs";
 import path from "node:path";
 import { expect, listFiles, test } from "./fixtures";
@@ -69,6 +70,9 @@ test("archive copy waits for its own preview, confirms overwrites, and keeps the
     const run = page.getByTestId("cleanup-run");
     await expect(run).toBeEnabled();
     await expect(page.getByTestId("archive-do-not-move")).toHaveCount(0);
+    await checkMobileThemes(page, async () => {
+      await expect(page.getByTestId("cleanup-recheck")).toBeEnabled();
+    });
 
     await page.route("**/cleanup/archive-preview", async (route) => {
       if (route.request().postDataJSON().copy_only) await copyPreview.promise;
@@ -286,4 +290,28 @@ test("delete refuses an extra swapped while confirmation is open", async ({ api,
     await api.closeWorkspace();
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("returning from settings reuses the checks until a manual refresh", async ({ api, page }) => {
+  await api.openWorkspace("Acquisti/HDtracks");
+  await api.applyPipeline();
+  let requests = 0;
+  page.on("request", r => { if (/\/runs\/\d+\/cleanup\?/.test(r.url())) requests++; });
+  await page.goto("/#/export");
+  await page.getByTestId("start-export").click();
+  await page.getByTestId("cleanup-open").click({ timeout: 60_000 });
+  const keep = page.getByRole("radio", { name: /Rimuovi dal workspace/ });
+  await keep.check();
+  expect(requests).toBe(1);
+  await page.goto("/#/settings?tab=albums&section=tags");
+  await expect(page.getByTestId("schema-required")).toBeVisible();
+  await page.goto("/#/cleanup");
+  await expect(keep).toBeChecked();
+  const refresh = page.getByTestId("cleanup-recheck");
+  await expect(refresh).toBeEnabled();
+  expect(requests).toBe(1);
+  await refresh.click();
+  await expect.poll(() => requests).toBe(2);
+  await expect(refresh).toBeEnabled();
+  await expect(keep).toBeChecked();
 });

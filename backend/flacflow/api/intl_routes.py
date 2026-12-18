@@ -230,7 +230,7 @@ def _project_tags(
             error = Msg("plan.no_mp3_encoder")
         else:
             try:
-                projected, _, report = tag_preview.planned_tags(track, dest, cfg, fmt, encoder.id3_version if encoder else "2.4")
+                projected, pending, report = tag_preview.planned_tags(track, dest, cfg, fmt, encoder.id3_version if encoder else "2.4")
                 losses = report.get("loss_codes", [])
                 tags = T.writable(projected) if keys is None else {
                     key: values for key in keys if (values := T.get_values(projected, key))
@@ -241,6 +241,8 @@ def _project_tags(
                       and out.get("loss_codes", []) == losses), None)
         if group is None:
             group = {"tags": tags, "error": error, "track_ids": []}
+            if keys is None and not error:
+                group["effects"] = tag_preview.tag_effects(track.current_tags, tags, cfg, fmt, pending)
             if losses:
                 group["loss_codes"] = losses
             outputs.append(group)

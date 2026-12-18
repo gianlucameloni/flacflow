@@ -4,6 +4,14 @@ The cleanup modes after an export and the archiving of original purchases.
 
 ## The Cleanup page
 
+While the tab stays open, you can leave Cleanup and return to the same export
+without repeating completed checks. FlacFlow remembers your choices and
+asks for fresh confirmation before deletion or overwriting. After an external
+file change, choose *Run checks again*. A new export, a workspace change
+or a change to the archive settings requires a fresh preview. FlacFlow checks
+the files again before acting on the originals.
+
+
 Cleanup is step 3 and has its own page (`#/cleanup`), reached from the *Cleanup* step or from *Continue to cleanup* in the export report. It is available once an export of the workspace has finished successfully; with a workspace but nothing to clean it explains why and links to Export, with no workspace it goes back to the Workspace. The old address `#/export?step=cleanup` redirects here. From top to bottom:
 
 1. *What happens to the sources*: the three modes as cards.

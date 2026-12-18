@@ -99,10 +99,12 @@ def read_track(path: Path, signature: str) -> dict[str, Any]:
     detail = f" {rate / 1000:g} kHz/{depth} bit" if rate > 0 and depth > 0 else ""
     duration = float(getattr(info, "length", 0) or 0)
     md5 = f"{int(info.md5_signature or 0):032x}" if isinstance(audio, FLAC) else None
+    browse_tags = read_tags(tags)
     album_tags = {k: [v.strip()[:500] for v in T.get_values(tags, k)[:8] if v.strip()] for k in _ALBUM_TAGS}
     return {
         "path": str(path), "signature": signature,
-        "title": (T.get_first(tags, "TITLE") or path.stem)[:500], "artist": (T.get_first(tags, "ARTIST") or "")[:500],
+        "title": (T.get_first(tags, "TITLE") or path.stem)[:500],
+        "artist": " · ".join(browse_tags.get("ARTIST", [])),
         "disc": tag_number(T.get_first(tags, "DISCNUMBER")), "track": tag_number(T.get_first(tags, "TRACKNUMBER")),
         "format": f"{codec}{detail}", "duration": duration if math.isfinite(duration) and duration > 0 else 0,
         "header_revision": HEADER_REVISION,
@@ -111,7 +113,7 @@ def read_track(path: Path, signature: str) -> dict[str, Any]:
             getattr(info, "bitrate_mode", None)),
         "sample_rate": rate or None, "channels": channels or None,
         "audio_key": audio_key(md5, rate, depth, channels), "embedded_cover": cover,
-        "album_tags": {k: v for k, v in album_tags.items() if v}, "browse_tags": read_tags(tags),
+        "album_tags": {k: v for k, v in album_tags.items() if v}, "browse_tags": browse_tags,
     }
 
 

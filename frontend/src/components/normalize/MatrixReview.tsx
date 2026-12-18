@@ -1,3 +1,4 @@
+import { ExportHint, exportHints } from "./ExportHint";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useMemo, useRef, useState } from "react";
 import type { Matrix } from "../../api/normalization";
@@ -84,7 +85,7 @@ function Messages({ output }: { output?: Output }) {
   );
 }
 
-function Rows({ rows, keys, inspect }: { rows: Row[]; keys: string[]; inspect: (row: Row) => void }) {
+function Rows({ rows, keys, inspect, hints }: { hints?: ReturnType<typeof exportHints>; rows: Row[]; keys: string[]; inspect: (row: Row) => void }) {
   const t = useT();
   const box = useRef<HTMLDivElement>(null);
   const virtual = useVirtualizer({
@@ -108,7 +109,7 @@ function Rows({ rows, keys, inspect }: { rows: Row[]; keys: string[]; inspect: (
           <tr>
             <th>#</th>
             {keys.map((k) => (
-              <th key={k}>{k}</th>
+              <th key={k}>{k}<ExportHint field={k} summary={hints?.get(k)} /></th>
             ))}
           </tr>
         </thead>
@@ -158,6 +159,7 @@ export function MatrixReview({
   const [visible, setVisible] = useState<Record<number, string[]>>({});
   const [detail, setDetail] = useState<number>();
   const dest = data.destinations[view];
+  const hints = useMemo(() => dest ? undefined : exportHints(data), [data, dest]);
   const rows = useMemo(() => {
     const before = byTrack(data.before[view]),
       after = byTrack(dest);
@@ -309,7 +311,7 @@ export function MatrixReview({
                   <tbody>
                     {shared.map((k) => (
                       <tr key={k}>
-                        <th>{k}</th>
+                        <th>{k}<ExportHint field={k} summary={hints?.get(k)} /></th>
                         <td>
                           <Values values={head.before[k]} />
                         </td>
@@ -363,7 +365,7 @@ export function MatrixReview({
             </details>
           </div>
           {list.length ? (
-            <Rows key={String(only) + view + "-" + disc} rows={list} keys={keys} inspect={(r) => setDetail(r.track.id)} />
+            <Rows hints={hints} key={String(only) + view + "-" + disc} rows={list} keys={keys} inspect={(r) => setDetail(r.track.id)} />
           ) : (
             <p>{t("norm.empty")}</p>
           )}
