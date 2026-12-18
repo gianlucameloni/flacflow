@@ -6,6 +6,23 @@ The source picker shows the last saved catalog while it checks the folders in th
 
 While the picker is open, FlacFlow checks for folder changes every minute. It checks individual files on the first scan after startup and every 15 minutes to catch edits made in place. Use *Refresh* to check them immediately.
 
+### Filter the source catalog
+
+Open *Artist A–Z* and check one or more initials. For example, choosing A and G shows
+both Aria Nova and Glass Harbor. FlacFlow uses the artist sort name when available,
+so *The Cure* appears under C if its sort name is *Cure, The*. Accented initials
+such as É appear under E. Use *0–9* for numbers, *#* for symbols and punctuation,
+*Other letters* for names starting with letters outside A–Z, and *Unknown artist*
+for missing names.
+
+Combine initials with search, status, format, genre, folder, year or codec. The folder
+filter uses the first folder under the source, just like *Group by → Folder / Store*.
+ZIP and CUE entries have no codec in the catalog, so choosing a codec hides them.
+*Select all* checks the available initials. *Clear* removes the initial filter.
+
+Changing filters keeps selected albums, even when they disappear from the list.
+Check the selection bar before opening the workspace.
+
 ## Suspend and resume
 
 Choose *Suspend*, name the workspace and select *Save and suspend*. The home page lists suspended workspaces with the review count at suspension, time saved and temporary space used. Select *Resume* to recover edits, covers, decisions and undo history. The selected tab, export profile and formats are saved with the suspended workspace and restored in the browser that resumes it.

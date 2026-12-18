@@ -147,3 +147,47 @@ test("album actions and opening an album do not download the full track grid", a
   await expect(page.getByText("Info album", { exact: true }).first()).toBeVisible();
   expect(grids).toEqual([]);
 });
+
+test("artist initials combine with other filters and preserve hidden selections", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await page.setViewportSize({ width: 1591, height: 900 });
+  await page.goto("/#/");
+  const group = page.getByTestId("catalog-group-by");
+  const sort = page.getByTestId("catalog-sort-by");
+  const artist = page.getByTestId("artist-filter");
+  const spectrum = page.locator('[data-album-path="Acquisti/HDtracks/Aria Nova - Spectrum"]');
+  const tidal = page.getByTestId("catalog-album").filter({ hasText: "Tidal Maps" });
+  await expect(spectrum).toBeVisible();
+  for (const label of ["Group by", "Sort by"]) {
+    expect(await page.getByText(label, { exact: true }).evaluate(el => el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight))).toBe(true);
+  }
+  expect((await artist.boundingBox())?.y).toBe((await group.boundingBox())?.y);
+  await spectrum.click();
+  await artist.click();
+  const panel = page.getByRole("dialog", { name: "Artist A–Z" });
+  const letter = (name: string) => panel.getByRole("checkbox", { name, exact: true });
+  await letter("G").check();
+  await expect(spectrum).toHaveCount(0);
+  await expect(tidal).toBeVisible();
+  await expect(page.getByTestId("selection-summary")).toContainText("1");
+  await letter("A").check();
+  await expect(spectrum).toBeVisible();
+  await expect(tidal).toBeVisible();
+  await expect(letter("Z")).toBeDisabled();
+  await panel.getByText("Select all").click();
+  await expect(letter("L")).toBeChecked();
+  await panel.getByText("Clear").click();
+  await expect(letter("A")).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await page.getByTestId("year-filter").selectOption("2024");
+  await page.getByTestId("codec-filter").selectOption({ label: "FLAC" });
+  await expect(spectrum).toBeVisible();
+  await expect(page.getByTestId("catalog-album").filter({ hasText: "Paper Boats" })).toHaveCount(0);
+  await page.setViewportSize({ width: 375, height: 760 });
+  await expect(sort).toBeVisible();
+  await group.scrollIntoViewIfNeeded();
+  expect((await group.boundingBox())?.y).toBe((await sort.boundingBox())?.y);
+  await expect(page.getByTestId("catalog-sort-dir")).toBeInViewport();
+  await expect(page.getByText("Group by", { exact: true })).toBeVisible();
+  await expect(page.getByText("Sort by", { exact: true })).toBeVisible();
+});

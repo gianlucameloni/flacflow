@@ -14,6 +14,7 @@ import { api } from "../api/client";
 import type { PurchaseAuto, PurchaseState, SourceAlbum, SourceStandaloneItem } from "../api/types";
 import { labelMap, useT } from "../i18n";
 import { fmtSize } from "../lib";
+import { type CatalogFilterProps, CatalogFilters } from "./CatalogFilters";
 import { type Anchor, MenuItem, Popover, anchorOf } from "./Popover";
 import {
   type AlbumGroup,
@@ -109,7 +110,7 @@ function AlbumThumb({ coverRel }: { coverRel: string | null }) {
   );
 }
 
-export interface SourceCatalogViewProps {
+export interface SourceCatalogViewProps extends CatalogFilterProps {
   groups: AlbumGroup[];
   visibleAlbums: SourceAlbum[];
   standalone: SourceStandaloneItem[];
@@ -145,6 +146,10 @@ export function SourceCatalogView({
   visibleAlbums,
   standalone,
   genres,
+  options,
+  available,
+  details,
+  onDetails,
   counts,
   statusFilter,
   onStatusFilter,
@@ -257,9 +262,11 @@ export function SourceCatalogView({
             })}
           </div>
 
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
           {genres.length > 0 && (
             <select
-              className="input h-7 py-0 text-xs"
+              className="input h-7 w-auto max-w-48 py-0 text-xs"
               aria-label={t("picker.filterGenreLabel")}
               data-testid="genre-filter"
               value={genreFilter}
@@ -274,11 +281,12 @@ export function SourceCatalogView({
             </select>
           )}
 
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-400">
+          <CatalogFilters options={options} available={available} details={details} onDetails={onDetails} />
+          <div className="ml-auto flex w-full flex-nowrap items-center gap-2 whitespace-nowrap sm:w-auto">
+            <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-zinc-600 sm:flex-none dark:text-zinc-400">
               <span>{t("picker.groupBy")}</span>
               <select
-                className="input h-7 py-0 text-xs"
+                className="input h-7 min-w-0 py-0 text-xs sm:w-auto"
                 data-testid="catalog-group-by"
                 value={groupBy}
                 onChange={(e) => onGroupBy(e.target.value as CatalogGroupBy)}
@@ -289,10 +297,10 @@ export function SourceCatalogView({
               </select>
             </label>
 
-            <label className="flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-400">
+            <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-zinc-600 sm:flex-none dark:text-zinc-400">
               <span>{t("picker.sortBy")}</span>
               <select
-                className="input h-7 py-0 text-xs"
+                className="input h-7 min-w-0 py-0 text-xs sm:w-auto"
                 data-testid="catalog-sort-by"
                 value={sortBy}
                 onChange={(e) => onSortBy(e.target.value as CatalogSortBy)}

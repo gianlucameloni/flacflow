@@ -11,6 +11,11 @@ import { SourceFilesystemView } from "../components/SourceFilesystemView";
 import { SourceSelectionBar } from "../components/SourceSelectionBar";
 import { toast } from "../components/Toast";
 import {
+  type CatalogDetails,
+  artistInitial,
+  catalogOptions,
+  filterInitials,
+  matchesDetails,
   type CatalogFormatFilter,
   type CatalogGroupBy,
   type CatalogSortBy,
@@ -47,6 +52,7 @@ export function FolderBrowser() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<CatalogStatusFilter>("active");
   const [formatFilter, setFormatFilter] = useState<CatalogFormatFilter>("all");
+  const [details, setDetails] = useState<CatalogDetails>({ store: "", year: "", codec: "", initials: [] });
   const [genreFilter, setGenreFilter] = useState("");
   const [groupBy, setGroupBy] = usePersistentState<CatalogGroupBy>("flacflow.picker.groupBy", "artist");
   const [sortBy, setSortBy] = usePersistentState<CatalogSortBy>("flacflow.picker.sortBy", "artist");
@@ -147,21 +153,21 @@ export function FolderBrowser() {
     };
   }, [allAlbums, allStandalone]);
 
-  const visibleAlbums = useMemo(
-    () =>
-      filterCatalogAlbums(allAlbums, {
-        search,
-        status: statusFilter,
-        format: formatFilter,
-        genre: genreFilter,
-      }),
-    [allAlbums, search, statusFilter, formatFilter, genreFilter],
-  );
-
-  const visibleStandalone = useMemo(
-    () => (formatFilter === "all" && !genreFilter ? filterStandaloneItems(allStandalone, search, statusFilter) : []),
-    [allStandalone, search, statusFilter, formatFilter, genreFilter],
-  );
+  const options = useMemo(() => catalogOptions(allAlbums, allStandalone), [allAlbums, allStandalone]);
+  const { store, year, codec, initials } = details;
+  // Compute available initials before applying the letter selection, so other letters stay selectable.
+  const candidates = useMemo(() => {
+    const filters = { store, year, codec };
+    const albums = filterCatalogAlbums(allAlbums, {
+      search, status: statusFilter, format: formatFilter, genre: genreFilter,
+    }).filter(item => matchesDetails(item, filters));
+    const standalone = formatFilter === "all" && !genreFilter && !codec
+      ? filterStandaloneItems(allStandalone, search, statusFilter).filter(item => matchesDetails(item, filters))
+      : [];
+    return { albums, standalone, available: new Set([...albums, ...standalone].map(artistInitial)) };
+  }, [allAlbums, allStandalone, search, statusFilter, formatFilter, genreFilter, store, year, codec]);
+  const visibleAlbums = useMemo(() => filterInitials(candidates.albums, initials), [candidates, initials]);
+  const visibleStandalone = useMemo(() => filterInitials(candidates.standalone, initials), [candidates, initials]);
 
   const groups = useMemo(
     () =>
@@ -409,6 +415,10 @@ export function FolderBrowser() {
             visibleAlbums={visibleAlbums}
             standalone={visibleStandalone}
             genres={genres}
+            options={options}
+            available={candidates.available}
+            details={details}
+            onDetails={setDetails}
             counts={counts}
             statusFilter={statusFilter}
             onStatusFilter={setStatusFilter}
