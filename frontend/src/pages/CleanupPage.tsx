@@ -170,6 +170,51 @@ function StatusIcon({ status, copyOnly }: { status: CleanupAlbumStatus | "waitin
   );
 }
 
+// A separate id for each request keeps progress and cancellation local to this tab.
+function usePreviewRequest(runId: number) {
+  const [id, setId] = useState("");
+  async function track<T,>(signal: AbortSignal, load: (key: string) => Promise<T>) {
+    const key = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+    setId(key);
+    const stop = () => { void api.stopPreview(runId, key).catch(() => undefined); };
+    signal.addEventListener("abort", stop, { once: true });
+    try {
+      return await load(key);
+    } finally {
+      signal.removeEventListener("abort", stop);
+    }
+  }
+  return { id, track };
+}
+
+function PreviewProgress({ runId, id }: { runId: number; id: string }) {
+  const t = useT();
+  const status = useQuery({
+    queryKey: ["cleanup-preview-progress", runId, id],
+    queryFn: () => api.previewProgress(runId, id),
+    enabled: !!id,
+    refetchInterval: 500,
+    gcTime: 0,
+    retry: false,
+  });
+  const stop = useMutation({ mutationFn: () => api.stopPreview(runId, id), onError: (e) => toast(errMsg(e), "error") });
+  const info = status.data;
+  const labels: Record<string, string> = {
+    sources: t("archive.checkSources"), outputs: t("archive.checkOutputs"), quality: t("archive.checkQuality"),
+    versions: t("archive.checkVersions"), inventory: t("archive.inventory"),
+    destinations: t("archive.destinations"), conflicts: t("archive.checkConflicts"),
+  };
+  return (
+    <div className="flex items-center gap-3" data-testid="cleanup-preview-progress">
+      <Progress className="flex-1" size="sm" label={(info && labels[info.phase]) || t("archive.updating")}
+        done={info?.done ?? 0} total={info?.total} detail={info?.total ? `${info.done} / ${info.total}` : undefined} />
+      <Button size="sm" disabled={!info || stop.isPending || stop.data?.cancelled} onClick={() => stop.mutate()}>
+        {stop.data?.cancelled ? t("common.stoppingCheck") : t("common.stop")}
+      </Button>
+    </div>
+  );
+}
+
 function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; job: CleanupJobState | null; lastCopyOnly: boolean; onStarted: (s: CleanupJobState) => void }) {
   const t = useT();
   const running = job !== null;
@@ -196,9 +241,14 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   // the plan must not be recomputed while the job changes the files under it
   const frozen = { staleTime: Infinity, gcTime: 0, refetchOnWindowFocus: false, enabled: !running } as const;
+  const initialRequest = usePreviewRequest(runId);
+  const archiveRequest = usePreviewRequest(runId);
   const preview = useQuery({
     queryKey: ["cleanup-preview", runId, includeUnverified],
-    queryFn: () => api.cleanupPreview(runId, includeUnverified),
+    queryFn: ({ signal }) => initialRequest.track(signal, async key => ({
+      ...await api.cleanupPreview(runId, includeUnverified, key, signal), key,
+    })),
+    retry: false,
     placeholderData: keepPreviousData,
     ...frozen,
     enabled: true,
@@ -223,16 +273,19 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
       .map(([id, c]) => ({ id, ...c }));
   }, [p, archiveOnlyIds, changes]);
   // the plan for this run: groups by rule, destinations, conflicts and the token the run must present
+  const defaults = !copyOnly && !choiceList.length && !archiveOnlyIds.length;
+  const custom = mode === "archive" && !defaults && !!p?.archive.allowed;
   const archiveQ = useQuery({
-    queryKey: ["cleanup-preview", "archive", runId, includeUnverified, choiceList, archiveOnlyIds, copyOnly],
-    queryFn: () => api.archivePreview(runId, includeUnverified, choiceList, archiveOnlyIds, copyOnly),
-    placeholderData: keepPreviousData,
+    queryKey: ["cleanup-preview", "archive", runId, p?.key, includeUnverified, choiceList, archiveOnlyIds, copyOnly, custom],
+    queryFn: ({ signal }) => archiveRequest.track(signal, key =>
+      api.archivePreview(runId, includeUnverified, choiceList, archiveOnlyIds, copyOnly, key, p!.key, signal)),
     ...frozen,
-    enabled: !running && mode === "archive" && !!p?.archive.allowed,
+    retry: false,
+    enabled: !running && custom && !preview.isFetching && !preview.isPlaceholderData && !preview.isError,
   });
-  const ap = archiveQ.data;
+  const ap = defaults ? p?.archive : archiveQ.data;
   const allGroupsSkipped = !!ap?.groups.length && ap.groups.every((g) => g.do_not_move);
-  const archiveReady = !!ap?.allowed && ap.copy_only === copyOnly && !archiveQ.isError && !archiveQ.isFetching && !archiveQ.isPlaceholderData &&
+  const archiveReady = !!ap?.allowed && ap.copy_only === copyOnly && !archiveQ.isError && !archiveQ.isFetching && !preview.isError &&
     ap.groups.length > 0 && !allGroupsSkipped &&
     ap.groups.every((g) => g.do_not_move ? !g.moves.some((m) => m.archive_only) : !g.error);
   const change = (g: ArchiveGroup, c: GroupChange) => setChanges((cur) => ({ ...cur, [g.id]: { ...cur[g.id], ...c } }));
@@ -260,7 +313,6 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
       setDiscardIds(null);
       toast(errMsg(e), "error");
       void preview.refetch();
-      if (mode === "archive") void archiveQ.refetch(); // a stale preview is replaced by the current one
     },
   });
   const deleteConfirmed = p !== undefined && confirm.trim() === String(p.file_count);
@@ -298,7 +350,13 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
     </label>
   );
 
-  if (!p) return <Loading />;
+  if (preview.isError && !running) return (
+    <div className="space-y-2">
+      <Alert tone="error">{preview.error.message}</Alert>
+      <Button onClick={() => void preview.refetch()}>{t("common.retry")}</Button>
+    </div>
+  );
+  if (!p) return <PreviewProgress key={initialRequest.id} runId={runId} id={initialRequest.id} />;
 
   // the albums the chosen mode takes, from the preview
   const archive = ap ?? p.archive;
@@ -325,7 +383,8 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
   const skippedAlbums = skippedGroups.flatMap((g) => g.albums).join(", ");
   const skippedPaths = skippedGroups.flatMap((g) => g.moves.map((m) => m.from));
   const extras = archive.extra_files.filter((file) => !skippedPaths.some((path) => file === path || file.startsWith(path + "/")));
-  const groupBusy = busy || archiveQ.isFetching || archiveQ.isPlaceholderData;
+  const groupBusy = busy || archiveQ.isFetching;
+  const pending = !running && (preview.isFetching || preview.isPlaceholderData || archiveQ.isFetching);
   const files = mode === "keep" ? rows.reduce((n, a) => n + a.files, 0) : mode === "archive" ? archive.file_count : p.file_count;
   const albumsN = mode === "keep" ? p.keep_album_count : mode === "archive" ? archive.album_ids.length : p.album_ids.length;
   const exclusions = [
@@ -350,6 +409,7 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
 
   return (
     <div className="space-y-4" data-testid="cleanup-page">
+      {preview.isFetching && !running && <PreviewProgress key={initialRequest.id} runId={runId} id={initialRequest.id} />}
       {p.zip && (
         <div className="rounded-md border border-sky-300 bg-sky-50 p-2 text-xs dark:border-sky-800 dark:bg-sky-950/40" data-testid="cleanup-zip">
           <div className="font-medium">
@@ -559,6 +619,7 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
                     <span className="min-w-0 flex-1">
                       <span className="block font-medium">{a.name}</span>
                       <span className="block break-all font-mono text-xs text-zinc-500 dark:text-zinc-400">{a.folder}</span>
+                      <span className="block text-xs text-zinc-500 dark:text-zinc-400">{t("count.file", { n: a.files })}</span>
                       {stays && <span className="block text-xs text-zinc-500 dark:text-zinc-400">{skipArchive}</span>}
                     </span>
                     <span>{t("cleanup.archiveOnly")}</span>
@@ -572,12 +633,11 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
 
       {mode === "archive" && p.archive.allowed && (
         <Section title={t("cleanup.archiveSection")} testId="cleanup-detail">
-          {(!ap || archiveQ.isFetching) && (
-            <p className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400"><Spinner /> {t("archive.updating")}</p>
-          )}
+          {archiveQ.isFetching && !running && <PreviewProgress key={archiveRequest.id} runId={runId} id={archiveRequest.id} />}
           {archiveQ.error && (
             <div className="space-y-2">
               <p className="text-sm text-red-700 dark:text-red-400">{archiveQ.error.message}</p>
+              <Button size="sm" onClick={() => void archiveQ.refetch()}>{t("common.retry")}</Button>
               {archiveOnlyIds.length > 0 && (
                 <Button size="sm" onClick={() => setArchiveOnlyIds([])}>{t("cleanup.clearArchiveOnly")}</Button>
               )}
@@ -643,7 +703,7 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
                 {!skippedAlbums && archive.extra_files_more > 0 && ` +${archive.extra_files_more}`}
               </div>
             )}
-            <div>{t.rich("export.filesInvolvedArchive", { n: <strong>{archive.file_count}</strong> })}</div>
+            {!pending && ap && <div>{t.rich("export.filesInvolvedArchive", { n: <strong>{ap.file_count}</strong> })}</div>}
           </div>
         </Section>
       )}
@@ -679,7 +739,9 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
         ) : (
           <>
             <p className="text-sm" data-testid="cleanup-summary">
-              <Summary archiveAction={mode === "archive" ? archiveAction : null} mixed={!!skippedAlbums} albums={albumsN} files={files} destinations={destinations} conflicts={ap?.conflict_count ?? 0} policy={policy} />
+              {pending || archiveQ.isError ? (
+                <>{mode === "archive" && archiveAction} {pending && t("archive.updating")}</>
+              ) : <Summary archiveAction={mode === "archive" ? archiveAction : null} mixed={!!skippedAlbums} albums={albumsN} files={files} destinations={destinations} conflicts={ap?.conflict_count ?? 0} policy={policy} />}
             </p>
             {mode === "keep" && unexported.size > 0 && (
               <Alert tone="warn" data-testid="cleanup-discard-warning">

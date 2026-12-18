@@ -714,8 +714,14 @@ export const api = {
       `api/export/runs/${id}/items?limit=500${status ? `&status=${status}` : ""}`,
     ),
   cancelExport: (id: number) => request<unknown>(`api/export/runs/${id}/cancel`, { method: "POST" }),
-  cleanupPreview: (id: number, include_unverified = false) =>
-    request<CleanupPreview>(`api/export/runs/${id}/cleanup?include_unverified=${include_unverified}`),
+  cleanupPreview: (id: number, include_unverified: boolean, key: string, signal: AbortSignal) =>
+    request<CleanupPreview>(`api/export/runs/${id}/cleanup?include_unverified=${include_unverified}`, {
+      signal, headers: { "X-Preview-Id": key },
+    }),
+  previewProgress: (id: number, key: string) =>
+    request<{ phase: string; done: number; total: number } | null>(`api/export/runs/${id}/cleanup/preview/${key}`),
+  stopPreview: (id: number, key: string) =>
+    request<{ cancelled: boolean }>(`api/export/runs/${id}/cleanup/preview/${key}/stop`, { method: "POST" }),
   exportHistory: () => request<{ runs: HistoryRunInfo[]; archive: ArchiveMoveInfo[] }>("api/export-history"),
   exportHistoryFiles: (id: number, offset = 0) =>
     request<{ total: number; files: HistoryFileInfo[] }>(`api/export-history/${id}/files?limit=200&offset=${offset}`),
@@ -754,8 +760,9 @@ export const api = {
   destCheckCancel: () => request<{ cancelling: boolean }>("api/destination-check/cancel", { method: "POST" }),
   forgetHistoryRun: (id: number) => request<unknown>(`api/export-history/${id}`, { method: "DELETE" }),
   forgetHistoryAll: () => request<unknown>("api/export-history", { method: "DELETE" }),
-  archivePreview: (id: number, include_unverified: boolean, groups: ArchiveGroupChoice[], archive_only_album_ids: number[], copy_only: boolean) =>
+  archivePreview: (id: number, include_unverified: boolean, groups: ArchiveGroupChoice[], archive_only_album_ids: number[], copy_only: boolean, key: string, base: string, signal: AbortSignal) =>
     request<ArchivePreview>(`api/export/runs/${id}/cleanup/archive-preview`, {
+      signal, headers: { "X-Preview-Id": key, "X-Preview-Base": base },
       method: "POST",
       ...json({ include_unverified, groups, archive_only_album_ids, copy_only }),
     }),

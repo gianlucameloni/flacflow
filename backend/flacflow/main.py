@@ -59,6 +59,7 @@ from .core.audit_schedule import AuditSchedule
 from .core.automatic import AutoManager
 from .core.backup import BackupManager
 from .core.cleanup_job import CleanupManager
+from .core.cleanup_preview import PreviewManager
 from .core.compare.session import MAX_UPLOAD_BYTES, CompareManager
 from .core.covers import MAX_IMAGE_BYTES
 from .core.dest_check import DestinationCheckManager
@@ -328,6 +329,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.player_copy = player_copy
         app.state.restructure = restructure
         app.state.cleanup = cleanup_job
+        app.state.cleanup_previews = PreviewManager()
         app.state.dest_check = dest_check
         app.state.library = library_index
         app.state.gate = gate

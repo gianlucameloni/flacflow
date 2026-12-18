@@ -77,6 +77,8 @@ test("archive copy waits for its own preview, confirms overwrites, and keeps the
     await page.getByRole("radio", { name: "Copy originals", exact: true }).check();
     await expect(run).toBeDisabled();
     await expect(page.getByTestId("cleanup-summary")).toContainText("Copy originals");
+    await expect(page.getByTestId("cleanup-preview-progress")).toBeVisible();
+    await expect(page.getByText(/Files involved:/)).toHaveCount(0);
     await expect(page.getByText(/next purchase scan/)).toBeVisible();
     copyPreview.resolve();
     await expect(run).toBeEnabled();
@@ -213,4 +215,39 @@ test("all unverified albums can be reviewed for archive without enabling deletio
   await expect(archive).toBeEnabled();
   await expect(page.getByTestId("cleanup-unverified").getByRole("checkbox")).toBeEnabled();
   await expect(run).toBeDisabled();
+});
+
+test("stop a slow cleanup preview, retry and reuse the initial archive plan", async ({ api, page }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/HDtracks");
+  await api.applyPipeline();
+  await page.goto("/#/export");
+  await page.getByTestId("start-export").click();
+  await expect(page.getByTestId("cleanup-open")).toBeVisible({ timeout: 60_000 });
+  const stopped = Promise.withResolvers<string>();
+  let key = "";
+  let replans = 0;
+  page.on("request", r => { if (r.url().endsWith("/cleanup/archive-preview")) replans++; });
+  await page.route("**/cleanup/preview/*", route => route.fulfill({ json: { phase: "outputs", done: 1, total: 3 } }));
+  await page.route("**/cleanup/preview/*/stop", async route => {
+    stopped.resolve(route.request().url().split("/").at(-2)!);
+    await route.fulfill({ json: { cancelled: true } });
+  });
+  await page.route("**/cleanup?include_unverified=*", async route => {
+    key = route.request().headers()["x-preview-id"]!;
+    await stopped.promise;
+    await route.fulfill({ status: 409, json: { detail: "Preview stopped" } });
+  }, { times: 1 });
+  await page.getByTestId("cleanup-open").click();
+  const progress = page.getByTestId("cleanup-preview-progress");
+  await expect(progress).toContainText("Verifying exported files");
+  await expect(progress).toContainText("1 / 3");
+  await progress.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+  expect(await stopped.promise).toBe(key);
+  await page.getByRole("button", { name: "Retry" }).click();
+  await page.getByRole("radio", { name: /Archive originals/ }).check();
+  await expect(page.getByTestId("cleanup-run")).toBeEnabled();
+  await expect(page.getByTestId("archive-group")).toBeVisible();
+  expect(replans).toBe(0);
 });
