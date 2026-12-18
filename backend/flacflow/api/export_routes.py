@@ -486,6 +486,10 @@ def export_plan(
 ) -> dict[str, Any]:
     plan, _ = _plan(session, ws, settings, body, include_space=True)
     view = plan.view()
+    from ..core import activity
+
+    view["recovery_days"] = activity.retention(session)
+    view["recovery_bytes"] = plan.recovery_bytes
     # DESIGN 14.3: what the destination check found, shown again in the preview (never blocking)
     profile = session.get(ExportProfile, body.profile_id)
     check = request.app.state.dest_check.for_plan(
@@ -637,7 +641,7 @@ def analyze_conflicts(
     settings: Settings = Depends(get_settings_dep),
 ) -> StreamingResponse:
     plan, profile = _plan(session, ws, settings, body)
-    if plan.token != body.token:
+    if not plan.matches_inspection(body.token):
         raise fail(409, "export.plan_changed")
     rows = conflicts.results(session.get_bind(), settings, plan, prof.load_configs(profile),
                              prof.get_intl_format(session), profile.mp3.get("encoder_profile_id"))
@@ -656,7 +660,7 @@ def audit_export_plan(
     with overlay.mutation(session):
         ws = require_workspace(session, manager)
         plan, profile = _plan(session, ws, settings, body)
-        if plan.token != body.token:
+        if not plan.matches_inspection(body.token):
             raise fail(409, "export.plan_changed")
         tracks = session.exec(select(Track).where(Track.workspace_id == ws.id))
         included = {item.track_id for item in plan.items if item.destination in audit.DESTINATIONS}

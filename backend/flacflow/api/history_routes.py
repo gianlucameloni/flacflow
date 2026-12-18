@@ -17,6 +17,19 @@ from .deps import get_session
 router = APIRouter(prefix="/api/export-history")
 
 
+@router.get("/activity/retention")
+def read_retention(session: Session = Depends(get_session)) -> int:
+    return activity.retention(session)
+
+
+@router.put("/activity/retention")
+def save_retention(days: int = Query(ge=1, le=365), session: Session = Depends(get_session)) -> int:
+    from ..core.export.profiles import set_setting
+
+    set_setting(session, "activity_retention_days", days)
+    return days
+
+
 @router.get("/activity/list")
 def activities(session: Session = Depends(get_session)) -> list[dict[str, Any]]:
     return activity.recent(session)

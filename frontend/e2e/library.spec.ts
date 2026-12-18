@@ -212,3 +212,48 @@ test("add one missing purchase track without replacing the other five", async ({
     await api.json("delete", `/api/library/folders/${result.folder_id}`);
   }
 });
+
+test("replace tags on a single paired track and restore its original bytes", async ({ api, page, state }) => {
+  const purchase = "Acquisti/2026-12 OTOTOY/Night Signals";
+  const copy = path.join(state.exportFlac, "Previous");
+  fs.cpSync(path.join(state.source, purchase), copy, { recursive: true });
+  const files = fs.readdirSync(copy, { recursive: true }).map(String).filter(name => name.endsWith(".flac"));
+  const originals = files.map(name => fs.readFileSync(path.join(copy, name)));
+  const changed = () => files.filter((name, i) => !fs.readFileSync(path.join(copy, name)).equals(originals[i]!));
+  const result = await api.json<{ folder_id: number }>("post", "/api/library/folders", { path: copy });
+  const idle = () => expect.poll(async () => (await api.json<{ status: string }>("get", "/api/library/scan")).status)
+    .not.toBe("running");
+  try {
+    await api.openWorkspace(purchase);
+    const [album] = await api.albums();
+    const { tracks } = await api.json<{ tracks: { id: number }[] }>("get", `/api/albums/${album!.id}/tracks`);
+    await api.json("patch", "/api/tracks/tags", {
+      track_ids: tracks.map(track => track.id), ops: [{ op: "set", key: "GENRE", values: ["Edited"] }],
+    });
+    await idle();
+    await page.goto("/#/");
+    const notice = page.getByTestId("library-notice");
+    await notice.locator("summary").click();
+    await notice.getByRole("button", { name: "Compare purchase" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Compare purchase" });
+    await dialog.getByText("Controlled replacement").click();
+    await dialog.getByRole("checkbox", { name: "Workspace tags" }).check();
+    await dialog.getByRole("button", { name: "Preview replacement" }).click();
+    await expect(dialog.getByText(/Recovery copy .*30 days/)).toBeVisible();
+    await dialog.getByRole("checkbox", { name: /\.flac.*GENRE/ }).first().check();
+    const replace = dialog.getByRole("button", { name: "Replace selected files" });
+    await expect(replace).toBeDisabled();
+    await dialog.getByRole("checkbox", { name: /I confirm the same edition/ }).check();
+    await replace.click();
+    await expect(dialog).toHaveCount(0);
+    expect(changed()).toHaveLength(1);
+    await idle();
+    await page.goto("/#/tools/history");
+    await page.getByTestId("library-activity").getByRole("button", { name: "Preview restore" }).first().click();
+    await page.getByRole("button", { name: "Confirm restore" }).click();
+    await expect.poll(changed).toEqual([]);
+  } finally {
+    await idle();
+    await api.json("delete", `/api/library/folders/${result.folder_id}`);
+  }
+});

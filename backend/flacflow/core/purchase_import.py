@@ -143,3 +143,105 @@ def apply(session: Session, cfg: Settings, items: list[Addition], selected: list
     for i in selected:
         write(session, cfg, items[i], batch)
     return batch
+
+
+def replacement_plan(session: Session, cfg: Settings, ws: Workspace, album: Album, other_id: int,
+                     pairs: dict[int, int | None], comparison: str, audio: bool, tags: bool, cover: bool
+                     ) -> tuple[dict[str, Any], list[tuple[Addition, Path, Path]]]:
+    from . import tags as metadata
+
+    base, items = plan(session, cfg, ws, album, other_id, pairs, comparison)
+    local = {t.id: t for t in session.exec(select(LibraryTrack).where(LibraryTrack.album_id == other_id))}
+    changes = []
+    files = []
+    seen = set()
+    for item in items:
+        tr = item.track
+        changed_keys: list[str] = []
+        if tr:
+            match = local.get(pairs.get(tr.id))
+            if not match or tr.staged_path or tr.lossy or item.source.suffix.lower() != ".flac":
+                continue
+            old = Path(match.path)
+            if old.suffix.lower() not in {".flac", ".mp3"} or (old.suffix.lower() == ".mp3" and not audio):
+                continue
+            if not (audio or tags or cover):
+                continue
+            dest = old if old.suffix.lower() == ".flac" else old.with_suffix(".flac")
+            if dest != old and any(_key(p.name) == _key(dest.name) for p in dest.parent.iterdir()):
+                continue
+            current, _ = _current(old)
+            if tags:
+                changed_keys = sorted(k for k, v in metadata.writable(tr.current_tags).items()
+                                      if current.get(k) != v)
+        elif item.status == "conflict" and item.dest.is_file():
+            old = dest = item.dest
+        else:
+            continue
+        if not activity._path(cfg, old) or not activity._path(cfg, dest) or dest in seen:
+            continue
+        seen.add(dest)
+        files.append(dict(index=len(changes), name=str(old), target=str(dest), size=old.stat().st_size,
+                          source=item.source.name, audio=bool(tr), keys=changed_keys, signature=file_signature(old.stat())))
+        changes.append((item, old, dest))
+    days = activity.retention(session)
+    token = hashlib.sha256(json.dumps([base["token"], files, audio, tags, cover, days], sort_keys=True).encode()).hexdigest()
+    return dict(token=token, files=files, days=days, free=shutil.disk_usage(cfg.config).free), changes
+
+
+def _current(path: Path):
+    from . import lossy
+    from . import tags as metadata
+
+    if path.suffix.lower() == ".mp3":
+        _, tags, pics = lossy.read_lossy(path)
+    else:
+        info = metadata.read_flac(path)
+        tags, pics = info.tags, info.pictures
+    return tags, [flac_writer.PictureSpec(p.data, p.mime, p.pic_type, p.description) for p in pics]
+
+
+def replace_selected(session: Session, cfg: Settings, preview: dict, changes: list[tuple[Addition, Path, Path]],
+                     selected: list[int], audio: bool, tags: bool, cover: bool) -> str:
+    if (not selected or len(selected) != len(set(selected)) or any(i < 0 or i >= len(changes) for i in selected)
+            or sum(preview["files"][i]["size"] for i in selected) > preview["free"]):
+        raise fail(409, "purchase.verify")
+    batch = "replace-" + uuid.uuid4().hex
+    for i in selected:
+        item, old, dest = changes[i]
+        signature = preview["files"][i]["signature"]
+        if file_signature(old.lstat()) != signature or (old != dest and os.path.lexists(dest)):
+            raise fail(409, "purchase.stale")
+        tmp = flac_writer.tmp_path_for(dest)
+        try:
+            if item.track:
+                current, images = _current(old)
+                src = item.source if audio else old
+                values = {**current, **item.track.current_tags} if tags else current
+                if cover:
+                    images = pictures(session, cfg, item.track)
+                opts = CoverOptions("source")
+                flac_writer.write_flac(src, tmp, values, images, opts)
+                if not verify.verify_flac(src, tmp, values, images, opts)[0]:
+                    raise fail(409, "purchase.verify")
+            else:
+                activity._copy(item.source, tmp, file_sha256(item.source))
+            if file_signature(item.source.lstat()) != item.signature:
+                raise fail(409, "purchase.stale")
+            with activity.record(session.get_bind(), cfg, batch, "replace", old, dest, file_sha256(tmp)):
+                if file_signature(old.lstat()) != signature:
+                    raise fail(409, "purchase.stale")
+                if old == dest:
+                    os.replace(tmp, dest)
+                else:
+                    guard = recovery_write.set(True)
+                    try:
+                        publish(tmp, dest)
+                    finally:
+                        recovery_write.reset(guard)
+                    if file_signature(old.lstat()) != signature:
+                        raise fail(409, "purchase.stale")
+                    old.unlink()
+        finally:
+            tmp.unlink(missing_ok=True)
+    return batch

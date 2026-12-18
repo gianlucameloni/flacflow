@@ -600,5 +600,6 @@ class Activity(SQLModel, table=True):
     before: str = ""
     after: str = ""
     signature: str = ""
+    expires: str | None = None
     backup: str = ""
     status: str = "pending"

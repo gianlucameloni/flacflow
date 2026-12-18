@@ -49,6 +49,12 @@ Choose *Preview additions* in a comparison with an indexed export. Pair at least
 
 FlacFlow verifies each new FLAC with its workspace tags and embedded pictures before publishing it. Existing files are left untouched. For separate editions use *Keep both* and review the regular Export preview. For interrupted additions, refresh the index and preview the remaining files again. Reverse verified additions from *Library activity*. Adding files never authorizes cleanup of the purchase.
 
+### Replace selected files
+
+In *Compare purchase*, check each pairing and expand *Controlled replacement*. Choose the audio, tags or embedded artwork you want from the workspace. Leave tags unchecked to keep personal metadata. When you select tags, workspace values win and fields missing from the workspace stay in place. Selecting artwork replaces all embedded pictures, including when the new set is empty.
+
+Choose *Preview replacement*. Review the paths, changed fields and recovery space, then select individual files. A paired MP3 can become a FLAC when you choose workspace audio and the new path is free. Existing external artwork and documents can be selected separately. Tracks without a match stay in place. Confirm the edition and replacement before applying. Review external playlists if a filename changes.
+
 ### Library statistics
 
 Open *Library statistics* to explore all indexed exports. The album, track,
@@ -341,6 +347,10 @@ roots is ignored, with a warning in the log.
 ## Library activity
 
 Open *Tools → Export history → Library activity*. Choose *Preview restore* to verify the current files, destinations and previous paths. *Confirm restore* reverses recorded moves, including supported playlist and manifest rewrites. New exports move into the private `library-recovery` folder under the configuration directory. Keep enough free space on that volume. The original source files are never moved by this action.
+
+Before overwriting a file during a supported export, replacement or reorganization, FlacFlow saves a verified copy under `library-recovery`. Keep your configuration volume persistent across container upgrades. Copies expire after 30 days by default. Change *Days to keep new recovery copies* (1–365) here. Existing copies keep their original expiry dates. Check the restore preview for each deadline. Expired copies are cleaned up on startup and daily. Files moved aside when undoing a new export are kept separately without automatic expiry.
+
+Restore the newest change to a file first. If a copy is missing or damaged, check your own backups. This feature does not undo source cleanup or changes made by external programs.
 
 The most recent 100 activity groups are listed independently from export reports. An unavailable path, external change, ambiguous interrupted write or occupied destination blocks the group. A restore interrupted between files can be previewed again. Already restored files are skipped. Operations completed before this feature was installed have no recovery record. Only the files shown in the preview are covered. Removing an informational history entry does not remove recovery data.
 

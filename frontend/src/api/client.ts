@@ -200,9 +200,14 @@ export type SavedWorkspace = {
 };
 
 export const api = {
+  retentionDays: () => request<number>("api/export-history/activity/retention"),
+  saveRetentionDays: (days: number) => request<number>(`api/export-history/activity/retention?days=${days}`, { method: "PUT" }),
+  replacePurchase: (id: number, other: number, options: { comparison: string; pairs: PurchaseChoice["pairs"]; audio: boolean; cover: boolean; tags: boolean; token?: string; selected?: number[]; same_edition?: boolean; confirm_replace?: boolean }) =>
+    request<{ days: number; free: number; token: string; files: { index: number; name: string; target: string; source: string; keys: string[]; size: number }[] }>(
+      `api/library/matches/${id}/${other}/add`, { method: "POST", ...json({ ...options, operation: "replace" }) }),
   activities: () => request<{ batch: string; created: string; count: number; status: string }[]>("api/export-history/activity/list"),
   activityPlan: (batch: string) =>
-    request<{ token: string; ready: boolean; files: { id: number; kind: string; state: string; path: string; previous: string }[] }>(`api/export-history/activity/${batch}`),
+    request<{ token: string; ready: boolean; files: { id: number; kind: string; state: string; path: string; previous: string; expires?: string }[] }>(`api/export-history/activity/${batch}`),
   reverseActivity: (batch: string, token: string) =>
     request<{ paths: number }>(`api/export-history/activity/${batch}/undo?token=${token}`, { method: "POST" }),
   appendSource: (id: number, path: string) =>

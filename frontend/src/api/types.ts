@@ -1367,6 +1367,8 @@ export interface ExportPlan {
   notes: MsgText[];
   splits: PlanSplit[];
   error_count: number;
+  recovery_bytes?: number;
+  recovery_days?: number;
   existing_count: number;
   item_count: number;
   items: PlanItem[];

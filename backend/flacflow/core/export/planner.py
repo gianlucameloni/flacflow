@@ -291,6 +291,12 @@ class ExportPlan:
     album_folder_suffixes: dict[int, str] = field(default_factory=dict)
     edition_folders: dict[int, dict[str, list[str]]] = field(default_factory=dict)
 
+    recovery_bytes: int = 0
+
+    def matches_inspection(self, token: str) -> bool:
+        # Read-only audits examine the latest contents of the same planned paths.
+        return len(token) == len(self.token) and token[:32] == self.token[:32]
+
     def target_paths(self) -> list[str]:
         """Absolute path of every file this plan writes or would write (all destinations, shared
         and already-existing ones included)."""
@@ -1358,6 +1364,26 @@ def make_plan(
             for album_id, folders in edition_paths.items()
         },
     )
+    # Bind overwrite approval to the existing files shown in the preview.
+    # Recovery runs use recovery_signature independently of these snapshots.
+    if plan.existing_count and not plan.error_count:
+        from ..activity import retention
+        from ..library_media import file_signature
+
+        existing = {}
+        for output in outputs:
+            if output.exists and output.path and output.destination in bases:
+                path = bases[output.destination] / output.path
+                if str(path) in existing:
+                    continue
+                try:
+                    info = path.lstat()
+                except OSError:
+                    continue
+                existing[str(path)] = file_signature(info)
+                plan.recovery_bytes += info.st_size
+        # Keep the 64-character API format. Each half carries 128 bits.
+        plan.token = plan.token[:32] + _digest([existing, retention(session)])[:32]
     if include_space:
         from .space import estimate
         plan.space = estimate(plan, all_tracks, cfgs, enc)

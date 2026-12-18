@@ -320,7 +320,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.automatic = auto
         auto.start()
         purchases.start()
-        pruner = RetentionPruner(engine)  # DESIGN 14.5: retention at startup and daily
+        pruner = RetentionPruner(engine, settings=settings)  # DESIGN 14.5: retention at startup and daily
         pruner.start()
         backups = BackupManager(settings, engine, notifier.notify)  # DESIGN 14.12
         app.state.backups = backups
