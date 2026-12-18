@@ -29,7 +29,7 @@ def reserved(session: Session, path: str) -> bool:
     return False
 
 
-def save(session: Session, ws: Workspace, cfg: Settings, name: str, pending: int) -> None:
+def save(session: Session, ws: Workspace, cfg: Settings, name: str, pending: int, preferences: dict | None = None) -> None:
     conn = session.connection()
     data = {table: [dict(row) for row in conn.exec_driver_sql(f'SELECT * FROM "{table}"').mappings()]
             for table in TABLES}
@@ -49,12 +49,15 @@ def save(session: Session, ws: Workspace, cfg: Settings, name: str, pending: int
     if ws.source_kind == "zip":
         archives[ws.root_rel] = dict(stage=ws.staging_dir, sha=ws.zip_sha256,
                                      size=ws.zip_size, mtime=ws.zip_mtime_ns)
+    zip_bytes = size if ws.source_kind == "zip" else 0
     for item in ws.mounts.values():
         if item.get("stage"):
-            size += sum(p.stat().st_size for p in Path(item["stage"]).rglob("*") if p.is_file())
+            amount = sum(p.stat().st_size for p in Path(item["stage"]).rglob("*") if p.is_file())
+            size += amount
+            zip_bytes += amount
     info = dict(mounts=archives, roots=ws.source_roots or [ws.root_rel], name=name or ws.name,
                 saved=utcnow().isoformat(), albums=len(data["album"]), pending=pending,
-                size=size, staging=ws.staging_dir)
+                size=size, zip_bytes=zip_bytes, preferences=preferences, staging=ws.staging_dir)
     session.add(Suspended(id=ws.id, info=info, payload=payload))
     clear_assisted(session)
     session.flush()
@@ -85,11 +88,11 @@ def _restore(session: Session, saved: Suspended, cfg: Settings, stages: list[Pat
             stage = zipimport.new_staging_dir(cfg, saved.id)
             stages.append(stage)
             zipimport.extract(path, plan, stage, lambda: False)
-            checked_archive(cfg, rel, item)
+            current = checked_archive(cfg, rel, item).stat()
             if ws["source_kind"] == "zip":
-                ws["staging_dir"] = str(stage)
+                ws.update(staging_dir=str(stage), zip_mtime_ns=current.st_mtime_ns)
             else:
-                mounts[rel]["stage"] = str(stage)
+                mounts[rel].update(stage=str(stage), mtime=current.st_mtime_ns)
         ws["mounts"] = json.dumps(mounts)
     if ws["staging_dir"] and not Path(ws["staging_dir"]).is_dir():
         raise ValueError(Msg("workspace.snapshot_error"))
@@ -123,7 +126,7 @@ def checked_archive(cfg: Settings, rel: str, item: dict) -> Path:
     from .history import file_sha256
 
     path = resolve_inside(cfg.source, rel)
-    if file_sha256(path) != item["sha"]:
+    if not path.is_file() or path.stat().st_size != item["size"] or file_sha256(path) != item["sha"]:
         raise ValueError(Msg("zip.changed"))
     return path
 
@@ -145,3 +148,39 @@ def release(session: Session, row: Suspended, cfg: Settings) -> None:
     session.commit()
     for stage in stages:
         zipimport.remove_staging(stage)
+
+
+def relink(session: Session, row: Suspended, cfg: Settings, old: str, replacement: str) -> None:
+    """Change only live source references. Historical exports and user tags stay untouched."""
+    from .paths import split_staged_rel, to_rel
+    from .workspace import _common_ancestor
+
+    info = row.info
+    item = info.get("mounts", {}).get(old)
+    new = to_rel(cfg.source, resolve_inside(cfg.source, replacement))
+    if (not item or not new.lower().endswith(".zip") or split_staged_rel(new)
+            or (old != new and reserved(session, new))):
+        raise ValueError(Msg("workspace.add_overlap"))
+    path = checked_archive(cfg, new, item)
+    stat = path.stat()
+    updated = {**item, "mtime": stat.st_mtime_ns}
+    mounts = dict(info["mounts"])
+    del mounts[old]
+    mounts[new] = updated
+    roots = [new if root == old else root for root in info["roots"]]
+    data, images, marker = json.loads(zlib.decompress(row.payload))
+    ws = data["workspace"][0]
+    ws.update(root_rel=_common_ancestor(roots), source_roots=json.dumps(roots))
+    if ws["source_kind"] == "zip":
+        ws["zip_mtime_ns"] = stat.st_mtime_ns
+    else:
+        ws["mounts"] = json.dumps(mounts)
+    for table, field in (("track", "rel_path"), ("album", "folder_rel"), ("album", "cover_file")):
+        for record in data[table]:
+            value = record[field]
+            if value and value.startswith(old + "!"):
+                record[field] = new + value[len(old):]
+    row.payload = zlib.compress(json.dumps([data, images, marker]).encode(), 1)
+    row.info = {**info, "roots": roots, "mounts": mounts, "saved": utcnow().isoformat()}
+    session.add(row)
+    session.commit()

@@ -10,10 +10,11 @@ import re
 from collections.abc import Sequence
 from datetime import UTC
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
+from pydantic import BaseModel
 from sqlmodel import Session, col, func, select
 
 from ..core import (
@@ -347,13 +348,20 @@ def resolve_intl_import(
 
 @router.get("/suspended")
 def saved_workspaces(session: Session = Depends(get_session)) -> list[dict[str, Any]]:
-    rows = [{"id": key, "archives": len(info.get("mounts", {})), **{k: v for k, v in info.items() if k not in {"staging", "mounts"}}}
+    rows = [{"id": key, "archive_paths": list(info.get("mounts", {})), "archives": len(info.get("mounts", {})), **{k: v for k, v in info.items() if k not in {"staging", "mounts"}}}
             for key, info in session.exec(select(Suspended.id, Suspended.info))]
     return sorted(rows, key=lambda row: row["saved"], reverse=True)
 
 
+class WorkspacePreferences(BaseModel):
+    view: Literal["albums", "tracks", "review"]
+    profileId: int | None = None
+    destinations: dict[Literal["flac", "mp3", "opus", "flac_lite"], bool] | None = None
+
+
 @router.post("/workspace/{key}/suspend", status_code=204)
-def suspend_workspace(key: int, request: Request, name: str = Query("", max_length=160),
+def suspend_workspace(key: int, request: Request, preferences: WorkspacePreferences | None = None,
+                      name: str = Query("", max_length=160),
                       pending: int = Query(0, ge=0), manager: WorkspaceManager = Depends(get_manager),
                       session: Session = Depends(get_session)) -> None:
     with JOB_SLOT:
@@ -368,7 +376,8 @@ def suspend_workspace(key: int, request: Request, name: str = Query("", max_leng
         with overlay.MUTATION_LOCK:
             session.expire_all()
             try:
-                suspended.save(session, ws, manager.settings, name.strip(), pending)
+                suspended.save(session, ws, manager.settings, name.strip(), pending,
+                               preferences.model_dump() if preferences else None)
             except (OSError, ValueError) as exc:
                 raise fail(409, "workspace.snapshot_error") from exc
             manager._clear_blobs()
@@ -413,6 +422,20 @@ def resume_workspace(key: int, request: Request, saved: str, manager: WorkspaceM
         manager.bus.publish("workspace.changed", {"status": "loaded", "id": key})
 
 
+@router.post("/suspended/{key}/relink", status_code=204)
+def relink_saved(key: int, saved: str, archive: str, body: OpenWorkspaceRequest,
+                 manager: WorkspaceManager = Depends(get_manager), session: Session = Depends(get_session)) -> None:
+    with JOB_SLOT:
+        row = session.get(Suspended, key)
+        if not row or row.info["saved"] != saved or manager.is_busy():
+            raise fail(409, "workspace.switch_busy")
+        try:
+            suspended.relink(session, row, manager.settings, archive, body.path)
+        except (ValueError, OSError) as exc:
+            raise fail(409, "zip.changed") from exc
+        manager.bus.publish("workspace.changed", {})
+
+
 @router.post("/suspended/{key}/release", status_code=204)
 def release_saved(key: int, saved: str, manager: WorkspaceManager = Depends(get_manager),
                   session: Session = Depends(get_session)) -> None:
@@ -424,6 +447,40 @@ def release_saved(key: int, saved: str, manager: WorkspaceManager = Depends(get_
             suspended.release(session, row, manager.settings)
         except (OSError, ValueError) as exc:
             raise fail(409, "workspace.snapshot_error") from exc
+
+
+@router.get("/workspace/{key}/append-preview")
+def preview_source(key: int, path: str, manager: WorkspaceManager = Depends(get_manager),
+                   session: Session = Depends(get_session)) -> dict[str, Any]:
+    from ..core.paths import folder_name
+
+    ws = manager.current(session)
+    if not ws or ws.id != key or ws.status != "loaded":
+        raise fail(409, "workspace.switch_busy")
+    cfg = manager.settings
+    target = _safe(cfg.source, path)
+    rel = to_rel(cfg.source, target)
+    if suspended.reserved(session, rel):
+        raise fail(409, "workspace.add_overlap")
+    disc = re.compile(general.get_disc_regex(session, cfg), re.IGNORECASE)
+    existing = {folder_name(name).casefold() for name in session.exec(
+        select(Album.folder_rel).where(Album.workspace_id == key))}
+    if target.is_dir():
+        _, capped, folders = scan_album_dirs(target, disc)
+        names = [Path(folder).name for folder in folders]
+        size = 0
+    elif target.is_file() and target.suffix.lower() == ".zip":
+        try:
+            info = zipimport.browse_info(target, disc)
+            size = zipimport.inspect_zip(target, cfg).total_bytes
+        except zipimport.ZipImportError as exc:
+            raise HTTPException(422, detail(exc)) from exc
+        capped = bool(info["capped"])
+        names = [Path(folder).name or target.stem for folder in info["album_dirs"]]
+    else:
+        raise fail(404, "browse.folder_not_found")
+    matches = sorted({name for name in names if name.casefold() in existing})
+    return dict(count=len(names), names=sorted(names)[:12], matches=matches[:12], capped=capped, size=size)
 
 
 @router.post("/workspace/{key}/append", status_code=204)

@@ -693,3 +693,38 @@ def test_changed_zip_does_not_destroy_saved_session(client, settings, bandcamp):
     assert client.post(f"/api/suspended/{key}/resume", params={"saved": saved["saved"]}).status_code == 409
     assert not staging_dirs(settings)
     assert client.get("/api/suspended").json()[0]["id"] == key
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+@pytest.mark.parametrize("released", [False, True])
+def test_relink_moved_zip(client, settings, library, bandcamp, mixed, released):
+    from test_history import set_date
+
+    key = open_zip(client)["id"]
+    set_date(client, "Night", "2005")
+    if mixed:
+        assert client.post(f"/api/workspace/{key}/append", json={"path": "Acquisti/Nested/Rina/Blue"}).is_success
+    prefs = {"view": "tracks", "profileId": 2, "destinations": {"mp3": True}}
+    assert client.post(f"/api/workspace/{key}/suspend", json=prefs).is_success
+    url = f"/api/suspended/{key}"
+    saved = client.get("/api/suspended").json()[0]
+    assert saved["preferences"] == prefs and saved["zip_bytes"] > 0
+    if released:
+        assert client.post(url + "/release", params={"saved": saved["saved"]}).is_success
+        saved = client.get("/api/suspended").json()[0]
+    params = {"archive": ZIP_REL, "saved": saved["saved"]}
+    new = settings.source / "new.zip"
+    new.write_bytes(b"other")
+    for path in ["new.zip", "../new.zip", "/new.zip"]:
+        assert client.post(url + "/relink", params=params, json={"path": path}).status_code == 409
+    new.write_bytes(bandcamp.read_bytes())
+    bandcamp.unlink()
+    assert client.post(url + "/relink", params=params, json={"path": "new.zip"}).status_code == 204
+    assert client.post(url + "/resume", params=params).status_code == 409
+    saved = client.get("/api/suspended").json()[0]
+    assert saved["archive_paths"] == ["new.zip"]
+    assert client.post(url + "/resume", params={"saved": saved["saved"]}).is_success
+    assert client.post("/api/workspace/undo").is_success
+    assert plan(client, ("flac",), [album_id(client, "Night")])["ok"]
+    with Session(client.app.state.engine) as session:
+        assert any(t.rel_path.startswith("new.zip!") for t in session.exec(select(Track)))

@@ -195,7 +195,11 @@ function writeHistory<T extends HistoryResult = HistoryResult>(url: string, init
   return enqueueHistory("edit", () => request<T>(url, init));
 }
 
+export type WorkspacePreferences = {
+  view: "albums" | "tracks" | "review"; profileId?: number; destinations?: Record<Destination, boolean>;
+};
 export type SavedWorkspace = {
+  archive_paths: string[]; zip_bytes?: number; preferences?: WorkspacePreferences;
   archives: number; released?: boolean; restore_bytes?: number; id: number; saved: string; name: string; roots: string[]; albums: number; pending: number; size: number;
 };
 
@@ -210,6 +214,11 @@ export const api = {
     request<{ token: string; ready: boolean; files: { id: number; kind: string; state: string; path: string; previous: string; expires?: string }[] }>(`api/export-history/activity/${batch}`),
   reverseActivity: (batch: string, token: string) =>
     request<{ paths: number }>(`api/export-history/activity/${batch}/undo?token=${token}`, { method: "POST" }),
+  previewSource: (id: number, path: string) =>
+    request<{ count: number; names: string[]; matches: string[]; size: number; capped: boolean }>(
+      `api/workspace/${id}/append-preview?${new URLSearchParams({ path })}`),
+  relink: ({ id, saved }: SavedWorkspace, archive: string, path: string) =>
+    request<void>(`api/suspended/${id}/relink?${new URLSearchParams({ saved, archive })}`, { method: "POST", ...json({ path }) }),
   appendSource: (id: number, path: string) =>
     request<void>(`api/workspace/${id}/append`, { method: "POST", ...json({ path }) }),
   releaseSaved: ({ id, saved }: SavedWorkspace) =>
@@ -217,8 +226,8 @@ export const api = {
   discardSaved: ({ id, saved }: SavedWorkspace) =>
     request<void>(`api/suspended/${id}?${new URLSearchParams({ saved })}`, { method: "DELETE" }),
   suspended: () => request<SavedWorkspace[]>("api/suspended"),
-  suspend: (id: number, name: string, pending: number) =>
-    request<void>(`api/workspace/${id}/suspend?${new URLSearchParams({ name, pending: String(pending) })}`, { method: "POST" }),
+  suspend: (id: number, name: string, pending: number, preferences: WorkspacePreferences) =>
+    request<void>(`api/workspace/${id}/suspend?${new URLSearchParams({ name, pending: String(pending) })}`, { method: "POST", ...json(preferences) }),
   resume: ({ id, saved }: SavedWorkspace) =>
     request<void>(`api/suspended/${id}/resume?${new URLSearchParams({ saved })}`, { method: "POST" }),
   version: () => request<{ version: string }>("api/version"),
