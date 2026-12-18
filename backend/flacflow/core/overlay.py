@@ -357,6 +357,25 @@ def revision(cs: Changeset) -> str:
     return f"{cs.workspace_id}:{cs.id}:{cs.created_at.isoformat(timespec='microseconds')}"
 
 
+def navigated_title(
+    session: Session, ws: Workspace, revision_id: str | None, track: Track, expected: list[str]
+) -> bool:
+    """Accept only the exact title transition of the Undo or Redo just queued by this tab."""
+    if not revision_id:
+        return False
+    for seq in (ws.undo_cursor, ws.undo_cursor + 1):
+        cs = _changeset_at(session, ws, seq)
+        if cs is None or revision(cs) != revision_id:
+            continue
+        change = session.exec(select(Change).where(Change.changeset_id == cs.id, Change.track_id == track.id)).first()
+        if change is None or "tags" not in change.before or "tags" not in change.after:
+            return False
+        start, end = (change.before, change.after) if seq == ws.undo_cursor else (change.after, change.before)
+        return (T.get_values(start["tags"], "TITLE") == expected
+                and T.get_values(end["tags"], "TITLE") == T.get_values(track.current_tags, "TITLE"))
+    return False
+
+
 @locked
 def undo(session: Session, ws: Workspace, expected_revision: str | None = None) -> Changeset | None:
     cs = _changeset_at(session, ws, ws.undo_cursor) if ws.undo_cursor > 0 else None

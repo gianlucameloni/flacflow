@@ -743,3 +743,19 @@ def test_album_list_reuses_only_unchanged_rule_results(ws, monkeypatch):
     assert calls == [aid]
     assert ws.post("/api/workspace/undo").is_success
     assert albums(ws)["Night"]["pipeline_pending"] == first["Night"]["pipeline_pending"]
+
+
+def test_navigation_revision_cannot_hide_a_later_title_edit(ws):
+    track = night(ws)[0]
+
+    def title(value):
+        return {"track_id": track["id"], "ops": [{"op": "set", "key": "TITLE", "values": [value]}]}
+
+    assert edit(ws, [title("First")]).is_success
+    assert ws.post("/api/workspace/undo").is_success
+    revision = ws.post("/api/workspace/redo").json()["changeset"]["revision"]
+    request = {"navigation_revision": revision,
+               "items": [{**title("Queued"), "expected_title": track["tags"]["TITLE"]}]}
+    assert edit(ws, [title("Another tab")]).is_success
+    assert ws.post("/api/tracks/edit", json=request).status_code == 409
+    assert tags_by_id(ws)[track["id"]]["TITLE"] == ["Another tab"]

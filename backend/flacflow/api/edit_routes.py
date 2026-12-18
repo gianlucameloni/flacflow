@@ -55,6 +55,7 @@ class TrackOps(BaseModel):
 
 
 class EditTracksRequest(BaseModel):
+    navigation_revision: str | None = None
     workspace_id: int | None = None
     items: list[TrackOps] = Field(min_length=1)
     label: Any = None  # a message {code, params} (or a plain text)
@@ -85,8 +86,10 @@ def edit_tracks(
         for item in body.items:
             if item.expected_title is not None:
                 track = session.get(Track, item.track_id)
-                if (track is None or track.workspace_id != ws.id
-                        or T.get_values(track.current_tags, "TITLE") != item.expected_title):
+                if track is None or track.workspace_id != ws.id:
+                    raise fail(409, "edit.title_changed")
+                if (T.get_values(track.current_tags, "TITLE") != item.expected_title
+                        and not overlay.navigated_title(session, ws, body.navigation_revision, track, item.expected_title)):
                     raise fail(409, "edit.title_changed")
         try:
             if pics:
