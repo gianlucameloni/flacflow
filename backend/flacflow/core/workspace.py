@@ -118,6 +118,13 @@ class WorkspaceManager:
             ws = self.current_any(s)
             return ws is not None and ws.automatic
 
+    def finishing_load(self) -> bool:
+        """A loaded workspace may still be assigning providers and starting its checks."""
+        worker = self._thread
+        if worker and worker.is_alive():
+            worker.join(timeout=5)
+        return self.is_loading()
+
     def is_loading(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
