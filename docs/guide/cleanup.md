@@ -171,7 +171,10 @@ Rules are in Settings › Cleanup › *Originals archive* › *Archive rules*, e
 |---|---|---|
 | *Whole path from the source root* | the destination, then the whole path | `/archive/Qobuz/Qobuz/Artist/Album` |
 | *Path inside the rule folder* (the default for new rules) | the destination, then what is below the rule's folder | `/archive/Qobuz/Artist/Album` |
+| *From the artist folder* | the album and the folder directly above it | `/archive/Qobuz/Artist/Album` |
 | *Album folder only* | the destination, then the album's own folder | `/archive/Qobuz/Album` |
+
+*From the artist folder* uses folder names without reading artist tags. For example, `Downloads/Qobuz/Artist/Album/CD1/01.flac` becomes `Artist/Album/CD1/01.flac` under the destination. For `Qobuz/Album`, it keeps `Qobuz`. An album at the source root keeps just its own folder. The same rule applies to ZIP files, so `Downloads/Artist/Album.zip` becomes `Artist/Album.zip`.
 
 Under the choice a line explains it and an example updates as you change the source, the destination or the option (in Settings with the placeholder `Artist/Album`, on the Cleanup page with a real album of the run).
 

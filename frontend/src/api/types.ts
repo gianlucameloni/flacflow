@@ -1451,7 +1451,7 @@ export interface ArchivedItem {
   skipped?: number;
 }
 /** Where an album's originals go: the default archive folder, or the folder of an archive rule (DESIGN 18.6). */
-export type ArchiveKeepFrom = "source_root" | "rule_folder" | "album";
+export type ArchiveKeepFrom = "source_root" | "rule_folder" | "artist" | "album";
 export type ConflictPolicy = "skip" | "overwrite" | "keep_both";
 export interface ArchiveRule {
   /** folder relative to the source root */

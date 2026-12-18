@@ -3471,6 +3471,8 @@ export const it = {
   // cleanup page (DESIGN 18.7)
   "archive.keepOptSource": "Percorso intero dalla radice della sorgente → {path}",
   "archive.keepOptRule": "Percorso dentro la cartella della regola → {path}",
+  "archive.keepOptArtist": "Dalla cartella artista → {path}",
+  "archive.keepArtistHelp": "Usa la cartella subito sopra l’album, anche se è il nome del negozio. Se l’album è nella radice, conserva solo la cartella dell’album.",
   "archive.keepOptAlbum": "Solo la cartella dell'album → {path}",
   "archive.keepHelp": "Quale parte del percorso originale viene ricreata nella destinazione.",
   "archive.samplePath": "Artista/Album",
@@ -4098,7 +4100,7 @@ export const it = {
   "be.archive.problem": "La cartella d'archivio ({path}) {problem}",
   "be.archive.rule_destination": "Regola d'archiviazione {n} («{source}»): {error}",
   "be.archive.rule_destination_empty": "la cartella di destinazione è obbligatoria",
-  "be.archive.rule_keep_from": "Regola d'archiviazione {n}: il punto di partenza del percorso deve essere source_root, rule_folder o album",
+  "be.archive.rule_keep_from": "Regola d'archiviazione {n}: il punto di partenza del percorso deve essere source_root, rule_folder, artist o album",
   "be.archive.rule_shape": "Regola d'archiviazione {n}: deve avere «source», «destination» e «keep_from»",
   "be.archive.rule_source": "Regola d'archiviazione {n}: la cartella sorgente deve essere un percorso relativo alla sorgente, non vuoto e senza «..»",
   "be.archive.rule_source_dup": "Regola d'archiviazione {n}: la cartella sorgente «{source}» è già usata da un'altra regola",

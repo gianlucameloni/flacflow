@@ -40,7 +40,8 @@ test("archive rules: a rule archives into an existing folder, Skip keeps the con
     await rule.getByTestId("archive-rule-use-rule-folder").click();
     await expect(rule.getByTestId("archive-rule-keep")).toHaveValue("rule_folder");
     await expect(rule.getByTestId("archive-rule-duplicate")).toHaveCount(0);
-    await rule.getByTestId("archive-rule-keep").selectOption("album");
+    await rule.getByTestId("archive-rule-keep").selectOption("artist");
+    await expect(example).toContainText(`${destination}/Artista/Album`);    await rule.getByTestId("archive-rule-keep").selectOption("album");
     await expect(example).toContainText(`${destination}/Album`);
     await rule.getByTestId("archive-rule-keep").selectOption("rule_folder");
     await page.getByTestId("unsaved-save").click();
@@ -107,5 +108,28 @@ test("archive rules: a rule archives into an existing folder, Skip keeps the con
     await api.json("put", "/api/settings/general", { archive_rules: [] });
     fs.rmSync(provider, { recursive: true, force: true });
     fs.rmSync(destination, { recursive: true, force: true });
+  }
+});
+
+test("archive preview keeps the parent folder even when the artist tag differs", async ({ page, api, state }) => {
+  const root = path.join(state.source, "ArtistPreview");
+  const album = path.join(root, "Qobuz", "2Pac", "Album");
+  fs.cpSync(path.join(state.source, "Acquisti", "HDtracks", "Aria Nova - Spectrum"), album, { recursive: true });
+  try {
+    await api.openWorkspace("ArtistPreview");
+    await api.applyPipeline();
+    await page.goto("/#/export");
+    await page.getByTestId("start-export").click();
+    await expect(page.getByTestId("run-view")).toHaveAttribute("data-status", "done", { timeout: 60_000 });
+    await page.getByTestId("cleanup-open").click();
+    await page.getByRole("radio", { name: /Archivia originali/ }).check();
+    await page.getByTestId("archive-keep-from").selectOption("artist");
+    const target = path.join(state.archive, "2Pac", "Album");
+    await expect(page.getByTestId("archive-example")).toContainText(target);
+    await expect(page.getByTestId("archive-row-to")).toHaveText(target);
+    expect(fs.existsSync(album)).toBe(true);
+    expect(fs.existsSync(target)).toBe(false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
