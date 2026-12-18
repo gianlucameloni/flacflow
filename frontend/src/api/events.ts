@@ -170,7 +170,7 @@ export function useServerEvents() {
     });
     es.addEventListener("library.changed", () => {
       void qc.invalidateQueries({ queryKey: ["library"] });
-      void qc.invalidateQueries({ queryKey: ["albums", "library"] });
+      void qc.invalidateQueries({ queryKey: ["albums"] });
     });
     // destination check: progress in the jobs bar, results on the albums and in the export preview
     es.addEventListener("destcheck.progress", (e) => {

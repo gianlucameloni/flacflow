@@ -1089,6 +1089,8 @@ IT: dict[str, Any] = {
     "workspace.add_incomplete": "Aggiunta annullata. Verifica che ci siano tracce leggibili e spazio disponibile.",
     "workspace.add_overlap": "La sorgente è già inclusa o contiene una cartella in uso.",
     "workspace.mixed_keep": "Con più sorgenti e ZIP puoi solo rimuovere le tracce dal workspace. Gli originali rimangono al loro posto.",
+    "purchase.stale": "Il confronto non è più valido. Aggiorna l’indice e riapri la scheda.",
+    "purchase.suffix": "Scegli un suffisso di cartella senza separatori.",
     "workspace.reserved": "Sorgente già in uso in un workspace sospeso. Riprendilo dalla home.",
     "workspace.switch_busy": "Workspace cambiato o occupato. Aggiorna la pagina e riprova.",
     "workspace.snapshot_error": "Impossibile salvare o riprendere il lavoro. Controlla spazio, immagini e file temporanei.",

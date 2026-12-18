@@ -806,7 +806,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
   const [profileId, setProfileId] = useExportProfileChoice();
   const [dests, setDests] = useState<Record<Destination, boolean> | null>(null);
   const [selected, setSelected] = useState<Set<number> | null>(() => restored ? new Set(restored.selected) : null);
-  const [albumSuffixes, setAlbumSuffixes] = useState(() => readExportSuffixes(workspaceId));
+  const [customSuffixes, setAlbumSuffixes] = useState(() => readExportSuffixes(workspaceId));
   const [notesAlbum, setNotesAlbum] = useState<AlbumSummary | null>(null);
   const [editingFolder, setEditingFolder] = useState<number | null>(null);
   const [plan, setPlan] = useState<ExportPlan | null>(null);
@@ -855,6 +855,9 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
   const scopedWorkspaceId = scopedIds ? workspaceId : undefined;
   const scope = (albums.data ?? []).filter((a) => !scopedIds || scopedIds.has(a.id));
   const list = scope.filter((a) => !a.version_status);
+  const albumSuffixes: Record<number, string> = { ...Object.fromEntries(list.flatMap(a =>
+    a.purchase_choice?.action === "both" ? [[a.id, a.purchase_choice.suffix]] : [])), ...customSuffixes };
+  const skipped = list.filter(a => a.purchase_choice?.action === "skip");
   const allIds = list.map((a) => a.id);
   const excluded = useMemo(() => new Set((search.exclude ?? "").split(",").map(Number)), [search.exclude]);
   // ?only=<id> (from the album page): that album alone; else every album but the excluded ones
@@ -862,7 +865,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
   const setAside = scope.filter((a) => a.version_status === "excluded" && (only === null || only === a.id));
   const sel = new Set(selected
     ? allIds.filter((id) => selected.has(id))
-    : only !== null ? allIds.filter((id) => id === only) : allIds.filter((id) => !excluded.has(id)));
+    : only !== null ? allIds.filter((id) => id === only) : allIds.filter((id) => !excluded.has(id) && !skipped.some(a => a.id === id)));
   const activeDests = DESTINATIONS.filter((d) => dests?.[d]);
   const intlOff = hasAnyIntl((allTracks.data?.tracks ?? []).filter((track) => sel.has(track.album_id)))
     ? activeDests.filter((d) => profile?.[d]?.intl_titles === "off")
@@ -1063,7 +1066,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
   }
   const folderAlbum = list.find((a) => a.id === editingFolder);
   const applySuffix = (albumId: number, value: string) => {
-    const next = { ...albumSuffixes };
+    const next = { ...customSuffixes };
     if (value) next[albumId] = value;
     else delete next[albumId];
     setAlbumSuffixes(next);
@@ -1121,6 +1124,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
           </div>
         </Alert>
       )}
+      {skipped.length > 0 && <Alert tone="info">{t("purchase.skipped")} {skipped.map(albumTitle).join(", ")}</Alert>}
       {initial && chosenProfile !== profile.id && <Alert tone="warn">{t("sessions.missingProfile")}</Alert>}
       <Section title={t("export.profileAndAlbums")} subtitle={t("export.chooseTheExport")} testId="export-step-1">
         <div className="flex flex-wrap items-end gap-4">
