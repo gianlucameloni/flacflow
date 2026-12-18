@@ -360,7 +360,7 @@ def suspend_workspace(key: int, request: Request, name: str = Query("", max_leng
         if state.exporter.is_running() or state.cleanup.is_running() or state.automatic.is_active():
             raise fail(409, "workspace.switch_busy")
         ws = manager.current(session)
-        if not ws or ws.id != key or ws.status != "loaded" or manager.is_loading():
+        if not ws or ws.id != key or ws.status != "loaded" or manager.finishing_load():
             raise fail(409, "workspace.switch_busy")
         if manager.on_close:
             manager.on_close()
@@ -432,7 +432,7 @@ def append_source(key: int, request: Request, body: OpenWorkspaceRequest,
     with JOB_SLOT:
         state = request.app.state
         ws = manager.current(session)
-        if (not ws or ws.id != key or ws.status != "loaded" or manager.is_loading()
+        if (not ws or ws.id != key or ws.status != "loaded" or manager.finishing_load()
                 or state.exporter.is_running() or state.cleanup.is_running() or state.automatic.is_active()):
             raise fail(409, "workspace.switch_busy")
         try:
