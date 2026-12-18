@@ -345,7 +345,8 @@ def prune_old(engine: Engine, now: datetime | None = None) -> int:
 class RetentionPruner:
     """Prunes at startup and then once a day, on a daemon thread."""
 
-    def __init__(self, engine: Engine, interval: float = PRUNE_INTERVAL_S) -> None:
+    def __init__(self, engine: Engine, interval: float = PRUNE_INTERVAL_S, *, settings=None) -> None:
+        self.settings = settings
         self.engine = engine
         self.interval = interval
         self._stop = threading.Event()
@@ -369,6 +370,11 @@ class RetentionPruner:
                 prune_old(self.engine)
             with contextlib.suppress(Exception):
                 library_listening.prune(self.engine)
+            if self.settings is not None:
+                from . import activity
+
+                with contextlib.suppress(Exception):
+                    activity.prune(self.engine, self.settings)
             self._stop.wait(self.interval)
 
 

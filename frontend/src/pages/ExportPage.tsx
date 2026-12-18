@@ -37,7 +37,7 @@ import { Spinner } from "../components/ui/Spinner";
 import { HISTORY_EVENT, toastUndoable } from "../hooks/useHistory";
 import { useFlowStatus } from "../hooks/useFlowStatus";
 import { usePersistentState } from "../hooks/usePersistentState";
-import { albumTitle } from "../lib";
+import { albumTitle, fmtSize } from "../lib";
 import { type ErrorGroup, groupPlanErrors, splitTechnical } from "./planErrors";
 import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { exportReturnForSetup, rememberExportReturn, type ExportAlbumSearch } from "./exportReturn";
@@ -1465,7 +1465,8 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
       <ConfirmDialog
         open={overwriteCurrent}
         title={t("export.overwriteTheExisting")}
-        message={t("export.overwriteMessage", { n: confirmOverwrite?.existing_count ?? 0 })}
+        message={t("export.overwriteMessage", { n: confirmOverwrite?.existing_count ?? 0 }) + " " +
+          t("replace.space", { size: fmtSize(confirmOverwrite?.recovery_bytes ?? 0), days: confirmOverwrite?.recovery_days ?? 30 })}
         confirmLabel={t("export.overwriteAndExport")}
         danger
         onConfirm={() => {

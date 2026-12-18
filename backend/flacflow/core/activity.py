@@ -1,6 +1,7 @@
 """Write-ahead records for library changes. Only verified operations can be reversed."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -20,10 +22,37 @@ from ..db.models import Activity, LibraryTrack, utcnow
 from ..i18n import Msg, fail
 from ..settings import Settings
 from .export import destinations as dst
+from .export.profiles import get_setting
 from .history import file_sha256
 from .library_media import file_signature
 
 publication: ContextVar[tuple[Engine, Settings, str, Path] | None] = ContextVar("publication", default=None)
+
+
+def retention(session: Session) -> int:
+    days = get_setting(session, "activity_retention_days", 30)
+    return days if type(days) is int and 1 <= days <= 365 else 30
+
+
+def prune(engine: Engine, cfg: Settings) -> None:
+    from .jobslot import JOB_SLOT
+
+    with JOB_SLOT, Session(engine) as session:
+        rows = session.exec(select(Activity).where(col(Activity.expires) <= utcnow().isoformat(),
+                            col(Activity.status).in_(["done", "undone", "failed"])))
+        for row in rows:
+            if len(row.backup) != 32 or not row.backup.isalnum():
+                continue
+            with contextlib.suppress(OSError):
+                saved = recovery(cfg, row.backup)
+                if _matches(saved, row.before):
+                    saved.unlink()
+                if not os.path.lexists(saved):
+                    if row.status == "done":
+                        row.status = "expired"
+                    row.expires = None
+                    session.add(row)
+        session.commit()
 
 
 def _path(cfg: Settings, p: Path) -> bool:
@@ -77,7 +106,18 @@ def record(engine: Engine | None, cfg: Settings, batch: str, kind: str, src: Pat
             row.after = row.before
         else:
             row.backup = uuid.uuid4().hex
-            _copy(src, recovery(cfg, row.backup), row.before)
+            with Session(engine) as read:
+                row.expires = (utcnow() + timedelta(days=retention(read))).isoformat()
+            backup = recovery(cfg, row.backup)
+            if shutil.disk_usage(backup.parent).free < src.stat().st_size:
+                raise OSError(Msg("purchase.verify"))
+            try:
+                _copy(src, backup, row.before)
+                if not _matches(src, row.before):
+                    raise OSError(Msg("activity.conflict"))
+            except Exception:
+                backup.unlink(missing_ok=True)
+                raise
     with Session(engine, expire_on_commit=False) as session:
         session.add(row)
         session.commit()
@@ -103,12 +143,22 @@ def record(engine: Engine | None, cfg: Settings, batch: str, kind: str, src: Pat
 @contextmanager
 def publishing(tmp: Path, dest: Path) -> Iterator[None]:
     current = publication.get()
-    if not current or current[3] != dest or os.path.lexists(dest):
+    if not current or current[3] != dest:
         yield
         return
     engine, settings, batch, _ = current
-    with record(engine, settings, batch, "export", None, dest, file_sha256(tmp)):
-        yield
+    from .export.publication import recovery_write
+
+    exists = os.path.lexists(dest)
+    if exists and recovery_write.get():
+        raise FileExistsError(str(dest))
+    mode = "replace" if exists else "export"
+    with record(engine, settings, batch, mode, dest if exists else None, dest, file_sha256(tmp)):
+        guard = recovery_write.set(not exists)
+        try:
+            yield
+        finally:
+            recovery_write.reset(guard)
 
 
 def recent(session: Session) -> list[dict[str, Any]]:
@@ -128,6 +178,8 @@ def _matches(path: Path, digest: str) -> bool:
 def _check(cfg: Settings, row: Activity) -> str:
     dest = Path(row.dest)
     src = Path(row.src) if row.src else None
+    if row.status == "expired" or (row.status == "done" and row.expires and row.expires <= utcnow().isoformat()):
+        return "expired"
     if row.status in {"undone", "failed"}:
         return row.status
     if not _path(cfg, dest) or (src and not _path(cfg, src)):
@@ -159,10 +211,10 @@ def preview(session: Session, cfg: Settings, batch: str) -> tuple[list[Activity]
             state = _check(cfg, row)
         except (OSError, ValueError):
             state = "blocked"
-        files.append(dict(id=row.id, kind=row.kind, path=row.dest, previous=row.src, state=state))
+        files.append(dict(id=row.id, kind=row.kind, path=row.dest, previous=row.src, state=state, expires=row.expires))
     token = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
     states = {f["state"] for f in files}
-    return rows, dict(files=files, token=token, ready="blocked" not in states and bool(states & {"ready", "restored"}))
+    return rows, dict(files=files, token=token, ready=not states.intersection({"blocked", "expired"}) and bool(states & {"ready", "restored"}))
 
 
 def undo(session: Session, cfg: Settings, batch: str, token: str) -> list[str]:
@@ -176,7 +228,7 @@ def undo(session: Session, cfg: Settings, batch: str, token: str) -> list[str]:
         state = _check(cfg, row)
         if state in {"failed", "undone"}:
             continue
-        if state == "blocked":
+        if state in {"blocked", "expired"}:
             raise fail(409, "activity.conflict")
         dest = Path(row.dest)
         old = Path(row.src) if row.src else recovery(cfg, f"removed-{row.id}-{dest.name}")
@@ -187,22 +239,34 @@ def undo(session: Session, cfg: Settings, batch: str, token: str) -> list[str]:
             if row.backup:
                 data = recovery(cfg, row.backup)
                 tmp = old.with_name(f".fftmp-{uuid.uuid4().hex}")
-                _copy(data, tmp, row.before)
-                if not _matches(dest, row.after):
-                    raise fail(409, "activity.conflict")
-                if old == dest:
-                    os.replace(tmp, dest)
-                else:
-                    move_file(tmp, old, threading.Event())
+                try:
+                    _copy(data, tmp, row.before)
                     if not _matches(dest, row.after):
                         raise fail(409, "activity.conflict")
-                    dest.unlink()
+                    if old == dest:
+                        os.replace(tmp, dest)
+                    else:
+                        move_file(tmp, old, threading.Event())
+                        if not _matches(dest, row.after):
+                            raise fail(409, "activity.conflict")
+                        dest.unlink()
+                finally:
+                    tmp.unlink(missing_ok=True)
             else:
                 move_file(dest, old, threading.Event())
         if not _matches(old, row.before or row.after):
             raise fail(409, "activity.conflict")
         if row.src:
             _index(session, row.dest, old)
+        # A previous operation may now be reversible again. Only advance its
+        # fingerprint when the recovered bytes match its verified post-image.
+        if row.src:
+            previous = session.exec(select(Activity).where(
+                Activity.dest == row.src, col(Activity.id) < row.id, Activity.status == "done"
+            ).order_by(col(Activity.id).desc())).first()
+            if previous and previous.after == row.before:
+                previous.signature = file_signature(old.stat())
+                session.add(previous)
         row.status = "undone"
         session.add(row)
         session.commit()

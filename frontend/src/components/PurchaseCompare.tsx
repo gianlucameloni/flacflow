@@ -71,7 +71,10 @@ function Comparison({ data, writable, close }: { writable: boolean; data: Purcha
     </div>
     <p>{t("purchase.preview")}</p>
     {writable && !blocked && data.identity !== "different" && targets.length > 0 &&
-      <CompletePurchase key={JSON.stringify(pairs)} data={data} pairs={pairs} close={close} />}
+      <div key={JSON.stringify(pairs)} className="space-y-3">
+        <CompletePurchase data={data} pairs={pairs} close={close} />
+        <ReplacePurchase data={data} pairs={pairs} close={close} />
+      </div>}
   </div>;
 }
 
@@ -105,4 +108,50 @@ function CompletePurchase({ data, pairs, close }: { data: PurchaseComparison; pa
       </>}
     </fieldset>}
   </section>;
+}
+
+function ReplacePurchase({ data, pairs, close }: { data: PurchaseComparison; pairs: PurchaseChoice["pairs"]; close: () => void }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const [flags, setFlags] = useState({ audio: false, tags: false, cover: false });
+  const [selected, setSelected] = useState<number[]>([]);
+  const [confirmed, setConfirmed] = useState(false);
+  const options = { ...flags, pairs, comparison: data.token };
+  const preview = useMutation({
+    mutationFn: () => api.replacePurchase(data.album_id, data.library_id, options),
+    onSuccess: () => { setSelected([]); setConfirmed(false); },
+  });
+  const apply = useMutation({
+    mutationFn: () => api.replacePurchase(data.album_id, data.library_id, { ...options, token: preview.data!.token,
+      selected, same_edition: confirmed, confirm_replace: confirmed }),
+    onSuccess: () => { close(); void qc.invalidateQueries(); },
+  });
+  const bytes = preview.data?.files.filter(f => selected.includes(f.index)).reduce((n, f) => n + f.size, 0) ?? 0;
+  return <details className="border-t pt-3">
+    <summary className="cursor-pointer font-medium">{t("replace.title")}</summary>
+    <fieldset className="space-y-3 pt-3" disabled={preview.isPending || apply.isPending}>
+      <p>{t("replace.explain")}</p>
+      {(["audio", "tags", "cover"] as const).map(key => <label key={key} className="block">
+        <input type="checkbox" checked={flags[key]} onChange={e => {
+          preview.reset(); apply.reset(); setFlags({ ...flags, [key]: e.target.checked });
+        }} /> {t(`replace.${key}`)}
+      </label>)}
+      <Button onClick={() => preview.mutate()}>{t("replace.preview")}</Button>
+      {(preview.error || apply.error) && <Alert tone="error">{(preview.error ?? apply.error)?.message}</Alert>}
+      {preview.data && (!preview.data.files.length ? <p>{t("replace.empty")}</p> : <>
+        {preview.data.files.map(f => <label key={f.index} className="block break-all">
+          <input type="checkbox" checked={selected.includes(f.index)} onChange={e => {
+            setConfirmed(false);
+            setSelected(e.target.checked ? [...selected, f.index] : selected.filter(i => i !== f.index));
+          }} /> {f.source} → {f.name} {f.target !== f.name && <>→ {f.target}</>} · {fmtSize(f.size)}
+          {f.keys.length > 0 && <span className="block text-xs">{f.keys.join(", ")}</span>}
+        </label>)}
+        <p>{t("replace.space", { size: fmtSize(bytes), days: preview.data.days })}</p>
+        {bytes > preview.data.free && <Alert tone="error">{t("replace.full")}</Alert>}
+        <label className="block"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> {t("replace.confirm")}</label>
+        <Button variant="danger" disabled={!confirmed || !selected.length || bytes > preview.data.free}
+          onClick={() => apply.mutate()}>{t("replace.apply")}</Button>
+      </>)}
+    </fieldset>
+  </details>;
 }

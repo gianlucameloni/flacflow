@@ -290,6 +290,11 @@ class AddPurchase(BaseModel):
     token: str | None = None
     selected: list[int] = Field(default_factory=list)
     same_edition: bool = False
+    operation: Literal["add", "replace"] = "add"
+    audio: bool = False
+    tags: bool = False
+    cover: bool = False
+    confirm_replace: bool = False
 
 
 @router.post("/matches/{aid}/{other_id}/add")
@@ -307,6 +312,20 @@ def add_purchase(aid: int, other_id: int, body: AddPurchase, request: Request,
                 or state.library.state()["status"] == "running"):
             raise fail(409, "workspace.switch_busy")
         try:
+            if body.operation == "replace":
+                flags = (body.audio, body.tags, body.cover)
+                plan, changes = purchase_import.replacement_plan(
+                    session, settings, ws, album, other_id, body.pairs, body.comparison, *flags)
+                if body.token is None:
+                    return plan
+                if body.token != plan["token"] or not body.same_edition or not body.confirm_replace:
+                    raise fail(409, "purchase.stale")
+                try:
+                    batch = purchase_import.replace_selected(session, settings, plan, changes, body.selected, *flags)
+                finally:
+                    state.library.after_export({"flac": [str(p.parent) for _, p, _ in changes]})
+                state.dest_check.start_default(force=True)
+                return {**plan, "batch": batch}
             plan, items = purchase_import.plan(session, settings, ws, album, other_id, body.pairs, body.comparison)
             if body.token is None:
                 return plan

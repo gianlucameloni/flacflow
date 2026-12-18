@@ -1630,6 +1630,7 @@ class RestructureManager:
         history_rows: list[dict[str, Any]] = []
         excluded: Counter = Counter()
         roots = {d.name: d for d in job.derived}
+        tags_batch = "tags-" + uuid.uuid4().hex
         writes = [bundle.updates[i] for i in selected if i in bundle.updates]
         with self._lock:
             self._phase = "tags" if writes else "move"
@@ -1658,7 +1659,8 @@ class RestructureManager:
                 if src is None:
                     sources.clear()
                     src = sources[u.flac] = st.read_flac_source(job.flac_dir / u.flac)
-                st.write_tags(d.spec, src, target, cancel)
+                with activity.record(self.engine, self.settings, tags_batch, "tags", target, target):
+                    st.write_tags(d.spec, src, target, cancel)
                 if (p := bundle.plans.get(u.dest)) is not None:  # the move below expects the new size and mtime
                     ns = os.lstat(target)
                     p.inv.files[f"{d.prefix}/{u.derived}" if d.prefix else u.derived] = (ns.st_size, ns.st_mtime_ns)
