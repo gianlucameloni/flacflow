@@ -19,6 +19,7 @@ from ..core import cleanup as cleanup_mod
 from ..core import dest_check, overlay, sources, tiers, versions
 from ..core.audio_window import WINDOW_SECONDS, pcm_window
 from ..core.cleanup_job import CleanupManager
+from ..core.cleanup_preview import PreviewManager, PreviewStopped
 from ..core.events import EventBus
 from ..core.export import audit, audition, conflicts, planner, recovery, tag_preview
 from ..core.export import destinations as dst
@@ -963,40 +964,67 @@ class CleanupRequest(BaseModel):
     archive: ArchiveChoiceIn | None = None
 
 
+@router.get("/export/runs/{run_id}/cleanup/preview/{key}")
+async def preview_status(run_id: int, key: str, request: Request) -> dict[str, int | str] | None:
+    manager: PreviewManager = request.app.state.cleanup_previews
+    return manager.status(run_id, key)
+
+
+@router.post("/export/runs/{run_id}/cleanup/preview/{key}/stop")
+async def stop_preview(run_id: int, key: str, request: Request) -> dict[str, bool]:
+    manager: PreviewManager = request.app.state.cleanup_previews
+    return {"cancelled": manager.cancel(run_id, key)}
+
+
 @router.get("/export/runs/{run_id}/cleanup")
 def cleanup_preview(
     run_id: int,
+    request: Request,
     include_unverified: bool = False,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
-    run = _run(session, run_id)
-    plan = cleanup_mod.plan_cleanup(session, settings, ws, run, include_unverified)
-    return {
-        **plan.view(),
-        "albums": cleanup_mod.album_rows(session, ws, run, plan),
-        "cue": ws.source_kind == "cue",
-        "mixed": bool(ws.mounts),
-        "archive": cleanup_mod.archive_preview(session, settings, ws, run, include_unverified),
-    }
+    manager: PreviewManager = request.app.state.cleanup_previews
+    key = request.headers.get("X-Preview-Id", "")
+    try:
+        with manager.track(run_id, key):
+            run = _run(session, run_id)
+            plan = cleanup_mod.plan_cleanup(session, settings, ws, run, include_unverified)
+            return {
+                **plan.view(),
+                "albums": cleanup_mod.album_rows(session, ws, run, plan),
+                "cue": ws.source_kind == "cue",
+                "mixed": bool(ws.mounts),
+                "archive": cleanup_mod.archive_preview(session, settings, ws, run, include_unverified),
+            }
+    except PreviewStopped as exc:
+        raise fail(409, "cleanup.stopped") from exc
+    except cleanup_mod.CleanupError as exc:
+        raise HTTPException(400, detail(exc)) from exc
 
 
 @router.post("/export/runs/{run_id}/cleanup/archive-preview")
 def archive_preview(
     run_id: int,
+    request: Request,
     body: ArchivePreviewIn,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
     """The archive preview with the destinations / anchors the user changed for this run."""
-    run = _run(session, run_id)
+    manager: PreviewManager = request.app.state.cleanup_previews
+    key = request.headers.get("X-Preview-Id", "")
     try:
-        return cleanup_mod.archive_preview(
-            session, settings, ws, run, body.include_unverified, _overrides(body.groups),
-            body.archive_only_album_ids, copy_only=body.copy_only,
-        )
+        with manager.track(run_id, key, request.headers.get("X-Preview-Base", "")):
+            run = _run(session, run_id)
+            return cleanup_mod.archive_preview(
+                session, settings, ws, run, body.include_unverified, _overrides(body.groups),
+                body.archive_only_album_ids, copy_only=body.copy_only,
+            )
+    except PreviewStopped as exc:
+        raise fail(409, "cleanup.stopped") from exc
     except cleanup_mod.CleanupError as exc:
         raise HTTPException(400, detail(exc)) from exc
 

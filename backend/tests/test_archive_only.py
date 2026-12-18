@@ -184,3 +184,78 @@ def test_distinct_editions_are_not_archive_only_candidates(aclient, editions):
     account_for_versions(aclient)
     url = _export(aclient, editions[EXPORTED])
     assert aclient.get(url).json()["archive"]["archive_only_candidates"] == []
+
+
+def test_archive_preview_reuses_only_unchanged_files_and_counts_extras(aclient, editions, settings, monkeypatch):
+    url = _export(aclient, editions[EXPORTED])
+    aid = editions[EXCLUDED]
+    calls = []
+    digest = cleanup._sha256
+
+    def counted(path):
+        calls.append(path)
+        return digest(path)
+
+    monkeypatch.setattr(cleanup, "_sha256", counted)
+    initial = aclient.get(url, headers={"X-Preview-Id": "first"}).json()["archive"]
+    assert len(calls) == len(set(calls)) == 4
+    candidate = next(a for a in initial["archive_only_candidates"] if a["album_id"] == aid)
+    assert candidate["files"] == 5  # four tracks and a booklet
+    body = {"archive_only_album_ids": [aid], "copy_only": True}
+    headers = {"X-Preview-Base": "first"}
+    preview = aclient.post(url + "/archive-preview", json=body, headers=headers).json()
+    assert preview["file_count"] == initial["file_count"] + candidate["files"]
+    assert sum(group["file_count"] for group in preview["groups"]) == preview["file_count"]
+    assert len(calls) == 4
+    output = calls[0]
+    content = output.read_bytes()
+    output.write_bytes(content[:-1] + bytes([content[-1] ^ 1]))
+    assert aclient.post(url + "/archive-preview", json=body, headers=headers).status_code == 400
+    assert calls[4:] == [output]
+    before = hash_tree(settings.source)
+    r = aclient.post(url, json={"mode": "archive", "archive": _choice(preview, aid, copy_only=True)})
+    assert r.status_code == 400 and len(calls) >= 9
+    assert hash_tree(settings.source) == before
+
+
+def test_preview_stop_is_request_specific_and_does_not_change_files(aclient, editions, settings, monkeypatch):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    url = _export(aclient, editions[EXPORTED])
+    before = hash_tree(settings.source)
+    started, release = threading.Event(), threading.Event()
+    calls = []
+    digest = cleanup._sha256
+
+    def suspend(path):
+        calls.append(path)
+        started.set()
+        assert release.wait(10)
+        return digest(path)
+
+    monkeypatch.setattr(cleanup, "_sha256", suspend)
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(aclient.get, url, headers={"X-Preview-Id": "slow"})
+        try:
+            assert started.wait(10)
+            status = aclient.get(url + "/preview/slow").json()
+            assert status == {"phase": "outputs", "done": 0, "total": 4}
+            assert not aclient.post(url + "/preview/other/stop").json()["cancelled"]
+            assert aclient.post(url + "/preview/slow/stop").json()["cancelled"]
+        finally:
+            release.set()
+        assert future.result().status_code == 409
+    assert len(calls) == 1
+    assert aclient.get(url + "/preview/slow").json() is None
+    assert aclient.get(url).is_success
+    assert hash_tree(settings.source) == before
+
+
+def test_no_alternate_purchase_needs_no_export_reads_for_archive(aclient, library, settings, arch, monkeypatch):
+    assert set_archive(aclient, str(arch)).is_success
+    open_ws(aclient)
+    aid = next(a["id"] for a in aclient.get("/api/albums").json() if a["folder_rel"] == EXPORTED)
+    url = _export(aclient, aid)
+    monkeypatch.setattr(cleanup, "_sha256", lambda p: pytest.fail(f"unexpected read of {p}"))
+    assert aclient.post(url + "/archive-preview", json={}).json()["archive_only_candidates"] == []

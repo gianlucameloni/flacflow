@@ -15,6 +15,16 @@ Deleting asks for a final confirmation in a small dialog (type the number of fil
 
 ### Progress
 
+While FlacFlow prepares the preview, the progress bar shows the current check and
+its count when available. Choose *Stop* to cancel the preview without moving any
+files. *Retry* starts a new preview. The final file count includes any excluded
+versions you select and the extra files in those folders.
+
+Changing an archive destination or selecting another version updates the plan.
+For up to 15 minutes, FlacFlow can reuse checksums from the initial preview for
+files whose identity, size and timestamps still match. The checks before moving,
+copying or deleting files run independently of this cache.
+
 The cleanup runs as a background job: pressing the button checks everything that can refuse it (confirmations, the preview token, the eligibility) and, if all is well, starts it at once. In place of the footer you see a progress bar (albums), the phase (preparing, moving, copying and verifying across disks, deleting, removing empty folders), the album being processed and the file counts; each row of the albums table gets a status (waiting, in progress, done, not moved, failed). The jobs bar shows it on every page, and reloading the page during or after the run brings the progress or the report back. During the background verification that precedes deletion, you can select *Stop*. Once files start moving or deletion starts, the job runs to completion. While it runs the workspace cannot be closed and no export, folder check or *Apply structure* can start. When it ends the page shows the report and *Continue* lands on the Workspace.
 
 ## Choosing a mode

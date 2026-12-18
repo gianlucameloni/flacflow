@@ -55,6 +55,7 @@ from ..db.models import (
 from ..i18n import LocalizedError, Msg, error_msg, join
 from ..settings import Settings
 from . import archive_rules, general, overlay, sources, zipimport
+from . import cleanup_preview as preview
 from .export import destinations as dst
 from .export.publication import rename_exclusive
 from .paths import is_inside, logical_rel, resolve_inside, split_staged_rel, to_rel
@@ -148,6 +149,7 @@ def _inventory(folder: Path) -> _Inventory:
         try:
             with os.scandir(directory) as entries:
                 for entry in entries:
+                    preview.check()
                     path = Path(entry.path)
                     try:
                         if path.is_junction():
@@ -208,7 +210,7 @@ def _unchanged(settings: Settings, item: ExportItem, track: Track | None) -> boo
     try:
         if track.staged_path:
             original = sources.resolve_original(settings, track.rel_path)
-            if (track.conversion or {}).get("original_sha256") != _sha256(original):
+            if (track.conversion or {}).get("original_sha256") != _checked_digest(original):
                 return False
         st = sources.resolve_source(settings, track.rel_path).stat()
     except (OSError, ValueError):
@@ -236,7 +238,7 @@ def _output_issue(settings: Settings, item: ExportItem) -> Msg | None:
         if not dest.is_file():
             return Msg("cleanup.output_missing", path=str(path))
         if item.output_sha256:
-            if dest.stat().st_size and _sha256(dest) == item.output_sha256:
+            if dest.stat().st_size and _checked_digest(dest) == item.output_sha256:
                 return None
             return Msg("cleanup.output_changed", path=str(path))
         if item.status == "skipped" and _skipped_verified(settings, item, item.src_rel):
@@ -261,7 +263,7 @@ def _full_quality(settings: Settings, item: ExportItem, track: Track) -> bool:
 def _same_pcm(settings: Settings, item: ExportItem) -> bool:
     from mutagen import MutagenError
 
-    from .export.verify import VerifyError, _decoded_pcm_hash
+    from .export.verify import VerifyCancelled, VerifyError, _decoded_pcm_hash
 
     if item.destination not in ("flac", "flac_lite", "opus"):
         return False
@@ -279,8 +281,12 @@ def _same_pcm(settings: Settings, item: ExportItem) -> bool:
         if (target.sample_rate != source.sample_rate or target.channels != source.channels
                 or target.bits_per_sample < source.bits_per_sample):
             return False
-        digest, size = _decoded_pcm_hash(src, None, None)
-        return size > 0 and (digest, size) == _decoded_pcm_hash(dest, None, None)
+        task = preview.current.get()
+        registry, stop = (task.processes, task.stop) if task else (None, None)
+        digest, size = _decoded_pcm_hash(src, registry, stop)
+        return size > 0 and (digest, size) == _decoded_pcm_hash(dest, registry, stop)
+    except VerifyCancelled as exc:
+        raise preview.PreviewStopped from exc
     except (OSError, ValueError, VerifyError, MutagenError):
         return False
 
@@ -293,9 +299,12 @@ def _quality_blocks(session: Session, settings: Settings, ws: Workspace, items: 
             by_track.setdefault(item.track_id, []).append(item)
     blocked: dict[int, list[str]] = {}
     names: dict[int, str] = {}
+    done = 0
     for track in session.exec(select(Track).where(Track.workspace_id == ws.id)):
         if track.id is None or track.id not in by_track:
             continue
+        preview.advance("quality", done, len(by_track))
+        done += 1
         rows = by_track[track.id]
         if not any(_full_quality(settings, row, track) for row in rows):
             blocked.setdefault(track.album_id, []).append(track.rel_path)
@@ -309,13 +318,14 @@ def _unavailable_outputs(settings: Settings, items: list[ExportItem], album_ids:
     missing: dict[int, list[str]] = {}
     reasons: dict[int, Msg] = {}
     names: dict[int, str] = {}
-    for item in items:
-        if item.kind == "track" and item.album_id is not None and item.album_id in album_ids:
-            issue = _output_issue(settings, item)
-            if issue is not None:
-                reasons.setdefault(item.album_id, issue)
-                missing.setdefault(item.album_id, []).append(issue.params["path"])
-                names[item.album_id] = item.album_name
+    outputs = [i for i in items if i.kind == "track" and i.album_id is not None and i.album_id in album_ids]
+    for index, item in enumerate(outputs):
+        preview.advance("outputs", index, len(outputs))
+        issue = _output_issue(settings, item)
+        if issue is not None:
+            reasons.setdefault(item.album_id, issue)
+            missing.setdefault(item.album_id, []).append(issue.params["path"])
+            names[item.album_id] = item.album_name
     return [
         {"album_id": aid, "name": names[aid], "kind": "output_unavailable",
          "reason": reasons[aid], "files": paths[:20]}
@@ -343,7 +353,8 @@ def classify_albums(
     unverified: list[dict[str, Any]] = []
     modified: list[dict[str, Any]] = []
     failed: list[dict[str, Any]] = []
-    for aid, rows in per_album.items():
+    for index, (aid, rows) in enumerate(per_album.items()):
+        preview.advance("sources", index, len(per_album))
         track_rows = [r for r in rows if r.kind == "track"]
         if not any(r.track_id in tracks for r in track_rows):
             continue  # an earlier partial cleanup already forgot this album
@@ -403,7 +414,7 @@ class _ArchiveOnly:
     def view(self) -> dict[str, Any]:
         return {
             "album_id": self.album.id, "folder": self.album.folder_rel, "name": self.name,
-            "files": len(self.tracks), "group_id": self.group_id,
+            "files": len(self.inventory.audio) + len(self.inventory.extras), "group_id": self.group_id,
         }
 
 
@@ -457,13 +468,24 @@ def _archive_only_candidates(
         return {}
     selected = set((run.recovery_inputs or {}).get("album_ids") or ())
     selected.update(it.album_id for it in items if it.album_id is not None)
+    if selected.issuperset(by_album):
+        return {}
+    preview.advance("versions")
     version_review = review(session, ws, by_album)
-    compared = [set(group["album_ids"]) for group in groups(session, ws)]
-    confirmed -= {b["album_id"] for b in _unavailable_outputs(settings, items, confirmed)}
-    excluded = {
-        aid for ids in compared for aid in ids - selected
-        if any(not version_review.keep_separate(aid, exported) for exported in ids & confirmed)
-    }
+    # Only an exported counterpart of a pending archive-only candidate needs proof.
+    counterparts: dict[int, set[int]] = {}
+    for group in groups(session, ws):
+        preview.check()
+        ids = set(group["album_ids"])
+        for aid in ids - selected:
+            for exported in ids & confirmed:
+                if not version_review.keep_separate(aid, exported):
+                    counterparts.setdefault(aid, set()).add(exported)
+    if not counterparts:
+        return {}
+    needed = {aid for matches in counterparts.values() for aid in matches}
+    unavailable = {b["album_id"] for b in _unavailable_outputs(settings, items, needed)}
+    excluded = {aid for aid, matches in counterparts.items() if matches - unavailable}
     if not excluded:
         return {}
 
@@ -573,7 +595,11 @@ def plan_cleanup(
     ).all()
     plan.track_ids = [t.id for t in tracks]  # type: ignore[misc]
     plan.track_count = len(tracks)
-    exported = {resolve_inside(settings.source, t.rel_path) for t in tracks}
+    by_path = {}
+    for track in tracks:
+        preview.check()
+        by_path[resolve_inside(settings.source, track.rel_path)] = track.id
+    exported = set(by_path)
     albums = session.exec(
         select(Album).where(col(Album.id).in_({t.album_id for t in tracks} or {-1}))
     ).all()
@@ -589,7 +615,9 @@ def plan_cleanup(
     source = settings.source.resolve()
     # Also inspect loose tracks' parents when the workspace root itself cannot be moved.
     inspected: list[Path] = []
-    for folder in sorted(folders | {p.parent for p in exported}, key=lambda p: (len(p.parts), p)):
+    ordered = sorted(folders | {p.parent for p in exported}, key=lambda p: (len(p.parts), p))
+    for index, folder in enumerate(ordered):
+        preview.advance("inventory", index, len(ordered))
         if any(folder.is_relative_to(w) for w in whole):
             continue
         if folder not in folders and any(folder.is_relative_to(parent) for parent in inspected):
@@ -607,7 +635,6 @@ def plan_cleanup(
     extras.sort()
     plan.extra_files = extras[:EXTRA_CAP]
     plan.extra_files_more = max(0, len(extras) - EXTRA_CAP)
-    by_path = {resolve_inside(settings.source, t.rel_path): t.id for t in tracks}
     for w in whole:
         plan.target_tracks[to_rel(settings.source, w)] = [
             tid for p, tid in by_path.items() if p.is_relative_to(w)  # type: ignore[misc]
@@ -739,7 +766,7 @@ def _plan_zip(
         zp = sources.zip_path(settings, ws)
         size = zp.stat().st_size
         if (settings.source.resolve() / ws.root_rel != zp or not zp.is_file()
-                or not ws.zip_sha256 or _sha256(zp) != ws.zip_sha256):
+                or not ws.zip_sha256 or _checked_digest(zp) != ws.zip_sha256):
             reason = reason or Msg("zip.changed")
         members = zipimport.member_paths(zp)
     except (OSError, ValueError, zipimport.ZipImportError):
@@ -878,7 +905,7 @@ class _Target:
     is_zip: bool
     albums: list[str]
     inside: bool  # inside the workspace folder (and not the folder itself)
-    files: int = 0  # exported tracks it carries
+    files: int = 0  # files in this archive target, including accompanying files
     archive_only: bool = False
     rel_dest: PurePosixPath | None = None
     to: Path | None = None
@@ -950,6 +977,7 @@ def _find_conflicts(t: _Target, group: str) -> list[dict[str, Any]]:
     if _is_link(to) or not to.is_dir():
         return [{"group": group, "from": t.key, "to": str(to), "kind": "type"}]
     for dirpath, dirnames, filenames in os.walk(t.path, followlinks=False):
+        preview.check()
         here = Path(dirpath)
         parts = here.relative_to(t.path).parts
         tdir = to.joinpath(*parts)
@@ -962,6 +990,7 @@ def _find_conflicts(t: _Target, group: str) -> list[dict[str, Any]]:
                 keep.append(d)
         dirnames[:] = keep
         for f in sorted(filenames):
+            preview.check()
             tf = tdir / f
             if os.path.lexists(tf):
                 out.append({"group": group, "from": "/".join([t.key, *parts, f]), "to": str(tf), "kind": "file"})
@@ -1008,7 +1037,9 @@ def build_archive_plan(
                 folder_of[key] = alb.folder_rel
 
     groups: dict[str, _Group] = {}
-    for key in (*plan.whole_folders, *plan.files):
+    targets = [*plan.whole_folders, *plan.files]
+    for index, key in enumerate(targets):
+        preview.advance("destinations", index, len(targets))
         path = resolve_inside(settings.source, key)
         inside = is_inside(root, path) and (path != root or _root_movable(settings, root))
         is_dir = path.is_dir() and not _is_link(path)
@@ -1025,15 +1056,18 @@ def build_archive_plan(
         album_names = sorted({
             names.get(tracks[tid].album_id, "") for tid in plan.target_tracks.get(key, []) if tid in tracks
         } - {""})
+        candidate = plan.archive_only_targets.get(key)
+        inventory = candidate.inventory if candidate else plan.inventory.get(path)
+        files = len(inventory.audio) + len(inventory.extras) if inventory else len(plan.target_tracks.get(key, []))
         groups[gid].targets.append(
-            _Target(key, path, album_rel, is_dir, zip_ws, album_names, inside,
-                    len(plan.target_tracks.get(key, [])), archive_only=key in plan.archive_only_targets)
+            _Target(key, path, album_rel, is_dir, zip_ws, album_names, inside, files, archive_only=candidate is not None)
         )
     unknown = set(overrides) - set(groups)
     if unknown:  # (also a group with nothing to move any more: the albums changed since the preview)
         raise CleanupError(Msg("cleanup.group_unknown", group=sorted(unknown)[0]))
 
     ordered = sorted(groups.values(), key=lambda g: (g.id != GROUP_DEFAULT, g.rule["source"] if g.rule else ""))
+    checked = 0
     for g in ordered:
         ov = overrides.get(g.id, {})
         g.keep_from = ov.get("keep_from") or g.default_keep_from
@@ -1053,6 +1087,8 @@ def build_archive_plan(
                 "cleanup.group_no_destination", group=g.rule["source"] if g.rule else Msg("cleanup.group_default")
             )
         for t in g.targets:
+            preview.advance("conflicts", checked, len(targets))
+            checked += 1
             if not t.inside or g.destination is None or g.do_not_move:
                 continue
             t.rel_dest = archive_rules.archived_rel(
@@ -1242,11 +1278,30 @@ def _unique(path: Path) -> Path:
 verification_progress: ContextVar[Callable[[Path], None] | None] = ContextVar("verification_progress", default=None)
 
 
+def _checked_digest(path: Path) -> str:
+    """Reuse stable files only while preparing previews. Execution always reads fresh bytes."""
+    task = preview.current.get()
+    if task is None:
+        return _sha256(path)
+    task.check()
+    before = _entry_identity(path)
+    cached = task.digests.get(path)
+    if cached and cached[0] == before:
+        task.hits += 1
+        return cached[1]
+    task.reads += 1
+    digest = _sha256(path)
+    if before is not None and before == _entry_identity(path):
+        task.digests[path] = before, digest
+    return digest
+
+
 def _sha256(path: Path) -> str:
     h = hashlib.sha256()
     tick = verification_progress.get()
     with path.open("rb") as f:
         while chunk := f.read(1 << 20):
+            preview.check()
             if tick:
                 tick(path)
             h.update(chunk)
