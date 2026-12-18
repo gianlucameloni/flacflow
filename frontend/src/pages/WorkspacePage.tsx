@@ -535,7 +535,7 @@ export function WorkspacePage() {
         actions={
           <>
             <UndoRedo />
-            {w.id && w.source_kind !== "cue" && <AppendSource key={w.id} id={w.id} roots={w.source_roots ?? [w.root_rel ?? ""]} />}
+            {w.id && <AppendSource key={w.id} id={w.id} roots={w.source_roots ?? [w.root_rel ?? ""]} />}
             {!w.assisted && <AutoSimulation />}
             <Button disabled={!albums.isSuccess || suspend.isPending} onClick={() => setName(w.name ?? "")}>{t("sessions.pause")}</Button>
             {closeButton}

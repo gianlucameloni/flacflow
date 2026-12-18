@@ -395,7 +395,7 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
         {p.cue && <p className="text-sm" data-testid="cleanup-cue">{t("be.cue.keep_only")}</p>}
         <div className="grid gap-2 md:grid-cols-3" role="radiogroup">
           {opt("keep", LABEL.keep, t("export.theAlbumsAre"))}
-          {!p.cue && !p.mixed && opt(
+          {!p.cue && opt(
             "archive",
             LABEL.archive,
             p.archive.configured ? (
@@ -419,7 +419,7 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
             ),
             !canReviewArchive,
           )}
-          {!p.cue && !p.mixed && opt(
+          {!p.cue && opt(
             "delete",
             LABEL.delete,
             p.delete_allowed

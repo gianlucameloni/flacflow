@@ -215,7 +215,7 @@ export const api = {
   reverseActivity: (batch: string, token: string) =>
     request<{ paths: number }>(`api/export-history/activity/${batch}/undo?token=${token}`, { method: "POST" }),
   previewSource: (id: number, path: string) =>
-    request<{ count: number; names: string[]; matches: string[]; size: number; capped: boolean }>(
+    request<{ count: number; tracks?: number; names: string[]; matches: string[]; size: number | null; capped: boolean }>(
       `api/workspace/${id}/append-preview?${new URLSearchParams({ path })}`),
   relink: ({ id, saved }: SavedWorkspace, archive: string, path: string) =>
     request<void>(`api/suspended/${id}/relink?${new URLSearchParams({ saved, archive })}`, { method: "POST", ...json({ path }) }),

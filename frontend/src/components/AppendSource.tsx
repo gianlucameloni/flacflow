@@ -35,7 +35,7 @@ export function AppendSource({ id, roots, relink }: { id: number; roots: string[
       {browse.isPending && <p>{t("common.loading")}</p>}
       <fieldset disabled={add.isPending} className="my-3 max-h-72 overflow-auto divide-y">
         {browse.data?.parent != null && <Button onClick={() => move(browse.data!.parent!)}>..</Button>}
-        {browse.data?.entries.filter(e => e.kind !== "cue").map(e => {
+        {browse.data?.entries.filter(e => !relink || e.kind !== "cue").map(e => {
           const overlap = relink ? e.kind !== "zip" : roots.some(r => !r || r === e.path || e.path.startsWith(r + "/") || r.startsWith(e.path + "/"));
           return <div key={e.path} className="flex items-center justify-between gap-2 py-2 text-sm">
             <label className="break-all"><input type="radio" name="append" disabled={overlap || !!e.error}
@@ -45,14 +45,14 @@ export function AppendSource({ id, roots, relink }: { id: number; roots: string[
           </div>;
         })}
       </fieldset>
-      {choice && <p className="break-all">{choice.path} · {t("count.track", { n: choice.flac_count })}{choice.capped && "+"}</p>}
+      {choice && <p className="break-all">{choice.path} · {t("count.track", { n: preview.data?.tracks ?? choice.flac_count })}{choice.capped && "+"}</p>}
       {!relink && choice && preview.isFetching && <p>{t("common.loading")}</p>}
       {!relink && choice && preview.data && <div className="my-2 space-y-1 break-all text-sm">
-        <p>{t("count.album", { n: preview.data.count })}{preview.data.capped && "+"} · {t("append.temporary", { size: fmtSize(preview.data.size) })}</p>
+        <p>{t("count.album", { n: preview.data.count })}{preview.data.capped && "+"}{preview.data.size != null && <> · {t("append.temporary", { size: fmtSize(preview.data.size) })}</>}</p>
         <p>{preview.data.names.join(" · ")}{preview.data.count > preview.data.names.length && "…"}</p>
         {!!preview.data.matches.length && <Alert tone="warn">{t("append.match", { names: preview.data.matches.join(", ") })}</Alert>}
       </div>}
-      {!relink && (choice?.kind === "zip" || roots.some(r => r.toLowerCase().endsWith(".zip"))) && <Alert tone="info">{t("be.workspace.mixed_keep")}</Alert>}
+      {!relink && (choice?.kind === "zip" || choice?.kind === "cue" || roots.some(r => /\.(zip|cue)$/i.test(r))) && <Alert tone="info">{t("be.workspace.mixed_keep")}</Alert>}
     </Dialog>
   </>;
 }

@@ -54,7 +54,8 @@ def save(session: Session, ws: Workspace, cfg: Settings, name: str, pending: int
         if item.get("stage"):
             amount = sum(p.stat().st_size for p in Path(item["stage"]).rglob("*") if p.is_file())
             size += amount
-            zip_bytes += amount
+            if not item.get("cue"):
+                zip_bytes += amount
     info = dict(mounts=archives, roots=ws.source_roots or [ws.root_rel], name=name or ws.name,
                 saved=utcnow().isoformat(), albums=len(data["album"]), pending=pending,
                 size=size, zip_bytes=zip_bytes, preferences=preferences, staging=ws.staging_dir)
@@ -82,6 +83,8 @@ def _restore(session: Session, saved: Suspended, cfg: Settings, stages: list[Pat
     if saved.info.get("released"):
         mounts = json.loads(ws.get("mounts", "{}"))
         for rel, item in saved.info["mounts"].items():
+            if item.get("cue"):
+                continue
             path = checked_archive(cfg, rel, item)
             plan = zipimport.inspect_zip(path, cfg)
             zipimport.check_free_space(cfg, plan)
@@ -94,6 +97,8 @@ def _restore(session: Session, saved: Suspended, cfg: Settings, stages: list[Pat
             else:
                 mounts[rel].update(stage=str(stage), mtime=current.st_mtime_ns)
         ws["mounts"] = json.dumps(mounts)
+    if any(not m.get("stage") or not Path(m["stage"]).is_dir() for m in json.loads(ws.get("mounts", "{}")).values()):
+        raise ValueError(Msg("workspace.snapshot_error"))
     if ws["staging_dir"] and not Path(ws["staging_dir"]).is_dir():
         raise ValueError(Msg("workspace.snapshot_error"))
     for key, encoded in images.items():
@@ -133,17 +138,21 @@ def checked_archive(cfg: Settings, rel: str, item: dict) -> Path:
 
 def release(session: Session, row: Suspended, cfg: Settings) -> None:
     info = row.info
-    if not info.get("mounts"):
+    if not any(not m.get("cue") for m in info.get("mounts", {}).values()):
         raise ValueError(Msg("workspace.snapshot_error"))
     stages = []
     for rel, item in info["mounts"].items():
+        if item.get("cue"):
+            continue
         checked_archive(cfg, rel, item)
         stages.append(item["stage"])
     other = info["staging"] if info["staging"] not in stages else None
     size = sum(p.stat().st_size for p in Path(other).rglob("*") if p.is_file()) if other else 0
+    size += sum(p.stat().st_size for m in info["mounts"].values() if m.get("cue")
+                for p in Path(m["stage"]).rglob("*") if p.is_file())
     row.info = {**info, "staging": other, "released": True, "size": size,
                 "saved": utcnow().isoformat(), "restore_bytes": info["size"] - size,
-                "mounts": {k: {**v, "stage": None} for k, v in info["mounts"].items()}}
+                "mounts": {k: v if v.get("cue") else {**v, "stage": None} for k, v in info["mounts"].items()}}
     session.add(row)
     session.commit()
     for stage in stages:
@@ -158,7 +167,7 @@ def relink(session: Session, row: Suspended, cfg: Settings, old: str, replacemen
     info = row.info
     item = info.get("mounts", {}).get(old)
     new = to_rel(cfg.source, resolve_inside(cfg.source, replacement))
-    if (not item or not new.lower().endswith(".zip") or split_staged_rel(new)
+    if (not item or item.get("cue") or not new.lower().endswith(".zip") or split_staged_rel(new)
             or (old != new and reserved(session, new))):
         raise ValueError(Msg("workspace.add_overlap"))
     path = checked_archive(cfg, new, item)
