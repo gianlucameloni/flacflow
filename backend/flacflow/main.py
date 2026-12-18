@@ -259,6 +259,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         media_servers = MediaServerHub(engine, notifier, bus)  # DESIGN 14.9
         library_index = LibraryIndex(settings, engine, bus)
 
+        def refresh_moves(data: dict[str, Any]) -> None:
+            if data.get("phase") != "scan" and (report := restructure.report()) and report.get("folder"):
+                library_index.after_export({"move": [report["folder"]]})
+
+        bus.listen("restructure.finished", refresh_moves)
+
         def after_export(run_id: int, profile: str, folders: dict[str, list[str]]) -> None:
             try:
                 media_servers.trigger(Trigger(run_id, profile, folders))

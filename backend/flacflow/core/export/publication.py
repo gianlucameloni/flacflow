@@ -10,6 +10,13 @@ recovery_write: ContextVar[bool] = ContextVar("recovery_write", default=False)
 
 
 def publish(tmp: Path, dest: Path) -> None:
+    from ..activity import publishing
+
+    with publishing(tmp, dest):
+        _publish(tmp, dest)
+
+
+def _publish(tmp: Path, dest: Path) -> None:
     if recovery_write.get():
         try:
             os.link(tmp, dest)

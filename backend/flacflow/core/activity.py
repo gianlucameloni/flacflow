@@ -1,0 +1,210 @@
+"""Write-ahead records for library changes. Only verified operations can be reversed."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import threading
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import Engine
+from sqlmodel import Session, col, select
+
+from ..db.models import Activity, LibraryTrack, utcnow
+from ..i18n import Msg, fail
+from ..settings import Settings
+from .export import destinations as dst
+from .history import file_sha256
+from .library_media import file_signature
+
+publication: ContextVar[tuple[Engine, Settings, str, Path] | None] = ContextVar("publication", default=None)
+
+
+def _path(cfg: Settings, p: Path) -> bool:
+    return (p.is_absolute() and p.resolve() == p and dst.inside_allowed_root(cfg, p)
+            and not dst.Guard(cfg).dir_problem(p.parent))
+
+
+def recovery(cfg: Settings, name: str) -> Path:
+    root = cfg.config.resolve() / "library-recovery"
+    if root.is_symlink() or Path(name).name != name or name in {"", ".", ".."}:
+        raise ValueError(Msg("activity.conflict"))
+    root.mkdir(mode=0o700, exist_ok=True)
+    return root / name
+
+
+def _copy(src: Path, dest: Path, expected: str) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with dest.open("xb") as out:
+        with src.open("rb") as inp:
+            shutil.copyfileobj(inp, out, length=1024 * 1024)
+        out.flush()
+        os.fsync(out.fileno())
+    if file_sha256(dest) != expected:
+        raise OSError(Msg("activity.conflict"))
+
+
+def _index(session: Session, src: str, dest: Path) -> None:
+    track = session.exec(select(LibraryTrack).where(LibraryTrack.path == src)).first()
+    if not track or (src != str(dest) and session.exec(
+            select(LibraryTrack.id).where(LibraryTrack.path == str(dest))).first()):
+        return
+    track.path = str(dest)
+    track.signature = file_signature(dest.stat())
+    track.header_revision = 0
+    session.add(track)
+
+
+@contextmanager
+def record(engine: Engine | None, cfg: Settings, batch: str, kind: str, src: Path | None, dest: Path,
+           expected: str = "") -> Iterator[None]:
+    if not _path(cfg, dest) or (src and (not _path(cfg, src) or not src.is_file())):
+        raise OSError(Msg("activity.conflict"))
+    if engine is None:  # standalone filesystem callers have no persistent history
+        yield
+        return
+    row = Activity(batch=batch, created=utcnow().isoformat(), kind=kind,
+                   src=str(src) if src else "", dest=str(dest), after=expected)
+    if src:
+        row.before = file_sha256(src)
+        if kind == "move":
+            row.after = row.before
+        else:
+            row.backup = uuid.uuid4().hex
+            _copy(src, recovery(cfg, row.backup), row.before)
+    with Session(engine, expire_on_commit=False) as session:
+        session.add(row)
+        session.commit()
+        try:
+            yield
+        except BaseException:
+            row.status = "failed"
+            session.add(row)
+            session.commit()
+            raise
+        actual = file_sha256(dest)
+        if row.after and row.after != actual:
+            raise OSError(Msg("activity.conflict"))
+        row.after = actual
+        row.signature = file_signature(dest.stat())
+        row.status = "done"
+        if src:
+            _index(session, str(src), dest)
+        session.add(row)
+        session.commit()
+
+
+@contextmanager
+def publishing(tmp: Path, dest: Path) -> Iterator[None]:
+    current = publication.get()
+    if not current or current[3] != dest or os.path.lexists(dest):
+        yield
+        return
+    engine, settings, batch, _ = current
+    with record(engine, settings, batch, "export", None, dest, file_sha256(tmp)):
+        yield
+
+
+def recent(session: Session) -> list[dict[str, Any]]:
+    from sqlalchemy import func
+
+    result = session.exec(select(Activity.batch, func.max(Activity.created), func.count(Activity.id),
+                                 func.min(Activity.status), func.max(Activity.status))
+                          .group_by(Activity.batch).order_by(func.max(Activity.id).desc()).limit(100))
+    return [dict(batch=batch, created=created, count=n, status=lo if lo == hi else "partial")
+            for batch, created, n, lo, hi in result]
+
+
+def _matches(path: Path, digest: str) -> bool:
+    return bool(digest and not path.is_symlink() and path.is_file() and file_sha256(path) == digest)
+
+
+def _check(cfg: Settings, row: Activity) -> str:
+    dest = Path(row.dest)
+    src = Path(row.src) if row.src else None
+    if row.status in {"undone", "failed"}:
+        return row.status
+    if not _path(cfg, dest) or (src and not _path(cfg, src)):
+        return "blocked"
+    if row.status == "reversing":
+        old = src or recovery(cfg, f"removed-{row.id}-{dest.name}")
+        if _matches(old, row.before or row.after) and (src == dest or not os.path.lexists(dest)):
+            return "restored"
+    if row.status == "pending" and row.kind != "move":
+        return "blocked"
+    if src and src != dest and os.path.lexists(src):
+        return "blocked"
+    if row.signature and (not dest.is_file() or file_signature(dest.lstat()) != row.signature):
+        return "blocked"
+    if not _matches(dest, row.after):
+        return "blocked"
+    if row.backup and not _matches(recovery(cfg, row.backup), row.before):
+        return "blocked"
+    return "ready"
+
+
+def preview(session: Session, cfg: Settings, batch: str) -> tuple[list[Activity], dict[str, Any]]:
+    rows = list(session.exec(select(Activity).where(Activity.batch == batch).order_by(col(Activity.id).desc())))
+    if not rows:
+        raise fail(404, "activity.conflict")
+    files = []
+    for row in rows:
+        try:
+            state = _check(cfg, row)
+        except (OSError, ValueError):
+            state = "blocked"
+        files.append(dict(id=row.id, kind=row.kind, path=row.dest, previous=row.src, state=state))
+    token = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+    states = {f["state"] for f in files}
+    return rows, dict(files=files, token=token, ready="blocked" not in states and bool(states & {"ready", "restored"}))
+
+
+def undo(session: Session, cfg: Settings, batch: str, token: str) -> list[str]:
+    from .restructure import move_file
+
+    rows, plan = preview(session, cfg, batch)
+    if not plan["ready"] or token != plan["token"]:
+        raise fail(409, "activity.conflict")
+    touched = []
+    for row in rows:
+        state = _check(cfg, row)
+        if state in {"failed", "undone"}:
+            continue
+        if state == "blocked":
+            raise fail(409, "activity.conflict")
+        dest = Path(row.dest)
+        old = Path(row.src) if row.src else recovery(cfg, f"removed-{row.id}-{dest.name}")
+        if state == "ready":
+            row.status = "reversing"
+            session.add(row)
+            session.commit()
+            if row.backup:
+                data = recovery(cfg, row.backup)
+                tmp = old.with_name(f".fftmp-{uuid.uuid4().hex}")
+                _copy(data, tmp, row.before)
+                if not _matches(dest, row.after):
+                    raise fail(409, "activity.conflict")
+                if old == dest:
+                    os.replace(tmp, dest)
+                else:
+                    move_file(tmp, old, threading.Event())
+                    if not _matches(dest, row.after):
+                        raise fail(409, "activity.conflict")
+                    dest.unlink()
+            else:
+                move_file(dest, old, threading.Event())
+        if not _matches(old, row.before or row.after):
+            raise fail(409, "activity.conflict")
+        if row.src:
+            _index(session, row.dest, old)
+        row.status = "undone"
+        session.add(row)
+        session.commit()
+        touched.extend([row.dest, row.src] if row.src else [row.dest])
+    return touched

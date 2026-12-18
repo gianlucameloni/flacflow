@@ -1143,6 +1143,9 @@ class ExportManager:
         if staged:
             job = replace(original, dest=tmp_path_for(original.dest))
             self._reg(job.dest)
+        from .. import activity
+
+        capture = activity.publication.set((self.engine, self.settings, f"export-{run_id}", original.dest))
         publication = recovery_write.set(cfg.recovering or cfg.policy != "overwrite")
         try:
             if cfg.recovering and os.path.lexists(job.dest):
@@ -1209,6 +1212,7 @@ class ExportManager:
         except Exception as exc:  # noqa: BLE001
             status, message = "error", Msg("export.exception", type=type(exc).__name__, error=error_msg(exc))
         finally:
+            activity.publication.reset(capture)
             recovery_write.reset(publication)
             if staged:
                 with contextlib.suppress(OSError):

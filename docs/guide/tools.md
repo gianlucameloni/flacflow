@@ -332,6 +332,12 @@ roots is ignored, with a warning in the log.
 
 [Export](export.md), [Deploy](deploy.md#environment-variables).
 
+## Library activity
+
+Open *Tools → Export history → Library activity*. Choose *Preview restore* to verify the current files, destinations and previous paths. *Confirm restore* reverses recorded moves, including supported playlist and manifest rewrites. New exports move into the private `library-recovery` folder under the configuration directory. Keep enough free space on that volume. The original source files are never moved by this action.
+
+The most recent 100 activity groups are listed independently from export reports. An unavailable path, external change, ambiguous interrupted write or occupied destination blocks the group. A restore interrupted between files can be previewed again. Already restored files are skipped. Operations completed before this feature was installed have no recovery record. Only the files shown in the preview are covered. Removing an informational history entry does not remove recovery data.
+
 ## Export history
 
 Tools › *Export history* lists the runs FlacFlow recorded (date, workspace folder, profile, files written and removed per destination), expandable down to single files, and the originals moved or copied by *Archive originals*. It is for reference only. *Forget this run* and *Clear history* delete only the database entries. Details and retention are in [Export](export.md#export-history).

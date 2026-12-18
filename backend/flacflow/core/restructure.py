@@ -44,7 +44,7 @@ from sqlalchemy import Engine
 
 from ..i18n import LocalizedError, LocalizedOSError, Msg, error_msg, os_msg
 from ..settings import Settings
-from . import history
+from . import activity, history
 from . import structure_tags as st
 from . import tags as T
 from . import template as tpl
@@ -1731,6 +1731,7 @@ class RestructureManager:
                     dir_cache[real] = guard.dir_problem(real)
             return dir_cache[real]
 
+        batch = "move-" + uuid.uuid4().hex
         files: list[dict[str, Any]] = []
         moved: dict[str, str] = {}  # old rel -> new rel
         history_rows: list[dict[str, Any]] = []
@@ -1763,7 +1764,8 @@ class RestructureManager:
                     st = os.lstat(src)
                     if (st.st_size, st.st_mtime_ns) != plan.inv.files[old]:
                         raise LocalizedOSError(Msg("restructure.changed_after_preview"))
-                    method = move_file(src, target, cancel)
+                    with activity.record(self.engine, self.settings, batch, "move", src, target):
+                        method = move_file(src, target, cancel)
                 except FileExistsError:
                     deferred.append(old)
                     continue
@@ -1791,7 +1793,8 @@ class RestructureManager:
                 lrc_old, lrc_new = os.path.splitext(old)[0] + ".lrc", os.path.splitext(new)[0] + ".lrc"
                 if os.path.isfile(root / lrc_old):
                     try:
-                        lrc_method = move_file(root / lrc_old, root / lrc_new, cancel)
+                        with activity.record(self.engine, self.settings, batch, "move", root / lrc_old, root / lrc_new):
+                            lrc_method = move_file(root / lrc_old, root / lrc_new, cancel)
                         counts["related_moved"] += 1
                         entry(lrc_old, lrc_new, "moved", "lrc", lrc_method)
                         history_rows.append({"from": str(root / lrc_old), "to": str(root / lrc_new),
@@ -1837,10 +1840,12 @@ class RestructureManager:
                     st_src = src.lstat()
                     if src.is_symlink() or plan.inv.files[m.src] != (st_src.st_size, st_src.st_mtime_ns):
                         raise LocalizedOSError(Msg("restructure.changed_after_preview"))
-                    self._move_rewritten(root, m, src, target, follows, counts)
+                    with activity.record(self.engine, self.settings, batch, "rewrite", src, target):
+                        self._move_rewritten(root, m, src, target, follows, counts)
                     entry(m.src, m.dst, "moved", m.kind, "rewrite")
                 else:
-                    method = move_file(src, target, cancel)
+                    with activity.record(self.engine, self.settings, batch, "move", src, target):
+                        method = move_file(src, target, cancel)
                     counts["related_moved"] += 1
                     entry(m.src, m.dst, "moved", m.kind, method)
                 old_dirs.add(posixpath.dirname(m.src))
