@@ -955,6 +955,7 @@ class CleanupRequest(BaseModel):
     mode: Literal["keep", "archive", "delete"]
     discard_album_ids: list[int] = []  # unexported edits explicitly acknowledged for keep
     confirm_count: int | None = None
+    delete_token: str | None = None
     # albums with "skipped" (already present, unverifiable) files take part in delete
     include_unverified: bool = False
     # Accepted for old clients only. Cannot bypass per-source quality checks.
@@ -993,6 +994,7 @@ def cleanup_preview(
             plan = cleanup_mod.plan_cleanup(session, settings, ws, run, include_unverified)
             return {
                 **plan.view(),
+                "delete_token": plan.source_token(settings, run),
                 "albums": cleanup_mod.album_rows(session, ws, run, plan),
                 "cue": ws.source_kind == "cue",
                 "mixed": bool(ws.mounts),
@@ -1067,6 +1069,7 @@ def cleanup_run(
             cleanup_mod.execute_cleanup(
                 session, settings, ws, run, body.mode, body.confirm_count, body.include_unverified,
                 body.allow_delete_without_flac, choice, check_only=True, discard_album_ids=body.discard_album_ids,
+                delete_token=body.delete_token,
             )
         except cleanup_mod.CleanupError as exc:  # (ConfirmationError is one)
             raise HTTPException(400, detail(exc)) from exc
@@ -1092,7 +1095,7 @@ def cleanup_run(
                 bus.publish("workspace.changed", {"status": "loaded"})
 
         job.start(ws.id, run.id, body.mode, body.confirm_count, body.include_unverified,  # type: ignore[arg-type]
-                  body.allow_delete_without_flac, choice, finish, body.discard_album_ids)
+                  body.allow_delete_without_flac, choice, finish, body.discard_album_ids, body.delete_token)
     return job.state()
 
 

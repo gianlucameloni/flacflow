@@ -70,12 +70,12 @@ def test_skipped_unverifiable_flac_never_deletable(client, library, settings):
     assert preview(client, run, include_unverified="true")["album_ids"] == []
     url = f"/api/export/runs/{run['id']}/cleanup"
     assert client.post(url, json={
-        "mode": "delete", "include_unverified": True, "confirm_count": pv2["file_count"],
+        "mode": "delete", "include_unverified": True, "confirm_count": pv2["file_count"], "delete_token": pv2["delete_token"],
     }).status_code == 400
     assert hash_tree(settings.source) == before
     dest.write_bytes(b"not the same audio at all")
     r = cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup",
-        json={"mode": "delete", "include_unverified": True, "confirm_count": pv2["file_count"]},
+        json={"mode": "delete", "include_unverified": True, "confirm_count": pv2["file_count"], "delete_token": pv2["delete_token"]},
     )
     assert r.status_code == 400 and hash_tree(settings.source) == before
 
@@ -351,14 +351,14 @@ def test_failed_delete_keeps_tracks_in_workspace(client, library, settings, monk
     export_ids = [album_id(client, n) for n in ("Night", "Blue")]
     pl = plan(client, ("flac",), export_ids)
     run = run_export(client, pl)
-    real = cleanup.shutil.rmtree
+    real = Path.unlink
 
     def flaky(path, *a, **kw):
-        if path.name == "Night":
+        if "Night" in path.parts:
             raise OSError("disk on fire")
         return real(path, *a, **kw)
 
-    monkeypatch.setattr(cleanup.shutil, "rmtree", flaky)
+    monkeypatch.setattr(Path, "unlink", flaky)
     n = client.get(f"/api/export/runs/{run['id']}/cleanup").json()["file_count"]
     r = do_cleanup(client, run, "delete", n)
     assert r.status_code == 200
@@ -383,7 +383,7 @@ def test_mp3_only_run_delete_cannot_be_forced(client, library, settings):
     assert r.status_code == 400 and pv["blocked"][0]["files"]
     assert hash_tree(settings.source) == before
     r = cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup",
-        json={"mode": "delete", "confirm_count": pv["file_count"], "allow_delete_without_flac": True},
+        json={"mode": "delete", "confirm_count": pv["file_count"], "delete_token": pv["delete_token"], "allow_delete_without_flac": True},
     )
     assert r.status_code == 400
     assert hash_tree(settings.source) == before

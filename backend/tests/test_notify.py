@@ -547,7 +547,7 @@ def test_history_is_not_consulted_and_cleanup_takes_the_purchase_away(client, wa
     wait_loaded(client)
     run = run_export(client, plan(client, ("flac",), None, profile=std_profile(client)), conflict="skip")
     pv = client.get(f"/api/export/runs/{run['id']}/cleanup").json()
-    r = cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup", json={"mode": "delete", "confirm_count": pv["file_count"]})
+    r = cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup", json={"mode": "delete", "confirm_count": pv["file_count"], "delete_token": pv["delete_token"]})
     assert r.status_code == 200, r.text
     client.post("/api/purchases/check")
     assert [n for n in names(client) if n.startswith("Acquisti")] == [] and "Fresh" in names(client)

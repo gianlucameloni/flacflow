@@ -235,7 +235,7 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
   const [archiveOnlyIds, setArchiveOnlyIds] = useState<number[]>([]);
   const [policy, setPolicy] = useState<ConflictPolicy>("keep_both");
   const [pickingGroup, setPickingGroup] = useState<ArchiveGroup | null>(null);
-  const [ask, setAsk] = useState<"delete" | { token: string } | null>(null);
+  const [ask, setAsk] = useState<{ mode: "delete" | "archive"; token: string } | null>(null);
   const [discardIds, setDiscardIds] = useState<number[] | null>(null);
   const [filter, setFilter] = useState("");
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
@@ -293,6 +293,7 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
     mutationFn: (overwriteOk: boolean) =>
       api.cleanup(runId, mode, {
         discard_album_ids: mode === "keep" ? discardIds ?? [] : undefined,
+        delete_token: mode === "delete" ? ask?.token : undefined,
         confirm_count: mode === "delete" ? Number(confirm) : undefined,
         include_unverified: includeUnverified,
         archive:
@@ -312,6 +313,7 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
       setAsk(null);
       setDiscardIds(null);
       toast(errMsg(e), "error");
+      setConfirm("");
       void preview.refetch();
     },
   });
@@ -327,8 +329,10 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
   const onRun = () => {
     if (busy || nothing) return;
     if (mode === "keep" && p?.unexported_album_ids.length) setDiscardIds(p.unexported_album_ids);
-    else if (mode === "delete") setAsk("delete");
-    else if (mode === "archive" && ap && (ap.conflict_count > 0 || archiveOnlyIds.length > 0) && policy === "overwrite") setAsk({ token: ap.token });
+    else if (mode === "delete" && p) {
+      setConfirm("");
+      setAsk({ mode, token: p.delete_token });
+    } else if (mode === "archive" && ap && (ap.conflict_count > 0 || archiveOnlyIds.length > 0) && policy === "overwrite") setAsk({ mode, token: ap.token });
     else start.mutate(false);
   };
 
@@ -771,7 +775,7 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
         onCancel={() => setDiscardIds(null)}
       />
       <Dialog
-        open={ask === "delete"}
+        open={ask?.mode === "delete"}
         onClose={() => setAsk(null)}
         title={t("cleanup.confirmDeleteTitle")}
         size="sm"
@@ -781,7 +785,7 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
         footer={
           <>
             <Button onClick={() => setAsk(null)} disabled={start.isPending}>{t("common.cancel")}</Button>
-            <Button variant="danger" disabled={!deleteConfirmed || start.isPending} onClick={() => start.mutate(false)} data-testid="cleanup-delete-go">
+            <Button variant="danger" disabled={!deleteConfirmed || busy || ask?.token !== p.delete_token} onClick={() => start.mutate(false)} data-testid="cleanup-delete-go">
               {LABEL.delete}
             </Button>
           </>
@@ -803,14 +807,14 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
         </div>
       </Dialog>
       <ConfirmDialog
-        open={ask !== null && ask !== "delete"}
+        open={ask?.mode === "archive"}
         title={t("cleanup.confirmOverwriteTitle")}
         message={t(copyOnly ? "archive.confirmOverwriteCopy" : "archive.confirmOverwrite")}
         confirmLabel={archiveAction}
         danger
         busy={start.isPending}
         onConfirm={() => {
-          if (ask && ask !== "delete" && ask.token === ap?.token && archiveReady && !busy) start.mutate(true);
+          if (ask?.mode === "archive" && ask.token === ap?.token && archiveReady && !busy) start.mutate(true);
           else setAsk(null);
         }}
         onCancel={() => setAsk(null)}

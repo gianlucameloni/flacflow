@@ -771,6 +771,7 @@ export const api = {
     mode: "keep" | "archive" | "delete",
     opts: {
       confirm_count?: number;
+      delete_token?: string;
       include_unverified?: boolean;
       allow_delete_without_flac?: boolean;
       discard_album_ids?: number[];

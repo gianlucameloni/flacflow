@@ -31,7 +31,9 @@ def export(client: TestClient, names: list[str] | None = None) -> dict:
 
 
 def do_cleanup(client, run, mode, confirm=None):
-    return cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup", json={"mode": mode, "confirm_count": confirm})
+    url = f"/api/export/runs/{run['id']}/cleanup"
+    token = client.get(url).json()["delete_token"] if mode == "delete" else None
+    return cleanup_post(client, url, json={"mode": mode, "confirm_count": confirm, "delete_token": token})
 
 
 def tree(root: Path) -> set[str]:
@@ -69,7 +71,7 @@ def test_stop_during_worker_verification_keeps_every_original(client, library, s
 
     monkeypatch.setattr(cleanup, "_sha256", suspend)
     try:
-        assert client.post(url, json={"mode": "delete", "confirm_count": 4}).status_code == 202
+        assert client.post(url, json={"mode": "delete", "confirm_count": 4, "delete_token": client.get(url).json()["delete_token"]}).status_code == 202
         assert waiting.wait(10)
         assert client.post(url + "/cancel").json()["cancelled"]
     finally:
@@ -158,7 +160,7 @@ def test_missing_flac_preserves_sources_even_with_mp3(client, library, settings,
             return worker(*args, **kwargs)
 
         monkeypatch.setattr(cleanup_job, "execute_cleanup", remove_before_worker)
-    result = client.post(url, json={"mode": "delete", "confirm_count": 4, "allow_delete_without_flac": True})
+    result = client.post(url, json={"mode": "delete", "confirm_count": 4, "delete_token": pv["delete_token"], "allow_delete_without_flac": True})
     if when == "in_worker":
         assert result.status_code == 202
         client.app.state.cleanup.join(10)
@@ -407,3 +409,78 @@ def test_cleanup_waits_for_the_export_tail(client, library, settings):
     r = do_cleanup(client, run, "keep")
     assert r.status_code == 200, r.text
     assert r.json()["workspace_closed"] is True
+
+
+def test_delete_checks_source_bytes_even_with_original_timestamp(client, library, settings):
+    from mutagen.flac import FLAC
+
+    open_ws(client)
+    run = export(client, ["Blue"])
+    url = f"/api/export/runs/{run['id']}/cleanup"
+    pv = client.get(url).json()
+    path = next((library / "Nested/Rina/Blue").glob("*.flac"))
+    st = path.stat()
+    audio = FLAC(path)
+    audio["CUSTOM"] = "changed"
+    audio.save()
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert path.stat().st_size == st.st_size
+    before = hash_tree(settings.source)
+    assert not client.get(url).json()["delete_allowed"]
+    assert client.post(url, json={"mode": "delete", "confirm_count": pv["file_count"],
+                                  "delete_token": pv["delete_token"]}).status_code == 400
+    assert hash_tree(settings.source) == before
+
+
+@pytest.mark.parametrize("when", ["before_post", "in_worker"])
+def test_delete_binds_confirmation_to_exact_extras(client, library, settings, monkeypatch, when):
+    from flacflow.core import cleanup_job
+
+    open_ws(client)
+    run = export(client, ["Blue"])
+    url = f"/api/export/runs/{run['id']}/cleanup"
+    pv = client.get(url).json()
+    folder = library / "Nested/Rina/Blue"
+    request = {"mode": "delete", "confirm_count": pv["file_count"]}
+    assert client.post(url, json=request).status_code == 400
+    request["delete_token"] = pv["delete_token"]
+    worker = cleanup_job.execute_cleanup
+
+    def swap():
+        (folder / "notes.pdf").unlink()
+        (folder / "invoice.pdf").write_bytes(b"new")
+        return hash_tree(settings.source)
+
+    if when == "before_post":
+        before = swap()
+        assert client.get(url).json()["file_count"] == pv["file_count"]
+        assert client.post(url, json=request).status_code == 400
+    else:
+        def change_before_run(*args, **kwargs):
+            nonlocal before
+            before = swap()
+            return worker(*args, **kwargs)
+
+        monkeypatch.setattr(cleanup_job, "execute_cleanup", change_before_run)
+        assert client.post(url, json=request).status_code == 202
+        client.app.state.cleanup.join(10)
+        assert client.get(url + "/status").json()["error"]
+    assert hash_tree(settings.source) == before
+
+
+def test_delete_refuses_legacy_export_without_source_digest(client, library, settings):
+    open_ws(client)
+    run = export(client, ["Blue"])
+    url = f"/api/export/runs/{run['id']}/cleanup"
+    pv = client.get(url).json()
+    with Session(client.app.state.engine) as s:
+        item = s.exec(select(ExportItem).where(ExportItem.run_id == run["id"], ExportItem.kind == "track")).first()
+        assert item and item.source_sha256
+        item.source_sha256 = None
+        s.add(item)
+        s.commit()
+    before = hash_tree(settings.source)
+    assert not client.get(url).json()["delete_allowed"]
+    assert client.post(url, json={"mode": "delete", "confirm_count": pv["file_count"],
+                                  "delete_token": pv["delete_token"]}).status_code == 400
+    assert hash_tree(settings.source) == before

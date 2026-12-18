@@ -104,6 +104,19 @@ class CleanupPlan:
     archive_only_candidates: list[dict[str, Any]] = field(default_factory=list)
     archive_only_targets: dict[str, _ArchiveOnly] = field(default_factory=dict)
 
+    def source_token(self, settings: Settings, run: ExportRun) -> str:
+        # Bind the confirmation to all entries, including extras beyond the UI display cap.
+        digest = hashlib.sha256()
+        digest.update(json.dumps([run.id, sorted(self.album_ids)]).encode())
+        for key in sorted([*self.whole_folders, *self.files]):
+            path = resolve_inside(settings.source, key)
+            inv = self.inventory.get(path)
+            entries = sorted(inv.identities.items()) if inv else [(path, _entry_identity(path))]
+            for entry, stamp in entries:
+                preview.check()
+                digest.update(json.dumps([key, str(entry), stamp]).encode())
+        return digest.hexdigest()
+
     def view(self) -> dict[str, Any]:
         return {
             "album_ids": self.album_ids,
@@ -133,6 +146,7 @@ class _Inventory:
     extras: list[Path] = field(default_factory=list)
     uncertain: set[Path] = field(default_factory=set)
     directories: list[Path] = field(default_factory=list)
+    identities: dict[Path, tuple[int, ...]] = field(default_factory=dict)
 
 
 def _is_link(path: Path) -> bool:
@@ -146,6 +160,11 @@ def _inventory(folder: Path) -> _Inventory:
     while pending:
         directory = pending.pop()
         inventory.directories.append(directory)
+        stamp = _entry_identity(directory)
+        if stamp is None:
+            inventory.uncertain.add(directory)
+            continue
+        inventory.identities[directory] = stamp
         try:
             with os.scandir(directory) as entries:
                 for entry in entries:
@@ -158,10 +177,13 @@ def _inventory(folder: Path) -> _Inventory:
                             pending.append(path)
                         elif not entry.is_file(follow_symlinks=False):
                             inventory.uncertain.add(path)
-                        elif entry.name.lower().endswith(AUDIO_EXT):
-                            inventory.audio.add(path)
                         else:
-                            inventory.extras.append(path)
+                            st = entry.stat(follow_symlinks=False)
+                            inventory.identities[path] = _stat_identity(st)
+                            if entry.name.lower().endswith(AUDIO_EXT):
+                                inventory.audio.add(path)
+                            else:
+                                inventory.extras.append(path)
                     except OSError:
                         inventory.uncertain.add(path)
         except OSError:
@@ -298,6 +320,7 @@ def _quality_blocks(session: Session, settings: Settings, ws: Workspace, items: 
         if item.kind == "track" and item.track_id is not None and item.album_id in candidates:
             by_track.setdefault(item.track_id, []).append(item)
     blocked: dict[int, list[str]] = {}
+    changed: dict[int, dict[str, Any]] = {}
     names: dict[int, str] = {}
     done = 0
     for track in session.exec(select(Track).where(Track.workspace_id == ws.id)):
@@ -306,12 +329,22 @@ def _quality_blocks(session: Session, settings: Settings, ws: Workspace, items: 
         preview.advance("quality", done, len(by_track))
         done += 1
         rows = by_track[track.id]
+        # Check once per source, even when multiple destinations were written.
+        try:
+            digest = _checked_digest(sources.resolve_source(settings, track.rel_path))
+        except (OSError, ValueError):
+            digest = ""
+        if not digest or any(row.source_sha256 != digest for row in rows):
+            reason = Msg("cleanup.source_unverified") if any(not row.source_sha256 for row in rows) else MODIFIED_REASON
+            changed[track.album_id] = {"album_id": track.album_id, "name": rows[0].album_name,
+                                       "kind": "modified", "reason": reason}
+            continue
         if not any(_full_quality(settings, row, track) for row in rows):
             blocked.setdefault(track.album_id, []).append(track.rel_path)
             names[track.album_id] = rows[0].album_name
-    return [{"album_id": aid, "name": names[aid], "kind": "output_unavailable",
+    return list(changed.values()) + [{"album_id": aid, "name": names[aid], "kind": "output_unavailable",
              "reason": Msg("cleanup.quality", path=paths[0]), "files": paths}
-            for aid, paths in blocked.items()]
+            for aid, paths in blocked.items() if aid not in changed]
 
 
 def _unavailable_outputs(settings: Settings, items: list[ExportItem], album_ids: set[int]) -> list[dict[str, Any]]:
@@ -911,10 +944,13 @@ class _Target:
     to: Path | None = None
 
 
+def _stat_identity(st: os.stat_result) -> tuple[int, ...]:
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
 def _entry_identity(path: Path) -> tuple[int, ...] | None:
     try:
-        st = path.lstat()
-        return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+        return _stat_identity(path.lstat())
     except OSError:
         return None
 
@@ -1128,6 +1164,7 @@ def build_archive_plan(
     digest = hashlib.sha256()
     digest.update(json.dumps({
         "run": run.id, "default": default_raw, "rules": rules,
+        "sources": plan.source_token(settings, run),
         "copy_only": copy_only,
         "archive_only": [
             [key, a.album.id, a.snapshot] for key, a in plan.archive_only_targets.items()
@@ -1744,6 +1781,9 @@ def _archive_targets(
                     except OSError:
                         fail(Msg("zip.missing"))
                         continue
+                if path in plan.inventory and plan.inventory[path] != _inventory(path):
+                    fail(Msg("cleanup.archive_stale"))
+                    continue
                 if t.archive_only:
                     candidate = plan.archive_only_targets[key]
                     source = settings.source.resolve()
@@ -1865,9 +1905,16 @@ def _delete_target(
     rel = to_rel(settings.source, path)
     try:
         if path.is_dir():
-            if plan.inventory.get(path) != _inventory(path):
+            reviewed = plan.inventory.get(path)
+            if reviewed is None or reviewed != _inventory(path):
                 raise CleanupError(Msg("cleanup.modified"))
-            shutil.rmtree(path)
+            # Never sweep a late arrival into a recursive delete.
+            for entry in [*reviewed.extras, *sorted(reviewed.audio)]:
+                if entry.resolve() != entry or _entry_identity(entry) != reviewed.identities[entry]:
+                    raise CleanupError(Msg("cleanup.modified"))
+                entry.unlink()
+            for directory in reversed(reviewed.directories):
+                directory.rmdir()
         else:
             path.unlink()
         report["deleted"].append(rel)
@@ -1891,6 +1938,7 @@ def execute_cleanup(
     progress: Progress | None = None,
     check_only: bool = False,
     discard_album_ids: list[int] | None = None,
+    delete_token: str | None = None,
 ) -> dict[str, Any]:
     """Apply ``mode`` and forget the handled tracks in the workspace. Returns a report.
 
@@ -1942,6 +1990,8 @@ def execute_cleanup(
         raise CleanupError(Msg("cleanup.no_eligible"))
     if mode == "delete" and confirm_count != plan.file_count:
         raise ConfirmationError(Msg("cleanup.wrong_confirm", n=plan.file_count, received=confirm_count))
+    if mode == "delete" and delete_token != plan.source_token(settings, run):
+        raise ConfirmationError(Msg("cleanup.delete_stale"))
     report["albums"] = len(plan.album_ids)
     handled: set[int] = set()
     if mode == "archive":

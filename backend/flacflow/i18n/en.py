@@ -97,6 +97,7 @@ EN: dict[str, Any] = {
     "cleanup.output_unavailable": "Deletion blocked. Unable to read or verify the audio copy ({path}).",
     "cleanup.confirm_discard_edits": "Refresh the preview and confirm which albums should lose their unexported edits.",
     "cleanup.zip_unexported_audio": "The ZIP contains unexported audio ({path}). Keep or archive the ZIP.",
+    "cleanup.source_unverified": "This export has no source checksum. Export again before deleting the originals.",
     "cleanup.modified": "modified after the export: export again",
     "cleanup.not_exported": {"one": "{n} file not exported successfully", "other": "{n} files not exported successfully"},
     "cleanup.not_exported_vf": {"one": "{n} file not exported successfully ({vf} with failed verification)", "other": "{n} files not exported successfully ({vf} with failed verification)"},
@@ -125,6 +126,7 @@ EN: dict[str, Any] = {
     "cleanup.ignored_outside": "Ignored (outside the workspace): {name}",
     "cleanup.ignored_absent": "Ignored (absent): {name}",
     "cleanup.error_line": "{path}: {reason}",
+    "cleanup.delete_stale": "The files changed. Review the new preview before deleting them.",
     "cleanup.archive_stale": "The archive preview is no longer valid (files or settings changed): reopen the cleanup and try again.",
     "cleanup.archive_only_unavailable": "An excluded version or its exported counterpart is no longer available for Archive only. Refresh Cleanup and choose the versions again.",
     "cleanup.archive_only_review": "Review the selected Archive only versions in the Archive originals preview before continuing.",
@@ -394,6 +396,7 @@ EN: dict[str, Any] = {
     "label.bulk_with_tag": "{base} {tag}",
     "label.bulk_rename": "{base} {key} → {new_key}",
     # ---- edit_routes
+    "edit.title_changed": "The title changed while you were editing. Check the updated title and try again.",
     "edit.ops_required": "ops or pictures required",
     # ---- encoders
     "profile.name_empty": "empty name",
