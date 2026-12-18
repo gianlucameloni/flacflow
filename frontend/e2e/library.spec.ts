@@ -207,6 +207,8 @@ test("add one missing purchase track without replacing the other five", async ({
     expect(fs.existsSync(path.join(copy, path.basename(absent)))).toBe(true);
     expect(fs.readFileSync(path.join(copy, files[0]!)).equals(first)).toBe(true);
   } finally {
+    await expect.poll(async () => (await api.json<{ status: string }>("get", "/api/library/scan")).status)
+      .not.toBe("running");
     await api.json("delete", `/api/library/folders/${result.folder_id}`);
   }
 });
