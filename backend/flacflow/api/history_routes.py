@@ -8,12 +8,42 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query, Request
 from sqlmodel import Session, col, func, select
 
-from ..core import history
+from ..core import activity, history
+from ..core.jobslot import JOB_SLOT
 from ..db.models import HistoryFile, HistoryRun
 from ..i18n import fail
 from .deps import get_session
 
 router = APIRouter(prefix="/api/export-history")
+
+
+@router.get("/activity/list")
+def activities(session: Session = Depends(get_session)) -> list[dict[str, Any]]:
+    return activity.recent(session)
+
+
+@router.get("/activity/{batch}")
+def activity_plan(batch: str, request: Request, session: Session = Depends(get_session)) -> dict[str, Any]:
+    return activity.preview(session, request.app.state.settings, batch)[1]
+
+
+@router.post("/activity/{batch}/undo")
+def reverse_activity(batch: str, token: str, request: Request,
+                     session: Session = Depends(get_session)) -> dict[str, int]:
+    state = request.app.state
+    with JOB_SLOT:
+        if (state.exporter.is_running() or state.cleanup.is_running() or state.restructure.is_running()
+                or state.player_copy.is_running() or state.automatic.is_active()
+                or state.library.state()["status"] == "running"):
+            raise fail(409, "workspace.switch_busy")
+        try:
+            touched = activity.undo(session, state.settings, batch, token)
+        except (ValueError, OSError) as exc:
+            raise fail(409, "activity.conflict") from exc
+        state.library.after_export({"undo": touched})
+        state.bus.publish("library.changed", {})
+        state.dest_check.start_default(force=True)
+    return {"paths": len(touched)}
 
 
 @router.get("")

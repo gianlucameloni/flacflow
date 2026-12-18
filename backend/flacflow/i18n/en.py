@@ -1089,6 +1089,7 @@ EN: dict[str, Any] = {
     "workspace.add_incomplete": "Addition cancelled. Check for readable tracks and available space.",
     "workspace.add_overlap": "Source already included or contains a folder in use.",
     "workspace.mixed_keep": "With multiple sources including ZIPs, only remove tracks from the workspace. Originals stay in place.",
+    "activity.conflict": "Restore paused. Check paths, recovery copies and changed files before retrying.",
     "purchase.stale": "Comparison unavailable or outdated. Refresh the index and reopen the comparison.",
     "purchase.suffix": "Choose a folder suffix without path separators.",
     "workspace.reserved": "Source reserved by a suspended workspace. Resume it from home.",

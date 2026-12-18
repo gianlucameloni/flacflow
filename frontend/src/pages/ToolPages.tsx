@@ -1,3 +1,4 @@
+import { LibraryActivity } from "../components/LibraryActivity";
 import { HistoryPanel } from "../components/HistoryPanel";
 import { FolderCheckPanel } from "../components/FolderCheckPanel";
 import { PlayerCopyPanel } from "../components/PlayerCopyPanel";
@@ -42,6 +43,7 @@ export function HistoryPage() {
         subtitle={t("tools.subtitleHistory")}
         breadcrumb={[{ label: t("common.tools"), to: "/tools" }, { label: t("tools.exportHistory") }]}
       />
+      <LibraryActivity />
       <HistoryPanel />
     </div>
   );

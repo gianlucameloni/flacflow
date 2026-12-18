@@ -587,3 +587,18 @@ class Suspended(SQLModel, table=True):
     id: int = Field(primary_key=True)
     info: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
     payload: bytes
+
+
+class Activity(SQLModel, table=True):
+    __table_args__ = {"sqlite_autoincrement": True}
+    id: int | None = Field(default=None, primary_key=True)
+    batch: str = Field(index=True)
+    created: str
+    kind: str
+    src: str
+    dest: str
+    before: str = ""
+    after: str = ""
+    signature: str = ""
+    backup: str = ""
+    status: str = "pending"

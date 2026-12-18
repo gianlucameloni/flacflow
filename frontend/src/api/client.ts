@@ -200,6 +200,11 @@ export type SavedWorkspace = {
 };
 
 export const api = {
+  activities: () => request<{ batch: string; created: string; count: number; status: string }[]>("api/export-history/activity/list"),
+  activityPlan: (batch: string) =>
+    request<{ token: string; ready: boolean; files: { id: number; kind: string; state: string; path: string; previous: string }[] }>(`api/export-history/activity/${batch}`),
+  reverseActivity: (batch: string, token: string) =>
+    request<{ paths: number }>(`api/export-history/activity/${batch}/undo?token=${token}`, { method: "POST" }),
   appendSource: (id: number, path: string) =>
     request<void>(`api/workspace/${id}/append`, { method: "POST", ...json({ path }) }),
   releaseSaved: ({ id, saved }: SavedWorkspace) =>
