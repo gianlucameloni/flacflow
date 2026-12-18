@@ -6,6 +6,7 @@ path that is kept below the destination:
 
 * ``source_root`` - the whole path from the source root (``Qobuz/Artist/Album``), the default;
 * ``rule_folder`` - the path from the rule's folder (``Artist/Album``);
+* ``artist`` - the album folder and its immediate parent (``Artist/Album``)
 * ``album`` - only the album folder (``Album``).
 
 The album folder's path relative to the source root is matched against the rules: the longest ``source``
@@ -27,7 +28,7 @@ from .export import destinations as dst
 from .export import profiles as prof
 
 SETTING_ARCHIVE_RULES = "archive_rules"
-KEEP_FROM = ("source_root", "rule_folder", "album")
+KEEP_FROM = ("source_root", "rule_folder", "artist", "album")
 DEFAULT_KEEP_FROM = "source_root"
 MAX_RULES = 200
 
@@ -178,6 +179,8 @@ def archived_rel(
     album_name = album_parts[-1] if album_parts else (source_name or "source")
     if keep_from == "album":
         cut = max(len(album_parts) - 1, 0)
+    elif keep_from == "artist":
+        cut = max(len(album_parts) - 2, 0)
     elif keep_from == "rule_folder" and rule_source:
         cut = len(rule_source.split("/"))
     else:

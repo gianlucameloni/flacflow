@@ -325,7 +325,7 @@ IT: dict[str, Any] = {
     "archive.rule_shape": "Regola d'archiviazione {n}: deve avere «source», «destination» e «keep_from»",
     "archive.rule_source": "Regola d'archiviazione {n}: la cartella sorgente deve essere un percorso relativo alla sorgente, non vuoto e senza «..»",
     "archive.rule_source_dup": "Regola d'archiviazione {n}: la cartella sorgente «{source}» è già usata da un'altra regola",
-    "archive.rule_keep_from": "Regola d'archiviazione {n}: il punto di partenza del percorso deve essere source_root, rule_folder o album",
+    "archive.rule_keep_from": "Regola d'archiviazione {n}: il punto di partenza del percorso deve essere source_root, rule_folder, artist o album",
     "archive.rule_destination": "Regola d'archiviazione {n} («{source}»): {error}",
     "archive.rule_destination_empty": "la cartella di destinazione è obbligatoria",
     # ---- edit

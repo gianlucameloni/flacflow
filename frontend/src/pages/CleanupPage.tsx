@@ -894,7 +894,8 @@ function ArchiveGroupCard({
 }) {
   const t = useT();
   const edited = g.destination !== g.default_destination;
-  const sample = g.moves.find((m) => m.kind === "folder")?.from;
+  const samples = g.moves.filter((m) => m.kind !== "file");
+  const sample = (samples.find((m) => m.from.split("/").length >= 3) ?? samples[0])?.from;
   const moves = g.moves.filter((m) => !filter || [...(m.albums ?? []), m.from, m.to ?? ""].some((x) => x.toLowerCase().includes(filter)));
   const w = g.warning;
   const th = "px-2 py-1 text-left text-xs font-semibold text-zinc-500 dark:text-zinc-400";

@@ -3471,6 +3471,8 @@ export const en: Record<MessageKey, Message> = {
   // cleanup page (DESIGN 18.7)
   "archive.keepOptSource": "Whole path from the source root → {path}",
   "archive.keepOptRule": "Path inside the rule folder → {path}",
+  "archive.keepOptArtist": "From the artist folder → {path}",
+  "archive.keepArtistHelp": "Keeps the folder directly above the album, even if it names a store. Albums at the source root keep only their own folder.",
   "archive.keepOptAlbum": "Album folder only → {path}",
   "archive.keepHelp": "Which part of the original path is recreated in the destination.",
   "archive.samplePath": "Artist/Album",
@@ -4098,7 +4100,7 @@ export const en: Record<MessageKey, Message> = {
   "be.archive.problem": "The archive folder ({path}) {problem}",
   "be.archive.rule_destination": "Archive rule {n} (“{source}”): {error}",
   "be.archive.rule_destination_empty": "the destination folder is required",
-  "be.archive.rule_keep_from": "Archive rule {n}: the path starting point must be source_root, rule_folder or album",
+  "be.archive.rule_keep_from": "Archive rule {n}: the path starting point must be source_root, rule_folder, artist or album",
   "be.archive.rule_shape": "Archive rule {n}: it needs “source”, “destination” and “keep_from”",
   "be.archive.rule_source": "Archive rule {n}: the source folder must be a non-empty path relative to the source, without “..”",
   "be.archive.rule_source_dup": "Archive rule {n}: the source folder “{source}” is already used by another rule",

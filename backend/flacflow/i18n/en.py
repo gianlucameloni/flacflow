@@ -325,7 +325,7 @@ EN: dict[str, Any] = {
     "archive.rule_shape": "Archive rule {n}: it needs “source”, “destination” and “keep_from”",
     "archive.rule_source": "Archive rule {n}: the source folder must be a non-empty path relative to the source, without “..”",
     "archive.rule_source_dup": "Archive rule {n}: the source folder “{source}” is already used by another rule",
-    "archive.rule_keep_from": "Archive rule {n}: the path starting point must be source_root, rule_folder or album",
+    "archive.rule_keep_from": "Archive rule {n}: the path starting point must be source_root, rule_folder, artist or album",
     "archive.rule_destination": "Archive rule {n} (“{source}”): {error}",
     "archive.rule_destination_empty": "the destination folder is required",
     # ---- edit

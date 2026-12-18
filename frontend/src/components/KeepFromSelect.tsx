@@ -3,7 +3,7 @@ import { joinPath, KEEP_FROM_ORDER, keptPath } from "../archivePaths";
 import { useT } from "../i18n";
 import { ArrowRight } from "lucide-react";
 
-const KEY = { source_root: "archive.keepOptSource", rule_folder: "archive.keepOptRule", album: "archive.keepOptAlbum" } as const;
+const KEY = { source_root: "archive.keepOptSource", rule_folder: "archive.keepOptRule", artist: "archive.keepOptArtist", album: "archive.keepOptAlbum" } as const;
 
 /**
  * The «keep the path from» choice of an archive rule, in the Settings and in the cleanup page: every option says what
@@ -37,14 +37,8 @@ export function KeepFromSelect({
   const album = sample || [ruleSource, t("archive.samplePath")].filter(Boolean).join("/");
   const dest = destination.trim() || t("archive.noDestinationYet");
   const to = (k: ArchiveKeepFrom) => joinPath(dest, keptPath(album, ruleSource, k));
-  // options that give the same path are one choice (no rule folder in the default group: it is the source root);
-  // when the current value is one of them, that one is kept so the saved choice does not change
-  const byPath = new Map<string, ArchiveKeepFrom>();
-  for (const k of KEEP_FROM_ORDER) {
-    const p = to(k);
-    if (!byPath.has(p) || k === value) byPath.set(p, k);
-  }
-  const options = KEEP_FROM_ORDER.filter((k) => [...byPath.values()].includes(k));
+  // Two choices can agree for the sample but differ for other albums in the group.
+  const options = KEEP_FROM_ORDER.filter((k) => k !== "rule_folder" || ruleSource || k === value);
   return (
     <div className="space-y-1">
       <select id={id} className="select w-auto max-w-full" value={value} aria-label={label} data-testid={testId} disabled={disabled} onChange={(e) => onChange(e.target.value as ArchiveKeepFrom)}>
@@ -54,7 +48,7 @@ export function KeepFromSelect({
           </option>
         ))}
       </select>
-      <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("archive.keepHelp")}</p>
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">{value === "artist" ? t("archive.keepArtistHelp") : t("archive.keepHelp")}</p>
       <p className="min-w-0 text-xs" data-testid={exampleTestId}>
         <span className="font-medium">{t("archive.example")}</span>: <span className="break-all font-mono">{album}</span>
         <ArrowRight size={12} aria-hidden className="mx-1 inline text-zinc-500 dark:text-zinc-400" />

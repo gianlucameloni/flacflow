@@ -92,6 +92,9 @@ def test_longest_source_prefix_wins_and_matching_is_by_segment_and_case_sensitiv
 @pytest.mark.parametrize(
     ("layout", "album", "rule_src", "expect"),
     [
+        ("root", "Album", None, {"artist": "Album"}),
+        ("store", "Qobuz/Album", "Qobuz", {"artist": "Qobuz/Album"}),
+        ("parent", "Dl/Qobuz/Artist/Album", "Dl", {"artist": "Artist/Album"}),
         # provider/album and provider/artist/album layouts
         ("flat", "Qobuz/Album", "Qobuz", {"source_root": "Qobuz/Album", "rule_folder": "Album", "album": "Album"}),
         ("nested", "Qobuz/Artist/Album", "Qobuz", {"source_root": "Qobuz/Artist/Album", "rule_folder": "Artist/Album", "album": "Album"}),
@@ -111,10 +114,14 @@ def test_anchor_for_loose_files_and_zips():
     f = "Qobuz/Artist/Album/CD1/01.flac"
     assert ar.archived_rel(f, "Qobuz/Artist/Album", "Qobuz", "album", is_dir=False, **kw) == Path("Album/CD1/01.flac")
     assert ar.archived_rel(f, "Qobuz/Artist/Album", "Qobuz", "rule_folder", is_dir=False, **kw) == Path("Artist/Album/CD1/01.flac")
+    assert ar.archived_rel(f, "Qobuz/Artist/Album", None, "artist", is_dir=False, **kw) == Path("Artist/Album/CD1/01.flac")
     # a file directly in the anchor gets its album folder name
     assert ar.archived_rel("Qobuz/Album/01.flac", "Qobuz/Album", "Qobuz/Album", "rule_folder", is_dir=False, **kw) == Path("Album/01.flac")
     assert ar.archived_rel("01.flac", "", None, "source_root", is_dir=False, **kw) == Path("source/01.flac")
     z = {"is_zip": True, "source_name": "source"}
+    archive = "Shop/Artist/x.zip"
+    assert ar.archived_rel(archive, archive, None, "artist", is_dir=False, **z) == Path("Artist/x.zip")
+    assert ar.archived_rel("x.zip", "x.zip", None, "artist", is_dir=False, **z) == Path("x.zip")
     assert ar.archived_rel("Qobuz/x.zip", "Qobuz/x.zip", "Qobuz", "source_root", is_dir=False, **z) == Path("Qobuz/x.zip")
     assert ar.archived_rel("Qobuz/x.zip", "Qobuz/x.zip", "Qobuz", "rule_folder", is_dir=False, **z) == Path("x.zip")
     assert ar.archived_rel("Qobuz/x.zip", "Qobuz/x.zip", "Qobuz", "album", is_dir=False, **z) == Path("x.zip")
@@ -220,6 +227,33 @@ def test_rules_work_without_a_default_archive_folder(aclient, library, arch):
     assert r.status_code == 400 and "destinazione" in r.json()["detail"].lower()
 
 
+@pytest.mark.parametrize("copy_only", [False, True])
+def test_artist_folder_in_saved_rule_and_preview(aclient, library, settings, arch, copy_only):
+    set_archive(aclient, str(arch))
+    groups = []
+    if copy_only:
+        groups = [{"id": "default", "keep_from": "artist"}]
+    else:
+        assert put_rules(aclient, [rule("Acquisti", arch, "artist")]).status_code == 200
+    open_ws(aclient)
+    run = export(aclient, ["Blue"])
+    src = settings.source / "Acquisti/Nested/Rina/Blue"
+    before = hash_tree(src)
+    if copy_only:
+        url = f"/api/export/runs/{run['id']}/cleanup/archive-preview"
+        pv = aclient.post(url, json={"groups": groups, "copy_only": True}).json()
+    else:
+        pv = preview(aclient, run)
+    target = arch / "Rina/Blue"
+    assert pv["moves"][0]["to"] == str(target)
+    assert run_archive(aclient, run, pv, groups, copy_only=copy_only).json()["errors"] == []
+    assert hash_tree(target) == before
+    if copy_only:
+        assert hash_tree(src) == before
+    else:
+        assert not src.exists()
+
+
 def test_per_run_destination_and_anchor_override(aclient, library, settings, arch):
     set_archive(aclient, str(arch / "default"))
     open_ws(aclient)
@@ -310,18 +344,19 @@ def test_policy_keep_both_is_the_default_and_renames_with_a_suffix(aclient, libr
     assert rep["moved"][0]["files"] == 4 and rep["moved"][0]["renamed_files"] == 1
 
 
-def test_batch_collision_is_blocked_before_any_move(aclient, settings, arch, make_flac):
+@pytest.mark.parametrize("anchor", ["album", "artist"])
+def test_batch_collision_is_blocked_before_any_move(aclient, settings, arch, make_flac, anchor):
     for artist in ("A", "B"):
-        make_flac(settings.source / "Acquisti" / artist / "Hits" / "01.flac",
+        make_flac(settings.source / "Acquisti" / artist / "Same" / "Hits" / "01.flac",
                   [("ARTIST", artist), ("ALBUM", artist + " Collection"), ("TITLE", artist + " Song"), ("TRACKNUMBER", "1")])
-    assert put_rules(aclient, [rule("Acquisti", arch, "album")]).status_code == 200
+    assert put_rules(aclient, [rule("Acquisti", arch, anchor)]).status_code == 200
     open_ws(aclient)
     run = export(aclient)
     before = hash_tree(settings.source)
     pv = preview(aclient, run)
     assert pv["groups"][0]["error"]
     assert run_archive(aclient, run, pv, policy="overwrite", confirm_overwrite=True).status_code == 400
-    assert hash_tree(settings.source) == before and not (arch / "Hits").exists()
+    assert hash_tree(settings.source) == before and not any(arch.rglob("*"))
 
 
 def test_intermediate_link_blocks_archive(aclient, settings, arch, library, tmp_path):
