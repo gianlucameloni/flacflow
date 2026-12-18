@@ -88,6 +88,7 @@ class Album(SQLModel, table=True):
     workspace_id: int = Field(foreign_key="workspace.id", index=True)
     folder_rel: str  # relative to FLACFLOW_SOURCE
     position: int = 0
+    purchase_choice: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON))
     normalization_draft: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON))
     liner_notes: dict[str, str] | None = Field(default=None, sa_column=Column(JSON))
     cover_file: str | None = None  # folder image (cover.jpg...) relative to FLACFLOW_SOURCE

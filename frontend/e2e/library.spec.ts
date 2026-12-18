@@ -52,6 +52,11 @@ test("index, search and play without a workspace, then match a new purchase and 
     const notice = page.getByTestId("library-notice");
     await notice.locator("summary").click();
     await expect(notice).toContainText("Same audio MD5s");
+    await notice.getByRole("button", { name: "Compare purchase" }).first().click();
+    const comparison = page.getByRole("dialog", { name: "Compare purchase" });
+    await expect(comparison).toContainText("FLAC header match");
+    await comparison.getByRole("button", { name: "Save pairing" }).click();
+    await expect(notice).toContainText("Pairing saved");
     await notice.getByRole("button", { name: /Qobuz/ }).click();
     await expect(dialog).toContainText(copy);
     await page.keyboard.press("Escape");

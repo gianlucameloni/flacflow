@@ -37,6 +37,12 @@ Choose *Check indexed files* to see paths that have changed or gone offline and
 possible duplicates with matching FLAC audio signatures. The check leaves the index
 and files untouched. Use the *Missing* filter to find incomplete tags or missing artwork.
 
+### Compare a purchase
+
+Expand the library notice in the workspace and choose *Compare purchase*. Each row pairs at most one library track with a purchase track. A matching FLAC header is evidence about audio. A shared edition ID, position or title alone does not establish an audio match. Unpair a track before assigning it elsewhere. Expand a row to compare indexed tags. File lists include artwork and documents next to the tracks.
+
+*Save pairing* keeps the selection in the workspace. *Skip by default* leaves this purchase unticked when exporting the whole workspace. *Keep both* suggests a new folder suffix. Inspect the actual paths and any conflicts in Export before writing. A manual selection can override these defaults. If the files change or a root goes offline, refresh the index and compare again.
+
 ### Library statistics
 
 Open *Library statistics* to explore all indexed exports. The album, track,

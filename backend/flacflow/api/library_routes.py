@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextlib
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import mutagen
 from fastapi import APIRouter, Depends, Query, Request
@@ -21,12 +21,14 @@ from ..core import (
     library_media,
     library_playlist,
     library_stats,
+    overlay,
+    purchase_compare,
 )
 from ..core.audio_window import WINDOW_SECONDS, read_audio_window
 from ..core.online import similar
 from ..core.tags import Tags
 from ..core.workspace import WorkspaceManager
-from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack
+from ..db.models import Album, LibraryAlbum, LibraryFolder, LibraryTrack
 from ..i18n import fail
 from ..settings import Settings
 from .analysis_routes import _range_ok
@@ -234,6 +236,50 @@ def track_replaygain(
 ) -> Tags:
     _, src, _ = _track_source(session, library.Access(settings), track_id)
     return library_media.read_replaygain(src)
+
+
+class PurchaseChoice(BaseModel):
+    action: Literal["skip", "both", "clear", "review"]
+    token: str
+    suffix: str = Field("", max_length=60)
+    pairs: dict[int, int | None] = Field(default_factory=dict)
+
+
+@router.get("/matches/{aid}/{other_id}")
+def compare_purchase(aid: int, other_id: int, session: Session = Depends(get_session),
+                     manager: WorkspaceManager = Depends(get_manager),
+                     settings: Settings = Depends(get_settings_dep)) -> dict[str, Any]:
+    ws = manager.current(session)
+    album = session.get(Album, aid)
+    if not ws or ws.status != "loaded" or not album or album.workspace_id != ws.id:
+        raise fail(409, "purchase.stale")
+    return purchase_compare.compare(session, settings, album, other_id)
+
+
+@router.post("/matches/{aid}/{other_id}")
+def choose_purchase(aid: int, other_id: int, choice: PurchaseChoice,
+                     session: Session = Depends(get_session), manager: WorkspaceManager = Depends(get_manager),
+                     settings: Settings = Depends(get_settings_dep)) -> dict[str, Any]:
+    with overlay.mutation(session):
+        ws = manager.current(session)
+        album = session.get(Album, aid)
+        if not ws or ws.status != "loaded" or not album or album.workspace_id != ws.id:
+            raise fail(409, "purchase.stale")
+        result = purchase_compare.compare(session, settings, album, other_id)
+        if choice.token != result["token"] or not result["available"]:
+            raise fail(409, "purchase.stale")
+        targets = [v for v in choice.pairs.values() if v is not None]
+        if (len(set(targets)) != len(targets) or not set(targets) <= {t["id"] for t in result["right"]}
+                or set(choice.pairs) != {t["id"] for t in result["left"]}):
+            raise fail(409, "purchase.stale")
+        if choice.action == "both" and (not choice.suffix.strip() or any(
+                c in choice.suffix for c in ("/", chr(92), "..", chr(0)))):
+            raise fail(422, "purchase.suffix")
+        saved = None if choice.action == "clear" else {**choice.model_dump(), "library_id": other_id}
+        album.purchase_choice = saved
+        session.add(album)
+        session.commit()
+        return {**result, "choice": saved}
 
 
 @router.get("/matches")

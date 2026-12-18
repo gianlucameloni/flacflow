@@ -6,6 +6,7 @@ import type {
   LibraryArtistRole, LibraryDirectory, LibraryGroup, LibraryTagField,
   ListeningDashboard, ListeningOptions, ListeningReport,
   SharedCollections, SharedFavoriteStatus, SharedPlaylist, SharedPlaylistDetail,
+  PurchaseComparison, PurchaseChoice,
   WorkspaceVersions,
   VersionReviewRequest,
   VersionIntegrationInput,
@@ -307,6 +308,9 @@ export const api = {
     request<{ contents: string; skipped: number }>("api/library/playlists/m3u8", { method: "POST", ...json({ track_ids }) }),
   libraryTrackReplayGain: (id: number, signal?: AbortSignal) =>
     request<Tags>(`api/library/tracks/${id}/replaygain`, { signal }),
+  purchaseCompare: (id: number, other: number) => request<PurchaseComparison>(`api/library/matches/${id}/${other}`),
+  savePurchase: (id: number, other: number, choice: PurchaseChoice) =>
+    request<PurchaseComparison>(`api/library/matches/${id}/${other}`, { method: "POST", ...json(choice) }),
   libraryMatches: () => request<LibraryMatches>("api/library/matches"),
   workspaceVersions: () => request<WorkspaceVersions>("api/workspace/versions"),
   resolveVersions: (body: VersionReviewRequest) => request<void>("api/workspace/versions", { method: "POST", ...json(body) }),

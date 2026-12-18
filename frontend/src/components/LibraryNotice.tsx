@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import type { AlbumSummary, LibraryAlbum } from "../api/types";
 import { useT } from "../i18n";
 import { albumTitle, formatDuration } from "../lib";
+import { PurchaseCompare } from "./PurchaseCompare";
 import { SimilarMusic } from "./SimilarMusic";
 import { toLibraryPlayItem, usePlayer } from "./Player";
 import { Alert } from "./ui/Alert";
@@ -84,6 +85,7 @@ export function LibraryDetail({ album, close }: { album: LibraryAlbum; close: ()
 
 export function LibraryNotice({ workspaceId, albums }: { workspaceId: number; albums: AlbumSummary[] }) {
   const t = useT();
+  const [comparison, compare] = useState<{ id: number; other: LibraryAlbum }>();
   const [selected, setSelected] = useState<LibraryAlbum>();
   const folders = useQuery({ queryKey: ["library", "folders"], queryFn: api.libraryFolders });
   const matches = useQuery({
@@ -110,12 +112,15 @@ export function LibraryNotice({ workspaceId, albums }: { workspaceId: number; al
               <button type="button" className="link min-w-0 break-all text-left" onClick={() => setSelected(m.album)}>
                 {m.album.artist} · {m.album.title} · {m.album.folder}
               </button>
+              <Button size="sm" onClick={() => compare({ id: a.id, other: m.album })}>{t("purchase.compare")}</Button>
+              {a.purchase_choice?.library_id === m.album.id && <Badge tone="info">{t(a.purchase_choice.action === "skip" ? "purchase.skip" : a.purchase_choice.action === "both" ? "purchase.both" : "purchase.saved")}</Badge>}
               {!m.album.available && <Badge tone="warn">{t("library.offline")}</Badge>}
             </div>
           ))}
         </div>)}
       </details>
     </Alert>
+    {comparison && <PurchaseCompare {...comparison} close={() => compare(undefined)} />}
     {selected && <LibraryDetail album={selected} close={() => setSelected(undefined)} />}
   </>;
 }

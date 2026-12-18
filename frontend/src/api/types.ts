@@ -263,7 +263,21 @@ export interface LyricsRequest {
 
 export type SourceKind = "lossless" | "lossy" | "mixed";
 
+export type PurchaseChoice = {
+  token: string; action: "skip" | "both" | "clear" | "review"; suffix: string;
+  pairs: Record<number, number | null>; library_id?: number;
+};
+type PurchaseTrack = {
+  id: number; title: string; disc: number; number: number | null; duration: number;
+  format: string; cover: boolean; available: boolean; tags: Record<string, string[]>;
+};
+export type PurchaseComparison = {
+  album_id: number; library_id: number; left: (PurchaseTrack & { target: number | null; reason: string })[];
+  right: PurchaseTrack[]; incoming: string[]; existing: string[]; available: boolean;
+  identity: string; token: string; choice: PurchaseChoice | null;
+};
 export interface AlbumSummary {
+  purchase_choice?: PurchaseChoice | null;
   rules_fill?: string[];
   rules_use_common?: boolean;
   normalization_status?: { include_rules?: boolean; step: number; stale: boolean; changed_tracks: number[] } | null;

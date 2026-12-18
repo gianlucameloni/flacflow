@@ -419,3 +419,30 @@ def test_genre_spellings_count_distinct_indexed_albums(client, settings, make_fl
     assert client.get("/api/library/genres").json() == [{"value": "Hip-Hop", "albums": 2}, {"value": "hip-hop", "albums": 1}]
     assert client.delete(f"/api/library/folders/{folder_id}").status_code == 204
     assert client.get("/api/library/genres").json() == []
+
+
+def test_compare_purchase_and_invalidate_saved_choice(client, settings, make_flac):
+    voices = settings.source / "Acquisti" / "New purchase"
+    incoming = tagged(make_flac, voices / "01.flac", title="First")
+    tagged(make_flac, voices / "02.flac", title="Second", TRACKNUMBER="2")
+    root = settings.export_flac / "Collection"
+    root.mkdir(exist_ok=True)
+    copy = root / incoming.name
+    shutil.copyfile(incoming, copy)
+    (root / "Booklet.pdf").write_bytes(b"pdf")
+    add(client, root)
+    open_ws(client)
+    [aid] = client.get("/api/library/matches").json()["albums"]
+    [candidate] = client.get("/api/library/matches").json()["albums"][aid]
+    url = f"/api/library/matches/{aid}/{candidate['album']['id']}"
+    data = client.get(url).json()
+    assert data["available"] and "Booklet.pdf" in data["existing"]
+    assert [t["reason"] for t in data["left"]] == ["audio", "unmatched"]
+    payload = dict(token=data["token"], action="both", suffix="Edition",
+                   pairs={str(t["id"]): t["target"] for t in data["left"]})
+    assert client.post(url, json=payload).is_success
+    assert client.get("/api/albums").json()[0]["purchase_choice"]["suffix"] == "Edition"
+    copy.unlink()
+    assert not client.get(url).json()["available"]
+    assert client.post(url, json=payload).status_code == 409
+    assert client.get("/api/albums").json()[0]["purchase_choice"] is None

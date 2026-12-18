@@ -22,6 +22,7 @@ from ..core import (
     general,
     intl_import,
     overlay,
+    purchase_compare,
     source_catalog,
     sources,
     suspended,
@@ -836,6 +837,7 @@ def list_albums(
             **album_summary(a, by_album.get(a.id, [])),  # type: ignore[arg-type]
             **extras[a.id],  # type: ignore[index]
             "version_status": version_review.status(a.id),
+            "purchase_choice": purchase_compare.valid_choice(session, request.app.state.manager.settings, a),
             "unexported_changes": pending.get(a.id, 0),  # type: ignore[arg-type]
             "dest_check": check.album(a.id),  # type: ignore[arg-type]
         }
