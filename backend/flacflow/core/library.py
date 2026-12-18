@@ -209,9 +209,14 @@ def _album(
     tags = [t["album_tags"] for t in tracks]
     title_tag = common([T.get_first(t, "ALBUM") for t in tags])
     artist_tag = (common([T.get_first(t, "ALBUMARTIST") for t in tags])
-                  or common([T.get_first(t, "ALBUMARTIST") or row["artist"] for t, row in zip(tags, tracks, strict=True)]))
+                  or common([T.get_first(t, "ALBUMARTIST") or T.get_first(row.get("browse_tags") or {}, "ARTIST")
+                             or row["artist"] for t, row in zip(tags, tracks, strict=True)]))
     title = title_tag or folder.name
-    artist = artist_tag or ""
+    # Match purchases on the established primary key, but display every credited artist.
+    credits = [(row.get("browse_tags") or {}).get("ALBUMARTIST") or t.get("ALBUMARTIST")
+               or (row.get("browse_tags") or {}).get("ARTIST") or [row["artist"]]
+               for t, row in zip(tags, tracks, strict=True)]
+    artist = common([" · ".join(names) for names in credits]) or ""
     release = musicbrainz_id(common([T.get_first(t, "MUSICBRAINZ_ALBUMID") for t in tags]))
     release_group = musicbrainz_id(common([T.get_first(t, "MUSICBRAINZ_RELEASEGROUPID") for t in tags]))
     edition = " · ".join(dict.fromkeys(

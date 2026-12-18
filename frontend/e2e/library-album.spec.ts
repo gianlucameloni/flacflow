@@ -18,8 +18,8 @@ test("album page inspects actual tags, keeps the selected track address and retu
     "    track = FLAC(path)",
     "    track['DISCNUMBER'] = str(1 + i // 3)",
     "    track['TRACKNUMBER'] = str(i % 3 + 1)",
-    "    track['ALBUMARTIST'] = 'Various Artists'",
-    "    track['ARTIST'] = 'Guest' if i == 2 else 'Yuki'",
+    "    track['ALBUMARTIST'] = ['Alan Sparhawk', 'Trampled by Turtles']",
+    "    track['ARTIST'] = ['Guest', 'AC/DC', 'Duo, Inc.'] if i == 2 else 'Yuki'",
     "    track['GENRE'] = 'Pop' if i else 'Jazz'",
     "    if i: track['LABEL'] = 'Label A'",
     "    else:",
@@ -42,7 +42,8 @@ test("album page inspects actual tags, keeps the selected track address and retu
     await album.click();
     const detail = page.getByTestId("library-detail");
     await expect(detail).toContainText("Disc 2");
-    await expect(detail).toContainText("Guest");
+    await expect(detail.locator("h2 a")).toHaveText(["Alan Sparhawk", "Trampled by Turtles"]);
+    await expect(detail.locator(".record-title").filter({ hasText: "Guest" }).locator("a")).toHaveText(["Guest", "AC/DC", "Duo, Inc."]);
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(reads).toBe(0);
     await page.getByTestId("record-metadata").click();

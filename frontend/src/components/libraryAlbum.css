@@ -37,7 +37,6 @@
 .record-line { min-height:52px }
 .record-line>span:first-child { width:2ch; text-align:right }
 .record-title { text-align:left; font-weight:550; flex:1; min-width:0; padding:10px 0 }
-.record-title:hover { text-decoration:underline }
 .record-format { width:22% }
 .record-panel { position:sticky; top:calc(var(--header-h,60px) + 12px); align-self:start; padding:16px;
   max-height:calc(100dvh - var(--header-h,60px) - var(--player-h,0px) - 30px); overflow:auto;

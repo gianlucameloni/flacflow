@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { ArrowLeft, Disc3, FolderOpen, Info, ListEnd, ListMusic, ListStart, Pause, Play, Tags } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { LibraryAlbumTrack } from "../api/types";
 import { useT } from "../i18n";
@@ -25,6 +25,10 @@ const empty: LibraryAlbumTrack[] = [];
 
 function BrowseValue({ value }: { value: string }) {
   return <Link to="/library" state={{ libraryFind: value }} className="hover:underline">{value}</Link>;
+}
+
+function Credits({ names }: { names: string[] }) {
+  return names.map((value, i) => <Fragment key={i}>{i > 0 && " · "}<BrowseValue value={value} /></Fragment>);
 }
 
 export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number; tab: Tab; trackId?: number }) {
@@ -91,6 +95,9 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
     onClick={() => origin && router.history.canGoBack() ? router.history.back() : void navigate({ to: "/library" })}>
     {t("nav.library")}</Button>;
   if (!a) return <>{back}{detail.error ? <Alert tone="error">{detail.error.message}</Alert> : <p role="status">{t("common.loading")}</p>}</>;
+  const first = tracks[0]?.tags;
+  const names = first?.ALBUMARTIST ?? first?.ARTIST;
+  const artists = names?.join(" · ") === a.artist ? names : [a.artist];
   const genres = data.fields.find(f => f.key === "GENRE")?.majority ?? [];
   return <article className="record-page" data-testid="library-detail">
     <div className="mb-4 flex flex-wrap items-center gap-2">{back}<span className="record-muted">{a.artist}</span></div>
@@ -101,7 +108,7 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
       <div className="record-intro">
         <span className="record-key">{t("common.album")}</span>
         <h1>{a.title}</h1>
-        {a.artist && <h2 className="mt-1 text-lg font-semibold sm:text-2xl"><BrowseValue value={a.artist} /></h2>}
+        {a.artist && <h2 className="mt-1 text-lg font-semibold sm:text-2xl"><Credits names={artists} /></h2>}
         <div className="mt-2 flex flex-wrap gap-x-3">
           {[...new Set([...(a.edition?.split(" · ") ?? []), ...genres])].map(value =>
             <BrowseValue value={value} key={value} />)}
@@ -157,12 +164,14 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
                   <Button iconOnly size="sm" variant="ghost" icon={active && player.playing ? Pause : Play}
                     label={active && player.playing ? t("player.pause") : t("library.playTrack", { title: tr.title })}
                     disabled={!tr.available} onClick={() => active ? player.toggle() : play(matchesOnly ? matched : available, tr.id)} />
-                  <button className="record-title" onClick={() => inspect(tr.id)}>
-                    {tr.title}
-                    {tr.artist && tr.artist !== a.artist && <span className="record-muted block">{tr.artist}</span>}
+                  <div className="record-title">
+                    <button className="w-full text-left hover:underline" onClick={() => inspect(tr.id)}>{tr.title}</button>
+                    {tr.artist && tr.artist !== a.artist && <span className="record-muted block">
+                      <Credits names={tr.tags.ARTIST ?? [tr.artist]} />
+                    </span>}
                     {filtered && tr.matched && <Badge tone="info">{t("library.match")}</Badge>}
                     {!tr.available && <Badge tone="warn">{t("library.offline")}</Badge>}
-                  </button>
+                  </div>
                   <span className="record-format record-muted">{tr.format}</span>
                   <span className="tabular-nums">{formatDuration(tr.duration)}</span>
                   <Button iconOnly size="sm" icon={Info} variant="ghost" label={t("norm.inspect", { n: position(tr) })} onClick={() => inspect(tr.id)} />
