@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from flacflow.core.template import (
+    SanitizeConfig,
     TemplateContext,
     TemplateError,
     initial_of,
@@ -135,13 +136,13 @@ def test_escaped_colon_pipe_brace():
     assert path("{t|replace:a\\:b:X}", {"T": ["1a:b2"]}) == "1X2"
     assert path("{t|replace:a\\|b:X}", {"T": ["1a|b2"]}) == "1X2"
     assert path("{t|replace:a\\}b:X}", {"T": ["1a}b2"]}) == "1X2"
-    assert path("{t|default:n/a}", {}) == "n-a"
-    assert path("{t|default:a\\:b}", {}) == "a -b"  # ':' is sanitized afterwards, as for any value
+    assert path("{t|default:n/a}", {}) == "n／a"
+    assert path("{t|default:a\\:b}", {}) == "a：b"  # ':' is sanitized afterwards, as for any value
 
 
 def test_backslash_before_other_characters_is_kept():
     assert path("{t|regex:\\d+:#}", {"T": ["a12b"]}) == "a#b"
-    assert path("{t|replace:\\\\:/}", {"T": ["a\\b"]}) == "a-b"
+    assert path("{t|replace:\\\\:/}", {"T": ["a\\b"]}) == "a／b"
 
 
 def test_regex_with_braces_and_question_mark():
@@ -199,17 +200,19 @@ def test_conditions_accept_functions():
 
 def test_sanitization_after_functions():
     # the function runs on the raw value, then the table applies to the result
-    assert path("{t|upper}", {"T": ["ac/dc: live"]}) == "AC-DC - LIVE"
-    assert path("{t|left:3}", {"T": ["a/b/c"]}) == "a-b"
-    # a function can insert characters that sanitization then removes
-    assert path("{t|replace:x:*}/{a}", {"T": ["x"], "A": ["y"]}) == "y"
-    r = render_path("{t|replace:x:*}", TemplateContext(tags={"T": ["x"]}))
+    assert path("{t|upper}", {"T": ["ac/dc: live"]}) == "AC／DC： LIVE"
+    assert path("{t|left:3}", {"T": ["a/b/c"]}) == "a／b"
+    assert path("{t|replace:x:*}/{a}", {"T": ["x"], "A": ["y"]}) == "＊/y"
+    # A custom table can still remove a character inserted by a function.
+    cfg = SanitizeConfig(replacements={"*": ""})
+    r = render_path("{t|replace:x:*}/{a}", TemplateContext(tags={"T": ["x"], "A": ["y"]}), cfg)
+    assert r.path == "y"
     assert r.sanitized_empty == ["t"]
 
 
 def test_function_cannot_create_path_segments():
     r = render_path("{t|replace:x:/}", TemplateContext(tags={"T": ["axb"]}))
-    assert r.segments == ["a-b"]
+    assert r.segments == ["a／b"]
 
 
 def test_width_after_functions():

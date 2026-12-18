@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { AAC_DEFAULT_BITRATE, type ChecksumMode, EXTRA_EXTENSIONS, type ExtraExtension, OPUS_DEFAULT_BITRATE, destLabel } from "../api/types";
 import type { DestinationConfig, EncoderProfile, ExportProfile, FlacConfig, FlacLiteConfig, ExportProfileInput, ExportSettings as Settings, IntlTitleMode, Mp3Config, OpusConfig } from "../api/types";
+import { formatCodes, parseCodes } from "./replacementCodes";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { FolderArtwork, JpegQuality, TargetSettings, folderValid, targetValid } from "./TargetSettings";
 import { ExportFolderPicker } from "./ExportFolderPicker";
@@ -954,11 +955,14 @@ function orderRows(table: Record<string, string>): [string, string][] {
   return [...fixed, ...extra];
 }
 
+// Keep the draft while typing so padding or a partial code never moves the caret.
+type ReplacementRow = [original: string, replacement: string, draft?: string];
+
 function SanitisationCard() {
   const t = useT();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["export-settings"], queryFn: api.exportSettings });
-  const [rows, setRows] = useState<[string, string][]>([]);
+  const [rows, setRows] = useState<ReplacementRow[]>([]);
   const [dots, setDots] = useState(true);
   const [spaces, setSpaces] = useState(true);
   function reset(settings: Settings) {
@@ -975,8 +979,11 @@ function SanitisationCard() {
   const seen = new Map<string, number>();
   for (const [k] of rows) if (k !== "") seen.set(k, (seen.get(k) ?? 0) + 1);
   const duplicates = new Set([...seen].filter(([, n]) => n > 1).map(([k]) => k));
+  const values = rows.map(([k, v]) => [k, v]);
+  const invalid = rows.map(([, v, draft]) => parseCodes(draft ?? formatCodes(v)) === null);
+  const hasInvalid = invalid.includes(true);
   const save = useMutation({
-    mutationFn: () => api.putExportSettings({ strip_trailing_dots: dots, collapse_spaces: spaces, replacements: Object.fromEntries(rows.filter(([k]) => k !== "")) }),
+    mutationFn: () => api.putExportSettings({ strip_trailing_dots: dots, collapse_spaces: spaces, replacements: Object.fromEntries(values.filter(([k]) => k !== "")) }),
     onSuccess: () => {
       toast(t("common.settingsSaved"));
       void qc.invalidateQueries({ queryKey: ["export-settings"] });
@@ -988,9 +995,9 @@ function SanitisationCard() {
     id: "sanitize",
     label: t("exportSettings.nameSanitisation"),
     dirty: !!q.data && (dots !== q.data.strip_trailing_dots || spaces !== q.data.collapse_spaces ||
-      JSON.stringify(rows) !== JSON.stringify(orderRows(q.data.replacements))),
+      hasInvalid || JSON.stringify(values) !== JSON.stringify(orderRows(q.data.replacements))),
     saving: save.isPending,
-    valid: duplicates.size === 0,
+    valid: duplicates.size === 0 && !hasInvalid,
     save: () => save.mutateAsync(),
     discard: () => q.data && reset(q.data),
   });
@@ -1000,7 +1007,7 @@ function SanitisationCard() {
         <Spinner /> {t("common.loading")}
       </p>
     );
-  const setRow = (i: number, v: [string, string]) => setRows(rows.map((r, j) => (j === i ? v : r)));
+  const setRow = (i: number, v: ReplacementRow) => setRows(rows.map((r, j) => (j === i ? v : r)));
   return (
     <div className="space-y-4">
       <div className="card space-y-3 p-4">
@@ -1020,45 +1027,63 @@ function SanitisationCard() {
           <p className="text-zinc-600 dark:text-zinc-400">{t("exportSettings.fixedRules")}</p>
         </div>
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
-          {t("exportSettings.replacementsAppliedTo")}
+          {t("exportSettings.replacementsAppliedTo")} {t("exportSettings.unicodeHint")}
         </p>
-        <table className="text-sm">
-          <thead>
-            <tr className="text-left text-xs text-zinc-500 dark:text-zinc-400">
-              <th className="pr-3">{t("exportSettings.character")}</th>
-              <th className="pr-3">{t("exportSettings.replacedWith")}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(([k, v], i) => {
-              const fixed = i < MANDATORY_CHARS.length;
-              const dup = duplicates.has(k);
-              return (
-                <tr key={i} data-testid={fixed ? "sanitize-row-fixed" : "sanitize-row"}>
-                  <td className="pr-3">
-                    {fixed ? (
-                      <span className="inline-flex w-16 items-center justify-center gap-1 font-mono" title={t("exportSettings.alwaysReplaced")}>
-                        {k}
-                        <Lock size={12} aria-label={t("exportSettings.alwaysReplaced")} className="text-zinc-400" />
-                      </span>
-                    ) : (
-                      <input className={`input w-16 text-center font-mono ${dup ? "border-red-500" : ""}`} maxLength={1} value={k} aria-label={t("exportSettings.character")} aria-invalid={dup || undefined} onChange={(e) => setRow(i, [e.target.value, v])} />
-                    )}
-                  </td>
-                  <td className="pr-3">
-                    <input className={`input w-40 font-mono`} value={v} aria-label={t("exportSettings.replacementOf", { k })} onChange={(e) => setRow(i, [k, e.target.value])} />
-                  </td>
-                  <td>
-                    {!fixed && (
-                      <Button size="sm" variant="ghost" iconOnly icon={X} className="btn-remove" onClick={() => setRows(rows.filter((_, j) => j !== i))} label={t("exportSettings.removeReplacementOf", { k: k || t("exportSettings.characterWord") })} />
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <div className="overflow-x-auto">
+          <table className="text-sm">
+            <thead>
+              <tr className="text-left text-xs text-zinc-500 dark:text-zinc-400">
+                <th className="pr-3">{t("exportSettings.character")}</th>
+                <th className="pr-3">{t("exportSettings.replacedWith")}</th>
+                <th className="pr-3">{t("exportSettings.unicode")}</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(([k, v, draft], i) => {
+                const fixed = i < MANDATORY_CHARS.length;
+                const dup = duplicates.has(k);
+                return (
+                  <tr key={i} data-testid={fixed ? "sanitize-row-fixed" : "sanitize-row"}>
+                    <td className="pr-3">
+                      {fixed ? (
+                        <span className="inline-flex w-16 items-center justify-center gap-1 font-mono" title={t("exportSettings.alwaysReplaced")}>
+                          {k}
+                          <Lock size={12} aria-label={t("exportSettings.alwaysReplaced")} className="text-zinc-400" />
+                        </span>
+                      ) : (
+                        <input className={`input w-16 text-center font-mono ${dup ? "border-red-500" : ""}`} maxLength={1} value={k} aria-label={t("exportSettings.character")} aria-invalid={dup || undefined} onChange={(e) => setRow(i, [e.target.value, v, draft])} />
+                      )}
+                    </td>
+                    <td className="pr-3">
+                      <input className="input w-24 font-mono sm:w-40" value={v} aria-invalid={invalid[i] || undefined} aria-label={t("exportSettings.replacementOf", { k })} onChange={(e) => setRow(i, [k, e.target.value])} />
+                    </td>
+                    <td className="pr-3">
+                      <input
+                        className={`input w-32 font-mono sm:w-60 ${invalid[i] ? "border-red-500" : ""}`}
+                        spellCheck={false}
+                        value={draft ?? formatCodes(v)}
+                        aria-label={t("exportSettings.unicodeFor", { k })}
+                        aria-invalid={invalid[i] || undefined}
+                        onChange={(e) => {
+                          const codes = e.target.value;
+                          setRow(i, [k, parseCodes(codes) ?? v, codes]);
+                        }}
+                        onBlur={() => { if (!invalid[i]) setRow(i, [k, v]); }}
+                      />
+                    </td>
+                    <td>
+                      {!fixed && (
+                        <Button size="sm" variant="ghost" iconOnly icon={X} className="btn-remove" onClick={() => setRows(rows.filter((_, j) => j !== i))} label={t("exportSettings.removeReplacementOf", { k: k || t("exportSettings.characterWord") })} />
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {hasInvalid && <Alert tone="error">{t("exportSettings.invalidCodes")}</Alert>}
         <p className="flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
           <Lock size={12} aria-hidden /> {t("exportSettings.alwaysReplacedHint")}
         </p>

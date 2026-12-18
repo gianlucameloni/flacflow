@@ -178,20 +178,20 @@ def test_zip_staging_source(client, settings, make_flac, tmp_path):
 
 def test_sanitized_names_and_collisions(client, library, settings):
     blue = settings.source / "Acquisti/Nested/Rina/Blue"
-    (blue / "a:b.pdf").write_bytes(b"1")  # ":" -> " -"
-    (blue / "q?.pdf").write_bytes(b"2")  # "?" -> ""
+    (blue / "a:b.pdf").write_bytes(b"1")
+    (blue / "q?.pdf").write_bytes(b"2")
     open_ws(client)
     prof = profile(client)
     pl = plan(client, ("flac",), None, profile=prof)
     assert sorted(e["path"] for e in pl["extras"]) == [
-        "Rina/Blue/a -b.pdf", "Rina/Blue/notes.pdf", "Rina/Blue/q.pdf",
+        "Rina/Blue/a：b.pdf", "Rina/Blue/notes.pdf", "Rina/Blue/q？.pdf",
     ]
     # two names that sanitize to the same file
-    (blue / "a -b.pdf").write_bytes(b"3")
+    (blue / "a：b.pdf").write_bytes(b"3")
     pl = plan(client, ("flac",), None, profile=prof)
     assert not pl["ok"]
     bad = [e for e in pl["extras"] if e["errors"]]
-    assert sorted(e["path"] for e in bad) == ["Rina/Blue/a -b.pdf", "Rina/Blue/a -b.pdf"]
+    assert sorted(e["path"] for e in bad) == ["Rina/Blue/a：b.pdf", "Rina/Blue/a：b.pdf"]
     assert all("Stesso file" in e["errors"][0] for e in bad)
 
 

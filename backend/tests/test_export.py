@@ -134,7 +134,13 @@ def test_seeds_and_profile_crud(client):
 
 def test_settings_replacements(client):
     s = client.get("/api/settings/export").json()
-    assert s["replacements"][":"] == " -" and "processed_dir" not in s
+    defaults = dict(zip('/\\:*?"<>|', "／＼：＊？＂＜＞｜", strict=True))
+    assert s["replacements"] == s["default_replacements"] == defaults
+    assert "processed_dir" not in s
+    legacy = {key: "" for key in defaults} | {":": " -", "/": "-", "\\": "-"}
+    client.put("/api/settings/export", json={"replacements": legacy}).raise_for_status()
+    saved = client.get("/api/settings/export").json()
+    assert saved["replacements"] == legacy and saved["default_replacements"] == defaults
     r = client.put("/api/settings/export", json={"replacements": {":": "_", "é": "e"}}).json()
     assert r["replacements"][":"] == "_" and r["replacements"]["é"] == "e" and "|" in r["replacements"]
     assert client.put("/api/settings/export", json={"replacements": {":": "/"}}).status_code == 400
@@ -198,7 +204,8 @@ def test_plan_nfd_tags_give_nfc_paths_and_nfd_nfc_collide(client, library):
 
 
 @pytest.fixture
-def editions(settings, make_flac):
+def editions(settings, make_flac, client):
+    client.put("/api/settings/export", json={"replacements": {"?": ""}}).raise_for_status()
     for folder, album, title, disc in (
         ("Original", "Édition?", "Opening", 1),
         ("Remaster", "e\u0301DITION", "Bonus track", 2),
