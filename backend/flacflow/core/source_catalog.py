@@ -9,9 +9,13 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
+import logging
 import re
 import threading
+import time
 from collections import OrderedDict
+from collections.abc import Callable
 from concurrent.futures import Future
 from datetime import UTC, datetime
 from pathlib import Path
@@ -241,39 +245,90 @@ class SourceCatalog:
         self._lock = threading.Lock()
         self._pending: Future[Inventory] | None = None
         self._refreshing = False
+        self._incremental = False
         self._zips: ZipCache = {}
         self._directories: dict[Path, tuple[tuple[int, int, int], Listing]] = {}
+        self._last: Inventory | None = None
+        self._partial: Inventory | None = None
+        self._verified = 0.0
+        self._rules: tuple[str, tuple[str, ...]] | None = None
 
-    def inventory(self, session: Session, settings: Settings, refresh: bool) -> Inventory:
+    @staticmethod
+    def _path(settings: Settings) -> Path:
+        return settings.config / "cache" / "source-catalog-v1.json"
+
+    def snapshot(self, settings: Settings) -> Inventory:
+        """For display only. Never use a snapshot to open a file or decide an export."""
+        with self._lock:
+            current, partial = self._last, self._partial
+        if current is not None:
+            return current
+        try:
+            data = json.loads(self._path(settings).read_text(encoding="utf-8"))
+            if data["source"] == str(settings.source):
+                albums, items = data["albums"], data["standalone"]
+                if all(isinstance(item["path"], str) for item in albums + items):
+                    return albums, items
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+        return partial or ([], [])
+
+    def _save(self, settings: Settings, result: Inventory) -> None:
+        path = self._path(settings)
+        tmp = path.with_suffix(".tmp")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            data = {"source": str(settings.source), "albums": result[0], "standalone": result[1]}
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(path)
+        except (OSError, ValueError):
+            logging.getLogger(__name__).warning("Could not save the source catalog preview", exc_info=True)
+
+    def inventory(
+        self, session: Session, settings: Settings, refresh: bool, incremental: bool = False,
+    ) -> Inventory:
         while True:
             with self._lock:
                 pending = self._pending
                 if pending is None:
                     self._pending = current = Future()
                     self._refreshing = refresh
+                    self._incremental = incremental
                     break
-                retry = refresh and not self._refreshing
+                retry = (refresh and not self._refreshing) or (not incremental and self._incremental)
             result = pending.result()
             if not retry:
                 return result
             # A manual refresh must bypass listings reused by a periodic scan.
         try:
-            result = self._scan(session, settings, refresh)
+            result = self._scan(session, settings, refresh, incremental)
+            if result != self._last:
+                self._save(settings, result)
         except BaseException as exc:
             with self._lock:
                 self._pending = None
+                self._partial = None
+                self._verified = 0.0
                 current.set_exception(exc)
             raise
         with self._lock:
             self._pending = None
+            self._last, self._partial = result, None
             current.set_result(result)
         return result
 
-    def _scan(self, session: Session, settings: Settings, refresh: bool) -> Inventory:
+    def _scan(self, session: Session, settings: Settings, refresh: bool, incremental: bool) -> Inventory:
         root = settings.source.resolve()
         disc_regex = general.get_disc_regex(session, settings)
         cover_names = general.get_cover_names(session)
-        # Directory mtimes track membership only. Always stat tracks for in-place edits.
+        # Directory timestamps reveal membership changes, but not in-place tag edits.
+        # Audit tracks on first use, every 15 minutes, and on every explicit refresh.
+        rules = (disc_regex, tuple(cover_names))
+        quick = (
+            incremental and not refresh and self._last is not None and rules == self._rules
+            and self._verified > 0 and time.monotonic() - self._verified < 900
+        )
+        unchanged: set[Path] = set()
         # Share listings across disc detection, recursion and ZIP/CUE discovery, including
         # files below disc folders that the album scanner deliberately skips.
         previous, self._directories = self._directories, {}
@@ -293,13 +348,19 @@ class SourceCatalog:
                 continue
             key = (stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns)
             cached = previous.get(folder)
-            listing = cached[1] if not refresh and cached and cached[0] == key else _listdir(folder)
+            if not refresh and cached and cached[0] == key:
+                listing = cached[1]
+                unchanged.add(folder)
+            else:
+                listing = _listdir(folder)
             listings[folder] = listing
             dirs, files = listing
-            if dirs or files:
-                self._directories[folder] = (key, listing)
+            self._directories[folder] = (key, listing)
             todo.extend(reversed(dirs))
             standalone.extend(f for f in files if f.suffix.lower() in (".zip", ".cue"))
+
+        if quick and self._last is not None and unchanged == previous.keys() == listings.keys():
+            return self._last
 
         scanned = scan_tree(
             root, disc_regex, cover_names=cover_names, listdir=lambda p: listings.get(p, ([], []))
@@ -308,7 +369,17 @@ class SourceCatalog:
         items, images = _collect_standalone(
             root, re.compile(disc_regex, re.IGNORECASE), standalone, self._zips
         )
-        return _albums(session, root, scanned, images), items
+
+        def publish(rows: list[dict[str, Any]]) -> None:
+            with self._lock:
+                self._partial = (rows.copy(), items)
+
+        reusable = {a["path"]: a for a in self._last[0]} if quick and self._last else {}
+        albums = _albums(session, root, scanned, images, publish, reusable, unchanged)
+        if not quick:
+            self._verified = time.monotonic()
+        self._rules = rules
+        return albums, items
 
 
 def _collect_standalone(
@@ -425,7 +496,9 @@ def _album_stats(sa: ScannedAlbum, root: Path) -> tuple[int, int, int, int, str]
 
 
 def _albums(
-    session: Session, root: Path, scanned: list[ScannedAlbum], cue_images: set[tuple[str, str]]
+    session: Session, root: Path, scanned: list[ScannedAlbum], cue_images: set[tuple[str, str]],
+    publish: Callable[[list[dict[str, Any]]], None],
+    reusable: dict[str, dict[str, Any]], unchanged: set[Path],
 ) -> list[dict[str, Any]]:
     # Load existing cache in one query
     cached_rows = {row.folder_rel: row for row in session.exec(select(SourceAlbumCache)).all()}
@@ -434,7 +507,11 @@ def _albums(
 
     albums_out: list[dict[str, Any]] = []
 
+    next_publish = time.monotonic()
     for sa in scanned:
+        if albums_out and time.monotonic() >= next_publish:
+            publish(albums_out)
+            next_publish = time.monotonic() + 0.4
         if not sa.tracks:
             continue
         folder_rel = to_rel(root, sa.folder)
@@ -443,6 +520,13 @@ def _albums(
             continue
         alive_folders.add(folder_rel)
 
+        old = reusable.get(folder_rel)
+        if (
+            old and sa.folder in unchanged and len(sa.tracks) == old["track_count"]
+            and all(t.path.parent in unchanged for t in sa.tracks)
+        ):
+            albums_out.append(old)
+            continue
         total_size, latest_mtime, track_count, disc_count, sample_rel = _album_stats(sa, root)
         row = cached_rows.get(folder_rel)
         if (
@@ -539,6 +623,8 @@ def build_catalog(
     watcher: PurchaseWatcher,
     catalog: SourceCatalog,
     refresh: bool = False,
+    preview: bool = False,
+    incremental: bool = False,
 ) -> dict[str, Any]:
     """Build the complete lightweight source catalog for the workspace picker."""
     source = settings.source
@@ -558,7 +644,10 @@ def build_catalog(
             "error": Msg("purchases.no_source"),
         }
 
-    albums, standalone = catalog.inventory(session, settings, refresh)
+    albums, standalone = (
+        catalog.snapshot(settings) if preview and not refresh
+        else catalog.inventory(session, settings, refresh, incremental)
+    )
     states = prof.get_setting(session, INBOX, {})
     ws = session.exec(
         select(Workspace).where(col(Workspace.automatic).is_(False)).order_by(col(Workspace.id))

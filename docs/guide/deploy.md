@@ -46,6 +46,7 @@ For reference folders see [Tools](tools.md#reference-folders).
 |---|---|---|
 | `PUID` / `PGID` | `99` / `100` | User and group the app runs as (Unraid: `nobody:users`); `/config` is assigned to them |
 | `UMASK` | `002` | Permissions of created files (`002` → files 664, folders 775) |
+| `MAX_INTEGRITY_WORKERS` | `2` | Parallel integrity checks per workspace or reference folder. Set to 1 or 2 on mechanical drives. The shared process limit still applies. |
 | `MAX_ENCODERS` | `2` | Parallel external processes (MP3 encoders, integrity checks, verifications), shared |
 | `TZ` | — | Time zone, e.g. `Europe/Rome` |
 | `ROOT_PATH` | empty | Only if the app is served under a subpath by the proxy |

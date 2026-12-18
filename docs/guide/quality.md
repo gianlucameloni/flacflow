@@ -20,7 +20,9 @@ The UI shows a badge in the album list (*N corrupt*, *not verifiable*, *checking
 the *Integrity* column in the grid (hidden by default: enable it from *Columns*; a corrupt track gets an icon in the *File* cell anyway), the
 *Integrity problems only* filter in the *All tracks* view (it counts corrupt tracks and failed checks, not the tracks without an MD5, which the export fixes with *Fill in a missing MD5*; turning it on shows the *Integrity* column with the reason for each track) and the *Start integrity check* button (all albums, the
 checked albums, the track selection) with a progress indicator and *Stop*. The job uses at
-most `MAX_ENCODERS` processes, shared with the export and the post-export verification.
+most `MAX_INTEGRITY_WORKERS` processes per check (default 2). Workspace checks and reference folder
+checks share the overall `MAX_ENCODERS` limit with exports and post-export verification.
+With `MAX_ENCODERS=8` and `MAX_INTEGRITY_WORKERS=2`, a workspace check uses at most two of the eight slots.
 
 In the export: a corrupt track is a blocking error, unless *Force* is switched on for that row in the
 preview (with confirmation: the copy will have the same defects). Forced tracks are

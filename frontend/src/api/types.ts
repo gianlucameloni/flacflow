@@ -154,6 +154,7 @@ export interface AlbumIntegrity {
   running: number;
 }
 export interface IntegrityState {
+  cancelling?: boolean;
   running: boolean;
   done: number;
   total: number;
@@ -277,6 +278,9 @@ export type PurchaseComparison = {
   cover?: boolean; identity: string; token: string; choice: PurchaseChoice | null;
 };
 export interface AlbumSummary {
+  track_ids?: number[];
+  tag_keys?: string[];
+  tags_changed?: boolean;
   purchase_choice?: PurchaseChoice | null;
   rules_fill?: string[];
   rules_use_common?: boolean;

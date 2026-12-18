@@ -478,7 +478,7 @@ class FolderCheckManager:
             for d in {f.parent for f in files}:
                 _raise_if(cancel)
                 folder_covers[d] = folder_cover(d, cover_names)
-            n = max(1, self.settings.max_encoders)
+            n = self.settings.integrity_workers
             with ThreadPoolExecutor(max_workers=n) as pool:
                 for res in pool.map(
                     lambda p: self._one(root, p, required, cover_names, folder_covers, cancel, duplicates), files

@@ -13,7 +13,7 @@ import { Button } from "./ui/Button";
 export function RemoveAlbums({ workspaceId, selected, tracks, onDone }: {
   workspaceId: number;
   selected: AlbumSummary[];
-  tracks: TrackRow[];
+  tracks: Pick<TrackRow, "id" | "album_id">[];
   onDone: () => void;
 }) {
   const t = useT();

@@ -114,7 +114,6 @@ class AnalysisManager:
                     target=self._run, args=(self._cancel,), name="analysis", daemon=True
                 )
                 self._thread.start()
-        self.bus.publish("analysis.changed", {"ids": new})
         self._emit(force=True)
         return len(new)
 
@@ -203,13 +202,13 @@ class AnalysisManager:
                     self._queued.clear()
             if cancel.is_set():
                 self._reset_unfinished()
-            self._emit(force=True)
-            self.bus.publish("analysis.finished", {"cancelled": cancel.is_set()})
             # only now the job counts as finished: is_running() must not turn false while killed
             # tracks are still marked "running" (seen as a race on slow CI runners)
             with self._lock:
                 if self._thread is threading.current_thread():
                     self._thread = None
+            self._emit(force=True)
+            self.bus.publish("analysis.finished", {"cancelled": cancel.is_set()})
 
     def _reset_unfinished(self) -> None:
         with overlay.MUTATION_LOCK, Session(self.engine) as s:

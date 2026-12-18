@@ -67,12 +67,14 @@ export function findKey(tags: Tags, key: string): string | undefined {
 
 /** Union of tag keys across tracks, case-insensitive (first spelling seen wins), fixed ones excluded. */
 export function unionKeys(tracks: TrackRow[]): string[] {
+  return orderedKeys(tracks.flatMap(track => Object.keys(track.tags)));
+}
+
+export function orderedKeys(keys: string[]): string[] {
   const seen = new Map<string, string>();
-  for (const t of tracks) {
-    for (const k of Object.keys(t.tags)) {
-      const f = k.toUpperCase();
-      if (!seen.has(f)) seen.set(f, k);
-    }
+  for (const k of keys) {
+    const f = k.toUpperCase();
+    if (!seen.has(f)) seen.set(f, k);
   }
   const folded = [...seen.keys()].filter((f) => !FIXED_TAGS.includes(f));
   const first = PREFERRED.filter((p) => seen.has(p));

@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import load_only
 from sqlmodel import Session, col, select
 
 from ..core import rip_notes, sources, spectrogram
@@ -58,7 +59,10 @@ def analysis_state(
     session: Session = Depends(get_session),
     mgr: AnalysisManager = Depends(analysis_dep),
 ) -> dict[str, Any]:
-    tracks = session.exec(select(Track).where(Track.workspace_id == ws.id)).all()
+    tracks = session.exec(select(Track).options(load_only(
+        Track.lossy, Track.analysis_status, Track.analysis_size, Track.analysis_mtime_ns,
+        Track.size, Track.mtime_ns, Track.analysis_data,
+    )).where(Track.workspace_id == ws.id)).all()
     return {**mgr.progress(), "summary": album_analysis(list(tracks))}
 
 

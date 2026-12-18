@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -90,6 +91,30 @@ from .settings import REPO_ROOT, Settings, get_settings
 
 CSRF_HEADER = b"x-flacflow"
 STATE_CHANGING = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+class SlowWorkspaceRequests:
+    """Report slow workspace requests without logging paths, query strings or tags."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        start = time.monotonic()
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            elapsed = time.monotonic() - start
+            route = getattr(scope.get("route"), "path", "")
+            if elapsed >= 3 and (
+                route in {"/api/health", "/api/albums", "/api/tracks", "/api/source/catalog", "/api/workspace",
+                          "/api/workspace/checks"}
+                or route.startswith(("/api/integrity", "/api/albums/{album_id}/tracks"))
+            ):
+                logging.getLogger(__name__).warning("Slow %s %s (%.2f s)", scope["method"], route, elapsed)
 
 
 class LangMiddleware:
@@ -358,6 +383,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title="FlacFlow", version=settings.version, root_path=settings.root_path, lifespan=lifespan,
         default_response_class=LocalizedJSONResponse,
     )
+    app.add_middleware(SlowWorkspaceRequests)
     app.add_middleware(UploadCapMiddleware)
     app.add_middleware(CustomHeaderMiddleware)
     app.add_middleware(LangMiddleware)

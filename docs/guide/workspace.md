@@ -2,6 +2,10 @@
 
 Each new workspace opens in *By album*. If you switch to *Review* or *All tracks* and open an album, returning to the same workspace restores that view.
 
+The source picker shows the last saved catalog while it checks the folders in the background. During the first scan, albums appear in batches. You can search and select them as they appear. Opening a workspace reads the files from the source.
+
+While the picker is open, FlacFlow checks for folder changes every minute. It checks individual files on the first scan after startup and every 15 minutes to catch edits made in place. Use *Refresh* to check them immediately.
+
 ## Suspend and resume
 
 Choose *Suspend*, name the workspace and select *Save and suspend*. The home page lists suspended workspaces with the review count at suspension, time saved and temporary space used. Select *Resume* to recover edits, covers, decisions and undo history. The selected tab, export profile and formats are saved with the suspended workspace and restored in the browser that resumes it.

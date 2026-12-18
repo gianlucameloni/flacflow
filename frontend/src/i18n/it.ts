@@ -741,6 +741,8 @@ export const it = {
   "common.ignore": "Ignora",
   "common.ignoreAll": "Ignora tutti",
   "common.inProgress": "In corso",
+  "common.stoppingCheck": "Interruzione in corso…",
+  "common.updatingCatalog": "Aggiornamento catalogo in corso. Album visibili: {n}",
   "common.integrityCheck": "Verifica integrità",
   "common.integrityStartedOn": { one: "Verifica integrità avviata su {n} traccia", other: "Verifica integrità avviata su {n} tracce" },
   "common.jobsInProgress": "Lavori in corso",

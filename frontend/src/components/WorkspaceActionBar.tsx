@@ -2,7 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Check, ChevronDown, PanelRight, Play, Wrench, X } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AlbumSummary, TrackRow } from "../api/types";
-import { isTextEntry, unionKeys } from "../grid/tags";
+import { isTextEntry, orderedKeys } from "../grid/tags";
 import { useAnalysisRun } from "../hooks/useAnalysis";
 import { useIntegrityCheck } from "../hooks/useIntegrity";
 import { useTrackActions } from "../hooks/useTrackActions";
@@ -45,6 +45,7 @@ export function WorkspaceActionBar({
   selectionExtra,
   onOpenPanel,
   allTracks,
+  tagKeys,
   selectedTrackIds,
   visibleTrackIds,
   selectedAlbumIds,
@@ -75,7 +76,8 @@ export function WorkspaceActionBar({
   /** "Edit in the panel →" (views with a side panel) */
   onOpenPanel?: () => void;
   /** every track of the page scope (known tag keys for the bulk dialogs) */
-  allTracks: TrackRow[];
+  allTracks: (Pick<TrackRow, "id" | "album_id"> & Partial<Pick<TrackRow, "tags">>)[];
+  tagKeys?: string[];
   /** tracks the track actions apply to when something is selected (display order) */
   selectedTrackIds: () => number[];
   /** tracks the track actions apply to when nothing is selected: the whole page scope */
@@ -115,7 +117,7 @@ export function WorkspaceActionBar({
   const [moveIds, setMoveIds] = useState<number[] | null>(null);
   const [mergeIds, setMergeIds] = useState<number[] | null>(null);
   const [lyricsOpen, setLyricsOpen] = useState(false);
-  const knownKeys = useMemo(() => unionKeys(allTracks), [allTracks]);
+  const knownKeys = useMemo(() => orderedKeys(tagKeys ?? allTracks.flatMap(track => Object.keys(track.tags ?? {}))), [tagKeys, allTracks]);
   const navigate = useNavigate();
   const picked = selectedAlbumIds();
   const ids = picked.length ? picked : [...new Set(allTracks.map(track => track.album_id))];

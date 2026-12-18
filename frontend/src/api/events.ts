@@ -1,4 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { api } from "./client";
+import type { AlbumSummary, AlbumTracks, AllTracks, TrackView } from "./types";
 import { useEffect, useState } from "react";
 import { toast } from "../components/Toast";
 import { tMsg, translate, useLang } from "../i18n";
@@ -69,38 +71,79 @@ export function useServerEvents() {
       void qc.invalidateQueries({ queryKey: ["history-files"] });
       void qc.invalidateQueries({ queryKey: ["export-plan"] });
     });
-    // integrity check: live progress; row data refreshed at most once a second
-    let timer: number | undefined;
-    const refreshRows = () => {
-      if (timer !== undefined) return;
-      timer = window.setTimeout(() => {
-        timer = undefined;
-        void qc.invalidateQueries({ queryKey: ["albums"] });
-        void qc.invalidateQueries({ queryKey: ["album-tracks"] });
-        void qc.invalidateQueries({ queryKey: ["all-tracks"] });
-        void qc.invalidateQueries({ queryKey: ["integrity"] });
-        void qc.invalidateQueries({ queryKey: ["analysis"] });
-      }, 800);
-    };
+    // Batch verdicts independently of progress. Discard responses after a workspace change
+    // or final reconciliation, including requests that were in flight when Stop was clicked.
+    function subscribeChecks(kind: "integrity" | "analysis") {
+      let generation = 0;
+      const pending = new Set<number>();
+      let verdictTimer: number | undefined;
+      let fetching = false;
+      const resetVerdicts = () => {
+        generation++;
+        pending.clear();
+        window.clearTimeout(verdictTimer);
+        verdictTimer = undefined;
+      };
+      es.addEventListener("workspace.changed", resetVerdicts);
+      const scheduleVerdicts = () => {
+        if (fetching || verdictTimer !== undefined || !pending.size) return;
+        verdictTimer = window.setTimeout(async () => {
+          verdictTimer = undefined;
+          const batch = [...pending];
+          pending.clear();
+          const current = generation;
+          fetching = true;
+          try {
+            const delta = await api.checkUpdates(kind, batch);
+            if (current !== generation) return;
+            const album = (a: AlbumSummary) => {
+              const patch = delta.albums[a.id];
+              return patch ? { ...a, ...patch } : a;
+            };
+            const track = <T extends TrackView>(t: T) => {
+              const patch = delta.tracks[t.id];
+              return patch ? { ...t, ...patch } : t;
+            };
+            qc.setQueryData<AlbumSummary[]>(["albums"], rows => rows?.map(album));
+            qc.setQueriesData<AlbumTracks>({ queryKey: ["album-tracks"] }, old =>
+              old && delta.albums[old.album.id] ? { album: album(old.album), tracks: old.tracks.map(track) } : old);
+            qc.setQueryData<AllTracks>(["all-tracks"], old => old && { ...old, tracks: old.tracks.map(track) });
+          } catch {
+            // A final refresh also reconciles missed events after network errors.
+          } finally {
+            fetching = false;
+            scheduleVerdicts();
+          }
+        }, 800);
+      };
+      es.addEventListener(`${kind}.changed`, e => {
+        const { ids } = JSON.parse((e as MessageEvent).data) as { ids: number[] };
+        for (const id of ids) pending.add(id);
+        scheduleVerdicts();
+      });
+      es.addEventListener(`${kind}.finished`, resetVerdicts);
+      return resetVerdicts;
+    }
+    const resetIntegrity = subscribeChecks("integrity");
+    const resetAnalysis = subscribeChecks("analysis");
+
     es.addEventListener("integrity.progress", (e) => {
       const d = JSON.parse((e as MessageEvent).data) as Pick<IntegrityState, "running" | "done" | "total">;
       qc.setQueryData<IntegrityState>(["integrity"], (prev) => (prev ? { ...prev, ...d } : prev));
     });
-    es.addEventListener("integrity.changed", refreshRows);
     es.addEventListener("integrity.finished", () => {
-      void qc.invalidateQueries({ queryKey: ["albums"] });
+      void qc.invalidateQueries({ queryKey: ["albums"], exact: true });
       void qc.invalidateQueries({ queryKey: ["album-tracks"] });
       void qc.invalidateQueries({ queryKey: ["all-tracks"] });
       void qc.invalidateQueries({ queryKey: ["integrity"] });
     });
-    // spectral analysis: same scheme as the integrity check
+    // Spectral analysis
     es.addEventListener("analysis.progress", (e) => {
       const d = JSON.parse((e as MessageEvent).data) as Pick<AnalysisState, "running" | "done" | "total">;
       qc.setQueryData<AnalysisState>(["analysis"], (prev) => (prev ? { ...prev, ...d } : prev));
     });
-    es.addEventListener("analysis.changed", refreshRows);
     es.addEventListener("analysis.finished", () => {
-      void qc.invalidateQueries({ queryKey: ["albums"] });
+      void qc.invalidateQueries({ queryKey: ["albums"], exact: true });
       void qc.invalidateQueries({ queryKey: ["album-tracks"] });
       void qc.invalidateQueries({ queryKey: ["all-tracks"] });
       void qc.invalidateQueries({ queryKey: ["analysis"] });
@@ -208,7 +251,8 @@ export function useServerEvents() {
       missedEvents = false;
     });
     return () => {
-      window.clearTimeout(timer);
+      resetIntegrity();
+      resetAnalysis();
       es.close();
     };
   }, [qc, lang]);

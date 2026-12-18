@@ -20,7 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from mutagen.flac import FLAC
-from sqlalchemy import Engine
+from sqlalchemy import Engine, update
+from sqlalchemy.orm import load_only
 from sqlmodel import Session, col, select
 
 from ..db.models import Track, Workspace, utcnow
@@ -175,7 +176,10 @@ class IntegrityManager:
 
     def progress(self) -> dict[str, Any]:
         with self._lock:
-            return {"running": self.is_running(), "done": self._done, "total": self._total}
+            return {
+                "running": self.is_running(), "cancelling": self.is_running() and self._cancel.is_set(),
+                "done": self._done, "total": self._total,
+            }
 
     # -------------------------------------------------------------- control
 
@@ -186,7 +190,9 @@ class IntegrityManager:
         """
         todo: list[int] = []
         with Session(self.engine) as s:
-            tracks = s.exec(select(Track).where(col(Track.id).in_(track_ids or [-1]))).all()
+            tracks = s.exec(select(Track).options(load_only(
+                Track.id, Track.rel_path, Track.integrity_status, Track.integrity_size, Track.integrity_mtime_ns,
+            )).where(col(Track.id).in_(track_ids or [-1]))).all()
             for t in tracks:
                 if not force and self._cached_valid(t):
                     continue
@@ -208,8 +214,6 @@ class IntegrityManager:
                     target=self._run, args=(self._cancel,), name="integrity", daemon=True
                 )
                 self._thread.start()
-        self._set_status(new, "pending")
-        self.bus.publish("integrity.changed", {"ids": new})
         self._emit(force=True)
         return len(new)
 
@@ -251,14 +255,10 @@ class IntegrityManager:
         if not ids:
             return
         with overlay.MUTATION_LOCK, Session(self.engine) as s:
-            for t in s.exec(select(Track).where(col(Track.id).in_(ids))).all():
-                # a known verdict stays in force while the track is rechecked: a forced re-run
-                # must never turn "corrupt" into "not yet checked" for the export planner
-                if t.integrity_status in FINAL:
-                    continue
-                t.integrity_status = status
-                t.integrity_message = None
-                s.add(t)
+            # A forced recheck must keep a known verdict in force for the export planner.
+            s.execute(update(Track).where(
+                col(Track.id).in_(ids), col(Track.integrity_status).not_in(FINAL),
+            ).values(integrity_status=status, integrity_message=None))
             s.commit()
 
     def _emit(self, force: bool = False) -> None:
@@ -276,7 +276,7 @@ class IntegrityManager:
             return tid
 
     def _run(self, cancel: threading.Event) -> None:
-        n = max(1, self.settings.max_encoders)
+        n = self.settings.integrity_workers
         try:
             while True:
                 with ThreadPoolExecutor(max_workers=n) as pool:
@@ -293,23 +293,19 @@ class IntegrityManager:
         finally:
             with self._lock:
                 mine = self._thread is threading.current_thread()
-                pending = list(self._queue) if cancel.is_set() and mine else []
-                # (unless a newer job already took over the queue)
-                if cancel.is_set() and self._thread is threading.current_thread():
+                if cancel.is_set() and mine:
                     self._queue.clear()
                     self._queued.clear()
-            if pending:
-                self._set_status(pending, "pending")
             self._reset_unfinished(cancel)
-            self._emit(force=True)
-            self.bus.publish("integrity.finished", {"cancelled": cancel.is_set()})
-            if not cancel.is_set():
-                self._notify_problems()
             # only now the job counts as finished: is_running() must not turn false while killed
             # tracks are still marked "running" (seen as a race on slow CI runners)
             with self._lock:
                 if self._thread is threading.current_thread():
                     self._thread = None
+            self._emit(force=True)
+            self.bus.publish("integrity.finished", {"cancelled": cancel.is_set()})
+            if not cancel.is_set():
+                self._notify_problems()
 
     def _notify_problems(self) -> None:
         """Tell the notification targets when the finished pass left corrupt files behind."""
@@ -357,7 +353,7 @@ class IntegrityManager:
 
     def _check_one(self, tid: int, cancel: threading.Event) -> None:
         with Session(self.engine) as s:
-            t = s.get(Track, tid)
+            t = s.get(Track, tid, options=[load_only(Track.rel_path, Track.src_format, Track.lossy, Track.codec)])
             if t is None:
                 return
             rel, src_fmt = t.rel_path, t.src_format
