@@ -2,7 +2,14 @@ import type { Message, MessageKey } from "./core";
 
 /** English catalog: a missing or extra key is a type error. */
 export const en: Record<MessageKey, Message> = {
+  "activity.links": "Review these external references. Restoring this group leaves other playlists and CUE sheets unchanged.",
   "activity.title": "Library activity",
+  "purchase.profile": "Preview profile",
+  "purchase.paths": "Preview paths",
+  "purchase.blocked": "Review errors in Export before writing.",
+  "purchase.incomplete": "Partial read. Only indexed tags are available.",
+  "replace.fields": "Personal fields to keep · {n}",
+  "replace.preserve": "Check fields to retain their library values on all selected tracks.",
   "activity.hint": "Review the paths before undoing. New exports move into library-recovery in the configuration folder. Changed files and occupied paths block recovery.",
   "activity.blocked": "Conflict",
   "activity.undone": "Restored",
@@ -51,7 +58,7 @@ export const en: Record<MessageKey, Message> = {
   "purchase.audio": "FLAC header match",
   "purchase.metadata": "Position and title",
   "purchase.uncertain": "Several possibilities",
-  "purchase.tags": "Indexed tag differences",
+  "purchase.tags": "Tag differences",
   "purchase.suffix": "New folder suffix",
   "purchase.both": "Keep both",
   "purchase.skip": "Skip by default",

@@ -269,12 +269,12 @@ export type PurchaseChoice = {
 };
 type PurchaseTrack = {
   id: number; title: string; disc: number; number: number | null; duration: number;
-  format: string; cover: boolean; available: boolean; tags: Record<string, string[]>;
+  format: string; cover: boolean; incomplete?: boolean; available: boolean; tags: Record<string, string[]>;
 };
 export type PurchaseComparison = {
   album_id: number; library_id: number; left: (PurchaseTrack & { target: number | null; reason: string })[];
   right: PurchaseTrack[]; incoming: string[]; existing: string[]; available: boolean;
-  identity: string; token: string; choice: PurchaseChoice | null;
+  cover?: boolean; identity: string; token: string; choice: PurchaseChoice | null;
 };
 export interface AlbumSummary {
   purchase_choice?: PurchaseChoice | null;

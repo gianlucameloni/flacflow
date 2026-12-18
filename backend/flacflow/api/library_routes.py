@@ -21,6 +21,7 @@ from ..core import (
     library_media,
     library_playlist,
     library_stats,
+    lossy,
     overlay,
     purchase_compare,
     purchase_import,
@@ -31,7 +32,7 @@ from ..core.online import similar
 from ..core.tags import Tags
 from ..core.workspace import WorkspaceManager
 from ..db.models import Album, LibraryAlbum, LibraryFolder, LibraryTrack
-from ..i18n import fail
+from ..i18n import LocalizedError, fail
 from ..settings import Settings
 from .analysis_routes import _range_ok
 from .deps import get_manager, get_session, get_settings_dep
@@ -255,7 +256,7 @@ def compare_purchase(aid: int, other_id: int, session: Session = Depends(get_ses
     album = session.get(Album, aid)
     if not ws or ws.status != "loaded" or not album or album.workspace_id != ws.id:
         raise fail(409, "purchase.stale")
-    return purchase_compare.compare(session, settings, album, other_id)
+    return purchase_compare.compare(session, settings, album, other_id, details=True)
 
 
 @router.post("/matches/{aid}/{other_id}")
@@ -295,6 +296,7 @@ class AddPurchase(BaseModel):
     tags: bool = False
     cover: bool = False
     confirm_replace: bool = False
+    keep_tags: list[str] = Field(default_factory=list, max_length=1024)
 
 
 @router.post("/matches/{aid}/{other_id}/add")
@@ -313,7 +315,7 @@ def add_purchase(aid: int, other_id: int, body: AddPurchase, request: Request,
             raise fail(409, "workspace.switch_busy")
         try:
             if body.operation == "replace":
-                flags = (body.audio, body.tags, body.cover)
+                flags = (body.audio, body.tags, body.cover, frozenset(body.keep_tags))
                 plan, changes = purchase_import.replacement_plan(
                     session, settings, ws, album, other_id, body.pairs, body.comparison, *flags)
                 if body.token is None:
@@ -337,7 +339,7 @@ def add_purchase(aid: int, other_id: int, body: AddPurchase, request: Request,
                 state.library.after_export({"flac": [plan["target"]]})
             state.dest_check.start_default(force=True)
             return {**plan, "batch": batch}
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, LocalizedError, mutagen.MutagenError, lossy.LossyError) as exc:
             raise fail(409, "purchase.verify") from exc
 
 

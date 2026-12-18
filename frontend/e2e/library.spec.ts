@@ -48,6 +48,7 @@ test("index, search and play without a workspace, then match a new purchase and 
     await expect(page.getByTestId("player-toggle")).toHaveAttribute("aria-label", "Pause");
     await page.getByTestId("player-close").click();
     await api.openWorkspace(purchase);
+    await api.applyPipeline();
     await page.goto("/#/");
     const notice = page.getByTestId("library-notice");
     await notice.locator("summary").click();
@@ -55,6 +56,9 @@ test("index, search and play without a workspace, then match a new purchase and 
     await notice.getByRole("button", { name: "Compare purchase" }).first().click();
     const comparison = page.getByRole("dialog", { name: "Compare purchase" });
     await expect(comparison).toContainText("FLAC header match");
+    await comparison.getByLabel("New folder suffix").fill("Second edition");
+    await comparison.getByRole("button", { name: "Preview paths" }).click();
+    await expect(comparison.getByRole("listitem").first()).toContainText("Second edition");
     await comparison.getByRole("button", { name: "Save pairing" }).click();
     await expect(notice).toContainText("Pairing saved");
     await notice.getByRole("button", { name: /Qobuz/ }).click();
@@ -238,6 +242,8 @@ test("replace tags on a single paired track and restore its original bytes", asy
     const dialog = page.getByRole("dialog", { name: "Compare purchase" });
     await dialog.getByText("Controlled replacement").click();
     await dialog.getByRole("checkbox", { name: "Workspace tags" }).check();
+    await dialog.getByText(/Personal fields to keep/).click();
+    await dialog.getByRole("checkbox", { name: "TITLE", exact: true }).check();
     await dialog.getByRole("button", { name: "Preview replacement" }).click();
     await expect(dialog.getByText(/Recovery copy .*30 days/)).toBeVisible();
     await dialog.getByRole("checkbox", { name: /\.flac.*GENRE/ }).first().check();

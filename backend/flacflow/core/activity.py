@@ -165,10 +165,10 @@ def recent(session: Session) -> list[dict[str, Any]]:
     from sqlalchemy import func
 
     result = session.exec(select(Activity.batch, func.max(Activity.created), func.count(Activity.id),
-                                 func.min(Activity.status), func.max(Activity.status))
+                                 func.min(Activity.status), func.max(Activity.status), func.min(Activity.dest))
                           .group_by(Activity.batch).order_by(func.max(Activity.id).desc()).limit(100))
-    return [dict(batch=batch, created=created, count=n, status=lo if lo == hi else "partial")
-            for batch, created, n, lo, hi in result]
+    return [dict(batch=batch, created=created, count=n, status=lo if lo == hi else "partial",
+                 folder=str(Path(sample).parent)) for batch, created, n, lo, hi, sample in result]
 
 
 def _matches(path: Path, digest: str) -> bool:
@@ -201,6 +201,34 @@ def _check(cfg: Settings, row: Activity) -> str:
     return "ready"
 
 
+def _references(cfg: Settings, rows: list[Activity]) -> list[str]:
+    """Report nearby unmanaged playlists that may refer to a changing filename."""
+    managed = {row.dest for row in rows}
+    folders: dict[Path, set[str]] = {}
+    for row in rows:
+        if row.src == row.dest or row.status in {"undone", "failed"}:
+            continue
+        for path in (Path(raw) for raw in (row.dest, row.src) if raw):
+            if path.suffix.casefold() in {".flac", ".mp3", ".opus", ".ogg", ".m4a"}:
+                folders.setdefault(path.parent, set()).add(path.name.casefold())
+    found = set()
+    for folder, names in folders.items():
+        if not _path(cfg, folder / "playlist.m3u8"):
+            continue
+        with contextlib.suppress(OSError):
+            for file in folder.iterdir():
+                if str(file) in managed or file.suffix.casefold() not in {".m3u", ".m3u8", ".pls", ".cue"}:
+                    continue
+                if file.is_symlink() or not file.is_file():
+                    continue
+                with file.open("rb") as stream:
+                    data = stream.read(1024 * 1024 + 1)
+                text = data.decode("utf-8", "replace").casefold()
+                if len(data) > 1024 * 1024 or any(n in text for n in names):
+                    found.add(str(file))
+    return sorted(found)
+
+
 def preview(session: Session, cfg: Settings, batch: str) -> tuple[list[Activity], dict[str, Any]]:
     rows = list(session.exec(select(Activity).where(Activity.batch == batch).order_by(col(Activity.id).desc())))
     if not rows:
@@ -212,9 +240,10 @@ def preview(session: Session, cfg: Settings, batch: str) -> tuple[list[Activity]
         except (OSError, ValueError):
             state = "blocked"
         files.append(dict(id=row.id, kind=row.kind, path=row.dest, previous=row.src, state=state, expires=row.expires))
-    token = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+    references = _references(cfg, rows)
+    token = hashlib.sha256(json.dumps([files, references], sort_keys=True).encode()).hexdigest()
     states = {f["state"] for f in files}
-    return rows, dict(files=files, token=token, ready=not states.intersection({"blocked", "expired"}) and bool(states & {"ready", "restored"}))
+    return rows, dict(files=files, token=token, references=references, ready=not states.intersection({"blocked", "expired"}) and bool(states & {"ready", "restored"}))
 
 
 def undo(session: Session, cfg: Settings, batch: str, token: str) -> list[str]:
@@ -256,19 +285,62 @@ def undo(session: Session, cfg: Settings, batch: str, token: str) -> list[str]:
                 move_file(dest, old, threading.Event())
         if not _matches(old, row.before or row.after):
             raise fail(409, "activity.conflict")
-        if row.src:
-            _index(session, row.dest, old)
-        # A previous operation may now be reversible again. Only advance its
-        # fingerprint when the recovered bytes match its verified post-image.
-        if row.src:
-            previous = session.exec(select(Activity).where(
-                Activity.dest == row.src, col(Activity.id) < row.id, Activity.status == "done"
-            ).order_by(col(Activity.id).desc())).first()
-            if previous and previous.after == row.before:
-                previous.signature = file_signature(old.stat())
-                session.add(previous)
-        row.status = "undone"
-        session.add(row)
+        _finish_reverse(session, row, old)
         session.commit()
         touched.extend([row.dest, row.src] if row.src else [row.dest])
+    return touched
+
+
+def _finish_reverse(session: Session, row: Activity, old: Path) -> None:
+    if row.src:
+        _index(session, row.dest, old)
+    # A previous operation may now be reversible again. Only advance its
+    # fingerprint when the recovered bytes match its verified post-image.
+    if row.src:
+        previous = session.exec(select(Activity).where(
+            Activity.dest == row.src, col(Activity.id) < row.id, Activity.status == "done"
+        ).order_by(col(Activity.id).desc())).first()
+        if previous and previous.after == row.before:
+            previous.signature = file_signature(old.stat())
+            session.add(previous)
+    row.status = "undone"
+    session.add(row)
+
+
+def reconcile(engine: Engine, cfg: Settings) -> list[str]:
+    """Resolve interrupted state transitions without writing to the collection at startup."""
+    touched = []
+    with Session(engine) as session:
+        rows = session.exec(select(Activity).where(col(Activity.status).in_(["pending", "reversing"]))
+                            .order_by(col(Activity.id).desc())).all()
+        for row in rows:
+            dest = Path(row.dest)
+            src = Path(row.src) if row.src else None
+            try:
+                if not _path(cfg, dest) or (src and not _path(cfg, src)):
+                    continue
+                if row.status == "reversing":
+                    if _check(cfg, row) != "restored":
+                        continue
+                    old = src or recovery(cfg, f"removed-{row.id}-{dest.name}")
+                    _finish_reverse(session, row, old)
+                elif (src is None or _matches(src, row.before)) and (
+                        not os.path.lexists(dest) or (src == dest and row.before != row.after)):
+                    # Original is intact, publication never happened.
+                    row.status = "failed"
+                elif (src and row.after and _matches(dest, row.after)
+                      and (src == dest or not os.path.lexists(src))
+                      and (not row.backup or _matches(recovery(cfg, row.backup), row.before))):
+                    # An interrupted exclusive create has no prior identity. Never
+                    # assume a matching file was ours when there is no source.
+                    row.signature = file_signature(dest.stat())
+                    _index(session, row.src, dest)
+                    row.status = "done"
+                else:
+                    continue
+                session.add(row)
+                touched.extend([row.dest, row.src] if row.src else [row.dest])
+            except (OSError, ValueError):
+                continue
+        session.commit()
     return touched

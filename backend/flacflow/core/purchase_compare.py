@@ -30,7 +30,7 @@ def _extras(dirs: set[Path]) -> list[str]:
     return sorted(names)
 
 
-def compare(session: Session, settings: Settings, album: Album, other_id: int) -> dict[str, Any]:
+def compare(session: Session, settings: Settings, album: Album, other_id: int, *, details: bool = False) -> dict[str, Any]:
     other = session.get(LibraryAlbum, other_id)
     folder = session.get(LibraryFolder, other.folder_id) if other else None
     if not other or not folder:
@@ -94,6 +94,22 @@ def compare(session: Session, settings: Settings, album: Album, other_id: int) -
     result = dict(left=left, right=right, incoming=_extras(a_dirs), existing=_extras(b_dirs),
                   available=available, identity=identity, library_id=other_id, album_id=album.id)
     token = hashlib.sha256(json.dumps([result, signatures], sort_keys=True).encode()).hexdigest()
+    if details:
+        # Keep the decision token cheap to revalidate on workspace refresh.
+        import mutagen
+
+        from . import lossy
+        for track, item in zip(indexed, right, strict=True):
+            path = access.file(root, track.path, track.signature)
+            if path:
+                try:
+                    if path.suffix.lower() == ".flac":
+                        item["tags"] = T.read_flac(path).tags
+                    elif path.suffix.lower() in {".mp3", ".m4a", ".opus", ".ogg"}:
+                        item["tags"] = lossy.read_lossy(path)[1]
+                except (OSError, ValueError, mutagen.MutagenError, lossy.LossyError):
+                    item["incomplete"] = True
+        result["cover"] = bool(other.cover_path or other.cover_audio)
     choice = album.purchase_choice or {}
     return {**result, "token": token, "choice": choice if available and choice.get("token") == token else None}
 

@@ -2,7 +2,14 @@ import type { Message } from "./core";
 
 /** Italian catalog: the source of truth (today's wording). Keys are typed from this object. */
 export const it = {
+  "activity.links": "Verifica questi riferimenti esterni. Il ripristino non aggiorna le playlist o i fogli CUE fuori dal gruppo.",
   "activity.title": "Attività libreria",
+  "purchase.profile": "Profilo per l’anteprima",
+  "purchase.paths": "Anteprima percorsi",
+  "purchase.blocked": "Controlla gli errori in Export prima di scrivere.",
+  "purchase.incomplete": "Lettura parziale. Sono disponibili solo i tag indicizzati.",
+  "replace.fields": "Campi personali da conservare · {n}",
+  "replace.preserve": "Seleziona i campi che devono mantenere i valori della libreria su tutte le tracce scelte.",
   "activity.hint": "Controlla i percorsi prima di annullare. I nuovi file esportati vengono spostati in library-recovery nella configurazione. Il ripristino si ferma se trova file modificati o percorsi occupati.",
   "activity.blocked": "Conflitto",
   "activity.undone": "Ripristinato",
@@ -51,7 +58,7 @@ export const it = {
   "purchase.audio": "Intestazioni FLAC coincidenti",
   "purchase.metadata": "Posizione e titolo",
   "purchase.uncertain": "Più possibilità",
-  "purchase.tags": "Differenze nei tag indicizzati",
+  "purchase.tags": "Differenze nei tag",
   "purchase.suffix": "Suffisso della nuova cartella",
   "purchase.both": "Mantieni entrambe",
   "purchase.skip": "Escludi di default",

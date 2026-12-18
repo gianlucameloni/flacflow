@@ -157,3 +157,75 @@ def test_resume_after_restore_interrupted_before_commit(client, settings, monkey
     assert client.post(url + "/undo", params={"token": resumed["token"]}).is_success
     assert not client.get(url).json()["ready"]
     assert path.read_bytes() == b"before"
+
+
+def test_reconcile_only_proven_moves(client, settings):
+    from sqlmodel import Session
+
+    from flacflow.core import activity
+    from flacflow.db.models import Activity
+
+    engine = client.app.state.engine
+    root = settings.export_flac
+    source = root / "old"
+    dest = root / "new"
+    dest.write_bytes(b"music")
+    digest = activity.file_sha256(dest)
+    with Session(engine) as session:
+        for batch, src in [("move", str(source)), ("unknown", "")]:
+            session.add(Activity(batch=batch, src=src, dest=str(dest), kind="move" if src else "export",
+                                 created="2026-01-01", before=digest if src else "", after=digest))
+        session.commit()
+    assert activity.reconcile(engine, settings) == [str(dest), str(source)]
+    assert not activity.reconcile(engine, settings)
+    assert client.get(BASE + "move").json()["ready"]
+    assert not client.get(BASE + "unknown").json()["ready"]
+    assert dest.read_bytes() == b"music" and not source.exists()
+
+
+def test_indexed_move_and_undo_preserve_playlist_and_favorite(client, settings, make_flac):
+    from test_library import add, refresh
+
+    root = settings.export_flac
+    src = make_flac(root / "old" / "track.flac", tags())
+    folder_id = add(client, root)
+    track_id = client.get("/api/library/tracks").json()["items"][0]["id"]
+    route = "/api/library/shared"
+    favorite = f"{route}/favorites/{track_id}"
+    assert client.put(favorite, json={"starred": True}).is_success
+    pl = client.post(route + "/playlists", json={"name": "Repeat", "track_ids": [track_id, track_id]}).json()
+    assert run(client, root).is_success
+    wait_job(client)
+    batch = client.get(BASE + "list").json()[0]["batch"]
+    for restore in [False, True]:
+        if restore:
+            preview = client.get(BASE + batch).json()
+            assert client.post(BASE + batch + "/undo", params={"token": preview["token"]}).is_success
+        from conftest import wait_until
+        wait_until(lambda: client.get("/api/library/scan").json()["status"] != "running")
+        refresh(client, folder_id)
+        assert src.exists() is restore
+        assert client.get(favorite).json() == {"starred": True, "available": True}
+        rows = client.get(f"{route}/playlists/{pl['id']}").json()["items"]
+        assert len(rows) == 2 and all(r["item"] and r["track_id"] == track_id for r in rows)
+
+
+def test_separate_albums_and_warn_about_external_playlist(client, settings, library):
+    open_ws(client)
+    export(client, ["Blue", "Night"])
+    groups = client.get(BASE + "list").json()
+    assert len(groups) == 2
+    one, two = [BASE + group["batch"] for group in groups]
+    row = client.get(one).json()["files"][0]
+    Path(row["path"]).write_bytes(b"edited")
+    assert not client.get(one).json()["ready"]
+    preview = client.get(two).json()
+    track = next(Path(r["path"]) for r in preview["files"] if r["path"].endswith(".flac"))
+    external = track.parent / "personal.m3u8"
+    external.write_text(track.name + "\n")
+    assert client.post(two + "/undo", params={"token": preview["token"]}).status_code == 409
+    updated = client.get(two).json()
+    assert updated["ready"] and updated["references"] == [str(external)]
+    assert client.post(two + "/undo", params={"token": updated["token"]}).is_success
+    assert external.read_text() == track.name + "\n"
+    assert Path(row["path"]).read_bytes() == b"edited"

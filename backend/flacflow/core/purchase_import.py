@@ -1,4 +1,4 @@
-"""Plan additions from an open purchase, with exclusively created outputs."""
+"""Verified additions and protected replacements from an open purchase."""
 from __future__ import annotations
 
 import hashlib
@@ -19,7 +19,8 @@ from ..settings import Settings
 from . import activity, purchase_compare, sources
 from .export import destinations as dst
 from .export import flac_writer, verify
-from .export.images import CoverOptions
+from .export.images import CoverOptions, prepare
+from .export.lossy_copy import write_lossy_copy
 from .export.publication import publish, recovery_write
 from .history import file_sha256
 from .library import Access
@@ -64,27 +65,32 @@ def plan(session: Session, cfg: Settings, ws: Workspace, album: Album, other_id:
     additions: list[Addition] = []
 
     def add(src: Path, track: Track | None, status: str) -> None:
-        key = _key(src.name)
+        name = Path(track.rel_path).with_suffix(".flac").name if track and track.staged_path else src.name
+        key = _key(name)
         if key in occupied and status == "new":
             status = "conflict"
         if src.is_symlink() or not src.is_file() or src.name.startswith("."):
             raise fail(409, "purchase.stale")
         occupied.add(key)
-        additions.append(Addition(src, target / src.name, track, status, file_signature(src.stat())))
+        additions.append(Addition(src, target / name, track, status, file_signature(src.stat())))
 
     dirs = set()
     for tr in rows:
         path = sources.resolve_source(cfg, tr.rel_path)
         dirs.add(path.parent)
         state = "paired" if pairs[tr.id] is not None else "new"
-        if state == "new" and (path.suffix.lower() != ".flac" or tr.staged_path or tr.lossy
-                               or any(Path(t.path).suffix.lower() != ".flac" for t in local)):
+        ext = path.suffix.lower()
+        if tr.staged_path and (tr.conversion or {}).get("original_sha256") != file_sha256(
+                sources.resolve_original(cfg, tr.rel_path)):
+            raise fail(409, "purchase.stale")
+        if state == "new" and (ext not in {".flac", ".mp3", ".m4a", ".opus", ".ogg"}
+                               or any(Path(t.path).suffix.lower() != ext for t in local)):
             state = "unsupported"
         add(path, tr, state)
     for directory in sorted(dirs):
         for name in purchase_compare._extras({directory}):
             add(directory / name, None, "new")
-    files = [dict(index=i, name=a.source.name, status=a.status, audio=a.track is not None,
+    files = [dict(index=i, name=a.dest.name, status=a.status, audio=a.track is not None,
                   size=a.source.stat().st_size) for i, a in enumerate(additions)]
     token = hashlib.sha256(json.dumps([comparison, pairs, str(target), files,
                                        [a.signature for a in additions]], sort_keys=True).encode()).hexdigest()
@@ -115,8 +121,16 @@ def write(session: Session, cfg: Settings, item: Addition, batch: str) -> None:
             pics = pictures(session, cfg, item.track)
             tags = item.track.current_tags
             opts = CoverOptions("source")
-            flac_writer.write_flac(src, tmp, tags, pics, opts)
-            if not verify.verify_flac(src, tmp, tags, pics, opts)[0]:
+            if item.track.lossy:
+                codec = item.track.codec or ""
+                front = next((p for p in pics if p.pic_type == 3), pics[0] if pics else None)
+                cover = prepare(front.data, front.mime, opts) if front else None
+                write_lossy_copy(src, tmp, tags, cover, codec)
+                ok = verify.verify_lossy_copy(src, tmp, tags, cover, codec)[0]
+            else:
+                flac_writer.write_flac(src, tmp, tags, pics, opts)
+                ok = verify.verify_flac(src, tmp, tags, pics, opts)[0]
+            if not ok:
                 raise fail(409, "purchase.verify")
         else:
             activity._copy(src, tmp, file_sha256(src))
@@ -146,7 +160,8 @@ def apply(session: Session, cfg: Settings, items: list[Addition], selected: list
 
 
 def replacement_plan(session: Session, cfg: Settings, ws: Workspace, album: Album, other_id: int,
-                     pairs: dict[int, int | None], comparison: str, audio: bool, tags: bool, cover: bool
+                     pairs: dict[int, int | None], comparison: str, audio: bool, tags: bool, cover: bool,
+                     keep_tags: frozenset[str] = frozenset(),
                      ) -> tuple[dict[str, Any], list[tuple[Addition, Path, Path]]]:
     from . import tags as metadata
 
@@ -160,7 +175,7 @@ def replacement_plan(session: Session, cfg: Settings, ws: Workspace, album: Albu
         changed_keys: list[str] = []
         if tr:
             match = local.get(pairs.get(tr.id))
-            if not match or tr.staged_path or tr.lossy or item.source.suffix.lower() != ".flac":
+            if not match or tr.lossy or item.source.suffix.lower() != ".flac":
                 continue
             old = Path(match.path)
             if old.suffix.lower() not in {".flac", ".mp3"} or (old.suffix.lower() == ".mp3" and not audio):
@@ -173,7 +188,7 @@ def replacement_plan(session: Session, cfg: Settings, ws: Workspace, album: Albu
             current, _ = _current(old)
             if tags:
                 changed_keys = sorted(k for k, v in metadata.writable(tr.current_tags).items()
-                                      if current.get(k) != v)
+                                      if current.get(k) != v and k not in keep_tags)
         elif item.status == "conflict" and item.dest.is_file():
             old = dest = item.dest
         else:
@@ -185,7 +200,7 @@ def replacement_plan(session: Session, cfg: Settings, ws: Workspace, album: Albu
                           source=item.source.name, audio=bool(tr), keys=changed_keys, signature=file_signature(old.stat())))
         changes.append((item, old, dest))
     days = activity.retention(session)
-    token = hashlib.sha256(json.dumps([base["token"], files, audio, tags, cover, days], sort_keys=True).encode()).hexdigest()
+    token = hashlib.sha256(json.dumps([base["token"], files, audio, tags, cover, days, sorted(keep_tags)], sort_keys=True).encode()).hexdigest()
     return dict(token=token, files=files, days=days, free=shutil.disk_usage(cfg.config).free), changes
 
 
@@ -202,7 +217,8 @@ def _current(path: Path):
 
 
 def replace_selected(session: Session, cfg: Settings, preview: dict, changes: list[tuple[Addition, Path, Path]],
-                     selected: list[int], audio: bool, tags: bool, cover: bool) -> str:
+                     selected: list[int], audio: bool, tags: bool, cover: bool,
+                     keep_tags: frozenset[str] = frozenset()) -> str:
     if (not selected or len(selected) != len(set(selected)) or any(i < 0 or i >= len(changes) for i in selected)
             or sum(preview["files"][i]["size"] for i in selected) > preview["free"]):
         raise fail(409, "purchase.verify")
@@ -217,7 +233,9 @@ def replace_selected(session: Session, cfg: Settings, preview: dict, changes: li
             if item.track:
                 current, images = _current(old)
                 src = item.source if audio else old
-                values = {**current, **item.track.current_tags} if tags else current
+                values = current.copy()
+                if tags:
+                    values.update({k: v for k, v in item.track.current_tags.items() if k not in keep_tags})
                 if cover:
                     images = pictures(session, cfg, item.track)
                 opts = CoverOptions("source")
