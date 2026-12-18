@@ -259,32 +259,65 @@ export function isDescendantOf(path: string, ancestor: string): boolean {
   return path.startsWith(`${ancestor}/`);
 }
 
-export function pruneSelectedFolders(paths: string[]): string[] {
-  const unique = [...new Set(paths)].sort((a, b) => {
-    const da = a === "" ? -1 : a.split("/").length;
-    const db = b === "" ? -1 : b.split("/").length;
-    return da !== db ? da - db : cmpText(a, b);
-  });
-  if (unique.includes("")) return [""];
-  const kept: string[] = [];
-  for (const p of unique) {
-    if (kept.some((anc) => p === anc || isDescendantOf(p, anc))) continue;
-    kept.push(p);
+function* ancestors(path: string) {
+  while (path) {
+    const slash = path.lastIndexOf("/");
+    path = slash < 0 ? "" : path.slice(0, slash);
+    yield path;
   }
-  return kept;
+}
+
+function coveredByParent(path: string, selected: Set<string>): boolean {
+  for (const parent of ancestors(path)) if (selected.has(parent)) return true;
+  return false;
+}
+
+export function pruneSelectedFolders(paths: string[]): string[] {
+  const unique = new Set(paths);
+  if (unique.has("")) return [""];
+  return [...unique].filter(path => !coveredByParent(path, unique)).sort((a, b) => {
+    const depth = a.split("/").length - b.split("/").length;
+    return depth || cmpText(a, b);
+  });
 }
 
 export type FolderSelectionState = "selected" | "covered" | "indeterminate" | "none";
 
-export function folderSelectionState(path: string, selectedFolders: string[]): FolderSelectionState {
-  if (selectedFolders.includes(path)) return "selected";
-  if (selectedFolders.some((sel) => isDescendantOf(path, sel))) return "covered";
-  if (selectedFolders.some((sel) => isDescendantOf(sel, path))) return "indeterminate";
-  return "none";
+// Index once per selection change. Each row then only needs to check its own ancestors.
+export function indexSelection(paths: string[]) {
+  const selected = new Set(paths);
+  const inside = new Map<string, number>();
+  for (const path of selected) {
+    for (const parent of ancestors(path)) inside.set(parent, (inside.get(parent) ?? 0) + 1);
+  }
+  function state(path: string): FolderSelectionState {
+    if (selected.has(path)) return "selected";
+    if (coveredByParent(path, selected)) return "covered";
+    return inside.has(path) ? "indeterminate" : "none";
+  }
+  function summary(targets: string[]) {
+    let count = 0;
+    let covered = 0;
+    let partial = false;
+    for (const path of targets) {
+      const current = state(path);
+      if (current === "covered") covered++;
+      if (current === "selected" || current === "covered") count++;
+      if (current === "indeterminate") partial = true;
+    }
+    const checked = count > 0 && count === targets.length;
+    return { checked, count, indeterminate: !checked && (count > 0 || partial), locked: covered === targets.length };
+  }
+  return { paths, state, summary, countInside: (path: string) => inside.get(path) ?? 0 };
 }
 
-export function countSelectedInside(folderPath: string, selectedFolders: string[]): number {
-  return selectedFolders.filter((sel) => isDescendantOf(sel, folderPath)).length;
+export type FolderSelection = ReturnType<typeof indexSelection>;
+
+export function toggleFilteredFolders(selection: FolderSelection, targets: string[]): string[] {
+  if (!selection.summary(targets).checked) return pruneSelectedFolders([...selection.paths, ...targets]);
+  // Never remove a parent selected in Filesystem to uncheck one of its children.
+  const remove = new Set(targets);
+  return selection.paths.filter(path => !remove.has(path));
 }
 
 export function toggleFolderInSelection(selectedFolders: string[], path: string): string[] {

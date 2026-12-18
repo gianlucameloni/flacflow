@@ -3376,6 +3376,8 @@ export const it = {
   "picker.tabFilesystem": "Filesystem",
   "picker.searchPlaceholder": "Cerca artista, album, formato o percorso…",
   "picker.expandAll": "Espandi tutti",
+  "picker.selectFiltered": "Seleziona tutti ({progress})",
+  "picker.deselectFiltered": "Deseleziona tutti ({progress})",
   "picker.collapseAll": "Comprimi tutti",
   "picker.filterStatusLabel": "Filtra per stato",
   "picker.filterActive": "Da elaborare",

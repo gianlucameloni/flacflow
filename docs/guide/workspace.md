@@ -20,6 +20,19 @@ filter uses the first folder under the source, just like *Group by → Folder / 
 ZIP and CUE entries have no codec in the catalog, so choosing a codec hides them.
 *Select all* checks the available initials. *Clear* removes the initial filter.
 
+### Select all matching albums
+
+Use the checkbox next to the catalog search field to select every matching album,
+including albums in collapsed groups. The count shows how many match. A partially
+checked box shows how many you’ve selected out of that total.
+
+For example, filter by A and select all, then switch to B and select all again.
+The workspace selection now includes both sets. Uncheck the box while B is active
+to remove just the B albums. To start over, use *Clear* in the selection bar.
+
+A folder selected in *Filesystem* includes all its albums. Deselect the parent there
+before changing individual albums. Open ZIP archives and CUE sheets separately.
+
 Changing filters keeps selected albums, even when they disappear from the list.
 Check the selection bar before opening the workspace.
 

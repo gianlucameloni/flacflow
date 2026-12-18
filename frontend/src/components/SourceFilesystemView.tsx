@@ -5,7 +5,7 @@ import { api } from "../api/client";
 import type { BrowseEntry, SourceStandaloneItem } from "../api/types";
 import { useT } from "../i18n";
 import { fmtSize } from "../lib";
-import { countSelectedInside, folderSelectionState } from "./sourceCatalogModel";
+import type { FolderSelection } from "./sourceCatalogModel";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Spinner } from "./ui/Spinner";
@@ -66,7 +66,7 @@ function toStandalone(entry: BrowseEntry, standalone: SourceStandaloneItem[]): S
 export interface SourceFilesystemViewProps {
   path: string;
   onPathChange: (path: string) => void;
-  selectedFolders: string[];
+  selection: FolderSelection;
   standalone: SourceStandaloneItem[];
   selectedStandalone: SourceStandaloneItem | null;
   onToggleFolder: (path: string) => void;
@@ -78,7 +78,7 @@ export interface SourceFilesystemViewProps {
 export function SourceFilesystemView({
   path,
   onPathChange,
-  selectedFolders,
+  selection,
   standalone,
   selectedStandalone,
   onToggleFolder,
@@ -95,9 +95,9 @@ export function SourceFilesystemView({
     capped ? `${n}+ ${t("workspace.audioFilesCapped")}` : t("tools.audioFilesN", { n });
 
   const foldersLocked = selectedStandalone !== null;
-  const standaloneLocked = selectedFolders.length > 0;
+  const standaloneLocked = selection.paths.length > 0;
 
-  const currentSel = folderSelectionState(path, selectedFolders);
+  const currentSel = selection.state(path);
   const currentChecked = currentSel === "selected" || currentSel === "covered";
   const currentCanSelect =
     !foldersLocked &&
@@ -253,11 +253,11 @@ export function SourceFilesystemView({
               );
             }
 
-            const selState = folderSelectionState(e.path, selectedFolders);
+            const selState = selection.state(e.path);
             const checked = selState === "selected" || selState === "covered";
             const covered = selState === "covered";
             const indeterminate = selState === "indeterminate";
-            const nestedCount = indeterminate ? countSelectedInside(e.path, selectedFolders) : 0;
+            const nestedCount = indeterminate ? selection.countInside(e.path) : 0;
             const checkDisabled = foldersLocked || covered || e.flac_count === 0;
 
             return (
