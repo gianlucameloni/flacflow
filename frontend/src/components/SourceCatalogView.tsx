@@ -23,7 +23,7 @@ import {
   type CatalogSortBy,
   type CatalogSortDir,
   type CatalogStatusFilter,
-  folderSelectionState,
+  type FolderSelection,
 } from "./sourceCatalogModel";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -43,7 +43,7 @@ function AutoNote({ auto }: { auto: PurchaseAuto }) {
   );
 }
 
-function TriCheckbox({
+export function TriCheckbox({
   checked,
   indeterminate,
   disabled,
@@ -130,7 +130,7 @@ export interface SourceCatalogViewProps extends CatalogFilterProps {
   onToggleSortDir: () => void;
   collapsed: Set<string>;
   onToggleCollapse: (groupKey: string) => void;
-  selectedFolders: string[];
+  selection: FolderSelection;
   selectedStandalone: SourceStandaloneItem | null;
   onToggleAlbum: (path: string, shiftKey: boolean) => void;
   onToggleGroup: (paths: string[]) => void;
@@ -165,7 +165,7 @@ export function SourceCatalogView({
   onToggleSortDir,
   collapsed,
   onToggleCollapse,
-  selectedFolders,
+  selection,
   selectedStandalone,
   onToggleAlbum,
   onToggleGroup,
@@ -185,7 +185,7 @@ export function SourceCatalogView({
   } | null>(null);
 
   const foldersLocked = selectedStandalone !== null;
-  const standaloneLocked = selectedFolders.length > 0;
+  const standaloneLocked = selection.paths.length > 0;
 
   const statusChips: { value: CatalogStatusFilter; label: string; count?: number }[] = [
     { value: "active", label: t("picker.filterActive"), count: counts.active },
@@ -341,10 +341,7 @@ export function SourceCatalogView({
         const isGrouped = groupBy !== "none";
         const isCollapsed = isGrouped && collapsed.has(group.key);
         const groupPaths = group.albums.map((a) => a.path);
-        const states = groupPaths.map((p) => folderSelectionState(p, selectedFolders));
-        const allPicked = states.length > 0 && states.every((s) => s === "selected" || s === "covered");
-        const somePicked = !allPicked && states.some((s) => s === "selected" || s === "covered" || s === "indeterminate");
-        const allCoveredByAncestor = states.length > 0 && states.every((s) => s === "covered");
+        const picked = selection.summary(groupPaths);
 
         return (
           <section
@@ -356,9 +353,9 @@ export function SourceCatalogView({
             {isGrouped && (
               <div className="flex items-center gap-2.5 border-b border-zinc-200 bg-zinc-50/80 px-3.5 py-2 dark:border-zinc-800 dark:bg-zinc-900/50">
                 <TriCheckbox
-                  checked={allPicked}
-                  indeterminate={somePicked}
-                  disabled={foldersLocked || allCoveredByAncestor}
+                  checked={picked.checked}
+                  indeterminate={picked.indeterminate}
+                  disabled={foldersLocked || picked.locked}
                   label={t("picker.selectGroup", { name: group.label })}
                   onChange={() => onToggleGroup(groupPaths)}
                 />
@@ -384,7 +381,7 @@ export function SourceCatalogView({
             {!isCollapsed && (
               <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
                 {group.albums.map((album) => {
-                  const selState = folderSelectionState(album.path, selectedFolders);
+                  const selState = selection.state(album.path);
                   const checked = selState === "selected" || selState === "covered";
                   const covered = selState === "covered";
                   const disabled = foldersLocked || covered;

@@ -3,12 +3,12 @@ import { useState } from "react";
 import type { PurchaseState, SourceAlbum, SourceStandaloneItem } from "../api/types";
 import { useT } from "../i18n";
 import { fmtSize } from "../lib";
-import { isDescendantOf } from "./sourceCatalogModel";
+import type { FolderSelection } from "./sourceCatalogModel";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 
 export interface SourceSelectionBarProps {
-  selectedFolders: string[];
+  selection: FolderSelection;
   selectedStandalone: SourceStandaloneItem | null;
   allAlbums: SourceAlbum[];
   onRemoveFolder: (path: string) => void;
@@ -20,7 +20,7 @@ export interface SourceSelectionBarProps {
 }
 
 export function SourceSelectionBar({
-  selectedFolders,
+  selection,
   selectedStandalone,
   allAlbums,
   onRemoveFolder,
@@ -33,15 +33,17 @@ export function SourceSelectionBar({
   const t = useT();
   const [expanded, setExpanded] = useState(false);
 
+  const selectedFolders = selection.paths;
   const count = selectedStandalone ? 1 : selectedFolders.length;
   if (count === 0) return null;
 
   // Match catalog albums covered by the selected folders for rich summary stats
   const coveredAlbums = selectedStandalone
     ? []
-    : allAlbums.filter((a) =>
-        selectedFolders.some((sel) => sel === "" || a.path === sel || isDescendantOf(a.path, sel)),
-      );
+    : allAlbums.filter((a) => {
+        const state = selection.state(a.path);
+        return state === "selected" || state === "covered";
+      });
   const artistCount = new Set(coveredAlbums.map((a) => a.artist.trim().toLowerCase() || "__unknown__")).size;
   const trackCount = coveredAlbums.reduce((acc, a) => acc + a.track_count, 0);
   const totalSize = coveredAlbums.reduce((acc, a) => acc + a.size, 0);

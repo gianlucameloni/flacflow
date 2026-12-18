@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   artistInitial, catalogOptions, filterInitials, matchesDetails,
-  countSelectedInside,
+  indexSelection,
   filterCatalogAlbums,
-  folderSelectionState,
+  toggleFilteredFolders,
   groupCatalogAlbums,
   pruneSelectedFolders,
   toggleFolderInSelection,
@@ -123,11 +123,12 @@ test("hierarchical folder selection prunes children and reports covered/indeterm
   const sel = toggleFolderInSelection(["Acquisti/A/1", "Acquisti/A/2"], "Acquisti/A");
   assert.deepEqual(sel, ["Acquisti/A"]);
 
-  assert.equal(folderSelectionState("Acquisti/A", sel), "selected");
-  assert.equal(folderSelectionState("Acquisti/A/1", sel), "covered");
-  assert.equal(folderSelectionState("Acquisti", sel), "indeterminate");
-  assert.equal(countSelectedInside("Acquisti", sel), 1);
-  assert.equal(folderSelectionState("Other", sel), "none");
+  const index = indexSelection(sel);
+  assert.equal(index.state("Acquisti/A"), "selected");
+  assert.equal(index.state("Acquisti/A/1"), "covered");
+  assert.equal(index.state("Acquisti"), "indeterminate");
+  assert.equal(index.countInside("Acquisti"), 1);
+  assert.equal(index.state("Other"), "none");
 });
 
 test("artist initials follow sort tags, fold accents and separate numbers, symbols and other scripts", () => {
@@ -152,4 +153,28 @@ test("folder, year and codec filters combine across albums and standalone items"
   assert.equal(matchesDetails(album, { ...filters, codec: "flac" }), true);
   assert.equal(matchesDetails(album, { ...filters, year: "2021" }), false);
   assert.equal(matchesDetails(album, { ...filters, store: "Other" }), false);
+});
+
+test("bulk toggles keep hidden selections and respect parents selected in Filesystem", () => {
+  const targets = ["A/album", "AB/album"];
+  const initial = indexSelection(["A", "B"]);
+  assert.deepEqual(initial.summary(targets), { checked: false, count: 1, indeterminate: true, locked: false });
+  const all = indexSelection(toggleFilteredFolders(initial, targets));
+  assert.deepEqual(all.paths, ["A", "B", "AB/album"]);
+  assert.deepEqual(toggleFilteredFolders(all, targets), initial.paths);
+  assert.equal(initial.summary(["A/album"]).locked, true);
+  assert.equal(indexSelection([""]).summary(targets).locked, true);
+  assert.equal(indexSelection(["A/album/disc"]).summary(targets).indeterminate, true);
+});
+
+test("bulk selection accumulates and removes filtered sets across 6000 albums", () => {
+  const paths = Array.from({ length: 6000 }, (_, i) => "Store/Artist" + i + "/Album");
+  const first = paths.slice(0, 3000);
+  const second = paths.slice(3000);
+  const partial = indexSelection(toggleFilteredFolders(indexSelection([]), first));
+  const all = indexSelection(toggleFilteredFolders(partial, second));
+  assert.equal(all.countInside("Store"), paths.length);
+  assert.equal(all.summary(paths).checked, true);
+  assert.deepEqual(toggleFilteredFolders(all, second), partial.paths);
+  assert.deepEqual(toggleFilteredFolders(all, paths), []);
 });

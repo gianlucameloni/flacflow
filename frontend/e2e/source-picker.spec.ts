@@ -96,6 +96,7 @@ test("standalone CUE/ZIP section is mutually exclusive with folder selection and
     // Now with no folder selected, the standalone CUE can be selected and opened
     await expect(cueRow.locator('input[type="radio"]')).toBeEnabled();
     await cueRow.click();
+    await expect(page.getByTestId("catalog-toggle-selection").getByRole("checkbox")).toBeDisabled();
     await page.getByTestId("open-selected").click();
     await expect(page.getByTestId("cue-badge")).toBeVisible();
     await expect(page.getByRole("link", { name: "Solo Cue", exact: true })).toBeVisible();
@@ -190,4 +191,55 @@ test("artist initials combine with other filters and preserve hidden selections"
   await expect(page.getByTestId("catalog-sort-dir")).toBeInViewport();
   await expect(page.getByText("Group by", { exact: true })).toBeVisible();
   await expect(page.getByText("Sort by", { exact: true })).toBeVisible();
+});
+
+test("select all follows filtered albums across collapsed groups, initials and flat mode", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await page.goto("/#/");
+  const toggle = page.getByTestId("catalog-toggle-selection").getByRole("checkbox");
+  const summary = page.getByTestId("selection-summary");
+  const artist = page.getByTestId("artist-filter");
+  const choose = async (...letters: string[]) => {
+    await artist.click();
+    const panel = page.getByRole("dialog", { name: "Artist A–Z" });
+    for (const name of letters) await panel.getByRole("checkbox", { name, exact: true }).click();
+    await page.keyboard.press("Escape");
+  };
+  await choose("A", "G");
+  await expect(toggle).toHaveAccessibleName("Select all (2)");
+  await page.getByTestId("catalog-album").filter({ hasText: "Tidal Maps" }).click();
+  await expect(toggle).toBeChecked({ indeterminate: true });
+  await expect(toggle).toHaveAccessibleName("Select all (1/2)");
+  await page.getByTestId("catalog-toggle-groups").click();
+  await expect(page.getByTestId("catalog-album")).toHaveCount(0);
+  await toggle.click();
+  await expect(toggle).toHaveAccessibleName("Deselect all (2)");
+  await expect(summary).toContainText("2 items selected");
+  await choose("A", "G", "L");
+  await expect(toggle).not.toBeChecked();
+  await page.getByTestId("catalog-group-by").selectOption("none");
+  await toggle.check();
+  await expect(summary).toContainText("3 items selected");
+  await choose("L");
+  await page.getByTestId("catalog-search").fill("Spectrum");
+  await expect(toggle).toHaveAccessibleName("Deselect all (1)");
+  await toggle.uncheck();
+  await expect(summary).toContainText("2 items selected");
+  await page.getByTestId("catalog-search").fill("no matching album xyz");
+  await expect(toggle).toHaveCount(0);
+  await page.getByTestId("catalog-search").clear();
+  await toggle.click();
+  await toggle.click();
+  await expect(page.getByTestId("selection-bar")).toHaveCount(0);
+});
+
+test("bulk deselection leaves a parent selected in Filesystem intact", async ({ page }) => {
+  await page.goto("/#/");
+  await page.getByRole("tab", { name: "Filesystem" }).click();
+  await page.getByTestId("fs-folder-entry").filter({ hasText: "Acquisti" }).getByRole("checkbox").check();
+  await page.getByRole("tab", { name: /Catalogo/ }).click();
+  await page.getByTestId("catalog-search").fill("Spectrum");
+  const toggle = page.getByTestId("catalog-toggle-selection").getByRole("checkbox");
+  await expect(toggle).toBeChecked();
+  await expect(toggle).toBeDisabled();
 });

@@ -3376,6 +3376,8 @@ export const en: Record<MessageKey, Message> = {
   "picker.tabFilesystem": "Filesystem",
   "picker.searchPlaceholder": "Search artist, album, format or path…",
   "picker.expandAll": "Expand all",
+  "picker.selectFiltered": "Select all ({progress})",
+  "picker.deselectFiltered": "Deselect all ({progress})",
   "picker.collapseAll": "Collapse all",
   "picker.filterStatusLabel": "Filter by status",
   "picker.filterActive": "To process",

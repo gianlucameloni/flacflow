@@ -6,7 +6,7 @@ import { api } from "../api/client";
 import type { PurchaseState, SourceStandaloneItem } from "../api/types";
 import { FirstExportGuide } from "../components/FirstExportGuide";
 import { usePurchases } from "../components/PurchaseList";
-import { SourceCatalogView } from "../components/SourceCatalogView";
+import { SourceCatalogView, TriCheckbox } from "../components/SourceCatalogView";
 import { SourceFilesystemView } from "../components/SourceFilesystemView";
 import { SourceSelectionBar } from "../components/SourceSelectionBar";
 import { toast } from "../components/Toast";
@@ -23,7 +23,8 @@ import {
   type CatalogStatusFilter,
   filterCatalogAlbums,
   filterStandaloneItems,
-  folderSelectionState,
+  indexSelection,
+  toggleFilteredFolders,
   groupCatalogAlbums,
   matchesStatus,
   pruneSelectedFolders,
@@ -201,18 +202,16 @@ export function FolderBrowser() {
     setSelectedFolders((prev) => toggleFolderInSelection(prev, path));
   };
 
+  const selection = useMemo(() => indexSelection(selectedFolders), [selectedFolders]);
+  const filteredPaths = useMemo(() => visibleAlbums.map(album => album.path), [visibleAlbums]);
+  const picked = selection.summary(filteredPaths);
+  const progress = picked.indeterminate ? `${picked.count}/${filteredPaths.length}` : String(filteredPaths.length);
+  const toggleLabel = picked.checked ? t("picker.deselectFiltered", { progress }) : t("picker.selectFiltered", { progress });
+
   const handleToggleGroup = (paths: string[]) => {
     if (selectedStandalone) return;
-    setSelectedFolders((prev) => {
-      const allIn = paths.every((p) => {
-        const state = folderSelectionState(p, prev);
-        return state === "selected" || state === "covered";
-      });
-      if (allIn) {
-        return prev.filter((p) => !paths.includes(p));
-      }
-      return pruneSelectedFolders([...prev, ...paths]);
-    });
+    lastClickedAlbum.current = null;
+    setSelectedFolders(toggleFilteredFolders(selection, paths));
   };
 
   const handleToggleFolder = (path: string) => {
@@ -389,6 +388,20 @@ export function FolderBrowser() {
               />
             </div>
 
+            {filteredPaths.length > 0 && (
+              <label className="flex items-center gap-1.5 whitespace-nowrap text-xs font-medium has-disabled:opacity-60" data-testid="catalog-toggle-selection"
+                title={selectedStandalone ? t("picker.foldersExclusiveHint") : picked.locked ? t("picker.coveredByParent") : undefined}>
+                <TriCheckbox
+                  checked={picked.checked}
+                  indeterminate={picked.indeterminate}
+                  disabled={!!selectedStandalone || picked.locked || open.isPending}
+                  label={toggleLabel}
+                  onChange={() => handleToggleGroup(filteredPaths)}
+                />
+                {toggleLabel}
+              </label>
+            )}
+
             {groupBy !== "none" && groups.length > 1 && (
               <Button
                 size="sm"
@@ -441,7 +454,7 @@ export function FolderBrowser() {
                 return next;
               })
             }
-            selectedFolders={selectedFolders}
+            selection={selection}
             selectedStandalone={selectedStandalone}
             onToggleAlbum={handleToggleAlbum}
             onToggleGroup={handleToggleGroup}
@@ -462,7 +475,7 @@ export function FolderBrowser() {
           path={fsPath}
           standalone={allStandalone}
           onPathChange={setFsPath}
-          selectedFolders={selectedFolders}
+          selection={selection}
           selectedStandalone={selectedStandalone}
           onToggleFolder={handleToggleFolder}
           onSelectStandalone={handleSelectStandalone}
@@ -472,7 +485,7 @@ export function FolderBrowser() {
       </TabPanel>
 
       <SourceSelectionBar
-        selectedFolders={selectedFolders}
+        selection={selection}
         selectedStandalone={selectedStandalone}
         allAlbums={allAlbums}
         onRemoveFolder={(p) => setSelectedFolders((prev) => prev.filter((x) => x !== p))}
