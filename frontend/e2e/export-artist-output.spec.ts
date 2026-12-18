@@ -63,3 +63,44 @@ for (const mode of ["credit_list", "primary_list"]) test(`FLAC ${mode} and singl
     await api.json("put", encoderUrl, encoder);
   }
 });
+
+test("Workspace explains artist lists per destination and keeps preview headers clean", async ({ api, page }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/HDtracks");
+  await api.applyPipeline();
+  const [album] = await api.albums();
+  const { tracks } = await api.json<{ tracks: TrackView[] }>("get", `/api/albums/${album!.id}/tracks`);
+  await api.json("post", "/api/tracks/edit", { items: tracks.map(track => ({
+    track_id: track.id,
+    ops: ["ARTISTS", "ALBUMARTISTS"].map(key => ({ op: "set", key, values: ["Alice", "Bob"] })),
+  })) });
+  const [profile] = await api.json<ExportProfile[]>("get", "/api/export-profiles");
+  const url = `/api/export-profiles/${profile!.id}`;
+  try {
+    await api.json("put", url, {
+      ...profile,
+      flac: { ...profile!.flac, enabled: true, artist_mode: "primary_list" },
+      mp3: { ...profile!.mp3, enabled: true, artist_mode: "credit_list" },
+    });
+    await page.goto(`/#/album/${album!.id}?review=normalize`);
+    await page.getByTestId("norm-step-5").click();
+    const matrix = page.getByTestId("norm-matrix");
+    for (const tag of ["ALBUMARTISTS", "ARTISTS"]) {
+      const info = matrix.locator(`[data-export-hint="${tag}"]`);
+      await info.focus();
+      const tip = matrix.getByRole("tooltip");
+      await expect(tip).toContainText("Used in " + tag.slice(0, -1));
+      await expect(tip).toContainText("Kept");
+      await info.press("Escape");
+      await expect(tip).toHaveCount(0);
+      await info.click();
+      await expect(tip).toBeVisible();
+      await info.press("Escape");
+    }
+    await matrix.getByRole("button", { name: /FLAC/ }).first().click();
+    await expect(matrix.locator("[data-export-hint]")).toHaveCount(0);
+    await expect(matrix.getByText("ARTISTS", { exact: true })).toHaveCount(0);
+  } finally {
+    await api.json("put", url, profile);
+  }
+});

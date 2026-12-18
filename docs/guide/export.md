@@ -27,6 +27,13 @@ After applying the suffix, check *Album folders with suffixes* in the preview fo
 
 ### Check source and destination tags
 
+In the normalization review, *Workspace* shows your working tags. Hover over,
+focus or tap the information icon beside a field to see how each compatible
+destination handles it. For example, MP3 can use the names in `ARTISTS` to
+write separate `ARTIST` values. Choose the destination to inspect its output.
+New ReplayGain values depend on measurements made during export.
+
+
 Under *File details*, click the filename in *Source* to see the tags read when FlacFlow
 scanned the file. Workspace edits leave those tags alone. *Archive originals* moves or copies the
 original files with their tags intact.
