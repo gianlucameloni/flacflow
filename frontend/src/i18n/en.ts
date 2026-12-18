@@ -5022,6 +5022,7 @@ export const en: Record<MessageKey, Message> = {
   "be.purchases.interval_invalid": "invalid interval: give the minutes (0 = off, maximum {max})",
   "be.purchases.no_source": "The source folder does not exist",
   "be.purchases.queue_changed": "This purchase queue has changed. Check the first purchase and try again.",
+  "be.purchases.undo_stale": "The inbox has changed. Check the purchases before trying again.",
   "be.restore.need_ids": "Give track_ids or album_id",
   "be.restructure.analysis_running": "Analysis running",
   "be.restructure.automatic_running": "Automatic processing running: wait for it to finish",
