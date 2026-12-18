@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 
-const DEFAULTS = { ":": " -", "/": "-", "\\": "-", "*": "", "?": "", '"': "", "<": "", ">": "", "|": "" };
+const DEFAULTS = { "/": "／", "\\": "＼", ":": "：", "*": "＊", "?": "？", '"': "＂", "<": "＜", ">": "＞", "|": "｜" };
 
 test("name sanitisation: mandatory characters are locked rows, their replacement can be changed", async ({ page, request, state }) => {
   try {
@@ -47,5 +47,41 @@ test("path cleanup switches save, reset and discard independently", async ({ pag
     await expect(dots).not.toBeChecked();
   } finally {
     await request.put(url, { data: { strip_trailing_dots: true, collapse_spaces: true } });
+  }
+});
+
+test("Unicode edits sync both ways and resetting saved rules needs a save", async ({ page, request, state }) => {
+  const url = state.baseURL + "/api/settings/export";
+  try {
+    await request.put(url, { data: { replacements: { ...DEFAULTS, "/": "-", "?": "", "@": "at" } } });
+    await page.goto("/#/settings?tab=export&section=names");
+    const slash = page.getByLabel("Sostituzione di /");
+    const codes = page.getByLabel("Unicode per /");
+    const save = page.getByTestId("unsaved-save");
+    await expect(codes).toHaveValue("U+002D");
+    await expect(page.getByLabel("Unicode per ?")).toHaveValue("");
+    await page.locator(".card").filter({ has: codes }).getByRole("button", { name: "Valori predefiniti" }).click();
+    await expect(slash).toHaveValue("／");
+    await expect(codes).toHaveValue("U+FF0F");
+    await expect(page.getByTestId("sanitize-row")).toHaveCount(0);
+    await page.getByTestId("unsaved-discard").click();
+    await expect(slash).toHaveValue("-");
+    await codes.fill("U+D800");
+    await expect(save).toBeDisabled();
+    await expect(codes).toHaveAttribute("aria-invalid", "true");
+    await codes.fill("U+0020 U+002D");
+    await expect(slash).toHaveValue(" -");
+    await slash.fill("🎵");
+    await expect(codes).toHaveValue("U+1F3B5");
+    await page.getByLabel("Unicode per @").fill("");
+    await expect(page.getByLabel("Sostituzione di @", { exact: true })).toHaveValue("");
+    await codes.fill("ff0f");
+    await save.click();
+    await expect(save).toBeHidden();
+    await page.reload();
+    await expect(codes).toHaveValue("U+FF0F");
+    await expect(page.getByLabel("Unicode per @")).toHaveValue("");
+  } finally {
+    await request.put(url, { data: { replacements: DEFAULTS } });
   }
 });

@@ -229,17 +229,17 @@ def test_parse_error_text_in_both_languages():
 def test_slash_in_values_never_makes_segments():
     t = {"ARTIST": ["AC/DC"], "ALBUM": ["Back/In: Black"], "TITLE": ["a\\b"]}
     r = render_path("{artist}/{album}/{title}", ctx(t))
-    assert r.segments == ["AC-DC", "Back-In - Black", "a-b"]
+    assert r.segments == ["AC／DC", "Back／In： Black", "a＼b"]
 
 
-def test_forbidden_chars_removed_or_replaced():
+def test_forbidden_chars_become_fullwidth():
     t = {"TITLE": ['What*is?"this"<>|']}
-    assert path("{title}", t) == "Whatisthis"
-    assert path("{title}", {"TITLE": ["Re: Zero"]}) == "Re - Zero"
+    assert path("{title}", t) == "What＊is？＂this＂＜＞｜"
+    assert path("{title}", {"TITLE": ["Re: Zero"]}) == "Re： Zero"
 
 
 def test_literal_text_is_sanitized_too_but_slash_splits():
-    assert path("a:b/c*d/{title}", {"TITLE": ["t"]}) == "a -b/cd/t"
+    assert path("a:b/c*d/{title}", {"TITLE": ["t"]}) == "a：b/c＊d/t"
 
 
 def test_whitespace_and_dots():
@@ -307,7 +307,7 @@ def test_empty_vars_reported_in_path_mode():
 
 
 def test_sanitize_segment_helper():
-    assert sanitize_segment("  a/b:c.  ") == "a-b -c"
+    assert sanitize_segment("  a/b:c.  ") == "a／b：c"
 
 
 def test_text_mode_does_not_sanitize():

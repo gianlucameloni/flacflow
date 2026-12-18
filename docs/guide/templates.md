@@ -76,11 +76,22 @@ format paths. Both are on by default. They leave the tags in your files alone.
 - **Replace repeated spaces** turns two or more spaces into one. Leading and trailing
   spaces are always removed.
 
+By default, FlacFlow replaces `/ \ : * ? " < > |` with their fullwidth equivalents
+`／ ＼ ： ＊ ？ ＂ ＜ ＞ ｜`. For example, the artist tag `AC/DC` produces one folder named
+`AC／DC`. A slash in the template itself still separates folders.
+
+Edit either the replacement or its Unicode code. Changing one updates the other.
+For example, enter `U+FF0F` for `／` or `U+0020 U+002D` for a space followed by a hyphen.
+Clear either field to remove the original character. You can edit all nine replacements
+and add or remove custom rows. Duplicate characters and invalid codes block saving.
+
+FlacFlow keeps your saved table when you upgrade. To switch to the new defaults,
+choose **Defaults** and save. This also removes custom rows and turns both switches on.
+Check the preview before exporting or applying a structure. Changing the table alone
+leaves existing files in place.
+
 FlacFlow removes control characters, skips empty or dots-only segments and limits each
-name to 255 UTF-8 bytes including the extension. The table covers `/ \ : * ? " < > |`.
-Those nine characters are locked rows. You can change
-what each one becomes (for example `/` → `⧸`, or empty to remove it) but not delete the row, because they are never
-allowed in a file name. Rows you add for other characters can be removed; a character listed twice blocks the save. A segment that starts with `.` (hidden folders/files) has its leading dots
+name to 255 UTF-8 bytes including the extension. A segment that starts with `.` (hidden folders/files) has its leading dots
 replaced by `_`. If the value of a non-empty variable becomes empty after sanitization (for
 example `...`), the track gets a blocking error in the preview instead of silently losing the segment. The live previews under the template fields (Settings › Export › Export profiles, *Apply structure*) show real tracks.
 
