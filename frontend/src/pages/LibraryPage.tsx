@@ -7,7 +7,7 @@ import type {
   LibraryQuery, LibraryQueueQuery, LibraryTagField,
 } from "../api/types";
 import { ExportFolderPicker } from "../components/ExportFolderPicker";
-import { LibraryBrowseDetail } from "../components/LibraryBrowseDetail";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { LibraryListening } from "../components/LibraryListening";
 import { LibraryInspection } from "../components/LibraryInspection";
 import { LibraryStats, type Metric } from "../components/LibraryStats";
@@ -67,19 +67,38 @@ const defaultView: BrowseView = {
   columns: ["album", "artist", "duration", "format", "resolution"],
 };
 
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    libraryOrigin?: { query: LibraryQuery; filtered: boolean };
+    libraryFind?: string;
+  }
+}
+
+// Selection and scroll belong to this particular results entry, not to saved views.
+let lastResults: { key?: string; scroll: number; selected: number[]; view: BrowseView } | undefined;
+
 export function LibraryPage() {
   const t = useT();
   const qc = useQueryClient();
   const [picker, setPicker] = useState(false);
   const [remove, setRemove] = useState<LibraryFolder>();
-  const [album, setAlbum] = useState<LibraryAlbum>();
+  const navigate = useNavigate();
+  const entry = useRouterState({ select: s => s.location.state });
+  const [restore] = useState(() => lastResults?.key === entry.key ? lastResults : undefined);
   const player = usePlayer();
   const [view, saveView] = usePersistentState("flacflow.library.browse", defaultView);
   const [saved, setSaved] = usePersistentState<SavedView[]>("flacflow.library.savedViews", []);
   const [saveName, setSaveName] = useState<string>();
   const [smart, setSmart] = useState(false);
   const [savedName, setSavedName] = useState("");
-  const [selected, setSelected] = useState<number[]>([]);
+  const [selected, setSelected] = useState<number[]>(restore?.selected ?? []);
+  useEffect(() => {
+    if (restore) saveView(restore.view);
+    else if (entry.libraryFind) {
+      saveView({ ...defaultView, text: entry.libraryFind });
+      void navigate({ to: "/library", replace: true, state: {} });
+    }
+  }, [restore, entry.libraryFind, navigate, saveView]);
   const [search, setSearch] = useState(view.text.trim());
   const { mode, text, filters, columns, offset } = view;
   useEffect(() => {
@@ -121,6 +140,11 @@ export function LibraryPage() {
     drill: view.artist ? [`${view.artist.field}:${view.artist.key}`, ...tagDrill] : tagDrill,
   };
   const filtered = !!view.metric || !!search || !!query.directory || !!query.drill?.length || Object.values(filters).some((values) => values.length > 0);
+  function openAlbum(album: LibraryAlbum, track?: number) {
+    lastResults = { key: entry.key, scroll: window.scrollY, selected, view };
+    void navigate({ to: "/library/album/$albumId", params: { albumId: String(album.id) },
+      search: { track }, state: { libraryOrigin: { query, filtered } } });
+  }
   const queryPage = () => {
     const params = libraryParams(query);
     params.set("offset", String(offset));
@@ -141,6 +165,15 @@ export function LibraryPage() {
     queryKey: ["library", "facets"], queryFn: ({ signal }) => api.libraryFacets(signal), enabled: roots.length > 0,
   });
   const results = mode === "albums" ? albums : mode === "tracks" ? tracks : undefined;
+  const restored = useRef(false);
+  useEffect(() => {
+    if (!restore || restored.current || !results?.data || search !== restore.view.text.trim()) return;
+    const frame = requestAnimationFrame(() => {
+      window.scrollTo(0, restore.scroll);
+      restored.current = true;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [restore, results?.data, search]);
   const total = results?.data?.total;
   useEffect(() => {
     if (total !== undefined && offset > 0 && offset >= total) saveView({ ...view, offset: 0 });
@@ -324,14 +357,13 @@ export function LibraryPage() {
         {t("library.playSkipped", { n: playback.data?.unavailable ?? 0 })}
       </p>}
       {mode === "albums" && <LibraryAlbumResults albums={albums.data?.items ?? []} grid={view.layout === "grid"}
-        open={setAlbum} selected={selected} toggle={toggle} />}
-      {mode === "tracks" && <LibraryTrackResults tracks={tracks.data?.items ?? []} columns={columns} open={setAlbum} selected={selected} toggle={toggle} />}
+        open={openAlbum} selected={selected} toggle={toggle} />}
+      {mode === "tracks" && <LibraryTrackResults tracks={tracks.data?.items ?? []} columns={columns} open={openAlbum} selected={selected} toggle={toggle} />}
       {total !== undefined && total > LIMIT && <div className="flex justify-center gap-2">
         <Button disabled={!offset} onClick={() => { saveView({ ...view, offset: offset - LIMIT }); window.scrollTo(0, 0); }}>{t("tools.previousPage")}</Button>
         <Button disabled={offset + LIMIT >= total} onClick={() => { saveView({ ...view, offset: offset + LIMIT }); window.scrollTo(0, 0); }}>{t("tools.nextPage")}</Button>
       </div>}
     </>}
-    {album && <LibraryBrowseDetail album={album} query={query} filtered={filtered} close={() => setAlbum(undefined)} />}
     {smart && <Dialog open title={t("smart.title")} onClose={() => setSmart(false)}
       footer={<Button onClick={() => setSmart(false)}>{t("common.close")}</Button>}>
       <p className={muted}>{t("smart.help")}</p>

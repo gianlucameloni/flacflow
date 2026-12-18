@@ -6,13 +6,14 @@ import os
 from pathlib import Path
 from typing import Annotated, Any, Literal, get_args
 
+import mutagen
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import func, or_
 from sqlmodel import Session, col, select
 
 from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack, LibraryTrackValue
 from ..i18n import LocalizedValueError, Msg
-from . import library_stats
+from . import library_media, library_stats, tag_schema
 from .library import Access, album_view, track_view
 from .library_credits import ROLE_FIELDS
 from .library_formats import Variant, grouped, selected_ids
@@ -278,17 +279,57 @@ def detail(session: Session, access: Access, album: LibraryAlbum, folder: Librar
         select(LibraryTrack.id).join(LibraryAlbum).where(LibraryTrack.album_id == album.id, *conditions),
     ))
     root = access.indexed_root(folder)
+    variants = []
+    if album.metadata_key and folder.kind == "export":
+        groups = grouped(session, [*conditions, LibraryAlbum.metadata_key == album.metadata_key],
+                         query.preferred_format or "FLAC")
+        variants = [{"id": v.id, "codec": v.codec} for group in groups.values()
+                    if any(item.id == album.id for item in group) for v in group]
     values = [
-        {**track_view(track, access.file(root, track.path, track.signature) is not None), "matched": track.id in matches}
+        {**track_view(track, access.file(root, track.path, track.signature) is not None), "matched": track.id in matches,
+         "tags": {**track.album_tags, **(track.browse_tags or {})}, "bitrate": track.bitrate,
+         "bitrate_mode": track.bitrate_mode, "embedded_cover": track.embedded_cover}
         for track in rows
     ]
     return {
-        "album": {**album_view(album, folder, any(v["available"] for v in values)), "matched_tracks": len(matches)},
+        "album": {**album_view(album, folder, any(v["available"] for v in values)), "matched_tracks": len(matches),
+                  "variants": variants},
         "tracks": values,
     }
 
 
-
+def album_metadata(session: Session, access: Access, album: LibraryAlbum, folder: LibraryFolder) -> dict[str, Any]:
+    """Only indexed, unchanged audio files may supply live tags. Missing reads are explicit."""
+    root = access.indexed_root(folder)
+    directories = {Path(album.folder)}
+    tracks = {}
+    for track in session.exec(select(LibraryTrack).where(LibraryTrack.album_id == album.id)):
+        tracks[track.id] = None
+        path = access.file(root, track.path, track.signature)
+        if path is None:
+            continue
+        directories.add(path.parent)
+        try:
+            tags = library_media.file_tags(path)
+            if access.file(root, track.path, track.signature) is not None:
+                tracks[track.id] = tags
+        except (OSError, ValueError, mutagen.MutagenError):
+            continue
+    extras = []
+    for directory in sorted(directories):
+        if not access.directory(root, directory):
+            continue
+        try:
+            for file in sorted(directory.iterdir()):
+                if file.name.startswith(".") or file.suffix.lower() not in {
+                    ".cue", ".pdf", ".log", ".txt", ".lrc", ".jpg", ".jpeg", ".png", ".webp", ".m3u", ".m3u8",
+                }:
+                    continue
+                if access.file(root, str(file)) is not None:
+                    extras.append({"path": str(file), "size": file.lstat().st_size})
+        except OSError:
+            continue
+    return {"tags": tracks, "extras": extras, "album_fields": tag_schema.get_album_fields(session)}
 
 
 def queue(session: Session, access: Access, query: Queue) -> dict[str, Any]:

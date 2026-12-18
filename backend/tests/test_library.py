@@ -446,3 +446,27 @@ def test_compare_purchase_and_invalidate_saved_choice(client, settings, make_fla
     assert not client.get(url).json()["available"]
     assert client.post(url, json=payload).status_code == 409
     assert client.get("/api/albums").json()[0]["purchase_choice"] is None
+
+
+def test_album_metadata_reads_full_values_on_demand_and_skips_changed_files(client, settings, make_flac):
+    root = settings.export_flac / "Collection"
+    audio = tagged(make_flac, root / "Album" / "01.flac", MY_RATING="5", LYRICS="line " * 220)
+    file = FLAC(audio)
+    file["ARTISTS"] = ["Earth, Wind & Fire", "Guest"]
+    file.save()
+    (audio.parent / "Booklet.pdf").write_bytes(b"demo")
+    (audio.parent / "outside.txt").symlink_to(audio)
+    add(client, root)
+    album = index(client)["items"][0]
+    track = tracks(client, album["id"])[0]
+    assert "LYRICS" not in track["tags"]
+    url = f"/api/library/albums/{album['id']}/metadata"
+    before = audio.read_bytes()
+    data = client.get(url).json(raw=True)
+    tags = {k.upper(): v for k, v in data["tags"][str(track["id"])].items()}
+    assert tags["MY_RATING"] == ["5"] and len(tags["LYRICS"][0]) > 500
+    assert tags["ARTISTS"] == ["Earth, Wind & Fire", "Guest"]
+    assert data["extras"] == [{"path": str(audio.parent / "Booklet.pdf"), "size": 4}]
+    assert audio.read_bytes() == before
+    audio.write_bytes(before + b"changed")
+    assert client.get(url).json(raw=True)["tags"][str(track["id"])] is None

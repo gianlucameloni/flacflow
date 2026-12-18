@@ -25,6 +25,12 @@ def test_prefer_one_export_format_without_hiding_different_tracklists(client, se
     [item] = client.get(ALBUMS, params={"preferred_format": "MP3"}).json()["items"]
     assert item["formats"][0].startswith("MP3")
     assert [v["codec"] for v in item["variants"]] == ["MP3", "FLAC"]
+    for variant in item["variants"]:
+        url = f"{ALBUMS}/{variant['id']}"
+        detail = client.get(url, params={"preferred_format": "MP3"}).json()
+        assert detail["album"]["variants"] == item["variants"]
+        data = client.get(url + "/metadata").json(raw=True)
+        assert all(data["tags"][str(track["id"])] for track in detail["tracks"])
     queue = client.post("/api/library/queue", json={"preferred_format": "FLAC"}).json()
     assert len(queue["items"]) == item["track_count"]
     assert all(t["format"].startswith("FLAC") for t in queue["items"])

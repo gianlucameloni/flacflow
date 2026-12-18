@@ -43,7 +43,7 @@ test("index, search and play without a workspace, then match a new purchase and 
     await expect(suggestions.getByRole("link")).toHaveAttribute("href", "https://musicbrainz.org/artist/5b11f4ce-a62d-471e-81fc-a69a8278c7da");
     expect(lookups).toBe(1);
     await dialog.getByRole("button", { name: "Play album" }).click();
-    await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
+    await dialog.getByTestId("library-back").click();
     await expect(page.getByTestId("player-title")).toContainText("Opening");
     await expect(page.getByTestId("player-toggle")).toHaveAttribute("aria-label", "Pause");
     await page.getByTestId("player-close").click();
@@ -95,12 +95,12 @@ test("search matching tracks, change album playback scope, and restore a saved t
     await dialog.getByRole("checkbox", { name: "Show only matching tracks" }).check();
     await expect(dialog.getByRole("listitem")).toHaveCount(1);
     await dialog.getByRole("button", { name: "Play album", exact: true }).click();
-    await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
+    await dialog.getByTestId("library-back").click();
     await expect(page.getByTestId("player-title")).toContainText("Opening");
     await expect(page.getByTestId("player-next")).toBeEnabled();
     await card.click();
     await dialog.getByRole("button", { name: "Play matching tracks" }).click();
-    await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
+    await dialog.getByTestId("library-back").click();
     await expect(page.getByTestId("player-next")).toBeDisabled();
 
     await page.getByRole("button", { name: "Album table" }).click();

@@ -53,7 +53,7 @@ test("queue and playlists survive reload with the current Library track paused",
     await detail.getByRole("button", { name: "Add to queue", exact: true }).click();
     const title = tracks[1]!.title;
     await detail.getByRole("button", { name: `Play ${title} next`, exact: true }).click();
-    await detail.getByRole("button", { name: "Close", exact: true }).click();
+    await detail.getByTestId("library-back").click();
     const bar = page.getByTestId("player-bar");
     await expect(bar.getByTestId("player-toggle")).toHaveAttribute("aria-label", "Play");
     await bar.getByRole("button", { name: "Now playing" }).click();
@@ -103,7 +103,7 @@ test("prepares the next Library track before the current one ends", async ({ api
     const preload = page.waitForRequest((request) => request.url().endsWith(`/tracks/${tracks[1]!.id}/audio`));
     await detail.getByRole("button", { name: "Play album" }).click();
     await preload;
-    await detail.getByRole("button", { name: "Close", exact: true }).click();
+    await detail.getByTestId("library-back").click();
     await expect(page.getByTestId("player-title")).toContainText(tracks[0]!.title);
     await expect(page.getByTestId("player-title")).toContainText(tracks[1]!.title);
   } finally {

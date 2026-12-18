@@ -22,7 +22,23 @@ to repeat the search in this browser. Open *Smart playlists* to play any saved v
 Every time you start it, FlacFlow runs the search again across the whole index.
 Newly indexed tracks that match the filters join the playlist automatically.
 
-Open an album to play the matching tracks or the whole record. After an export, FlacFlow refreshes the indexed
+Open an album to play the matching tracks or the whole record. Select a track
+to see its tags, audio details and file path. You can bookmark the page with
+that track open. Go back to the library to pick up your search where you left off.
+
+In *Metadata*, search by tag name or value. Expand a tag to see which tracks
+share each value. *Incomplete* finds tags missing from some tracks. *Custom*
+shows keys outside FlacFlow’s standard list. Use *Matrix* to choose columns
+and compare tracks side by side. Highlights call attention to missing album
+tags and values that differ from the majority. Select a cell to inspect the track.
+
+*Files and information* lists audio files and companion files such as booklets
+and cover images. FlacFlow reads tags from the audio files when you inspect
+a track, metadata or files. If a file has changed or is offline, you can still
+see indexed details. FlacFlow excludes unverified tracks from comparisons.
+Inspecting and copying values leaves your files unchanged.
+
+After an export, FlacFlow refreshes the indexed
 export folders it wrote to. It reuses metadata for unchanged files. If you add or
 move music outside FlacFlow, choose *Refresh index* under *Indexed folders*. *Remove from index* forgets that folder
 and leaves its files on disk.

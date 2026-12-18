@@ -2,7 +2,7 @@ import type { PresetCollection } from "../hooks/useEqPresets";
 import type { AlbumCredits, WorkspaceArtistCredits, WorkspaceArtistDecision } from "./artistCredits";
 import type {
   UsbPreview, LibraryFolder, LibraryScan, LibraryAlbum, LibraryTrack, LibraryMatches, LibraryTrackAvailability,
-  LibraryAlbumResult, LibraryTrackResult, LibraryFacet, LibraryFacetValue, LibraryQueueQuery,
+  LibraryAlbumResult, LibraryAlbumTrack, LibraryMetadata, LibraryTrackResult, LibraryFacet, LibraryFacetValue, LibraryQueueQuery,
   LibraryArtistRole, LibraryDirectory, LibraryGroup, LibraryTagField,
   ListeningDashboard, ListeningOptions, ListeningReport,
   SharedCollections, SharedFavoriteStatus, SharedPlaylist, SharedPlaylistDetail,
@@ -295,9 +295,11 @@ export const api = {
       `api/library/tracks/${id}/similar/${kind}`, { method: "POST" }),
   libraryAlbum: (id: number) => request<{ album: LibraryAlbum; tracks: LibraryTrack[] }>(`api/library/albums/${id}`),
   libraryBrowseAlbum: (id: number, query: URLSearchParams, signal: AbortSignal) =>
-    request<{ album: LibraryAlbumResult; tracks: (LibraryTrack & { matched: boolean })[] }>(
+    request<{ album: LibraryAlbumResult; tracks: LibraryAlbumTrack[] }>(
       `api/library/albums/${id}?${query}`, { signal },
     ),
+  libraryMetadata: (id: number, signal: AbortSignal) =>
+    request<LibraryMetadata>(`api/library/albums/${id}/metadata`, { signal, cache: "no-store" }),
   libraryListeningOptions: () => request<ListeningOptions>("api/library/listening/options", { cache: "no-store" }),
   configureLibraryListening: (body: Pick<ListeningOptions, "enabled" | "retention_days">) =>
     request<ListeningOptions>("api/library/listening/options", { method: "PUT", ...json(body) }),

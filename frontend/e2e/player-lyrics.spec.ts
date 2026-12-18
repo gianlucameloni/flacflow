@@ -78,7 +78,7 @@ test("library sidecar lyrics switch to workspace tags without closing the lyrics
     await page.getByTestId("library-album").click();
     const detail = page.getByTestId("library-detail");
     await detail.getByRole("button", { name: "Play album" }).click();
-    await detail.getByRole("button", { name: "Close", exact: true }).last().click();
+    await detail.getByTestId("library-back").click();
     await page.getByTestId("player-lyrics-open").click();
     const lyrics = page.getByTestId("player-lyrics");
     await expect(lyrics).toContainText("Library sidecar line");

@@ -1,0 +1,83 @@
+import { checkMobileThemes } from "./mobileThemes";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { expect, test } from "./fixtures";
+import type { LibraryScan } from "../src/api/types";
+
+test.use({ locale: "en-US" });
+
+test("album page inspects actual tags, keeps the selected track address and returns to filtered results", async ({ api, page, state }) => {
+  const root = path.join(state.exportFlac, "Album detail");
+  fs.cpSync(path.join(state.source, "Acquisti/2026-12 OTOTOY/Night Signals"), root, { recursive: true });
+  const first = path.join(root, "1_01_Opening.flac");
+  execFileSync("uv", ["run", "--project", "backend", "python", "-c", [
+    "import sys, pathlib",
+    "from mutagen.flac import FLAC",
+    "for i, path in enumerate(sorted(pathlib.Path(sys.argv[1]).glob('*.flac'))):",
+    "    track = FLAC(path)",
+    "    track['DISCNUMBER'] = str(1 + i // 3)",
+    "    track['TRACKNUMBER'] = str(i % 3 + 1)",
+    "    track['ALBUMARTIST'] = 'Various Artists'",
+    "    track['ARTIST'] = 'Guest' if i == 2 else 'Yuki'",
+    "    track['GENRE'] = 'Pop' if i else 'Jazz'",
+    "    if i: track['LABEL'] = 'Label A'",
+    "    else:",
+    "        if 'LABEL' in track: del track['LABEL']",
+    "        track['MY_RATING'] = '5'",
+    "        track['ARTISTS'] = ['Yuki', 'Guest, Inc.']",
+    "    track.save()",
+  ].join("\n"), root], { cwd: path.resolve(import.meta.dirname, "../..") });
+  fs.writeFileSync(path.join(root, "Booklet.pdf"), "sample");
+  const original = fs.readFileSync(first);
+  const scan = await api.json<LibraryScan>("post", "/api/library/folders", { path: root });
+  try {
+    await expect.poll(async () => (await api.json<LibraryScan>("get", "/api/library/scan")).status).toBe("done");
+    let reads = 0;
+    page.on("request", r => { if (/library\/albums\/\d+\/metadata/.test(r.url())) reads++; });
+    await page.goto("/#/library");
+    await page.getByTestId("library-search").fill("Opening");
+    const album = page.getByTestId("library-album");
+    await expect(album).toContainText("1 of 6 tracks match");
+    await album.click();
+    const detail = page.getByTestId("library-detail");
+    await expect(detail).toContainText("Disc 2");
+    await expect(detail).toContainText("Guest");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(reads).toBe(0);
+    await page.getByTestId("record-metadata").click();
+    await expect(detail).toContainText("MY_RATING");
+    await detail.getByRole("button", { name: "Incomplete", exact: true }).click();
+    await detail.locator("summary").filter({hasText:"LABEL"}).click();
+    await expect(detail).toContainText("Missing");
+    await detail.getByRole("button", { name: "Matrix" }).click();
+    await expect(detail.locator("td.record-warn")).toHaveCount(2);
+    await checkMobileThemes(page, async () => {
+      await expect(detail.getByRole("button", { name: /Jazz/ })).toBeVisible();
+    });
+    await detail.getByRole("button", { name: /Jazz/ }).click();
+    const panel = page.getByTestId("library-track-panel");
+    await expect(panel).toContainText("Guest, Inc.");
+    await expect(page).toHaveURL(/library\/album\/\d+\?.*track=\d+/);
+    await page.reload();
+    await expect(panel).toContainText("MY_RATING");
+    await panel.getByRole("button", { name: "Next track" }).click();
+    await expect(panel).not.toContainText("MY_RATING");
+    await panel.getByRole("button", { name: "Close" }).click();
+    await page.getByTestId("record-files").click();
+    await expect(detail).toContainText("Booklet.pdf");
+    await page.getByTestId("library-back").click();
+    await expect(page.getByTestId("library-search")).toHaveValue("Opening");
+    await page.getByRole("button", { name: "Tracks", exact: true }).click();
+    await page.getByTestId("library-track").getByRole("button", { name: "Open album" }).click();
+    await expect(panel).toContainText("Opening");
+    await page.goBack();
+    await expect(page.getByTestId("library-track")).toHaveCount(1);
+    expect(fs.readFileSync(first).equals(original)).toBe(true);
+    fs.unlinkSync(first);
+    await page.getByTestId("library-track").getByRole("button", { name: "Open album" }).click();
+    await expect(panel).toContainText("Only indexed tags");
+  } finally {
+    await api.json("delete", `/api/library/folders/${scan.folder_id}`);
+  }
+});

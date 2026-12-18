@@ -67,7 +67,7 @@ export function AlbumGuide({ album, state, selectionActive, hiddenTracks, onFocu
             </h2>
             <div className="flex flex-wrap items-center gap-2">
               <strong>{t(draft ? "norm.saved" : "detail.finish")}</strong>
-              {album.pipeline_pending && <Badge tone="accent">{[t(included ? "guide.preparation" : "norm.rulesOut"), profile].filter(Boolean).join(" · ")}</Badge>}
+              {album.pipeline_pending && <Badge tone="accent" className="max-w-full whitespace-normal wrap-anywhere">{[t(included ? "guide.preparation" : "norm.rulesOut"), profile].filter(Boolean).join(" · ")}</Badge>}
             </div>
             {!!filled.length && <p>{t("guide.filled", { tags: filled.join(", ") })}</p>}
             {!!missing.length && <p>{t("guide.missing", { tags: missing.join(", ") })}{" "}

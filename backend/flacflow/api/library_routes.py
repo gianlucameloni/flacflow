@@ -182,6 +182,15 @@ def get_album(
     return library_browse.detail(session, library.Access(settings), album, folder, query)
 
 
+@router.get("/albums/{album_id}/metadata")
+def album_metadata(
+    album_id: int, response: Response, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    album, folder = _album_rows(session, album_id)
+    response.headers["Cache-Control"] = "no-store"
+    return library_browse.album_metadata(session, library.Access(settings), album, folder)
+
+
 @router.get("/albums/{album_id}/cover")
 def cover(
     album_id: int, size: int = Query(320, ge=24, le=1024),

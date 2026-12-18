@@ -17,7 +17,7 @@ test("share a copy of a private playlist and manage it in a second browser", asy
     await page.getByTestId("library-album").click();
     const library = page.getByTestId("library-detail");
     await library.getByRole("button", { name: "Add to queue", exact: true }).click();
-    await library.getByRole("button", { name: "Close", exact: true }).click();
+    await library.getByTestId("library-back").click();
     await page.getByTestId("player-bar").getByRole("button", { name: "Now playing" }).click();
     const player = page.getByTestId("player-details");
     await player.getByRole("button", { name: "Add to favorites", exact: true }).click();

@@ -2454,6 +2454,18 @@ export interface LibraryTrack {
   duration: number;
   available: boolean;
 }
+export interface LibraryAlbumTrack extends LibraryTrack {
+  matched: boolean;
+  tags: Tags;
+  bitrate: number | null;
+  bitrate_mode: string | null;
+  embedded_cover: boolean;
+}
+export interface LibraryMetadata {
+  tags: Record<number, Tags | null>;
+  album_fields: string[];
+  extras: { path: string; size: number }[];
+}
 export interface LibraryAlbumResult extends LibraryAlbum {
   matched_tracks: number;
 }
