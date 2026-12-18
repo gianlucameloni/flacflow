@@ -273,6 +273,7 @@ class RunConfig:
     # ReplayGain stage (DESIGN 12.3): per album the tracks to measure; empty when the option is off
     rg_albums: list[rgm.AlbumRequest] = field(default_factory=list)
     recovering: bool = False
+    separate_albums: bool = False
 
 
 def summarize(
@@ -822,6 +823,11 @@ class ExportManager:
             hist_run_id, dict(plan.bases), dst.Guard(self.settings, sources.guard_dir(self.settings, ws)).dir_problem,
         )
         cfg.recovering = recovery is not None
+        # A shared directory can contain a cover used by multiple albums.
+        owners: dict[str, set[int]] = defaultdict(set)
+        for job in jobs:
+            owners[str(job.dest.parent).casefold()].add(job.album_id)
+        cfg.separate_albums = all(len(ids) == 1 for ids in owners.values())
         cfg.rg_albums = self._rg_requests(jobs, cfg, by_album_tracks, album_refs)
         with self._lock:
             self._rows = rows
@@ -1145,7 +1151,8 @@ class ExportManager:
             self._reg(job.dest)
         from .. import activity
 
-        capture = activity.publication.set((self.engine, self.settings, f"export-{run_id}", original.dest))
+        batch = f"export-{run_id}" + (f"-{original.album_id}" if cfg.separate_albums else "")
+        capture = activity.publication.set((self.engine, self.settings, batch, original.dest))
         publication = recovery_write.set(cfg.recovering or cfg.policy != "overwrite")
         try:
             if cfg.recovering and os.path.lexists(job.dest):

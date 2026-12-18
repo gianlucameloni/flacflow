@@ -35,12 +35,16 @@ function Comparison({ data, writable, close }: { writable: boolean; data: Purcha
     {!data.available ? <Alert tone="warn">{t("be.purchase.stale")}</Alert> :
       <p>{t("purchase.count", { paired: targets.length, added: data.left.length - targets.length, other: rest.length })}</p>}
     <div className="grid grid-cols-2 gap-3">
-      <div><b>{t("common.workspace")}</b><p>{data.incoming.join(", ")}</p></div>
-      <div><b>{t("purchase.library")}</b><p>{data.existing.join(", ")}</p></div>
+      <div><b>{t("common.workspace")}</b>
+        {data.left.some(a => a.cover) && <img className="my-2 size-28 rounded object-contain" src={api.coverUrl(data.album_id)} alt="" onError={e => { e.currentTarget.hidden = true; }} />}
+        <p>{data.incoming.join(", ")}</p></div>
+      <div><b>{t("purchase.library")}</b>
+        {data.cover && <img className="my-2 size-28 rounded object-contain" src={`api/library/albums/${data.library_id}/cover`} alt="" onError={e => { e.currentTarget.hidden = true; }} />}
+        <p>{data.existing.join(", ")}</p></div>
     </div>
     {data.left.map(a => {
       const b = data.right.find(x => x.id === pairs[a.id]);
-      const keys = b ? Object.keys(b.tags).filter(k => JSON.stringify(a.tags[k]) !== JSON.stringify(b.tags[k])) : [];
+      const keys = b ? [...new Set([...Object.keys(a.tags), ...Object.keys(b.tags)])].sort().filter(k => JSON.stringify(a.tags[k]) !== JSON.stringify(b.tags[k])) : [];
       return <div className="grid grid-cols-2 gap-3 border-t pt-2" key={a.id}>
         <div className="break-words">{a.disc}.{a.number ?? "–"} {a.title}
           <p className="text-xs">{a.format} · {formatDuration(a.duration)} {a.cover && t("purchase.cover")}</p>
@@ -55,8 +59,9 @@ function Comparison({ data, writable, close }: { writable: boolean; data: Purcha
           <span className="text-xs">{!data.available ? t("library.missing") : pairs[a.id] !== a.target ? t("purchase.manual") :
             t(a.reason === "audio" ? "purchase.audio" : a.reason === "metadata" ? "purchase.metadata" : a.reason === "uncertain" ? "purchase.uncertain" : "purchase.unpaired")}</span>
         </div>
+        {b?.incomplete && <p className="col-span-2">{t("purchase.incomplete")}</p>}
         {b && keys.length > 0 && <details className="col-span-2 break-words"><summary>{t("purchase.tags")}</summary>
-          {keys.map(k => <div key={k} className="grid grid-cols-2 gap-3"><span>{k} · {a.tags[k]?.join(", ") || "–"}</span><span>{b.tags[k]?.join(", ")}</span></div>)}
+          {keys.map(k => <div key={k} className="grid grid-cols-2 gap-3"><span>{k} · {a.tags[k]?.join(", ") || "–"}</span><span>{b.tags[k]?.join(", ") || "–"}</span></div>)}
         </details>}
       </div>;
     })}
@@ -70,12 +75,44 @@ function Comparison({ data, writable, close }: { writable: boolean; data: Purcha
       {data.choice && <Button disabled={blocked} onClick={() => save.mutate("clear")}>{t("purchase.clear")}</Button>}
     </div>
     <p>{t("purchase.preview")}</p>
+    {!!suffix.trim() && !blocked && <EditionPreview key={suffix} album={data.album_id} suffix={suffix.trim()} />}
     {writable && !blocked && data.identity !== "different" && targets.length > 0 &&
       <div key={JSON.stringify(pairs)} className="space-y-3">
         <CompletePurchase data={data} pairs={pairs} close={close} />
         <ReplacePurchase data={data} pairs={pairs} close={close} />
       </div>}
   </div>;
+}
+
+function EditionPreview({ album, suffix }: { album: number; suffix: string }) {
+  const t = useT();
+  const profiles = useQuery({ queryKey: ["export-profiles"], queryFn: api.exportProfiles });
+  const [id, setId] = useState<number>();
+  const profile = profiles.data?.find(p => p.id === id) ?? profiles.data?.[0];
+  const preview = useMutation({ mutationFn: () => api.exportPlan({
+    profile_id: profile!.id, album_ids: [album], album_folder_suffixes: { [album]: suffix },
+    destinations: (["flac", "mp3", "opus", "flac_lite"] as const).filter(d => profile![d]?.enabled),
+  }) });
+  return <section className="space-y-2">
+    {profile && <div className="flex flex-wrap gap-2">
+      <select className="select" aria-label={t("purchase.profile")} value={profile.id}
+        disabled={preview.isPending} onChange={e => { setId(Number(e.target.value)); preview.reset(); }}>
+        {profiles.data?.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </select>
+      <Button disabled={preview.isPending} onClick={() => preview.mutate()}>{t("purchase.paths")}</Button>
+    </div>}
+    {(profiles.error || preview.error) && <Alert tone="error">{(profiles.error ?? preview.error)?.message}</Alert>}
+    {preview.data && <>
+      {preview.data.existing_count > 0 && <Alert tone="warn">{t("export.existingAtDestination", { n: preview.data.existing_count })}</Alert>}
+      {preview.data.error_count > 0 && <Alert tone="error">{t("purchase.blocked")}</Alert>}
+      <ul className="max-h-44 overflow-auto break-all font-mono text-xs">
+        {preview.data.items.map(item => <li key={item.destination + item.track_id}>
+          {preview.data!.bases[item.destination]}/{item.path} {item.exists && t("complete.conflict")}
+          {item.errors.map(e => t.msg(e)).join(" ")}
+        </li>)}
+      </ul>
+    </>}
+  </section>;
 }
 
 function CompletePurchase({ data, pairs, close }: { data: PurchaseComparison; pairs: PurchaseChoice["pairs"]; close: () => void }) {
@@ -116,7 +153,9 @@ function ReplacePurchase({ data, pairs, close }: { data: PurchaseComparison; pai
   const [flags, setFlags] = useState({ audio: false, tags: false, cover: false });
   const [selected, setSelected] = useState<number[]>([]);
   const [confirmed, setConfirmed] = useState(false);
-  const options = { ...flags, pairs, comparison: data.token };
+  const [keep, preserve] = useState<string[]>([]);
+  const fields = [...new Set(data.left.filter(a => pairs[a.id] != null).flatMap(a => Object.keys(a.tags)))].sort();
+  const options = { ...flags, pairs, comparison: data.token, keep_tags: flags.tags ? keep : [] };
   const preview = useMutation({
     mutationFn: () => api.replacePurchase(data.album_id, data.library_id, options),
     onSuccess: () => { setSelected([]); setConfirmed(false); },
@@ -136,6 +175,18 @@ function ReplacePurchase({ data, pairs, close }: { data: PurchaseComparison; pai
           preview.reset(); apply.reset(); setFlags({ ...flags, [key]: e.target.checked });
         }} /> {t(`replace.${key}`)}
       </label>)}
+      {flags.tags && <details>
+        <summary className="cursor-pointer">{t("replace.fields", { n: keep.length })}</summary>
+        <p>{t("replace.preserve")}</p>
+        <div className="grid max-h-48 grid-cols-2 gap-1 overflow-auto">
+          {fields.map(k => <label key={k} className="break-all">
+            <input type="checkbox" checked={keep.includes(k)} onChange={e => {
+              preview.reset(); apply.reset();
+              preserve(e.target.checked ? [...keep, k] : keep.filter(key => key !== k));
+            }} /> {k}
+          </label>)}
+        </div>
+      </details>}
       <Button onClick={() => preview.mutate()}>{t("replace.preview")}</Button>
       {(preview.error || apply.error) && <Alert tone="error">{(preview.error ?? apply.error)?.message}</Alert>}
       {preview.data && (!preview.data.files.length ? <p>{t("replace.empty")}</p> : <>

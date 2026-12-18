@@ -41,7 +41,7 @@ export function LibraryActivity() {
     {undo.isSuccess && <Alert tone="info">{t("activity.undone")}</Alert>}
     <div className="max-h-64 divide-y overflow-auto">
       {recent.data?.map(item => <div key={item.batch} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-        <span>{new Date(item.created).toLocaleString()} · {t(item.batch.startsWith("move-") ? "activity.move" : item.batch.startsWith("tags-") ? "replace.tags" : item.batch.startsWith("replace-") ? "replace.title" : item.batch.startsWith("add-") ? "complete.title" : "activity.export")} · {t("activity.files", { n: item.count })} · {label(item.status)}</span>
+        <span>{new Date(item.created).toLocaleString()} · {t(item.batch.startsWith("move-") ? "activity.move" : item.batch.startsWith("tags-") ? "replace.tags" : item.batch.startsWith("replace-") ? "replace.title" : item.batch.startsWith("add-") ? "complete.title" : "activity.export")} · {t("activity.files", { n: item.count })} · {label(item.status)}<span className="block break-all text-xs text-zinc-500">{item.folder}</span></span>
         <Button size="sm" onClick={() => { undo.reset(); select(item.batch); }}>{t("activity.review")}</Button>
       </div>)}
     </div>
@@ -50,6 +50,10 @@ export function LibraryActivity() {
         onClick={() => plan.data && undo.mutate(plan.data.token)}>{t("activity.confirm")}</Button>}>
       {(plan.error || undo.error) && <Alert tone="error">{(plan.error ?? undo.error)?.message}</Alert>}
       {plan.isFetching && <p>{t("common.loading")}</p>}
+      {!!plan.data?.references.length && <Alert tone="warn">
+        {t("activity.links")}
+        {plan.data.references.map(path => <p key={path} className="break-all font-mono text-xs">{path}</p>)}
+      </Alert>}
       <div className="divide-y text-sm">
         {plan.data?.files.map(file => <div key={file.id} className="space-y-1 break-all py-2">
           <strong>{label(file.state)}</strong>

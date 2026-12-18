@@ -51,6 +51,7 @@ from .api.settings_routes import router as settings_router
 from .api.subsonic_routes import access_filter
 from .api.subsonic_routes import router as subsonic_router
 from .core.accuraterip import DECODERS as ACCURATERIP_DECODERS
+from .core.activity import reconcile
 from .core.analysis_job import AnalysisManager
 from .core.artwork import Artwork
 from .core.audit_schedule import AuditSchedule
@@ -279,6 +280,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings=settings, engine=engine, bus=bus, manager=manager, integrity=integrity, exporter=exporter,
         )
         exporter.recover()
+        if recovered := reconcile(engine, settings):
+            library_index.after_export({"recovered": recovered})
         # synchronous, before the first request: no export can be running yet, so the purge can
         # never race with (or delete the temp files of) a new run
         exporter.purge_stale_temps()
