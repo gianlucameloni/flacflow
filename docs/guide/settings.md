@@ -49,6 +49,7 @@ Notifications, media servers and the command after export show an empty state th
 - *EQ presets* lets you edit the player’s saved presets without opening an album.
 
 - *Language*: the interface language (see below).
+- *Appearance*: the interface theme (*Default*, *Archive*, *Console* or *Glass*); applies immediately, only to that browser.
 - *Backup*: scheduled and manual backup of the configuration (see [Configuration backup](#configuration-backup)).
 - *Import/export*: a single JSON file (see below).
 - [Subsonic server](tools.md#listen-with-a-subsonic-client) lets players browse and stream indexed exports.
@@ -66,7 +67,7 @@ Update through the same channel you used to install FlacFlow. The check itself i
 A section has an address of the form `/#/settings?tab=<group>&section=<id>`. The groups are `albums`, `export`, `cleanup`,
 `automation` and `system`; the sections are `rules`, `tags`, `recognition`, `source`, `formats`, `checks`, `online` (albums),
 `profiles`, `encoders`, `names`, `history` (export), `archive` (cleanup), `purchases`, `auto`, `notifications`, `media`,
-`hooks` (automation) and `language`, `equalizer`, `backup`, `transfer`, `subsonic`, `experimental`, `info` (system). `?provider=<id>` selects a provider in *Rules*.
+`hooks` (automation) and `language`, `appearance`, `equalizer`, `backup`, `transfer`, `subsonic`, `experimental`, `info` (system). `?provider=<id>` selects a provider in *Rules*.
 
 The names of the old tabs still work and land on the right section: `providers` and `provider` open *Albums and tags › Rules*,
 `export` and `template` *Export › Export profiles*, `general` *Reading the source*, `notifications` *Automation › Notifications*,
@@ -77,8 +78,8 @@ and `backup`, `file`, `import` and `import-export` *System › Backup*. The last
 
 Every form is saved with the *Unsaved changes · Revert changes · Save* bar at the bottom of the page. Each section has its own
 forms (a section of the former *General* tab saves only its own values). Changing section or page with pending changes shows
-a warning. Only simple toggles save by themselves (*Use common rules (after these)*, the notification language and the
-interface language), with a temporary *Saved*. Every numeric field has *Restore default*.
+a warning. Only simple toggles save by themselves (*Use common rules (after these)* and the notification language show a
+temporary *Saved*; the interface language and interface theme apply immediately in the browser). Every numeric field has *Restore default*.
 
 ## Interface language
 

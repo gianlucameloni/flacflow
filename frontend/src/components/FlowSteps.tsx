@@ -6,7 +6,7 @@ import { useT } from "../i18n";
 
 type StepId = "albums" | "export" | "cleanup";
 
-const BASE = "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium";
+const BASE = "ff-flow-step inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium";
 
 /** A router link that says which step it is (the router itself would mark every matching link aria-current="page"). */
 function StepLink({ to, current, title, className, children }: { to: "/" | "/export" | "/cleanup"; current: boolean; title?: string; className: string; children: ReactNode }) {
@@ -35,16 +35,18 @@ export function FlowSteps() {
     { id: "cleanup", label: t("common.cleanup"), to: "/cleanup", available: flow.toClean, done: false, attention: false, why: flow.toClean ? undefined : t("flow.cleanupUnavailable") },
   ];
   return (
-    <nav aria-label={t("flow.steps")} data-testid="flow-steps">
-      <ol className="flex flex-wrap items-center gap-x-1 gap-y-1">
+    <nav aria-label={t("flow.steps")} data-testid="flow-steps" className="ff-flow">
+      <ol className="ff-flow-list flex flex-wrap items-center gap-x-1 gap-y-1">
         {items.map((it, i) => {
           const isCurrent = it.id === current;
           const marker: ReactNode = it.done && !isCurrent ? (
-            <Check size={14} aria-hidden className="text-green-700 dark:text-green-400" />
+            <span aria-hidden className="ff-flow-marker inline-flex items-center justify-center">
+              <Check size={14} aria-hidden className="text-green-700 dark:text-green-400" />
+            </span>
           ) : (
             <span
               aria-hidden
-              className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${
+              className={`ff-flow-marker flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${
                 isCurrent ? "bg-indigo-600 text-white" : it.available ? "bg-zinc-200 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200" : "bg-zinc-100 text-zinc-400 dark:bg-zinc-800 dark:text-zinc-600"
               }`}
             >
@@ -61,8 +63,8 @@ export function FlowSteps() {
             </>
           );
           return (
-            <li key={it.id} className="flex items-center gap-1" data-testid={`flow-step-${it.id}`} data-state={!it.available ? "unavailable" : isCurrent ? "current" : it.attention ? "attention" : it.done ? "complete" : "available"}>
-              {i > 0 && <span aria-hidden className="h-px w-4 bg-zinc-300 dark:bg-zinc-700" />}
+            <li key={it.id} className="ff-flow-item flex items-center gap-1" data-testid={`flow-step-${it.id}`} data-state={!it.available ? "unavailable" : isCurrent ? "current" : it.attention ? "attention" : it.done ? "complete" : "available"}>
+              {i > 0 && <span aria-hidden className="ff-flow-sep h-px w-4 bg-zinc-300 dark:bg-zinc-700" />}
               {it.available ? (
                 <StepLink
                   to={it.to}

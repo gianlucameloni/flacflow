@@ -12,7 +12,7 @@ export const SECTIONS = {
   export: ["profiles", "encoders", "names", "history"],
   cleanup: ["archive"],
   automation: ["purchases", "auto", "notifications", "media", "hooks"],
-  system: ["language", "equalizer", "backup", "transfer", "subsonic", "experimental", "info"],
+  system: ["language", "appearance", "equalizer", "backup", "transfer", "subsonic", "experimental", "info"],
 } as const satisfies Record<SettingsGroup, readonly string[]>;
 
 export type SectionId = (typeof SECTIONS)[SettingsGroup][number];
@@ -48,6 +48,7 @@ export const SECTION_LABEL: Record<SectionId, MessageKey> = {
   media: "settingsNav.media",
   hooks: "settingsNav.hooks",
   language: "settingsNav.language",
+  appearance: "settingsNav.appearance",
   equalizer: "eqStore.title",
   backup: "settingsNav.backup",
   transfer: "settingsNav.transfer",
@@ -72,6 +73,8 @@ const ALIASES: Record<string, SettingsTarget> = {
   file: { group: "system", section: "backup" },
   import: { group: "system", section: "backup" },
   "import-export": { group: "system", section: "backup" },
+  theme: { group: "system", section: "appearance" },
+  appearance: { group: "system", section: "appearance" },
 };
 
 const isGroup = (v: unknown): v is SettingsGroup => typeof v === "string" && (GROUPS as readonly string[]).includes(v);

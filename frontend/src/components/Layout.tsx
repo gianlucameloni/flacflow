@@ -15,10 +15,11 @@ import { SHORTCUTS_EVENT, ShortcutButton, ShortcutSheet } from "./ShortcutSheet"
 import { Toaster } from "./Toast";
 import { ToolsMenu } from "./ToolsMenu";
 import { useT } from "../i18n";
+import { useTheme } from "../theme";
 
 const NAV_LINK =
-  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm font-medium text-zinc-600 xl:px-3 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800";
-const NAV_ACTIVE = "!bg-indigo-50 !text-indigo-700 dark:!bg-indigo-950 dark:!text-indigo-300";
+  "ff-nav-link inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm font-medium text-zinc-600 xl:px-3 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800";
+const NAV_ACTIVE = "ff-nav-active !bg-indigo-50 !text-indigo-700 dark:!bg-indigo-950 dark:!text-indigo-300";
 const PILL = "rounded-full bg-zinc-200 px-1.5 text-[11px] font-semibold leading-4 tabular-nums text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200";
 
 /** Small status badge inside a nav item: the number alone on narrow screens, the full label from lg up. */
@@ -74,23 +75,32 @@ export function Layout() {
     };
   }, []);
   // the header grows when a job bar appears under it: fixed panels (the side drawer) start below it, whatever its height
+  const [theme] = useTheme();
   const headerRef = useRef<HTMLElement>(null);
   useEffect(() => {
     const el = headerRef.current;
     if (!el) return;
     const root = document.documentElement;
-    const set = () => root.style.setProperty("--header-h", `${Math.ceil(el.getBoundingClientRect().height)}px`);
+    const set = () => {
+      const rect = el.getBoundingClientRect();
+      const isSidebar = rect.width < window.innerWidth * 0.5 && rect.height > window.innerHeight * 0.6;
+      root.style.setProperty("--header-h", isSidebar ? "0px" : `${Math.ceil(rect.height)}px`);
+    };
     set();
+    const raf = requestAnimationFrame(set);
     const ro = new ResizeObserver(set);
     ro.observe(el);
+    window.addEventListener("resize", set);
     return () => {
+      cancelAnimationFrame(raf);
       ro.disconnect();
+      window.removeEventListener("resize", set);
       root.style.removeProperty("--header-h");
     };
-  }, []);
+  }, [theme]);
   return (
     <PlayerProvider>
-    <div className="min-h-screen">
+    <div className="ff-shell min-h-screen">
       <a
         href="#main-content"
         className="sr-only z-50 rounded-md bg-white px-3 py-2 text-sm font-medium text-indigo-700 shadow focus:not-sr-only focus:fixed focus:left-4 focus:top-2 dark:bg-zinc-900 dark:text-indigo-300"
@@ -102,9 +112,9 @@ export function Layout() {
       >
         {t("common.skipToContent")}
       </a>
-      <header ref={headerRef} className="sticky top-0 z-30 border-b border-zinc-200 bg-white/90 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/90">
-        <div className="mx-auto flex min-h-14 max-w-[1600px] flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 lg:px-4 xl:gap-6">
-          <div className="flex shrink-0 items-center gap-2 whitespace-nowrap text-lg font-semibold tracking-tight">
+      <header ref={headerRef} className="ff-header sticky top-0 z-30 border-b border-zinc-200 bg-white/90 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/90">
+        <div className="ff-header-inner mx-auto flex min-h-14 max-w-[1600px] flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 lg:px-4 xl:gap-6">
+          <div className="ff-brand flex shrink-0 items-center gap-2 whitespace-nowrap text-lg font-semibold tracking-tight">
             {/* the same mark as the favicon (index.html): a waveform on the indigo square */}
             <svg viewBox="0 0 32 32" className="h-6 w-6 shrink-0" aria-hidden data-testid="app-logo">
               <rect width="32" height="32" rx="7" className="fill-indigo-600" />
@@ -120,7 +130,7 @@ export function Layout() {
               </span>
             )}
           </div>
-          <nav aria-label={t("common.main")} className="flex gap-0.5 max-lg:order-last max-lg:w-full max-lg:overflow-x-auto xl:gap-1">
+          <nav aria-label={t("common.main")} className="ff-nav flex gap-0.5 max-lg:order-last max-lg:w-full max-lg:overflow-x-auto xl:gap-1">
             <Link
               to="/"
               className={`${NAV_LINK} ${workspaceActive ? NAV_ACTIVE : ""}`}
@@ -145,7 +155,7 @@ export function Layout() {
               {t("nav.settings")}
             </Link>
           </nav>
-          <div className="ml-auto flex min-w-0 items-center gap-1 xl:gap-3">
+          <div className="ff-header-actions ml-auto flex min-w-0 items-center gap-1 xl:gap-3">
             <PurchasesBell />
             <CommandMenu path={path} toClean={flow.toClean} onShortcuts={() => setSheet(true)} workbenchCommands={workbenchCommands} workspaceCommands={workspaceCommands} />
             <ShortcutButton onClick={() => setSheet(true)} />
@@ -154,7 +164,7 @@ export function Layout() {
         {disconnected && <p role="status" className="bg-amber-100 px-4 py-1 text-center text-xs text-amber-900">{t("ui.reconnecting")}</p>}
         <JobsBar />
       </header>
-      <main id="main-content" tabIndex={-1} className="mx-auto outline-none max-w-[1600px] px-4 pb-[calc(1.5rem+var(--player-h,0px))] pt-9">
+      <main id="main-content" tabIndex={-1} className="ff-main mx-auto outline-none max-w-[1600px] px-4 pb-[calc(1.5rem+var(--player-h,0px))] pt-9">
         <WorkbenchCommandsProvider value={setWorkbenchCommands}>
           <WorkspaceCommandsProvider value={setWorkspaceCommands}>
             <Outlet />

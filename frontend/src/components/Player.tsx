@@ -18,6 +18,7 @@ import { isTextEntry, lookup } from "../grid/tags";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useT } from "../i18n";
 import { formatDuration } from "../lib";
+import { setAmbientSeed } from "../theme";
 import { PlayerDetails } from "./PlayerDetails";
 import { PlayerEqualizer } from "./PlayerEqualizer";
 import { PlayerLyrics } from "./PlayerLyrics";
@@ -676,6 +677,11 @@ export function PlayerBar() {
   const [eqOpen, setEqOpen] = useState(false);
   const [spectrumOpen, setSpectrumOpen] = useState(false);
   const hasTrack = p.current !== null;
+  const ambientSeed = p.current ? (p.current.albumId ?? p.current.id) : null;
+  useEffect(() => {
+    setAmbientSeed(ambientSeed);
+    return () => setAmbientSeed(null);
+  }, [ambientSeed]);
   useEffect(() => {
     if (!hasTrack) { setSpectrumOpen(false); setRepeatOpen(false); setLyricsOpen(false); setEqOpen(false); }
   }, [hasTrack]);
@@ -705,10 +711,10 @@ export function PlayerBar() {
       role="region"
       aria-label={t("player.bar")}
       data-testid="player-bar"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white/95 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/95"
+      className="ff-player-bar fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white/95 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/95"
       style={{ height: PLAYER_H }}
     >
-      <div className="mx-auto flex h-full max-w-[1600px] items-center gap-1 overflow-x-auto px-2 sm:gap-2 sm:px-4">
+      <div className="ff-player-inner mx-auto flex h-full max-w-[1600px] items-center gap-1 overflow-x-auto px-2 sm:gap-2 sm:px-4">
         <button type="button" className={btn} onClick={p.prev} disabled={!p.hasPrev && time <= 3} aria-label={t("player.previous")} title={t("player.previous")} data-testid="player-prev">
           <SkipBack size={16} />
         </button>
