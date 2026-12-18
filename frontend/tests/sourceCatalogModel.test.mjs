@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  artistInitial, catalogOptions, filterInitials, matchesDetails,
   countSelectedInside,
   filterCatalogAlbums,
   folderSelectionState,
@@ -127,4 +128,28 @@ test("hierarchical folder selection prunes children and reports covered/indeterm
   assert.equal(folderSelectionState("Acquisti", sel), "indeterminate");
   assert.equal(countSelectedInside("Acquisti", sel), 1);
   assert.equal(folderSelectionState("Other", sel), "none");
+});
+
+test("artist initials follow sort tags, fold accents and separate numbers, symbols and other scripts", () => {
+  const artists = [" Édith", "e\u0301cho", "3 Doors Down", "!Bang", "東京", "   "].map(artist => ({ artist }));
+  assert.deepEqual(artists.map(artistInitial), ["E", "E", "0–9", "#", "other", "unknown"]);
+  assert.equal(artistInitial(makeAlbum({ artist: "The Cure", artist_sort: "Cure, The" })), "C");
+  assert.deepEqual(filterInitials(artists, ["E", "#"]), [artists[0], artists[1], artists[3]]);
+  assert.equal(filterInitials(artists, []), artists);
+});
+
+test("folder, year and codec filters combine across albums and standalone items", () => {
+  const album = makeAlbum();
+  const cue = { parent_rel: "Store/Artist", year: 2020, artist: "Édith" };
+  const root = { parent_rel: "", year: null, artist: "" };
+  const filters = { store: "Store", year: "2020", codec: "" };
+  assert.deepEqual(catalogOptions([album], [cue, root]), {
+    stores: ["", "Store"], years: [2020, null], codecs: ["flac"],
+  });
+  assert.equal(matchesDetails(cue, filters), true);
+  assert.equal(matchesDetails(root, { store: "/", year: "unknown", codec: "" }), true);
+  assert.equal(matchesDetails(cue, { ...filters, codec: "flac" }), false);
+  assert.equal(matchesDetails(album, { ...filters, codec: "flac" }), true);
+  assert.equal(matchesDetails(album, { ...filters, year: "2021" }), false);
+  assert.equal(matchesDetails(album, { ...filters, store: "Other" }), false);
 });

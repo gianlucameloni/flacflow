@@ -42,6 +42,50 @@ export function matchesStatus(state: string, filter: CatalogStatusFilter): boole
   return state === "deferred" || state === "ignored";
 }
 
+type CatalogItem = SourceAlbum | SourceStandaloneItem;
+
+export const artistInitials = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0–9", "#", "other", "unknown"];
+
+export function artistInitial(item: CatalogItem): string {
+  const name = ("artist_sort" in item && item.artist_sort.trim()) || item.artist.trim();
+  if (!name) return "unknown";
+  const first = Array.from(name.normalize("NFD"))[0]!;
+  if (/^[A-Za-z]$/.test(first)) return first.toUpperCase();
+  if (/\p{N}/u.test(first)) return "0–9";
+  return /\p{L}/u.test(first) ? "other" : "#";
+}
+
+export interface CatalogDetails {
+  store: string;
+  year: string;
+  codec: string;
+  initials: string[];
+}
+
+// Match the folder grouping for standalone files as well as albums.
+function storeOf(item: CatalogItem): string {
+  return ("store" in item ? item.store : item.parent_rel.split("/")[0] ?? "").trim();
+}
+
+export function catalogOptions(albums: SourceAlbum[], standalone: SourceStandaloneItem[]) {
+  const items = [...albums, ...standalone];
+  return {
+    stores: [...new Set(items.map(storeOf))].sort(cmpText),
+    years: [...new Set(items.map(item => item.year))].sort((a, b) => cmpNullableNum(a, b, "desc")),
+    codecs: [...new Set(albums.map(a => a.codec).filter(Boolean))].sort(cmpText),
+  };
+}
+
+export function matchesDetails(item: CatalogItem, filters: Omit<CatalogDetails, "initials">): boolean {
+  if (filters.store && filters.store !== (storeOf(item) || "/")) return false;
+  if (filters.year && filters.year !== String(item.year ?? "unknown")) return false;
+  return !filters.codec || ("codec" in item && filters.codec === item.codec);
+}
+
+export function filterInitials<T extends CatalogItem>(items: T[], initials: string[]): T[] {
+  return initials.length ? items.filter(item => initials.includes(artistInitial(item))) : items;
+}
+
 export function filterCatalogAlbums(albums: SourceAlbum[], filters: CatalogFilters): SourceAlbum[] {
   const q = filters.search.trim().toLowerCase();
   return albums.filter((a) => {
