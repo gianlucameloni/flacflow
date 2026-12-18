@@ -470,3 +470,34 @@ def test_album_metadata_reads_full_values_on_demand_and_skips_changed_files(clie
     assert audio.read_bytes() == before
     audio.write_bytes(before + b"changed")
     assert client.get(url).json(raw=True)["tags"][str(track["id"])] is None
+
+
+def test_multi_artist_upgrade_keeps_ids_and_search_without_reading_audio(client, settings, make_flac):
+    from alembic import command
+
+    from flacflow.db.session import alembic_config, run_migrations
+
+    root = settings.export_mp3 / "Credits"
+    file = tagged(make_flac, root / "01.flac")
+    audio = FLAC(file)
+    audio["ALBUMARTIST"] = ["Alan Sparhawk", "Trampled by Turtles"]
+    audio["ARTIST"] = ["AC/DC", "Duo, Inc."]
+    audio.save()
+    add(client, root)
+    [album] = index(client)["items"]
+    [track] = tracks(client, album["id"])
+    assert album["artist"] == "Alan Sparhawk · Trampled by Turtles"
+    assert track["artist"] == "AC/DC · Duo, Inc."
+    file.rename(root / "offline.flac")
+    engine = client.app.state.engine
+    cfg = alembic_config(engine.url.render_as_string(hide_password=False))
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.downgrade(cfg, "0054")
+        conn.exec_driver_sql("UPDATE libraryalbum SET artist = 'Alan Sparhawk'")
+        conn.exec_driver_sql("UPDATE librarytrack SET artist = 'AC/DC'")
+    run_migrations(engine)
+    [restored] = index(client, q="Trampled by Turtles")["items"]
+    assert (restored["id"], restored["artist"]) == (album["id"], album["artist"])
+    [restored_track] = tracks(client, album["id"])
+    assert (restored_track["id"], restored_track["artist"]) == (track["id"], track["artist"])
