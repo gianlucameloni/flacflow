@@ -3551,6 +3551,7 @@ export const en: Record<MessageKey, Message> = {
   "cleanup.status.failed": "Failed",
   "cleanup.copySkipped": "Copy skipped",
   "cleanup.notEligible": "Not eligible ({n})",
+  "cleanup.recheck": "Run checks again",
   "cleanup.filter": "Filter the albums",
   "cleanup.noMatch": "No album matches the filter.",
   "cleanup.archiveSection": "Archive",

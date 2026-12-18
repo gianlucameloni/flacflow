@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
-import { AlertTriangle, Archive, ArrowLeft, Check, ChevronDown, ChevronRight, Clock, Folder, Info, MinusCircle, Settings, XCircle } from "lucide-react";
+import { AlertTriangle, Archive, ArrowLeft, Check, ChevronDown, ChevronRight, Clock, RefreshCw, Folder, Info, MinusCircle, Settings, XCircle } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { ArchiveGroup, ArchiveGroupChoice, ArchiveKeepFrom, CleanupAlbumStatus, CleanupJobState, CleanupPreview, ConflictPolicy, ExportRun } from "../api/types";
@@ -129,7 +129,7 @@ function CleanupFlow() {
         </EmptyState>
       </div>
     );
-  return <CleanupForm key={latest.id} runId={latest.id} job={mine && j && j.running ? j : null} lastCopyOnly={lastCopyOnly} onStarted={(s) => { watching.current = true; setWatched(true); setDismissed(false); qc.setQueryData(["cleanup-job"], s); }} />;
+  return <CleanupForm key={latest.id} scope={JSON.stringify([ws.data.id, ws.data.created_at, latest.id])} runId={latest.id} job={mine && j && j.running ? j : null} lastCopyOnly={lastCopyOnly} onStarted={(s) => { watching.current = true; setWatched(true); setDismissed(false); qc.setQueryData(["cleanup-job"], s); }} />;
 }
 
 function CleanupDone({ job, onContinue }: { job: CleanupJobState; onContinue: () => void }) {
@@ -215,11 +215,20 @@ function PreviewProgress({ runId, id }: { runId: number; id: string }) {
   );
 }
 
-function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; job: CleanupJobState | null; lastCopyOnly: boolean; onStarted: (s: CleanupJobState) => void }) {
+// Keep only the current run's choices in memory. Confirmations never survive navigation.
+type CleanupDraft = {
+  selectedMode: Mode; selectedCopy: boolean; includeUnverified: boolean;
+  changes: Record<string, GroupChange>; archiveOnlyIds: number[]; policy: ConflictPolicy;
+  filter: string; openGroups: Record<string, boolean>;
+};
+
+function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: string; runId: number; job: CleanupJobState | null; lastCopyOnly: boolean; onStarted: (s: CleanupJobState) => void }) {
   const t = useT();
   const running = job !== null;
-  const [selectedMode, setMode] = useState<Mode>("keep");
-  const [selectedCopy, setCopyOnly] = useState(lastCopyOnly);
+  const qc = useQueryClient();
+  const [saved] = useState(() => qc.getQueryData<CleanupDraft>(["cleanup-draft", scope]));
+  const [selectedMode, setMode] = useState<Mode>(saved?.selectedMode ?? "keep");
+  const [selectedCopy, setCopyOnly] = useState(saved?.selectedCopy ?? lastCopyOnly);
   const mode = job?.mode ?? selectedMode;
   const copyOnly = job ? !!job.copy_only : selectedCopy;
   const cfg = useQuery({ queryKey: ["app-config"], queryFn: api.appConfig, staleTime: 60_000 });
@@ -228,23 +237,29 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
   // the last mode the user ran (null = never; «delete» is never remembered): offered again when it still applies
   const [lastMode] = usePersistentState<Mode | null>("flacflow.cleanupMode", null);
   const [confirm, setConfirm] = useState("");
-  const [includeUnverified, setIncludeUnverified] = useState(false);
-  const [defaulted, setDefaulted] = useState(false);
+  const [includeUnverified, setIncludeUnverified] = useState(saved?.includeUnverified ?? false);
+  const [defaulted, setDefaulted] = useState(!!saved);
   // what the user changed for this run in the archive preview (DESIGN 18.6): by group id
-  const [changes, setChanges] = useState<Record<string, GroupChange>>({});
-  const [archiveOnlyIds, setArchiveOnlyIds] = useState<number[]>([]);
-  const [policy, setPolicy] = useState<ConflictPolicy>("keep_both");
+  const [changes, setChanges] = useState<Record<string, GroupChange>>(saved?.changes ?? {});
+  const [archiveOnlyIds, setArchiveOnlyIds] = useState<number[]>(saved?.archiveOnlyIds ?? []);
+  const [policy, setPolicy] = useState<ConflictPolicy>(saved?.policy ?? "keep_both");
   const [pickingGroup, setPickingGroup] = useState<ArchiveGroup | null>(null);
   const [ask, setAsk] = useState<{ mode: "delete" | "archive"; token: string } | null>(null);
   const [discardIds, setDiscardIds] = useState<number[] | null>(null);
-  const [filter, setFilter] = useState("");
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [filter, setFilter] = useState(saved?.filter ?? "");
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(saved?.openGroups ?? {});
+  useEffect(() => {
+    if (!defaulted || running) return;
+    qc.setQueryData<CleanupDraft>(["cleanup-draft", scope], {
+      selectedMode, selectedCopy, includeUnverified, changes, archiveOnlyIds, policy, filter, openGroups,
+    });
+  }, [qc, scope, defaulted, running, selectedMode, selectedCopy, includeUnverified, changes, archiveOnlyIds, policy, filter, openGroups]);
   // the plan must not be recomputed while the job changes the files under it
-  const frozen = { staleTime: Infinity, gcTime: 0, refetchOnWindowFocus: false, enabled: !running } as const;
+  const frozen = { staleTime: Infinity, gcTime: Infinity, refetchOnWindowFocus: false, enabled: !running } as const;
   const initialRequest = usePreviewRequest(runId);
   const archiveRequest = usePreviewRequest(runId);
   const preview = useQuery({
-    queryKey: ["cleanup-preview", runId, includeUnverified],
+    queryKey: ["cleanup-preview", scope, includeUnverified],
     queryFn: ({ signal }) => initialRequest.track(signal, async key => ({
       ...await api.cleanupPreview(runId, includeUnverified, key, signal), key,
     })),
@@ -276,13 +291,18 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
   const defaults = !copyOnly && !choiceList.length && !archiveOnlyIds.length;
   const custom = mode === "archive" && !defaults && !!p?.archive.allowed;
   const archiveQ = useQuery({
-    queryKey: ["cleanup-preview", "archive", runId, p?.key, includeUnverified, choiceList, archiveOnlyIds, copyOnly, custom],
+    queryKey: ["cleanup-preview", scope, "archive", p?.key, includeUnverified, choiceList, archiveOnlyIds, copyOnly, custom],
     queryFn: ({ signal }) => archiveRequest.track(signal, key =>
       api.archivePreview(runId, includeUnverified, choiceList, archiveOnlyIds, copyOnly, key, p!.key, signal)),
     ...frozen,
     retry: false,
     enabled: !running && custom && !preview.isFetching && !preview.isPlaceholderData && !preview.isError,
   });
+  // Keep the most recent custom plan, not an inventory for every intermediate edit.
+  useEffect(() => {
+    if (!archiveQ.data || !custom) return;
+    qc.removeQueries({ queryKey: ["cleanup-preview", scope, "archive"], type: "inactive" });
+  }, [qc, scope, archiveQ.data, custom]);
   const ap = defaults ? p?.archive : archiveQ.data;
   const allGroupsSkipped = !!ap?.groups.length && ap.groups.every((g) => g.do_not_move);
   const archiveReady = !!ap?.allowed && ap.copy_only === copyOnly && !archiveQ.isError && !archiveQ.isFetching && !preview.isError &&
@@ -413,6 +433,12 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
 
   return (
     <div className="space-y-4" data-testid="cleanup-page">
+      {!running && <div className="flex justify-end">
+        <Button size="sm" icon={RefreshCw} disabled={groupBusy} data-testid="cleanup-recheck" onClick={() => {
+          qc.removeQueries({ queryKey: ["cleanup-preview", scope], type: "inactive" });
+          void preview.refetch();
+        }}>{t("cleanup.recheck")}</Button>
+      </div>}
       {preview.isFetching && !running && <PreviewProgress key={initialRequest.id} runId={runId} id={initialRequest.id} />}
       {p.zip && (
         <div className="rounded-md border border-sky-300 bg-sky-50 p-2 text-xs dark:border-sky-800 dark:bg-sky-950/40" data-testid="cleanup-zip">

@@ -47,7 +47,7 @@ export function refreshAfterHistory(qc: QueryClient, all = false) {
   }
   if (all) void qc.invalidateQueries();
   else {
-    for (const key of ["workspace", "edit-timeline", "albums", "album-tracks", "all-tracks"])
+    for (const key of ["cleanup-preview", "workspace", "edit-timeline", "albums", "album-tracks", "all-tracks"])
       void qc.invalidateQueries({ queryKey: [key] });
   }
 }

@@ -22,7 +22,15 @@ export function useServerEvents() {
         prev && prev.status === "loading" ? { ...prev, progress } : prev,
       );
     });
+    const clearCleanup = () => {
+      qc.removeQueries({ queryKey: ["cleanup-draft"] });
+      qc.removeQueries({ queryKey: ["cleanup-preview"], type: "inactive" });
+      void qc.invalidateQueries({ queryKey: ["cleanup-preview"], refetchType: "none" });
+    };
+    es.addEventListener("export.started", clearCleanup);
+    es.addEventListener("cleanup.finished", clearCleanup);
     es.addEventListener("workspace.changed", () => {
+      clearCleanup();
       void qc.invalidateQueries({ queryKey: ["suspended"] });
       void qc.invalidateQueries({ queryKey: ["purchases"] });
       void qc.invalidateQueries({ queryKey: ["source-catalog"] });

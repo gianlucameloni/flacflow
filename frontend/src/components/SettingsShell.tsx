@@ -87,7 +87,10 @@ export function useGeneralForm(opts: { id: string; label: string; dirty: boolean
       toast(t("common.settingsSaved"));
       void qc.invalidateQueries({ queryKey: ["general-settings"] });
       void qc.invalidateQueries({ queryKey: ["export-settings"] });
-      void qc.invalidateQueries({ queryKey: ["cleanup-preview"] });
+      if (opts.id === "general:archive") {
+        qc.removeQueries({ queryKey: ["cleanup-draft"] });
+        void qc.invalidateQueries({ queryKey: ["cleanup-preview"] });
+      }
     },
     onError: (e) => toast(errMsg(e), "error"),
   });

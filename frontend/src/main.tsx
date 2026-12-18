@@ -24,6 +24,8 @@ const queryClient = new QueryClient({
   },
 });
 
+queryClient.setQueryDefaults(["cleanup-draft"], { gcTime: Infinity });
+
 applyTheme(readTheme());
 
 createRoot(document.getElementById("root")!).render(

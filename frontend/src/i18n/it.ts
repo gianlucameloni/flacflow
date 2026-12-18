@@ -3551,6 +3551,7 @@ export const it = {
   "cleanup.status.failed": "Non riuscito",
   "cleanup.copySkipped": "Copia saltata",
   "cleanup.notEligible": "Non idonei ({n})",
+  "cleanup.recheck": "Ripeti verifiche",
   "cleanup.filter": "Filtra gli album",
   "cleanup.noMatch": "Nessun album corrisponde al filtro.",
   "cleanup.archiveSection": "Archivio",
