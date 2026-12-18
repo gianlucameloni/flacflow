@@ -62,23 +62,27 @@ function GuideAlbumBadge({ album }: { album: AlbumSummary }) {
   );
 }
 
-export function AlbumNextStep({ album, remember }: { album: AlbumSummary; remember: () => void }) {
+export function AlbumRowActions({ album, remember }: { album: AlbumSummary; remember: () => void }) {
   const t = useT();
   const params = { albumId: String(album.id) };
   const manual = t("workspace.manualNamed", { name: albumTitle(album) });
   const action = guideLabel(album, t);
   return (
-    <div className="flex items-center justify-end gap-1">
-      <Link to="/album/$albumId" params={params} search={{ review: "normalize" }} data-testid="workspace-guide-row"
-        aria-label={`${action} · ${albumTitle(album)}`} onClick={remember}
-        className={`btn btn-sm min-h-7 ${needsGuide(album) ? "border-indigo-200 bg-indigo-50 text-indigo-800 shadow-none hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-200 dark:hover:bg-indigo-900" : "btn-ghost"}`}>
-        <Sparkles size={13} aria-hidden />{action}
-      </Link>
-      <Link to="/album/$albumId" params={params} data-testid="workspace-manual-row" className="btn btn-sm btn-ghost btn-icon"
-        title={manual} aria-label={manual} onClick={remember}>
-        <Table2 size={15} aria-hidden />
-      </Link>
-    </div>
+    <>
+      <td className="px-2 py-2 text-center">
+        <Link to="/album/$albumId" params={params} search={{ review: "normalize" }} data-testid="workspace-guide-row"
+          aria-label={`${action} · ${albumTitle(album)}`} onClick={remember}
+          className={`btn btn-sm min-h-7 ${needsGuide(album) ? "border-indigo-200 bg-indigo-50 text-indigo-800 shadow-none hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-200 dark:hover:bg-indigo-900" : "btn-ghost"}`}>
+          <Sparkles size={13} aria-hidden />{action}
+        </Link>
+      </td>
+      <td className="px-2 py-2 text-center">
+        <Link to="/album/$albumId" params={params} data-testid="workspace-manual-row" className="btn btn-sm btn-ghost btn-icon"
+          title={manual} aria-label={manual} onClick={remember}>
+          <Table2 size={15} aria-hidden />
+        </Link>
+      </td>
+    </>
   );
 }
 

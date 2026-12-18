@@ -80,6 +80,7 @@ def edit_purchase_queue(
 
 
 class InboxRequest(BaseModel):
+    undoable: bool = False
     paths: list[str]
     state: Literal["ignored", "deferred", "attention", "inbox"]
 
@@ -91,7 +92,26 @@ def purchase_state(
     watcher: PurchaseWatcher = Depends(watcher_dep),
 ) -> dict[str, Any]:
     with JOB_SLOT:
-        watcher.set_state(session, body.paths, body.state)
+        count, token = watcher.change_state(session, body.paths, body.state, undoable=body.undoable)
+    result = watcher.view(session)
+    if body.undoable:
+        result.update(updated=count, undo_token=token)
+    return result
+
+
+class UndoInboxRequest(BaseModel):
+    token: str
+
+
+@router.post("/purchases/undo")
+def undo_purchase_state(
+    body: UndoInboxRequest,
+    session: Session = Depends(get_session),
+    watcher: PurchaseWatcher = Depends(watcher_dep),
+) -> dict[str, Any]:
+    with JOB_SLOT:
+        if not watcher.undo_state(session, body.token):
+            raise fail(409, "purchases.undo_stale")
     return watcher.view(session)
 
 

@@ -730,3 +730,38 @@ def test_notification_redirect_is_not_followed(rx):
         nt._post(rx.url, b"{}", {"X-Gotify-Key": "fixture"})
     assert error.value.code == 302
     assert len(rx.requests) == 1
+
+
+def test_inbox_bulk_undo_preserves_nested_decisions_and_attention(client, watcher, settings, make_flac):
+    from flacflow.core.export.profiles import get_setting
+    from flacflow.core.purchases import INBOX
+
+    mk_folder(make_flac, settings.source, "Store/First")
+    mk_folder(make_flac, settings.source, "Second")
+    watcher.scan()
+    with Session(watcher.engine) as session:
+        watcher.set_state(session, ["Store/First"], "deferred")
+        watcher.set_state(session, ["Second"], "attention", "Check edition")
+        before = get_setting(session, INBOX)
+    response = client.post("/api/purchases/state", json={
+        "paths": ["Store", "Second", "Missing"], "state": "ignored", "undoable": True,
+    }).json()
+    assert response["updated"] == 2
+    assert len(response["held"]) == 2
+    undo = {"token": response["undo_token"]}
+    result = client.post("/api/purchases/undo", json=undo).json()
+    assert result["held"][0]["state"] == "deferred"
+    assert result["items"][0]["reason"] == "Check edition"
+    with Session(watcher.engine) as session:
+        assert get_setting(session, INBOX) == before
+    assert client.post("/api/purchases/undo", json=undo).status_code == 409
+
+
+def test_inbox_undo_does_not_overwrite_newer_changes(client, watcher, settings, make_flac):
+    mk_folder(make_flac, settings.source, "Album")
+    watcher.scan()
+    url = "/api/purchases/state"
+    result = client.post(url, json={"paths": ["Album"], "state": "ignored", "undoable": True}).json()
+    client.post(url, json={"paths": ["Album"], "state": "deferred"}).raise_for_status()
+    assert client.post("/api/purchases/undo", json={"token": result["undo_token"]}).status_code == 409
+    assert client.get("/api/purchases").json()["held"][0]["state"] == "deferred"

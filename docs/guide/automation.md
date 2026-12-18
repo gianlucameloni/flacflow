@@ -8,10 +8,14 @@ A periodic check looks at the first two levels of `/source` (only the file listi
 writing) and reports folders containing supported audio and ZIPs containing FLACs still to process that are not the open workspace. It does not look at the history:
 whatever is in `/source` has to be processed, and the cleanup (*Archive originals* or *Delete sources and remove*) takes it off the list. If you remove albums from the workspace or copy them to the archive by hand, the originals stay in `/source` and show up again.
 
-- The tray icon in the header is a counter of the new purchases and links to the Workspace, whose empty state lists
-  them (name, type, size, audio file count, when found) with *Open*, *Ignore*, *Ignore all* and *Check now* (an immediate check even if the
-  automatic one is off). With a workspace open the Workspace says how many are waiting.
-- The inbox keeps *Ignored*, *Deferred* and *Needs attention* states across restarts. Expand *Deferred and ignored* to restore an item. Automatic runs that need intervention retain their reason. Changed audio files or replaced ZIPs are treated as new purchases after they settle. The periodic interval is in Settings › Automation › New purchases (default 5 minutes, `0` = off). The first scan sends one summary of active new purchases.
+Open the tray icon in the header to see the **Inbox**. The counter shows new purchases, including those that need attention. Use *Check now* to scan immediately, even when automatic checking is off. Close the current workspace before opening another purchase.
+
+- In *New purchases*, select the purchases you want to defer or ignore. Use the status menu on a row to mark it as needing attention.
+- To recover purchases, open *Ignored* or *Deferred*. Search by name or path, then tick individual rows or use the checkbox in the header to select every matching purchase. Click *Restore to inbox*. Changing the search or tab clears the selection.
+- Use *Undo* at the bottom of the dialog to reverse the last status change while the dialog is open. If someone has changed the inbox since then, FlacFlow keeps the newer decisions. These actions leave the audio files untouched.
+
+FlacFlow remembers ignored and deferred purchases and those needing attention across restarts. Automatic runs that need intervention retain their reason. Changed audio files or replaced ZIPs appear as new purchases after they settle. Set the interval in Settings › Automation › New purchases (default 5 minutes, `0` = off). The first scan sends one summary of active new purchases.
+
 - A top-level container (`Acquisti`, `Bandcamp`) with no supported audio of its own is not a purchase: its folders and its
   ZIPs are, including when it contains only ZIPs. A folder touched less than 30 seconds ago is considered to be copying and is reported on the next check. A folder
   without audio is looked at again only if its date changes (or with *Check now*). Items that disappeared from the source are forgotten.

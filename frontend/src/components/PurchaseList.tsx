@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Archive, Folder, RefreshCw } from "lucide-react";
+import { useState } from "react";
+import { Archive, Folder, RefreshCw, Search, Undo2, X } from "lucide-react";
 import { api } from "../api/client";
-import type { PurchaseItem, PurchaseState } from "../api/types";
+import type { PurchaseItem, PurchaseState, PurchasesView } from "../api/types";
 import { fmtDateTime, fmtSize } from "../lib";
-import { toast } from "./Toast";
+import { Dialog } from "./ui/Dialog";
+import { Tabs, TabPanel } from "./ui/Tabs";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { labelMap, useT } from "../i18n";
@@ -21,7 +23,7 @@ function AutoLine({ auto }: { auto: NonNullable<PurchaseItem["auto"]> }) {
   const t = useT();
   const tone = auto.status === "needs_attention" ? "warn" : auto.status === "done" ? "ok" : "info";
   return (
-    <div className="flex flex-wrap items-start gap-x-2 gap-y-0.5 pl-6 text-xs" data-testid="purchase-auto">
+    <div className="flex basis-full flex-wrap items-start gap-x-2 gap-y-0.5 pl-6 text-xs" data-testid="purchase-auto">
       <Badge tone={tone}>{AUTO_LABEL[auto.status]}</Badge>
       {auto.provider && <span className="text-zinc-500 dark:text-zinc-400">{auto.provider}</span>}
       {auto.reason && <span className="min-w-0 flex-1 text-zinc-700 dark:text-zinc-300">{t.msg(auto.reason)}</span>}
@@ -29,120 +31,206 @@ function AutoLine({ auto }: { auto: NonNullable<PurchaseItem["auto"]> }) {
   );
 }
 
-/**
- * «Nuovi acquisti»: the purchases found in the source (DESIGN 13.6) with «Apri» on each. It is the first thing the
- * empty Workspace shows, and the header bell opens it in a popover (with «Apri» disabled while a workspace is open).
- */
-export function PurchaseList({ onOpened, workspaceOpen = false, className = "card" }: { onOpened?: () => void; workspaceOpen?: boolean; className?: string }) {
+type InboxTab = "inbox" | "deferred" | "ignored";
+interface Notice {
+  text: string;
+  token?: string | null;
+  error?: boolean;
+}
+
+export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
+  onClose: () => void;
+  onOpened: () => void;
+  workspaceOpen: boolean;
+}) {
   const t = useT();
   const qc = useQueryClient();
   const q = usePurchases();
   const data = q.data;
-  const set = (v: typeof data) => qc.setQueryData(["purchases"], v);
+  const [tab, setTab] = useState<InboxTab>("inbox");
+  const [query, setQuery] = useState("");
+  const [selection, setSelection] = useState(new Set<string>());
+  const [notice, setNotice] = useState<Notice>();
+  const clear = () => setSelection(new Set());
+  const update = (view: PurchasesView) => {
+    qc.setQueryData(["purchases"], view);
+    void qc.invalidateQueries({ queryKey: ["source-catalog"] });
+  };
+  const onError = (error: Error) => setNotice({ text: errMsg(error), error: true });
   const check = useMutation({
     mutationFn: api.checkPurchases,
     onSuccess: (v) => {
-      set(v);
-      toast(v.found ? (v.found === 1 ? t("common.found1New") : t("common.foundNNew", { n: v.found })) : v.count > 0 ? t("common.noOtherNew") : t("common.noNewPurchases"));
+      update(v);
+      setNotice({ text: v.found ? (v.found === 1 ? t("common.found1New") : t("common.foundNNew", { n: v.found })) : v.count > 0 ? t("common.noOtherNew") : t("common.noNewPurchases") });
     },
-    onError: (e) => toast(errMsg(e), "error"),
+    onError,
   });
-  const ignore = useMutation({ mutationFn: (paths: string[] | null) => api.ignorePurchases(paths), onSuccess: set, onError: (e) => toast(errMsg(e), "error") });
-  const change = useMutation({ mutationFn: ({ path, state }: { path: string; state: PurchaseState }) => api.purchaseState([path], state), onSuccess: set, onError: (e) => toast(errMsg(e), "error") });
+  const change = useMutation({
+    mutationFn: ({ paths, state }: { paths: string[]; state: PurchaseState }) => api.changePurchases(paths, state),
+    onSuccess: ({ updated, undo_token, ...view }, { paths }) => {
+      update(view);
+      clear();
+      const partial = updated !== paths.length;
+      setNotice({
+        text: partial ? t("purchases.partial", { n: updated, total: paths.length }) : t("purchases.changed", { n: updated }),
+        token: undo_token, error: partial,
+      });
+    },
+    onError,
+  });
+  const undo = useMutation({
+    mutationFn: api.undoPurchases,
+    onSuccess: (view) => {
+      update(view);
+      clear();
+      setNotice({ text: t("purchases.undone") });
+    },
+    onError,
+  });
   const open = useMutation({
     mutationFn: (path: string) => api.openWorkspace(path),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["workspace"] });
       void qc.invalidateQueries({ queryKey: ["purchases"] });
-      onOpened?.();
+      onOpened();
     },
-    onError: (e) => toast(errMsg(e), "error"),
+    onError,
   });
-  const count = data?.count ?? 0;
+  const busy = check.isPending || change.isPending || undo.isPending || open.isPending;
+  const groups = {
+    inbox: data?.items ?? [],
+    deferred: data?.held?.filter(it => it.state === "deferred") ?? [],
+    ignored: data?.held?.filter(it => it.state === "ignored") ?? [],
+  };
+  const rows = groups[tab];
+  const needle = query.trim().toLocaleLowerCase();
+  const visible = rows.filter(it => it.path.toLocaleLowerCase().includes(needle) || it.name.toLocaleLowerCase().includes(needle));
+  const picked = visible.filter(it => selection.has(it.path)).map(it => it.path);
+  const all = picked.length > 0 && picked.length === visible.length;
+  const toggle = (path: string) => {
+    const next = new Set(selection);
+    if (next.has(path)) next.delete(path);
+    else next.add(path);
+    setSelection(next);
+  };
+  const restore = (paths: string[]) => change.mutate({ paths, state: "inbox" });
+  const ignore = (paths: string[]) => change.mutate({ paths, state: "ignored" });
+  const tabs = (["inbox", "deferred", "ignored"] as const).map(value => ({
+    value,
+    label: <>
+      {value === "inbox" ? t("common.newPurchases") : t(value === "deferred" ? "purchases.deferredTab" : "purchases.ignoredTab")}
+      <Badge tone={value === tab ? "accent" : "neutral"}>{groups[value].length}</Badge>
+    </>,
+  }));
   return (
-    <section className={className} data-testid="purchases-panel" aria-label={t("common.newPurchases")}>
-      <div className="flex items-center gap-2 border-b border-zinc-200 px-4 py-2 dark:border-zinc-800">
-        <h2 className="text-sm font-semibold">{t("common.newPurchases")}</h2>
-        {count > 0 && <Badge tone="accent">{count}</Badge>}
-        <div className="ml-auto flex gap-1">
-          <Button size="sm" icon={RefreshCw} disabled={check.isPending} onClick={() => check.mutate()} data-testid="purchases-check">
+    <Dialog open size="xl" testId="purchases-panel" busy={busy} onClose={onClose}
+      className="h-[min(82vh,48rem)] [&_[data-dialog-body]]:flex [&_[data-dialog-body]]:flex-col"
+      title={
+        <span className="flex items-center gap-2">
+          <span className="mr-auto">{t("purchases.title")}</span>
+          <Button size="sm" icon={RefreshCw} disabled={busy} onClick={() => check.mutate()} data-testid="purchases-check">
             {check.isPending ? t("common.checking") : t("common.checkNow")}
           </Button>
-          <Button size="sm" disabled={count === 0 || ignore.isPending} onClick={() => ignore.mutate(null)} data-testid="purchases-ignore-all">
-            {t("common.ignoreAll")}
-          </Button>
+          <Button variant="ghost" icon={X} iconOnly label={t("common.close")} disabled={busy} onClick={onClose} />
+        </span>
+      }
+      footer={
+        <div className="flex w-full flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+          {notice ? (
+            <div role={notice.error ? "alert" : "status"} className="flex flex-wrap items-center gap-2">
+              <span className={notice.error ? "text-red-600 dark:text-red-300" : "text-zinc-800 dark:text-zinc-100"}>{notice.text}</span>
+              {notice.token && <Button size="sm" icon={Undo2} disabled={busy} data-testid="purchases-undo"
+                onClick={() => undo.mutate(notice.token!)}>{t("workspace.undo")}</Button>}
+            </div>
+          ) : data?.last_check && (
+            <span>
+              {t("common.lastCheck", { when: fmtDateTime(data.last_check) })}
+              {data.interval_min > 0 && <> · <Link to="/settings" search={{ tab: "automation", section: "purchases" }}
+                className="link" data-testid="purchases-interval-link" onClick={onClose}>
+                {t("common.everyMin", { n: data.interval_min })}
+              </Link></>}
+            </span>
+          )}
+          <span className="ml-auto tabular-nums">{t("purchases.results", { n: visible.length, total: rows.length })}</span>
         </div>
+      }>
+      <Tabs idPrefix="purchases" value={tab} items={tabs} label={t("purchases.title")}
+        className="shrink-0 max-sm:[&>button]:flex-1 max-sm:[&>button]:flex-col max-sm:[&>button]:justify-between max-sm:[&>button]:px-1 max-sm:[&>button]:text-xs"
+        onChange={value => { setTab(value); setQuery(""); clear(); }} />
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <label className="relative min-w-44 flex-1">
+          <Search size={16} aria-hidden className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
+          <input type="search" className="input w-full pl-9" data-testid="purchases-search"
+            aria-label={t("purchases.search")} placeholder={t("purchases.search")} value={query}
+            onChange={e => { setQuery(e.target.value); clear(); }} />
+        </label>
+        {picked.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="purchases-selection">
+            <span className="font-medium tabular-nums">{t("purchases.selected", { n: picked.length })}</span>
+            <Button icon={X} iconOnly label={t("library.clearSelection")} size="sm" variant="ghost" onClick={clear} />
+            {tab === "inbox" && <Button size="sm" disabled={busy} onClick={() => change.mutate({ paths: picked, state: "deferred" })}>{t("purchases.defer")}</Button>}
+            {tab !== "ignored" && <Button size="sm" disabled={busy} onClick={() => ignore(picked)}>{t("common.ignore")}</Button>}
+            {tab !== "inbox" && <Button size="sm" variant="primary" data-testid="purchases-restore" disabled={busy} onClick={() => restore(picked)}>{t("purchases.restoreN", { n: picked.length })}</Button>}
+          </div>
+        )}
       </div>
-      {workspaceOpen && count > 0 && (
-        <p className="border-b border-zinc-200 bg-zinc-50 px-4 py-2 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-800/40 dark:text-zinc-400" data-testid="purchases-ws-open">
-          {t("purchases.closeWorkspaceFirst")}
-        </p>
+      {workspaceOpen && tab === "inbox" && rows.length > 0 && (
+        <p className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="purchases-ws-open">{t("purchases.closeWorkspaceFirst")}</p>
       )}
-      {count === 0 ? (
-        <p className="px-4 py-4 text-sm text-zinc-500 dark:text-zinc-400">
-          {t("common.noNewPurchases")}.{data && data.interval_min === 0 && t("common.automaticCheckingIs")}
-        </p>
-      ) : (
+      {(data?.error || q.error) && <p role="alert" className="text-sm text-red-600 dark:text-red-300">{data?.error ? t.msg(data.error) : errMsg(q.error)}</p>}
+      <TabPanel idPrefix="purchases" value={tab} active key={tab + query}
+        className="min-h-24 flex-1 overflow-auto rounded-md border border-zinc-200 dark:border-zinc-700">
+        <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-medium uppercase text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+          <input type="checkbox" checked={all} disabled={!visible.length || busy} data-testid="purchases-select-all"
+            aria-label={t("shortcuts.selectAll")} ref={el => { if (el) el.indeterminate = picked.length > 0 && !all; }}
+            onChange={() => setSelection(all ? new Set() : new Set(visible.map(it => it.path)))} />
+          <span className="flex-1 sm:pl-7">{t("purchases.purchase")}</span>
+          <span className="hidden w-36 text-center md:block">{t("purchases.status")}</span>
+          <span className="hidden w-48 text-center md:block">{t("workspace.actions")}</span>
+        </div>
+        {!visible.length && <p className="p-6 text-center text-sm text-zinc-500 dark:text-zinc-400">
+          {q.isLoading ? t("common.loading") : needle ? t("compare.noResults") : tab === "inbox"
+            ? t("common.noNewPurchases") + "." + (data?.interval_min === 0 ? t("common.automaticCheckingIs") : "")
+            : t(tab === "deferred" ? "purchases.noDeferred" : "purchases.noIgnored")}
+        </p>}
         <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
-          {data?.items.map((it) => (
-            <li key={it.path} className="space-y-1 px-4 py-2" data-testid="purchase-item">
-              <div className="flex items-start gap-2">
-                {it.kind === "zip" ? <Archive size={16} aria-hidden className="mt-0.5 shrink-0 text-zinc-500 dark:text-zinc-400" /> : <Folder size={16} aria-hidden className="mt-0.5 shrink-0 text-zinc-500 dark:text-zinc-400" />}
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium" title={it.path}>
-                    {it.name}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                    <Badge tone={it.kind === "zip" ? "info" : "neutral"}>{it.kind === "zip" ? "ZIP" : t("common.folder")}</Badge>
-                    <span>{t("tools.audioFilesN", { n: it.flac_count })}</span>
-                    <span>{fmtSize(it.size)}</span>
-                    <span title={it.found_at}>{t("common.foundAt", { when: fmtDateTime(it.found_at) })}</span>
-                  </div>
-                </div>
-                <div className="flex shrink-0 gap-1">
-                  <Button size="sm" onClick={() => ignore.mutate([it.path])} disabled={ignore.isPending}>
-                    {t("common.ignore")}
-                  </Button>
-                  <Button size="sm" variant="primary" disabled={open.isPending || workspaceOpen} title={workspaceOpen ? t("purchases.closeWorkspaceFirst") : undefined} onClick={() => open.mutate(it.path)} data-testid="purchase-open">
-                    {t("purchases.open")}
-                  </Button>
-                </div>
+          {visible.map(it => (
+            <li key={it.path} data-testid="purchase-item"
+              className={`flex flex-wrap items-center gap-3 px-3 py-2 [content-visibility:auto] [contain-intrinsic-size:auto_68px] ${selection.has(it.path) ? "bg-indigo-50 dark:bg-indigo-950/60" : "hover:bg-zinc-50 dark:hover:bg-zinc-800/50"}`}>
+              <label className="flex min-w-0 basis-full cursor-pointer items-center gap-3 md:flex-1">
+                <input type="checkbox" aria-label={it.path} checked={selection.has(it.path)} disabled={busy} onChange={() => toggle(it.path)} />
+                {it.kind === "zip" ? <Archive size={16} aria-hidden className="shrink-0 text-zinc-500" /> : <Folder size={16} aria-hidden className="shrink-0 text-zinc-500" />}
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-medium" title={it.path}>{it.name}</span>
+                  <span className="block truncate text-xs text-zinc-500 dark:text-zinc-400" title={it.path}>
+                    {it.path !== it.name && <>{it.path.slice(0, it.path.lastIndexOf("/"))} · </>}
+                    {t("tools.audioFilesN", { n: it.flac_count })} · {fmtSize(it.size)} · {t("common.foundAt", { when: fmtDateTime(it.found_at) })}
+                  </span>
+                </span>
+              </label>
+              <div className="flex items-center justify-center md:w-36">
+                {tab === "inbox" ? (
+                  <select className="select max-w-36 py-1 text-xs" value={it.state ?? "inbox"} disabled={busy} aria-label={t("purchases.status") + " · " + it.name}
+                    onChange={e => change.mutate({ paths: [it.path], state: e.target.value as PurchaseState })}>
+                    <option value="inbox">{t("purchases.inbox")}</option>
+                    <option value="attention">{t("purchases.attention")}</option>
+                    <option value="deferred">{t("purchases.deferred")}</option>
+                  </select>
+                ) : <Badge>{t(tab === "ignored" ? "purchases.ignored" : "purchases.deferred")}</Badge>}
               </div>
-              <div className="flex items-center gap-2 pl-6 text-xs">
-                <label>{t("purchases.status")} <select value={it.state ?? "inbox"} disabled={change.isPending}
-                  onChange={e => change.mutate({ path: it.path, state: e.target.value as PurchaseState })}>
-                  <option value="inbox">{t("purchases.inbox")}</option>
-                  <option value="attention">{t("purchases.attention")}</option>
-                  <option value="deferred">{t("purchases.deferred")}</option>
-                </select></label>
-                {it.reason && !it.auto && <span>{t.msg(it.reason)}</span>}
+              <div className="ml-auto flex flex-wrap items-center justify-end gap-1 md:w-48 md:justify-center">
+                {tab !== "ignored" && <Button size="sm" variant="ghost" disabled={busy} onClick={() => ignore([it.path])}>{t("common.ignore")}</Button>}
+                {tab === "inbox"
+                  ? <Button size="sm" variant="primary" disabled={busy || workspaceOpen} title={workspaceOpen ? t("purchases.closeWorkspaceFirst") : undefined}
+                      onClick={() => open.mutate(it.path)} data-testid="purchase-open">{t("purchases.open")}</Button>
+                  : <Button size="sm" disabled={busy} onClick={() => restore([it.path])}>{t("purchases.restore")}</Button>}
               </div>
+              {it.reason && !it.auto && <span className="basis-full pl-6 text-xs">{t.msg(it.reason)}</span>}
               {it.auto && <AutoLine auto={it.auto} />}
             </li>
           ))}
         </ul>
-      )}
-      {!!data?.held?.length && <details className="border-t px-4 py-2 text-sm">
-        <summary>{t("purchases.held", { n: data.held.length })}</summary>
-        <ul>{data.held.map(it => <li className="flex items-center justify-between gap-2 py-1" key={it.path}>
-          <span>{it.path} · {it.state === "ignored" ? t("purchases.ignored") : t("purchases.deferred")}</span>
-          <Button size="sm" disabled={change.isPending} onClick={() => change.mutate({ path: it.path, state: "inbox" })}>{t("purchases.restore")}</Button>
-        </li>)}</ul>
-      </details>}
-      {data?.error && <p className="border-t border-zinc-200 px-4 py-2 text-xs text-red-700 dark:border-zinc-800 dark:text-red-400">{t.msg(data.error)}</p>}
-      {data?.last_check && (
-        <p className="border-t border-zinc-200 px-4 py-1.5 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-          {t("common.lastCheck", { when: fmtDateTime(data.last_check) })}
-          {data.interval_min > 0 && (
-            <>
-              {" · "}
-              <Link to="/settings" search={{ tab: "automation", section: "purchases" }} className="link" data-testid="purchases-interval-link">
-                {t("common.everyMin", { n: data.interval_min })}
-              </Link>
-            </>
-          )}
-        </p>
-      )}
-    </section>
+      </TabPanel>
+    </Dialog>
   );
 }

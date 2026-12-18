@@ -22,6 +22,7 @@ import hashlib
 import logging
 import os
 import re
+import secrets
 import threading
 import time
 from collections.abc import Callable
@@ -204,6 +205,7 @@ class PurchaseWatcher:
     _items: dict[str, Item] = field(default_factory=dict)
     _memo: dict[str, tuple[str, int]] = field(default_factory=dict)  # path -> (pending|container, mtime)
     _first_pass: bool = True
+    _undo: tuple[str, dict[str, Any], dict[str, Any]] | None = None
 
     # -------------------------------------------------------------- lifecycle
 
@@ -417,8 +419,14 @@ class PurchaseWatcher:
         return self.set_state(session, paths, "ignored")
 
     def set_state(self, session: Session, paths: list[str] | None, state: str, reason=None) -> int:
+        return self.change_state(session, paths, state, reason)[0]
+
+    def change_state(
+        self, session: Session, paths: list[str] | None, state: str, reason=None, *, undoable: bool = False,
+    ) -> tuple[int, str | None]:
         with self._scan_lock:
-            states = dict(prof.get_setting(session, INBOX, {}))
+            before = prof.get_setting(session, INBOX, {})
+            states = dict(before)
             selected = paths if paths is not None else [i["path"] for i in self.items(session)]
             disc_re = re.compile(general.get_disc_regex(session, self.settings), re.IGNORECASE)
             source = self.settings.source
@@ -449,10 +457,27 @@ class PurchaseWatcher:
                 else:
                     states[path] = {"state": state, "signature": sig, "reason": reason}
                 updated += 1
-            if updated:
+            token = None
+            if updated and states != before:
                 prof.set_setting(session, INBOX, states)
+                # A folder decision may remove child overrides. Save the original decisions,
+                # including reasons and signatures, without trusting client-supplied history.
+                token = secrets.token_urlsafe() if undoable else None
+                self._undo = (token, before, states) if token else None
                 self.bus.publish("purchases.changed", {})
-            return updated
+            return updated, token
+
+    def undo_state(self, session: Session, token: str) -> bool:
+        with self._scan_lock:
+            if self._undo is None or self._undo[0] != token:
+                return False
+            _, before, after = self._undo
+            self._undo = None
+            if prof.get_setting(session, INBOX, {}) != after:
+                return False
+            prof.set_setting(session, INBOX, before)
+            self.bus.publish("purchases.changed", {})
+            return True
 
     def mark_attention(self, path: str, reason: Any) -> None:
         with Session(self.engine) as session:

@@ -60,3 +60,15 @@ test("the guide separates the album identity from the action and queue count", a
   await expect(badge).toHaveAttribute("title", "Loop Lullaby · Daijiro Nakagawa");
   await expect(badge).not.toContainText("2022");
 });
+
+test("next step and manual actions are centered in separate columns", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti");
+  await page.goto("/#/");
+  const row = page.locator("tr[data-album-id]").first();
+  await expect(row).toBeVisible();
+  for (const [index, id] of [[6, "workspace-guide-row"], [7, "workspace-manual-row"]] as const) {
+    const header = await page.locator("table:has(tr[data-album-id]) thead th").nth(index).boundingBox();
+    const link = await row.locator("td").nth(index).getByTestId(id).boundingBox();
+    expect(Math.abs(header!.x + header!.width / 2 - link!.x - link!.width / 2)).toBeLessThan(1);
+  }
+});

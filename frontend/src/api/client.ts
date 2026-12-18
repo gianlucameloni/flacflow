@@ -584,6 +584,11 @@ export const api = {
   deleteBackup: (name: string) => request<void>(`api/backup/${name}`, { method: "DELETE" }),
   removeQueuedPurchases: (paths: string[]) =>
     request<PurchasesView>("api/purchases/queue", { method: "POST", ...json({ paths, action: "remove" }) }),
+  changePurchases: (paths: string[], state: PurchaseState) =>
+    request<PurchasesView & { updated: number; undo_token: string | null }>("api/purchases/state", {
+      method: "POST", ...json({ paths, state, undoable: true }),
+    }),
+  undoPurchases: (token: string) => request<PurchasesView>("api/purchases/undo", { method: "POST", ...json({ token }) }),
   purchaseState: (paths: string[], state: PurchaseState) => request<PurchasesView>("api/purchases/state", { method: "POST", ...json({ paths, state }) }),
   purchases: () => request<PurchasesView>("api/purchases"),
   checkPurchases: () => request<PurchasesView>("api/purchases/check", { method: "POST" }),
