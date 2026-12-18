@@ -9,7 +9,7 @@
 # FlacFlow has no login. Keep the port on a trusted network or use an authenticated proxy.
 services:
   flacflow:
-    image: ghcr.io/gianlucameloni/flacflow:0.169.0
+    image: ghcr.io/gianlucameloni/flacflow:0.183.0
     # To build from a checkout instead, replace the image line with these three lines.
     # build:
     #   context: .
