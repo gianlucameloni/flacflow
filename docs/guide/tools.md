@@ -26,6 +26,10 @@ Open an album to play the matching tracks or the whole record. Select a track
 to see its tags, audio details and file path. You can bookmark the page with
 that track open. Go back to the library to pick up your search where you left off.
 
+Select an artist in the album heading or track list to search for that name.
+The heading shows genres present on more than half the tracks. A count such as
+*8/9* means eight of nine tracks carry that genre.
+
 In *Metadata*, search by tag name or value. Expand a tag to see which tracks
 share each value. *Incomplete* finds tags missing from some tracks. *Custom*
 shows keys outside FlacFlow’s standard list. Use *Matrix* to choose columns

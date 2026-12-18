@@ -8,7 +8,7 @@ import { useT } from "../i18n";
 import { formatDuration } from "../lib";
 import { LibraryAlbumMetadata, LibraryFiles, LibraryTrackPanel } from "./LibraryAlbumMetadata";
 import { LibraryCover } from "./LibraryNotice";
-import { albumTags, position } from "./libraryAlbumTags";
+import { albumGenres, albumTags, position } from "./libraryAlbumTags";
 import { libraryParams, libraryPlayTrack } from "./libraryBrowse";
 import { SimilarMusic } from "./SimilarMusic";
 import { usePlayer } from "./Player";
@@ -98,7 +98,7 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
   const first = tracks[0]?.tags;
   const names = first?.ALBUMARTIST ?? first?.ARTIST;
   const artists = names?.join(" · ") === a.artist ? names : [a.artist];
-  const genres = data.fields.find(f => f.key === "GENRE")?.majority ?? [];
+  const genres = albumGenres(data.rows);
   return <article className="record-page" data-testid="library-detail">
     <div className="mb-4 flex flex-wrap items-center gap-2">{back}<span className="record-muted">{a.artist}</span></div>
     <div className="record-hero">
@@ -110,8 +110,11 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
         <h1>{a.title}</h1>
         {a.artist && <h2 className="mt-1 text-lg font-semibold sm:text-2xl"><Credits names={artists} /></h2>}
         <div className="mt-2 flex flex-wrap gap-x-3">
-          {[...new Set([...(a.edition?.split(" · ") ?? []), ...genres])].map(value =>
-            <BrowseValue value={value} key={value} />)}
+          {a.edition?.split(" · ").map(value => <BrowseValue value={value} key={value} />)}
+          {genres.map(([value, n]) => <span key={value}>
+            <BrowseValue value={value} />
+            {n < tracks.length && <small className="record-muted"> ({n}/{tracks.length})</small>}
+          </span>)}
           {a.provider && <span>{a.provider}</span>}
         </div>
         <p className="record-muted mt-1">{[t("count.track", { n: tracks.length }), duration(tracks), ...a.formats].join(" · ")}</p>
