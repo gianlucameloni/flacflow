@@ -31,6 +31,14 @@ The cleanup runs as a background job: pressing the button checks everything that
 
 On the page you choose between *Remove from workspace* (the source files stay), *Archive originals* (moves or copies them, unmodified, to the archive folder) or *Delete sources and remove* (double confirmation with the number of files). The last choice other than *Delete* is preselected next time. For a clean run of a recognised provider whose automatic mode is off, the page offers to enable it ("This purchase could have run automatically"). After the cleanup you see the report and, with *Continue*, land on the Workspace, whose empty state lists the next purchases.
 
+## What the confirmation covers
+
+Before deleting an album, FlacFlow compares the source audio files with the SHA-256 fingerprints recorded during export. Changing a file and restoring its timestamp still blocks deletion. If an older export has no source fingerprints, export again before deleting. You can always leave the originals on disk.
+
+The confirmation covers the files in the preview, including booklets and artwork in folders handled as a whole. If another program replaces a PDF while the confirmation is open, review the updated list and confirm again. Pause programs that write to the same folders while Cleanup runs.
+
+API clients must send the preview’s `delete_token` alongside `confirm_count` for deletion. For archiving, send the token from the archive preview with the chosen destinations.
+
 ## Workspace cleanup
 
 Cleanup acts on albums that qualify after export. In *Archive originals*, you can also choose

@@ -811,6 +811,7 @@ class ExportManager:
                 assert row is not None
                 row.status = "skipped"
                 row.message = Msg("export.recovery_kept") if fp else job.message or Msg("export.retry_untouched")
+                row.source_sha256 = recovery.sources.get(key)
                 row.output_sha256 = fp[2] if fp else recovery.expected.get(key)
                 rows[job.item_id] = (*rows[job.item_id][:4], "skipped")
                 session.add(row)
@@ -978,7 +979,8 @@ class ExportManager:
             raise Cancelled
 
     def _set_status(
-        self, run_id: int, item_id: int, status: str, message: str | None = None, sha256: str | None = None
+        self, run_id: int, item_id: int, status: str, message: str | None = None,
+        sha256: str | None = None, source_sha256: str | None = None,
     ) -> None:
         with self._lock:
             row = self._rows.get(item_id)
@@ -990,6 +992,7 @@ class ExportManager:
                 it.status = status
                 it.message = message
                 it.output_sha256 = sha256
+                it.source_sha256 = source_sha256
                 s.add(it)
                 s.commit()
 
@@ -1128,6 +1131,11 @@ class ExportManager:
         with self._lock:
             self._tmps.discard(p)
 
+    @staticmethod
+    def _source_stamp(path: Path) -> tuple[int, ...]:
+        st = path.stat()
+        return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
     def _do(self, run_id: int, job: Job, cfg: RunConfig) -> None:
         if self._cancel.is_set():
             return  # left 'pending' -> marked cancelled at the end
@@ -1154,7 +1162,16 @@ class ExportManager:
         batch = f"export-{run_id}" + (f"-{original.album_id}" if cfg.separate_albums else "")
         capture = activity.publication.set((self.engine, self.settings, batch, original.dest))
         publication = recovery_write.set(cfg.recovering or cfg.policy != "overwrite")
+        source_sha256 = None
         try:
+            if isinstance(job, TrackJob):
+                stamp = self._source_stamp(job.src)
+                digest = hashlib.sha256()
+                with job.src.open("rb") as stream:
+                    while chunk := stream.read(1024 * 1024):
+                        self._check_cancel()
+                        digest.update(chunk)
+                source_sha256 = digest.hexdigest()
             if cfg.recovering and os.path.lexists(job.dest):
                 raise ExportError(Msg("export.recovery_arrived"))
             if os.path.lexists(job.dest) and cfg.policy != "overwrite":
@@ -1204,6 +1221,8 @@ class ExportManager:
                 wrote = status in ("written", "verified", "verify_failed")
                 if status in ("written", "verified"):
                     fp = hist.fingerprint(job.dest)
+            if isinstance(job, TrackJob) and self._source_stamp(job.src) != stamp:
+                raise ExportError(Msg("export.src_changed_preview"))
             if staged and status == "verified":
                 self._check_cancel()
                 publish(job.dest, original.dest)
@@ -1234,7 +1253,7 @@ class ExportManager:
         if fp is not None and _counts_as_exported(status, cfg.cfgs[job.destination].verify):
             self._record_history(job, cfg, status, fp)
         self._set_status(run_id, job.item_id, status, message,
-                         fp[2] if fp and status in ("written", "verified") else None)
+                         fp[2] if fp and status in ("written", "verified") else None, source_sha256)
         self.bus.publish(
             "export.file",
             {"run_id": run_id, "item_id": job.item_id, "destination": job.destination,

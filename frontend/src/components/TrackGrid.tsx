@@ -585,7 +585,7 @@ export function TrackGrid({
   const anchor = useRef<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<CellPos | null>(null);
-  const [editing, setEditing] = useState<{ pos: CellPos; seed: string } | null>(null);
+  const [editing, setEditing] = useState<{ pos: CellPos; seed: string; initial: string[] } | null>(null);
   const [multi, setMulti] = useState<{ pos: CellPos; anchor: Anchor; values: string[] } | null>(null);
   const [colMenu, setColMenu] = useState<{ colId: string; anchor: Anchor } | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ anchor: Anchor; id: number } | null>(null);
@@ -766,7 +766,7 @@ export function TrackGrid({
       return;
     }
     setActive(pos);
-    setEditing({ pos, seed: seed ?? formatValues(values) });
+    setEditing({ pos, seed: seed ?? formatValues(values), initial: values ?? [] });
   };
 
   /** a tag edit: the copy outline goes away (the paste itself calls `actions.edit` directly) */
@@ -775,7 +775,7 @@ export function TrackGrid({
     return actions.edit(items, label);
   };
 
-  const commitValues = async (pos: CellPos, values: string[]) => {
+  const commitValues = async (pos: CellPos, values: string[], initial: string[]) => {
     const meta = metaById.get(pos.col);
     const row = rowById.get(pos.id);
     if (!meta || meta.kind !== "tag" || !row) return;
@@ -783,7 +783,7 @@ export function TrackGrid({
     const cur = lookup(row.tags, key) ?? [];
     if (cur.join("\u0000") === values.join("\u0000")) return;
     await edit(
-      [{ track_id: pos.id, ops: [values.length ? { op: "set", key, values } : { op: "remove", key }] }],
+      [{ track_id: pos.id, expected_title: key.toUpperCase() === "TITLE" ? initial : undefined, ops: [values.length ? { op: "set", key, values } : { op: "remove", key }] }],
       values.length ? { code: "label.edit_key", params: { key } } : { code: "label.op_remove", params: { key } },
     );
   };
@@ -791,11 +791,8 @@ export function TrackGrid({
   const finishEdit = (pos: CellPos, text: string | null, move: Move) => {
     setEditing(null);
     if (move !== "blur") focusGrid();
-    if (text !== null) {
-      const t = rowById.get(pos.id);
-      const meta = metaById.get(pos.col);
-      const before = t && meta?.tagKey ? formatValues(lookup(t.tags, meta.tagKey)) : "";
-      if (text !== before) void commitValues(pos, parseValues(text));
+    if (text !== null && editing && text !== formatValues(editing.initial)) {
+      void commitValues(pos, parseValues(text), editing.initial);
     }
     if (move === "down") moveActive(1, 0, false);
     else if (move === "right") moveActive(0, 1, false);
@@ -1464,7 +1461,7 @@ export function TrackGrid({
             const pos = multi.pos;
             setMulti(null);
             focusGrid();
-            void commitValues(pos, values);
+            void commitValues(pos, values, multi.values);
           }}
         />
       )}

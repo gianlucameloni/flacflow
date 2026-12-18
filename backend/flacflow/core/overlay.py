@@ -13,7 +13,7 @@ import hashlib
 import json
 import re
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -357,6 +357,25 @@ def revision(cs: Changeset) -> str:
     return f"{cs.workspace_id}:{cs.id}:{cs.created_at.isoformat(timespec='microseconds')}"
 
 
+def navigated_title(
+    session: Session, ws: Workspace, revision_id: str | None, track: Track, expected: list[str]
+) -> bool:
+    """Accept only the exact title transition of the Undo or Redo just queued by this tab."""
+    if not revision_id:
+        return False
+    for seq in (ws.undo_cursor, ws.undo_cursor + 1):
+        cs = _changeset_at(session, ws, seq)
+        if cs is None or revision(cs) != revision_id:
+            continue
+        change = session.exec(select(Change).where(Change.changeset_id == cs.id, Change.track_id == track.id)).first()
+        if change is None or "tags" not in change.before or "tags" not in change.after:
+            return False
+        start, end = (change.before, change.after) if seq == ws.undo_cursor else (change.after, change.before)
+        return (T.get_values(start["tags"], "TITLE") == expected
+                and T.get_values(end["tags"], "TITLE") == T.get_values(track.current_tags, "TITLE"))
+    return False
+
+
 @locked
 def undo(session: Session, ws: Workspace, expected_revision: str | None = None) -> Changeset | None:
     cs = _changeset_at(session, ws, ws.undo_cursor) if ws.undo_cursor > 0 else None
@@ -429,7 +448,7 @@ def history(session: Session, ws: Workspace) -> list[Changeset]:
     )
 
 
-def unexported_changes(session: Session, ws: Workspace) -> dict[int, int]:
+def unexported_changes(session: Session, ws: Workspace, *, loaded: Iterable[Track] | None = None) -> dict[int, int]:
     """``{album id: tracks}`` with edits that no successful export carries (DESIGN 14.1).
 
     A track counts when its overlay (tags, pictures, grouping) differs from the state last
@@ -438,13 +457,13 @@ def unexported_changes(session: Session, ws: Workspace) -> dict[int, int]:
     from the originals. Undone changes do not count (the overlay already went back), and edits
     that were exported afterwards do not either: no timestamps are compared."""
     counts: dict[int, int] = {}
-    for aid in unexported_track_albums(session, ws).values():
+    for aid in unexported_track_albums(session, ws, loaded=loaded).values():
         counts[aid] = counts.get(aid, 0) + 1
     return counts
 
 
 def unexported_track_albums(
-    session: Session, ws: Workspace, track_ids: set[int] | None = None,
+    session: Session, ws: Workspace, track_ids: set[int] | None = None, *, loaded: Iterable[Track] | None = None,
 ) -> dict[int, int]:
     """Current album of each edited track, optionally limited to the tracks about to be forgotten."""
     tracks = select(Track).where(Track.workspace_id == ws.id)
@@ -462,7 +481,9 @@ def unexported_track_albums(
         if ok and it.track_id is not None:
             exported[it.track_id] = it.track_digest  # type: ignore[assignment]
     out: dict[int, int] = {}
-    for t in session.exec(tracks).all():
+    for t in loaded if loaded is not None else session.exec(tracks).all():
+        if t.workspace_id != ws.id or (track_ids is not None and t.id not in track_ids):
+            continue
         if t.id in exported:
             dirty = track_digest(t) != exported[t.id]
         else:

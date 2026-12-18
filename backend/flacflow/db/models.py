@@ -294,6 +294,7 @@ class ExportItem(SQLModel, table=True):
     message: Any = Field(default=None, sa_column=msg_column())
     # state captured when the run started (track items): lets cleanup detect later edits
     output_sha256: str | None = None
+    source_sha256: str | None = None
     track_digest: str | None = None
     src_size: int | None = None
     src_mtime_ns: int | None = Field(default=None, sa_type=BigInteger)

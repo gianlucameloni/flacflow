@@ -702,7 +702,7 @@ def test_album_workspace_removes_the_parents_it_left_empty_up_to_the_top_level_f
     else:
         pv = aclient.get(f"/api/export/runs/{run['id']}/cleanup").json()
         rep = cleanup_post(aclient, f"/api/export/runs/{run['id']}/cleanup",
-                           json={"mode": "delete", "confirm_count": pv["file_count"]}).json()
+                           json={"mode": "delete", "confirm_count": pv["file_count"], "delete_token": pv["delete_token"]}).json()
     assert rep["errors"] == [], rep
     src = settings.source
     assert not (src / "Acquisti/Nested/Rina/Blue").exists()
@@ -720,3 +720,16 @@ def test_a_parent_that_still_holds_something_is_kept(aclient, library, settings,
     assert run_archive(aclient, run, preview(aclient, run)).json()["errors"] == []
     assert not (settings.source / "Acquisti/Nested/Rina/Blue").exists()
     assert (settings.source / "Acquisti/Nested/Rina/keep.txt").is_file()
+
+
+def test_archive_rejects_replaced_extra_at_same_count(aclient, library, arch, settings):
+    set_archive(aclient, str(arch / "default"))
+    open_ws(aclient)
+    run = export(aclient, ["Blue"])
+    pv = preview(aclient, run)
+    assert pv["groups"][0]["file_count"] == pv["file_count"] == 4
+    folder = library / "Nested/Rina/Blue"
+    (folder / "notes.pdf").rename(folder / "invoice.pdf")
+    before = hash_tree(settings.source)
+    assert run_archive(aclient, run, pv).status_code == 400
+    assert hash_tree(settings.source) == before

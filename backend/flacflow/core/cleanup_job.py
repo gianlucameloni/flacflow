@@ -86,7 +86,7 @@ class CleanupManager:
         allow_delete_without_flac: bool,
         archive: ArchiveChoice | None,
         finish: Callable[[Session, Workspace, dict[str, Any]], None],
-        discard_album_ids: list[int] | None = None,
+        discard_album_ids: list[int] | None = None, delete_token: str | None = None,
     ) -> None:
         """Start the job (the caller holds the job slot and has validated the request)."""
         if self.is_running():
@@ -100,7 +100,7 @@ class CleanupManager:
         self._thread = threading.Thread(
             target=self._run,
             args=(ws_id, run_id, mode, confirm_count, include_unverified, allow_delete_without_flac, archive, finish,
-                  discard_album_ids),
+                  discard_album_ids, delete_token),
             name="cleanup",
             daemon=True,
         )
@@ -128,7 +128,7 @@ class CleanupManager:
     def _run(
         self, ws_id: int, run_id: int, mode: str, confirm_count: int | None, include_unverified: bool,
         allow_no_flac: bool, archive: ArchiveChoice | None, finish: Callable[[Session, Workspace, dict[str, Any]], None],
-        discard_album_ids: list[int] | None,
+        discard_album_ids: list[int] | None, delete_token: str | None,
     ) -> None:
         report: dict[str, Any] | None = None
         error: Any = None
@@ -143,7 +143,7 @@ class CleanupManager:
                 try:
                     report = execute_cleanup(
                         s, self.settings, ws, run, mode, confirm_count, include_unverified, allow_no_flac, archive,
-                        progress=self.say, discard_album_ids=discard_album_ids,
+                        progress=self.say, discard_album_ids=discard_album_ids, delete_token=delete_token,
                     )
                 finally:
                     verification_progress.reset(token)

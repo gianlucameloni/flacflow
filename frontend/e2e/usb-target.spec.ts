@@ -60,3 +60,10 @@ test("linked JPEG quality follows the output that needs it and survives mode cha
   await write.uncheck();
   await expect(quality).toHaveCount(0);
 });
+
+test("profile folder and Browse fit the tablet viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 844 });
+  await page.goto("/#/settings?tab=export&section=profiles");
+  await expect(page.getByTestId("pick-base-flac")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(768);
+});

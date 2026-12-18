@@ -350,6 +350,8 @@ provider evidence ("why suggested") is the tooltip of the provider select.
 
 ## Tag grid
 
+If you edit a TITLE cell in two tabs, the first save takes effect. When the second tab tries to save a different title, FlacFlow shows the updated value and asks you to review it. Edit the cell again to replace that value.
+
 The tag grid is a spreadsheet-style editor, per album or over *All tracks*. It has in-cell editing, multiple selection with a side panel (`‹different values›`), column menus, tools (renumber, tags from filename, upper/lower case, totals), covers, album merge and track moves. Editable columns show a small pencil in their header, and an editable cell shows a text cursor and an outline when you hover it. A cell that differs from the file has a 3 px indigo bar on its left edge, and its tooltip says *From the file: <original>*. An empty required cell is amber and shows *+ Add* on hover. A hint bar under the grid explains how to edit (double-click or Enter, several rows at once in the panel, ⌘Z); dismiss it with ✕ and bring it back from *⋯ › How to edit*.
 
 ### Covers

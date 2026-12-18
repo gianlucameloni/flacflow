@@ -97,6 +97,7 @@ IT: dict[str, Any] = {
     "cleanup.output_unavailable": "Eliminazione bloccata. Impossibile leggere o verificare la copia audio ({path}).",
     "cleanup.confirm_discard_edits": "Aggiorna l’anteprima e conferma gli album di cui vuoi scartare le modifiche non esportate.",
     "cleanup.zip_unexported_audio": "Lo ZIP contiene audio non esportato ({path}). Conserva o archivia lo ZIP.",
+    "cleanup.source_unverified": "Questo export non ha registrato l’impronta dei file sorgente. Ripeti l’esportazione prima di eliminare gli originali.",
     "cleanup.modified": "modificato dopo l'export: riesporta",
     "cleanup.not_exported": {"one": "{n} file non esportato con successo", "other": "{n} file non esportati con successo"},
     "cleanup.not_exported_vf": {"one": "{n} file non esportato con successo ({vf} con verifica fallita)", "other": "{n} file non esportati con successo ({vf} con verifica fallita)"},
@@ -125,6 +126,7 @@ IT: dict[str, Any] = {
     "cleanup.ignored_outside": "Ignorato (fuori dal workspace): {name}",
     "cleanup.ignored_absent": "Ignorato (assente): {name}",
     "cleanup.error_line": "{path}: {reason}",
+    "cleanup.delete_stale": "I file sono cambiati. Controlla la nuova anteprima prima di eliminarli.",
     "cleanup.archive_stale": "L'anteprima dell'archiviazione non è più valida (i file o le impostazioni sono cambiati): riapri la pulizia e riprova.",
     "cleanup.archive_only_unavailable": "Una versione esclusa o la versione esportata corrispondente non è più disponibile per la sola archiviazione. Aggiorna Pulizia e scegli di nuovo le versioni.",
     "cleanup.archive_only_review": "Controlla le versioni selezionate per la sola archiviazione nell'anteprima di Archivia originali prima di continuare.",
@@ -394,6 +396,7 @@ IT: dict[str, Any] = {
     "label.bulk_with_tag": "{base} {tag}",
     "label.bulk_rename": "{base} {key} → {new_key}",
     # ---- edit_routes
+    "edit.title_changed": "Il titolo è cambiato mentre lo modificavi. Controlla il valore aggiornato e riprova.",
     "edit.ops_required": "servono operazioni o immagini",
     # ---- encoders
     "profile.name_empty": "nome vuoto",

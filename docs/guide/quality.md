@@ -4,6 +4,8 @@ Integrity, spectral analysis, dynamic range, cover checks and the destination ch
 
 ## Source integrity check
 
+If a file changes or disappears after you open the workspace, the album quality report explains why a check no longer applies. Check the source folder before reloading. Save any workspace edits you want to keep before closing it.
+
 After every load, `flac -t` starts in the background on each FLAC (full decode and comparison
 with the STREAMINFO MD5; read-only, no file is modified). The result is cached per
 track, tied to the source's size and mtime: if the file changes it is checked again.

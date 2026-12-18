@@ -12,11 +12,12 @@ from sqlmodel import Session
 
 from ..core import album_grouping, bulk, covers, overlay
 from ..core import albums as album_ops
+from ..core import tags as T
 from ..core.events import EventBus
 from ..core.jobslot import JOB_SLOT
 from ..core.pictures import clamp_size, thumbnail
 from ..core.workspace import WorkspaceManager
-from ..db.models import Workspace
+from ..db.models import Track, Workspace
 from ..i18n import LocalizedValueError, Msg, detail, fail, label_of  # noqa: F401
 from ..settings import Settings
 from .deps import get_bus, get_manager, get_session, get_settings_dep, require_workspace
@@ -42,6 +43,7 @@ class PictureOpModel(BaseModel):
 
 class TrackOps(BaseModel):
     track_id: int
+    expected_title: list[str] | None = None
     ops: list[TagOpModel] = Field(default_factory=list)
     pictures: PictureOpModel | None = None
 
@@ -53,6 +55,7 @@ class TrackOps(BaseModel):
 
 
 class EditTracksRequest(BaseModel):
+    navigation_revision: str | None = None
     workspace_id: int | None = None
     items: list[TrackOps] = Field(min_length=1)
     label: Any = None  # a message {code, params} (or a plain text)
@@ -80,6 +83,14 @@ def edit_tracks(
         ws = require_workspace(session, manager)
         if body.workspace_id is not None and ws.id != body.workspace_id:
             raise fail(409, "workspace.remove_changed")
+        for item in body.items:
+            if item.expected_title is not None:
+                track = session.get(Track, item.track_id)
+                if track is None or track.workspace_id != ws.id:
+                    raise fail(409, "edit.title_changed")
+                if (T.get_values(track.current_tags, "TITLE") != item.expected_title
+                        and not overlay.navigated_title(session, ws, body.navigation_revision, track, item.expected_title)):
+                    raise fail(409, "edit.title_changed")
         try:
             if pics:
                 cs = covers.edit_combined(session, ws, items, pics, label_of(body.label))

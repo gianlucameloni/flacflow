@@ -140,6 +140,7 @@ export interface IntlImportPreview {
 
 export type IntegrityStatus = "pending" | "running" | "ok" | "corrupt" | "unverifiable" | "error";
 export interface TrackIntegrity {
+  stale?: boolean;
   status: IntegrityStatus;
   message: MsgText | null;
   checked_at: string | null;
@@ -696,6 +697,7 @@ export interface PictureOpItem {
 }
 
 export interface EditItem {
+  expected_title?: string[];
   track_id: number;
   ops: TagOp[];
   /** optional picture op applied in the SAME changeset as the tag ops */
@@ -1678,6 +1680,7 @@ export interface CleanupAlbum {
   files: number;
 }
 export interface CleanupPreview {
+  delete_token: string;
   zip: ZipCleanup | null;
   albums: CleanupAlbum[];
   archive: ArchivePreview;

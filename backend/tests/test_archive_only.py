@@ -198,7 +198,8 @@ def test_archive_preview_reuses_only_unchanged_files_and_counts_extras(aclient, 
 
     monkeypatch.setattr(cleanup, "_sha256", counted)
     initial = aclient.get(url, headers={"X-Preview-Id": "first"}).json()["archive"]
-    assert len(calls) == len(set(calls)) == 4
+    assert len(calls) == len(set(calls)) == 8  # four sources and four verified exports
+    assert len([p for p in calls if p.is_relative_to(settings.source)]) == 4
     candidate = next(a for a in initial["archive_only_candidates"] if a["album_id"] == aid)
     assert candidate["files"] == 5  # four tracks and a booklet
     body = {"archive_only_album_ids": [aid], "copy_only": True}
@@ -206,12 +207,12 @@ def test_archive_preview_reuses_only_unchanged_files_and_counts_extras(aclient, 
     preview = aclient.post(url + "/archive-preview", json=body, headers=headers).json()
     assert preview["file_count"] == initial["file_count"] + candidate["files"]
     assert sum(group["file_count"] for group in preview["groups"]) == preview["file_count"]
-    assert len(calls) == 4
+    assert len(calls) == 8
     output = calls[0]
     content = output.read_bytes()
     output.write_bytes(content[:-1] + bytes([content[-1] ^ 1]))
     assert aclient.post(url + "/archive-preview", json=body, headers=headers).status_code == 400
-    assert calls[4:] == [output]
+    assert calls[8:] == [output]
     before = hash_tree(settings.source)
     r = aclient.post(url, json={"mode": "archive", "archive": _choice(preview, aid, copy_only=True)})
     assert r.status_code == 400 and len(calls) >= 9

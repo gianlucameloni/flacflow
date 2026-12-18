@@ -429,8 +429,15 @@ export const api = {
     `api/source-image?path=${encodeURIComponent(path)}&size=${size}`,
 
   // --- grid edits
-  editTracks: (items: EditItem[], label?: Msg, workspace_id?: number) =>
-    writeHistory("api/tracks/edit", { method: "POST", ...json({ items, label, workspace_id }) }),
+  editTracks: (items: EditItem[], label?: Msg, workspace_id?: number) => {
+    const afterNavigation = pendingHistory() === "navigate";
+    return enqueueHistory("edit", (previous) => {
+      const navigation_revision = afterNavigation ? previous?.changeset?.revision : undefined;
+      return request<HistoryResult>("api/tracks/edit", {
+        method: "POST", ...json({ items, label, workspace_id, navigation_revision }),
+      });
+    });
+  },
   bulk: (action: BulkAction, track_ids: number[], params: Record<string, unknown>) =>
     writeHistory("api/tracks/bulk", { method: "POST", ...json({ action, track_ids, params }) }),
   bulkPreview: (action: BulkAction, track_ids: number[], params: Record<string, unknown>) =>
@@ -771,6 +778,7 @@ export const api = {
     mode: "keep" | "archive" | "delete",
     opts: {
       confirm_count?: number;
+      delete_token?: string;
       include_unverified?: boolean;
       allow_delete_without_flac?: boolean;
       discard_album_ids?: number[];

@@ -77,7 +77,7 @@ from .core.media_servers import MediaServerHub, Trigger
 from .core.metadata_review import Offers
 from .core.notifications import Notifier
 from .core.online_fill_job import OnlineFillJob
-from .core.pipeline_service import auto_assign_providers
+from .core.pipeline_service import AlbumRuleCache, auto_assign_providers
 from .core.player_copy import PlayerCopyManager
 from .core.procgate import ProcessGate
 from .core.providers import seed_providers
@@ -346,6 +346,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         purchases.auto_state = auto.outcome
         auto.on_attention = purchases.mark_attention
         app.state.source_catalog = SourceCatalog()
+        app.state.album_rules = AlbumRuleCache()
         app.state.purchases = purchases
         app.state.automatic = auto
         auto.start()

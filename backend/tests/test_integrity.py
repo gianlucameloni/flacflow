@@ -141,6 +141,7 @@ def test_cache_reused_and_invalidated_by_mtime(client, library):
     # the loaded mtime no longer matches the checked one: the planner/UI see it as not verified
     t = track_by_name(client, "1_01_T11.flac")
     assert t["integrity"]["status"] == "pending"
+    assert t["integrity"]["stale"]
     assert client.post("/api/integrity/check", json={"all": True}).json()["queued"] == 11  # force
 
 
@@ -576,3 +577,27 @@ def test_integrity_batch_only_returns_affected_rows(client, library):
     analysis = client.post("/api/workspace/checks?kind=analysis", json=[first["id"]]).json()
     assert analysis["albums"] == {str(album["id"]): {"analysis": album["analysis"]}}
     assert analysis["tracks"] == {str(first["id"]): {"analysis": first["analysis"]}}
+
+
+def test_enqueue_does_not_duplicate_active_track(client, library, monkeypatch):
+    open_ws(client)
+    wait_integrity(client)
+    mgr = client.app.state.integrity
+    tid = track_by_name(client, "1_01_T11.flac")["id"]
+    started, release = threading.Event(), threading.Event()
+    check = mgr._check_one
+
+    def pause(track_id, cancel):
+        started.set()
+        assert release.wait(10)
+        check(track_id, cancel)
+
+    monkeypatch.setattr(mgr, "_check_one", pause)
+    try:
+        assert mgr.enqueue([tid], force=True) == 1
+        assert started.wait(10)
+        assert mgr.enqueue([tid], force=True) == 0
+    finally:
+        release.set()
+    wait_until(lambda: not mgr.is_running(), 10, 0.02, "integrity")
+    assert client.get("/api/integrity").json()["done"] == 1

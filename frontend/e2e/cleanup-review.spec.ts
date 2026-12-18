@@ -251,3 +251,39 @@ test("stop a slow cleanup preview, retry and reuse the initial archive plan", as
   await expect(page.getByTestId("archive-group")).toBeVisible();
   expect(replans).toBe(0);
 });
+
+test("delete refuses an extra swapped while confirmation is open", async ({ api, page, state }) => {
+  const root = fs.mkdtempSync(path.join(state.source, "delete-review-"));
+  const album = path.join(root, "Spectrum");
+  fs.cpSync(path.join(state.source, "Acquisti/HDtracks/Aria Nova - Spectrum"), album, { recursive: true });
+  const old = path.join(album, "notes.pdf");
+  const incoming = path.join(album, "invoice.pdf");
+  fs.writeFileSync(old, "notes");
+  try {
+    await api.openWorkspace(path.basename(root));
+    await api.applyPipeline();
+    await page.goto("/#/export");
+    await page.getByTestId("start-export").click();
+    await page.getByTestId("cleanup-open").click();
+    await page.getByRole("radio", { name: /Elimina sorgenti/ }).check();
+    await page.getByTestId("cleanup-run").click();
+    await expect(page.getByTestId("cleanup-confirm-count")).toBeVisible();
+    fs.unlinkSync(old);
+    fs.writeFileSync(incoming, "invoice");
+    const files = listFiles(album);
+    await page.getByTestId("cleanup-confirm-count").fill(String(files.length));
+    await page.getByTestId("cleanup-delete-go").click();
+    await expect(page.getByText(/I file sono cambiati/).first()).toBeVisible();
+    expect(listFiles(album)).toEqual(files);
+    expect(fs.readFileSync(incoming, "utf8")).toBe("invoice");
+    await page.getByTestId("cleanup-run").click();
+    await expect(page.getByTestId("cleanup-confirm-count")).toHaveValue("");
+    await page.getByTestId("cleanup-confirm-count").fill(String(files.length));
+    await page.getByTestId("cleanup-delete-go").click();
+    await expect(page.getByTestId("cleanup-report")).toBeVisible();
+    expect(fs.existsSync(album)).toBe(false);
+  } finally {
+    await api.closeWorkspace();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

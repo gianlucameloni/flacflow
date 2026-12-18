@@ -701,3 +701,61 @@ def test_timeline_move_checks_revision_and_preserves_linear_history(ws):
     assert move(first_branch, 0).status_code == 409
     assert tags_by_id(ws)[track_id]["TITLE"] == ["Replacement"]
     assert ws.get("/api/workspace/timeline/2", params={"revision": entry["revision"]}).status_code == 409
+
+
+def test_title_conflict_rejects_entire_edit(ws):
+    first, second = night(ws)[:2]
+    items = [{"track_id": t["id"], "expected_title": t["tags"]["TITLE"],
+              "ops": [{"op": "set", "key": "TITLE", "values": ["Second tab"]}]} for t in (first, second)]
+    assert edit(ws, [{"track_id": second["id"], "ops": [
+        {"op": "set", "key": "TITLE", "values": ["First tab"]}]}]).is_success
+    before = tags_by_id(ws)
+    assert edit(ws, items).status_code == 409
+    assert tags_by_id(ws) == before
+    assert len(history(ws)["items"]) == 1
+
+
+def test_album_list_reuses_only_unchanged_rule_results(ws, monkeypatch):
+    from flacflow.core import pipeline_service
+
+    run = pipeline_service.run_pipeline
+    calls = []
+
+    def count(ctx, *args, **kwargs):
+        if not kwargs.get("only_checks"):
+            calls.append(ctx.album_id)
+        return run(ctx, *args, **kwargs)
+
+    monkeypatch.setattr(pipeline_service, "run_pipeline", count)
+    first = albums(ws)
+    assert calls
+    calls.clear()
+    second = albums(ws)
+    for name in first:
+        for badge in ("pipeline_pending", "rules_fill"):
+            assert second[name][badge] == first[name][badge]
+    assert not calls
+    aid = first["Night"]["id"]
+    tid = tracks(ws, aid)[0]["id"]
+    calls.clear()
+    assert edit(ws, [{"track_id": tid, "ops": [{"op": "set", "key": "TITLE", "values": ["Changed"]}]}]).is_success
+    albums(ws)
+    assert calls == [aid]
+    assert ws.post("/api/workspace/undo").is_success
+    assert albums(ws)["Night"]["pipeline_pending"] == first["Night"]["pipeline_pending"]
+
+
+def test_navigation_revision_cannot_hide_a_later_title_edit(ws):
+    track = night(ws)[0]
+
+    def title(value):
+        return {"track_id": track["id"], "ops": [{"op": "set", "key": "TITLE", "values": [value]}]}
+
+    assert edit(ws, [title("First")]).is_success
+    assert ws.post("/api/workspace/undo").is_success
+    revision = ws.post("/api/workspace/redo").json()["changeset"]["revision"]
+    request = {"navigation_revision": revision,
+               "items": [{**title("Queued"), "expected_title": track["tags"]["TITLE"]}]}
+    assert edit(ws, [title("Another tab")]).is_success
+    assert ws.post("/api/tracks/edit", json=request).status_code == 409
+    assert tags_by_id(ws)[track["id"]]["TITLE"] == ["Another tab"]

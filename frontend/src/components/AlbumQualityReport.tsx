@@ -174,7 +174,10 @@ export function AlbumQualityReport({ album, tracks, showAccurateRip, open, onClo
                         {displayTitle !== track.filename && <small className={detail}>{track.filename}</small>}
                         {album.disc_count > 1 && track.disc !== null && <small className={detail}>{t("qualityReport.disc", { n: track.disc })}</small>}
                       </th>
-                      <td className={cell}>{INTEGRITY_LABEL[track.integrity.status]}</td>
+                      <td className={cell}>
+                        {track.integrity.stale ? t("qualityReport.reloadSource") : INTEGRITY_LABEL[track.integrity.status]}
+                        {track.integrity.message && <small className="block break-words">{t.msg(track.integrity.message)}</small>}
+                      </td>
                       <td className={cell}>{qualityResolution(track, rateFormat, notMeasured)}</td>
                       <td className={`${cell} min-w-40`}>
                         {analysis ? (

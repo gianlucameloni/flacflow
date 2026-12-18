@@ -243,3 +243,36 @@ test("bulk deselection leaves a parent selected in Filesystem intact", async ({ 
   await expect(toggle).toBeChecked();
   await expect(toggle).toBeDisabled();
 });
+
+test("an older incremental response cannot replace a manual refresh or hide its selection", async ({ api, page, state }) => {
+  await api.json("get", "/api/source/catalog?refresh=true");
+  const dir = fs.mkdtempSync(path.join(state.source, "new-purchase-"));
+  const row = page.locator(`[data-album-path="${path.basename(dir)}"]`);
+  let release!: () => void;
+  let fetched!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const ready = new Promise<void>((resolve) => { fetched = resolve; });
+  await page.route("**/source/catalog?incremental=true", async route => {
+    const response = await route.fetch();
+    fetched();
+    await gate;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  try {
+    await page.goto("/#/");
+    await ready;
+    await page.getByTestId("catalog-album").first().waitFor();
+    fs.cpSync(path.join(state.source, "Acquisti/HDtracks/Aria Nova - Spectrum"), dir, { recursive: true });
+    await page.getByTestId("purchases-check").click();
+    await row.click();
+    const delivered = page.waitForResponse(r => r.url().endsWith("catalog?incremental=true"));
+    release();
+    await (await delivered).finished();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(row).toBeVisible();
+    await expect(page.getByTestId("open-selected")).toBeEnabled();
+  } finally {
+    release();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

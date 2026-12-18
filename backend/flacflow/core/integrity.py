@@ -200,6 +200,10 @@ class IntegrityManager:
         if not todo:
             return 0
         with self._lock:
+            if self._cancel.is_set():
+                # A fresh request must not inherit work from the cancelled generation.
+                self._queue.clear()
+                self._queued.clear()
             new = [i for i in todo if i not in self._queued]
             if not new:
                 return 0
@@ -267,13 +271,12 @@ class IntegrityManager:
             self._last_emit = now
             self.bus.publish("integrity.progress", self.progress())
 
-    def _pop(self) -> int | None:
+    def _pop(self, cancel: threading.Event) -> int | None:
         with self._lock:
-            if not self._queue:
+            if cancel.is_set() or not self._queue:
                 return None
-            tid = self._queue.popleft()
-            self._queued.discard(tid)
-            return tid
+            # Keep ownership until the worker has persisted the result.
+            return self._queue.popleft()
 
     def _run(self, cancel: threading.Event) -> None:
         n = self.settings.integrity_workers
@@ -337,7 +340,7 @@ class IntegrityManager:
 
     def _worker(self, cancel: threading.Event) -> None:
         while not cancel.is_set():
-            tid = self._pop()
+            tid = self._pop(cancel)
             if tid is None:
                 # a late enqueue may have raced with the last worker leaving: loop ends only when empty
                 return
@@ -347,8 +350,12 @@ class IntegrityManager:
                 return
             except Exception as exc:  # noqa: BLE001 - never kill the pool over one track
                 self._store(tid, CheckResult("error", f"{type(exc).__name__}: {exc}"), None)
-            with self._lock:
-                self._done += 1
+            finally:
+                with self._lock:
+                    if self._cancel is cancel:
+                        self._queued.discard(tid)
+                        if not cancel.is_set():
+                            self._done += 1
             self._emit()
 
     def _check_one(self, tid: int, cancel: threading.Event) -> None:
@@ -410,6 +417,7 @@ def album_integrity(tracks: list[Track]) -> dict[str, int]:
 def view(t: Track) -> dict[str, Any]:
     return {
         "status": effective_status(t),
+        "stale": effective_status(t) == "pending" and t.integrity_status in FINAL,
         "message": t.integrity_message,
         "checked_at": t.integrity_checked_at.isoformat() if t.integrity_checked_at else None,
     }

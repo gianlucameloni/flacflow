@@ -916,9 +916,9 @@ def list_albums(
         select(Album).where(Album.workspace_id == ws.id).order_by(col(Album.position))
     ).all()
     albums = [a for a in albums if by_album.get(a.id)]  # type: ignore[arg-type]  # empty = hidden
-    extras = album_extras(session, list(albums), by_album)
+    extras = album_extras(session, list(albums), by_album, request.app.state.album_rules)
     version_review = versions.review(session, ws, by_album)
-    pending = overlay.unexported_changes(session, ws)  # album id -> tracks
+    pending = overlay.unexported_changes(session, ws, loaded=(t for group in by_album.values() for t in group))
     check = request.app.state.dest_check
     return [
         {
