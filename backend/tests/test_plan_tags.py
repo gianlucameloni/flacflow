@@ -167,7 +167,8 @@ def test_separate_intl_tags_match_preview_and_file(client, settings, codec, mode
     pytest.param("aac", "m4a", marks=needs_aac),
     pytest.param("alac", "m4a", marks=needs_alac),
 ])
-def test_international_primary_and_original_tags_round_trip(client, settings, codec, ext):
+@pytest.mark.parametrize("artist_mode", ["credit_list", "primary_list"])
+def test_international_primary_and_original_tags_round_trip(client, settings, codec, ext, artist_mode):
     source = hires(settings)
     audio = FLAC(source)
     for key, values in {
@@ -181,7 +182,7 @@ def test_international_primary_and_original_tags_round_trip(client, settings, co
     open_ws(client)
     dest = "opus" if codec in ("aac", "alac", "opus") else codec
     base = settings.export_mp3 if dest in ("mp3", "opus") else settings.export_flac
-    options = {"enabled": True, "base_path": str(base), "intl_titles": "intl_keep",
+    options = {"enabled": True, "base_path": str(base), "intl_titles": "intl_keep", "artist_mode": artist_mode,
                "template": "{album}/{title} [{album_orig} - {album_intl}]"}
     if dest == "opus":
         options["codec"] = codec
@@ -198,6 +199,10 @@ def test_international_primary_and_original_tags_round_trip(client, settings, co
         "ALBUMARTIST": ["Yuki, 風"], "ALBUMARTISTS": ["Yuki", "風"], "ALBUMARTIST_ORIGINAL": ["雪", "風"],
         "ALBUM": ["Night"], "ALBUM_ORIGINAL": ["夜"], "TITLE": ["雨"],
     }
+    if artist_mode == "primary_list":
+        for key in ("ARTIST", "ALBUMARTIST"):
+            expected[key] = expected.pop(key + "S")
+            assert key + "S" not in preview
     assert {k: preview[k] for k in expected} == expected
     assert "TITLE_ORIGINAL" not in preview
     assert not any(key.endswith("_INTL") for key in preview)
@@ -209,15 +214,34 @@ def test_international_primary_and_original_tags_round_trip(client, settings, co
     elif codec == "mp3":
         assert ID3(path)["TXXX:ARTIST_ORIGINAL"].text == expected["ARTIST_ORIGINAL"]
         assert ID3(path)["TPE1"].text == expected["ARTIST"]
-        assert ID3(path)["TXXX:ARTISTS"].text == expected["ARTISTS"]
+        assert ID3(path)["TPE2"].text == expected["ALBUMARTIST"]
+        if artist_mode == "credit_list":
+            assert ID3(path)["TXXX:ARTISTS"].text == expected["ARTISTS"]
         _, actual, _ = read_lossy(path)
     elif codec == "opus":
         actual = {k: v for k, v in dict(OggOpus(path)).items() if k.upper() != "METADATA_BLOCK_PICTURE"}
     else:
-        assert [bytes(v) for v in MP4(path)["----:com.apple.iTunes:ARTISTS"]] == [v.encode() for v in expected["ARTISTS"]]
+        assert MP4(path)["©ART"] == expected["ARTIST"]
+        assert MP4(path)["aART"] == expected["ALBUMARTIST"]
+        if artist_mode == "credit_list":
+            listed = MP4(path)["----:com.apple.iTunes:ARTISTS"]
+            assert [bytes(v) for v in listed] == [v.encode() for v in expected["ARTISTS"]]
         actual = _finish(atoms_to_tags(MP4(path).tags))
     assert {k.upper(): v for k, v in actual.items()} == preview
     assert hash_tree(settings.source) == snapshot
+
+
+def test_primary_list_requires_id3v24_even_after_encoder_change(client, library):
+    open_ws(client)
+    enc = client.get("/api/encoder-profiles").json()[0]
+    enc_id = enc.pop("id")
+    profile = put_profile(client, mp3={"artist_mode": "primary_list", "encoder_profile_id": enc_id})
+    assert client.put(f"/api/encoder-profiles/{enc_id}", json={**enc, "id3_version": "2.3"}).is_success
+    saved = client.put(f"/api/export-profiles/{profile['id']}", json=profile)
+    assert saved.status_code == 400 and "ID3v2.4" in saved.text
+    result = client.post("/api/export/plan", json={"profile_id": profile["id"], "destinations": ["mp3"]})
+    assert result.status_code == 400 and "ID3v2.4" in result.text
+    assert plan(client, ["flac"], profile=profile)["ok"]
 
 
 @pytest.mark.parametrize("separator", ["", " | "])

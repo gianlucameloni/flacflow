@@ -775,6 +775,8 @@ def make_plan(
             enc = session.get(EncoderProfile, mp3cfg.encoder_profile_id)
         if enc is None:
             plan_errors.append(Msg("plan.no_mp3_encoder"))
+        elif not mp3cfg.supports_artist_mode(enc.id3_version):
+            raise PlanError(Msg("profile.artist_requires_v24"))
 
     by_album: dict[int, list[Track]] = {}
     for t in session.exec(

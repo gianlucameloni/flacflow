@@ -1085,7 +1085,7 @@ export type IntlTitleMode =
   | "intl" | "intl_keep" | "intl_both"
   | "compose" | "compose_keep" | "compose_both";
 
-export type ArtistMode = "credit_list" | "credit_only" | "keep";
+export type ArtistMode = "credit_list" | "credit_only" | "primary_list" | "keep";
 export interface ArtistOutput {
   artist_mode: ArtistMode;
   artist_separator: string;

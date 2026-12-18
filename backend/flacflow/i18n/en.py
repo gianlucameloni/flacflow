@@ -407,6 +407,7 @@ EN: dict[str, Any] = {
     "profile.cbr_invalid": "invalid CBR bitrate: {value}",
     "profile.abr_range": "ABR bitrate out of range (8-320)",
     "profile.base_invalid": "invalid base folder",
+    "profile.artist_requires_v24": "Choose an MP3 encoder with ID3v2.4 to store separate artists in the main tags.",
     "profile.artist_separator_invalid": "the artist list separator must be at most 32 printable characters",
     "profile.template_empty": "empty template",
     "profile.template_invalid": "invalid template: {error}",

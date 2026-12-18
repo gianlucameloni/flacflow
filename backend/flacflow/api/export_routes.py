@@ -140,8 +140,12 @@ def _apply_profile(
     p: ExportProfile, body: prof.ExportProfileIn, session: Session, settings: Settings
 ) -> None:
     enc_id = body.mp3.encoder_profile_id
-    if enc_id is not None and session.get(EncoderProfile, enc_id) is None:
-        raise fail(400, "encoder.missing")
+    if enc_id is not None:
+        encoder = session.get(EncoderProfile, enc_id)
+        if encoder is None:
+            raise fail(400, "encoder.missing")
+        if not body.mp3.supports_artist_mode(encoder.id3_version):
+            raise fail(400, "profile.artist_requires_v24")
     guard = dst.Guard(settings)
     cfgs = {
         "flac": body.flac.model_dump(), "mp3": body.mp3.model_dump(), "opus": body.opus.model_dump(),
