@@ -95,6 +95,8 @@ export function FolderBrowser() {
   const refresh = useMutation({
     mutationFn: () => api.sourceCatalog(true),
     onSuccess: (v) => {
+      // Ignore an older incremental scan even if its response arrives after this refresh.
+      void qc.cancelQueries({ queryKey: ["source-catalog"], exact: true });
       qc.setQueryData(["source-catalog"], v);
       void qc.invalidateQueries({ queryKey: ["purchases"] });
       void qc.invalidateQueries({ queryKey: ["browse"] });
