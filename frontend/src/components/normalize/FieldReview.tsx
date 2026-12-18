@@ -33,7 +33,8 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
   const t = useT();
   const [pending, setPending] = useState(false);
   const [editing, setEditing] = useState<string>();
-  const album = scope === "album";
+  const artist = scope === "artist";
+  const album = scope !== "track";
   const set = (p: Proposal, next: PickValue) => setChoices({ ...choices, [p.key]: next });
   const fields = proposals.filter((p) => p.scope === scope);
   const rows = fields.filter((p) => {
@@ -48,15 +49,16 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
     ...Object.fromEntries(offers.map(p => [p.key, { ...selection(p, choices), checked }])),
   });
   const positions = new Map(tracks.map((track) => [track.id, numberOf(track)]));
+  const classes = ["style", "missing", "review", "warning", "international"] as const;
   const displayed = album ? rows : trackRows(tracks, rows, pending);
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
-        <h3 className="mr-auto">{album ? t("norm.shared") : t("norm.tracks")}</h3>
+        <h3 className="mr-auto">{artist ? t("norm.editionCredits") : album ? t("norm.shared") : t("norm.tracks")}</h3>
         <label>
           <input type="checkbox" checked={pending} onChange={(e) => setPending(e.target.checked)} /> {t("norm.pending")}
         </label>
-        {!!eligible.length && <>
+        {!artist && !!eligible.length && <>
           <Button size="sm" data-testid="norm-select-all" disabled={eligible.every(p => selection(p, choices).checked)}
             onClick={() => check(eligible)}>{t("norm.selectAll")}</Button>
           <Button size="sm" data-testid="norm-deselect-all" disabled={!eligible.some(p => selection(p, choices).checked)}
@@ -69,11 +71,20 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
         )}
       </div>
       <p>{t("norm.defaults")}</p>
-      {fields.some(p => p.editionStyle !== undefined) && (
-        <div className="norm-card flex flex-wrap items-center justify-between gap-2">
-          <span>{t("norm.styleHint")}</span>
-        </div>
-      )}
+      <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+        {classes.map(kind => {
+          const group = eligible.filter(p => !selection(p, choices).manual &&
+            (kind === "international" ? !!p.intl : p.online?.name_class === kind));
+          if (!group.length) return null;
+          const count = group.filter(p => selection(p, choices).checked).length;
+          return <label key={kind} className="inline-flex items-center gap-2">
+            <input type="checkbox" data-testid={"norm-group-" + kind}
+              ref={node => { if (node) node.indeterminate = count > 0 && count < group.length; }}
+              checked={count === group.length} onChange={e => check(group, e.target.checked)} />
+            {t(`norm.group.${kind}`)} ({count}/{group.length})
+          </label>;
+        })}
+      </div>
       {!rows.length && (pending || album) && <p role="status">{t("norm.empty")}</p>}
       {(!!rows.length || (!album && !pending)) && (
         <div className="norm-table">
@@ -144,8 +155,13 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
                       )}
                     </td>
                     <td>
-                      {!album && <small>{pos}</small>}
+                      {(!album || artist) && <small>{pos}</small>}
                       <strong>{p.tag}</strong>
+                      {p.online?.name_class && <small className={p.online.name_class === "warning" ? "text-amber-600" : ""}>
+                        {p.online.name_class === "warning"
+                          ? t(p.online.alignment === "duration_conflict" ? "norm.durationWarning" : "norm.versionWarning")
+                          : t(`norm.group.${p.online.name_class}`)}
+                      </small>}
                       {p.disc && <small>{t("norm.forDisc", { disc: p.disc, n: p.ids.length })}</small>}
                       {p.required && <small className="norm-required">{t("norm.required")}</small>}
                       {(p.conflict || (p.current && editable && p.current !== pick.value)) && (
@@ -172,6 +188,7 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
                             aria-label={label}
                             className="input w-full min-w-40"
                             value={pick.value}
+                            readOnly={artist}
                             onChange={(e) => update(e.target.value, true)}
                             onBlur={() => {
                               if (!pick.manual || p.tag !== "DATE" || precision !== "year") return;

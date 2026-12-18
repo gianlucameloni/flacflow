@@ -932,6 +932,8 @@ export interface EditionEvidence {
 }
 
 export interface OnlineFillField {
+  name_class?: "style" | "missing" | "review" | "warning";
+  alignment?: string;
   proposal_id?: string;
   reasons?: string[];
   tag: string;

@@ -77,9 +77,12 @@ def _changes(
     ops: dict[int, list[overlay.TagOp]] = {}
     seen: set[tuple[int, str]] = set()
     for e in body.edits:
-        tag, value = online_fill.check_edit(
-            e.tag, e.value, schema, precision, e.replace, edition=e.tag.upper() not in online_fill.REPLACEABLE,
-        )
+        if e.tag in ("ALBUM", "TITLE", "ARTIST") and online_fill.in_schema(e.tag, schema):
+            tag, value = e.tag, e.value
+        else:
+            tag, value = online_fill.check_edit(
+                e.tag, e.value, schema, precision, e.replace, edition=e.tag.upper() not in online_fill.REPLACEABLE,
+            )
         ref = offers.verify(body.revision, metadata_review.edition_offer_key(e.model_dump(), e.replace))
         if tag not in online_fill.HINT_TAGS and ref != body.release:
             raise fail(409, "edition.preview_changed")
@@ -93,7 +96,13 @@ def _changes(
                 raise fail(409, "edition.preview_changed")
             if not e.replace and not online_fill.blank(t.current_tags, tag):
                 raise fail(409, "edition.preview_changed")
-            ops.setdefault(tid, []).append(overlay.TagOp("set", T.find_key(t.current_tags, tag) or tag, [value]))
+            if tag in T.INTL_ARTIST_BASES:
+                artist_ops = album_credits.edition_ops(t.current_tags, tag, value)
+                if artist_ops is None or len(T.get_values(t.current_tags, tag)) > 1:
+                    raise fail(409, "artist_credit.changed")
+                ops.setdefault(tid, []).extend(artist_ops)
+            else:
+                ops.setdefault(tid, []).append(overlay.TagOp("set", T.find_key(t.current_tags, tag) or tag, [value]))
     normalization.append_local(body.local_edits, mine, schema, precision, ops, seen)
     # An edited credit must still point at an actual person on the proposed base.
     projected = {

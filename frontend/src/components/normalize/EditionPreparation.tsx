@@ -82,20 +82,25 @@ export function EditionPreparation({ request, release, ctx, album, credits, onBa
   };
   const offers = propose(ctx, album.tracks, metadata, intl);
   const fields = new Set(offers.filter(p => p.online && p.scope === "album").map(p => p.tag));
-  const titles = new Set(offers.flatMap(p => p.intl?.tag === "TITLE" && p.intl.candidates.some(c => !c.style_only) ? p.ids : []));
+  const titles = new Set(offers.flatMap(p => {
+    const standard = p.tag === "TITLE" && p.online?.name_class;
+    const alternate = p.intl?.tag === "TITLE" && p.intl.candidates.some(c => !c.style_only);
+    return standard || alternate ? p.ids : [];
+  }));
   const { allVariants } = artistVariants(occurrences(artists.data?.credits ?? [], credits), intl?.artist_credits);
   const variants = allVariants.flatMap(person => person.choices);
-  const variantCount = variants.filter(c => !c.edition_style).length;
-  const styles = offers.filter(p => p.editionStyle !== undefined).length + variants.filter(c => c.edition_style).length;
+  const variantCount = offers.filter(p => p.scope === "artist").length +
+    variants.filter(c => !c.edition_style).length;
+  const styles = offers.filter(p => p.online?.name_class === "style").length;
   const rows = [
     { label: t("norm.prepFields"), result: String(fields.size), pending: fill.isFetching,
       missing: !metadata, warn: !!fill.error || !!fill.data?.errors.length },
     { label: t("norm.prepTitles"), result: t("norm.prepCoverage", { n: titles.size, total: album.tracks.length }),
-      pending: names.isFetching, missing: !intl, warn: !!names.error || !!names.data?.errors.length },
-    { label: t("norm.prepArtists"), result: String(variantCount), pending: names.isFetching || artists.isFetching,
-      missing: !intl || !artists.data, warn: !!names.error || !!artists.error || !!names.data?.errors.length },
-    { label: t("norm.prepStyle"), result: String(styles), pending: names.isFetching || artists.isFetching,
-      missing: !intl, warn: !!names.error || !!artists.error || !!names.data?.errors.length },
+      pending: fill.isFetching || names.isFetching, missing: !metadata && !intl, warn: !!names.error || !!names.data?.errors.length },
+    { label: t("norm.prepArtists"), result: String(variantCount), pending: fill.isFetching || names.isFetching || artists.isFetching,
+      missing: !metadata && (!intl || !artists.data), warn: !!names.error || !!artists.error || !!names.data?.errors.length },
+    { label: t("norm.prepStyle"), result: String(styles), pending: fill.isFetching,
+      missing: !metadata, warn: !!fill.error || !!fill.data?.errors.length },
   ];
   return (
     <Dialog open size="sm" onClose={onBack} testId="norm-edition-preparation"

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { CreditEdit } from "../api/artistCredits";
 import { api } from "../api/client";
 import type { IntlArtistCredit, ReviewContext, TrackView } from "../api/types";
+import { hasNonLatin } from "../grid/intl";
 import { lookup } from "../grid/tags";
 import { useT } from "../i18n";
 import { type Layout, type Occurrence, compose, confirmLayout, distinctCredits, divide, occurrences, people, resolved, setVariant, splitOn, updateCredits } from "./albumCreditDraft";
@@ -166,7 +167,7 @@ export function editionVariants(
         const candidate = variants.available(row, person.name).find(c =>
           c.release === edition && c.value === offers[0]!.value && c.proposal_id);
         if (!candidate?.proposal_id) continue;
-        if (action === "defaults" && (candidate.note || removed?.[row.track]?.includes(row.base.tag + "_INTL"))) continue;
+        if (action === "defaults" && (candidate.style_only || !hasNonLatin(person.name) || candidate.note || removed?.[row.track]?.includes(row.base.tag + "_INTL"))) continue;
         international[index] = candidate.value;
         variant_sources[index] = candidate.proposal_id;
       }
@@ -214,7 +215,7 @@ export function AlbumArtists({ albumId, includeRules, simulatedTracks, edition, 
   const { allVariants, available } = review;
   const select = edition && editionVariants(rows, review, edition, "select");
   const deselect = edition && editionVariants(rows, review, edition, "deselect");
-  const variants = allVariants.filter(({person, choices}) => aliases || choices.length || person.value && person.value !== person.name || /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(person.name));
+  const variants = allVariants.filter(({person, choices}) => aliases || choices.length || person.value && person.value !== person.name || hasNonLatin(person.name));
   return <fieldset disabled={disabled} data-testid="album-artists" className="mx-auto min-w-0 max-w-5xl space-y-4 wrap-anywhere">
     <div>
       <h3 className="text-xl font-semibold">{t("credits.title")}</h3>

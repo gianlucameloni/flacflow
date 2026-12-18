@@ -1,6 +1,6 @@
 import type { AlbumContext, Decision } from "../../api/normalization";
 import type { IntlField, IntlTitles, OnlineFill, OnlineFillField, TrackView } from "../../api/types";
-import { hasCjk } from "../../grid/intl";
+import { hasCjk, hasNonLatin } from "../../grid/intl";
 import { lookup } from "../../grid/tags";
 import { recommendation, toEdit } from "../intlShared";
 
@@ -19,12 +19,11 @@ export interface Proposal {
   value: string;
   required: boolean;
   selected: boolean;
-  scope: "album" | "track";
+  scope: "album" | "track" | "artist";
   disc?: number;
   online?: OnlineFillField;
   replace?: boolean;
   intl?: IntlField;
-  editionStyle?: number;
   consensus?: boolean;
   safe?: boolean;
   conflict?: boolean;
@@ -45,7 +44,7 @@ export function selection(p: Proposal, choices: Choices): PickValue {
     checked: !prior && p.selected,
     value: p.value,
     sourceId: sourceOf(p),
-    candidate: p.editionStyle ?? (p.intl && recommendation(p.intl) ? (p.intl.recommended ?? undefined) : undefined),
+    candidate: p.intl && recommendation(p.intl) ? (p.intl.recommended ?? undefined) : undefined,
   };
 }
 export function sourceOf(p: Proposal) {
@@ -53,7 +52,7 @@ export function sourceOf(p: Proposal) {
     p.online?.release,
     p.online?.source,
     p.value,
-    p.safe,
+    p.online?.name_class ?? p.safe,
     p.selected,
     p.intl?.candidates.map((c) => [c.release, c.value, c.source, c.kind, c.market, c.track_ref]),
   ]);
@@ -130,6 +129,21 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
     const targets = new Set(f.track_ids);
     const ids = all.filter((id) => targets.has(id));
     if (!ids.length || ids.length !== f.track_ids.length || ids.some((id) => filled(id, f.tag) !== replace)) continue;
+    if (f.name_class) {
+      if (!remote?.confirmed || f.release !== remote.chosen) continue;
+      const artist = f.tag === "ARTIST" || f.tag === "ALBUMARTIST";
+      add({
+        key: idOf(f.tag, ids, replace), tag: f.tag, ids, current: f.current.join(" / "), value: f.value,
+        required: required.includes(f.tag), selected: f.ticked && !removed(ids, f.tag),
+        scope: artist ? "artist" : f.tag === "ALBUM" ? "album" : "track", online: f, replace,
+      });
+      if (!replace) {
+        const covered = offered.get(f.tag) ?? new Set<number>();
+        for (const id of ids) covered.add(id);
+        offered.set(f.tag, covered);
+      }
+      continue;
+    }
     const conflict = f.current.some((v) => v.trim() !== f.value);
     const eligible =
       !replace &&
@@ -239,35 +253,18 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
   }
   const offer = (f: IntlField) => {
     if (f.ambiguous || !["TITLE", "ALBUM"].includes(f.tag) || !keys.has(f.tag)) return;
-    // Only the chosen edition can supply a spelling change.
-    const styleOptions = intl?.chosen && (f.tag === "ALBUM" || f.track_ids.length === 1)
-      ? f.candidates.flatMap((c, i) =>
-          c.style_only && c.release === intl.chosen && c.value !== f.current &&
-          (c.source === "discogs" ? c.edition_style :
-            !c.note && c.kind === "official" && c.confidence === "full" &&
-            (c.edition_style ?? (c.value.normalize().toLowerCase() === f.current.normalize().toLowerCase())))
-            ? [i] : [])
-      : [];
-    if (!styleOptions.length && !hasCjk(f.current) && !f.existing && !f.candidates.some((c) => !c.style_only)) return;
+    // Latin catalogue corrections belong to the standard field. Keep translations independent.
+    if (!hasCjk(f.current) && !f.existing && !f.candidates.some(c => !c.style_only &&
+      (c.release !== intl?.chosen || hasNonLatin(f.current)))) return;
     if (
       !f.track_ids.length ||
       f.track_ids.some((id) => !ctx.tags[id] || values(id, f.tag).length !== 1 || values(id, f.intl_tag).length > 1)
     )
       return;
     const rec = recommendation(f);
-    // A collection ID can cover multiple markets. Prefer the selected edition's
-    // storefront without hiding the other spellings in the alternatives list.
-    const market = intl?.release_candidates?.find(r => r.id === intl.chosen)?.store;
-    const regional = market ? styleOptions.filter(i => f.candidates[i]!.market === market) : [];
-    const spellings = regional.length ? regional : styleOptions;
-    const editionStyle = !rec && !f.existing && !f.track_ids.some(id => filled(id, f.intl_tag))
-      ? spellings[0] : undefined;
-    const value = editionStyle !== undefined ? f.candidates[editionStyle]!.value
-      : rec?.value ?? f.existing ?? f.candidates[0]?.value ?? "";
-    const candidate = editionStyle !== undefined ? f.candidates[editionStyle] : rec ?? f.candidates[0];
-    const unique = editionStyle !== undefined
-      ? spellings.every(i => f.candidates[i]!.value === value)
-      : f.candidates.every(c => c.value === value || c.release !== intl?.chosen);
+    const value = rec?.value ?? f.existing ?? f.candidates[0]?.value ?? "";
+    const candidate = rec ?? f.candidates[0];
+    const unique = f.candidates.every(c => c.value === value || c.release !== intl?.chosen);
     add({
       key: idOf(f.intl_tag, f.track_ids),
       tag: f.intl_tag,
@@ -280,12 +277,11 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
         !f.existing &&
         !!intl?.chosen && candidate?.release === intl.chosen &&
         !candidate.note && unique && !!value.trim() && value.trim() !== f.current.trim() &&
-        (!candidate.style_only || editionStyle !== undefined) &&
+        !candidate.style_only && hasNonLatin(f.current) &&
         !removed(f.track_ids, f.intl_tag) &&
         !f.track_ids.some((id) => filled(id, f.intl_tag)),
       scope: f.tag === "ALBUM" ? "album" : "track",
       intl: f,
-      editionStyle,
     });
   };
   const intlCovered = new Set<string>();

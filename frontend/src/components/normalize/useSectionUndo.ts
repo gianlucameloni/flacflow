@@ -8,7 +8,7 @@ interface Content {
   reviewNames?: boolean;
 }
 
-type Entry = Pick<Content, "credits" | "reviewNames"> | { before: Map<string, PickValue | undefined> };
+type Entry = Partial<Pick<Content, "credits" | "reviewNames">> & { before: Map<string, PickValue | undefined> };
 
 // Only remember changed keys. Replaying a whole draft would roll back edits in other steps.
 export function useSectionUndo(step: number, draft: Content, proposals: Proposal[], update: (patch: Partial<Content>) => void) {
@@ -16,7 +16,7 @@ export function useSectionUndo(step: number, draft: Content, proposals: Proposal
   const typing = useRef(false);
   const stack = history[step] ?? [];
   const { choices, credits, reviewNames } = draft;
-  const fields = proposals.filter(p => step === (p.scope === "album" ? 2 : 3));
+  const fields = proposals.filter(p => step === (p.scope === "artist" ? 1 : p.scope === "album" ? 2 : 3));
   const intl = fields.filter(p => p.intl && selection(p, choices).checked);
 
   function remember(entry: Entry) {
@@ -40,7 +40,7 @@ export function useSectionUndo(step: number, draft: Content, proposals: Proposal
   }
 
   function changeCredits(next: CreditEdit[]) {
-    remember({ credits, reviewNames });
+    remember({ credits, reviewNames, before: new Map() });
     update({ credits: next, reviewNames: false });
   }
 
@@ -48,18 +48,26 @@ export function useSectionUndo(step: number, draft: Content, proposals: Proposal
     const entry = stack.at(-1);
     if (!entry) return;
     setHistory({ ...history, [step]: stack.slice(0, -1) });
-    if ("before" in entry) {
-      const next = { ...choices };
-      for (const [key, value] of entry.before) {
-        if (value) next[key] = value;
-        else delete next[key];
-      }
-      update({ choices: next });
-    } else update(entry);
+    const next = { ...choices };
+    for (const [key, value] of entry.before) {
+      if (value) next[key] = value;
+      else delete next[key];
+    }
+    update({ choices: next, ...(entry.credits && { credits: entry.credits, reviewNames: entry.reviewNames }) });
   }
 
   function clearSection() {
-    if (step === 1) return changeCredits([]);
+    if (step === 1) {
+      const next = { ...choices };
+      const before = new Map<string, PickValue | undefined>();
+      for (const p of fields) {
+        before.set(p.key, choices[p.key]);
+        next[p.key] = { ...selection(p, {}), checked: false };
+      }
+      remember({ credits, reviewNames, before });
+      update({ credits: [], choices: next, reviewNames: false });
+      return;
+    }
     const next = { ...choices };
     for (const p of fields) {
       // Removing an explicit choice alone would re-enable preselected suggestions.
@@ -78,7 +86,7 @@ export function useSectionUndo(step: number, draft: Content, proposals: Proposal
   return {
     changeChoices, changeCredits, undo, clearSection, uncheckIntl,
     canUndo: stack.length > 0,
-    canClear: step === 1 ? credits.length > 0 : fields.some(p => selection(p, choices).checked || choices[p.key]?.manual),
+    canClear: (step === 1 && credits.length > 0) || fields.some(p => selection(p, choices).checked || choices[p.key]?.manual),
     hasIntl: intl.length > 0,
     endTyping: () => { typing.current = false; },
     reset: () => { typing.current = false; setHistory({}); },

@@ -14,7 +14,7 @@ from . import artist_credits as credits
 from . import overlay, tag_formats
 from . import tags as T
 from .artist_credits import association_key as key
-from .intl_style import same_spelling
+from .intl_style import editorial_variant, same_spelling
 
 
 class CreditEdit(BaseModel):
@@ -213,3 +213,43 @@ def edit_ops(
     for (tid, tag), items in grouped.items():
         ops[tid].extend(_operations(tracks[tid].current_tags, tag, items))
     return ops
+
+
+def edition_ops(tags: T.Tags, tag: str, value: str) -> list[overlay.TagOp] | None:
+    """Keep confirmed credit boundaries. A catalogue string cannot resolve conflicting local lists."""
+    original = T.get_first(tags, tag) or ""
+    alternate = T.get_first(tags, tag + T.INTL_SUFFIX) or ""
+    plural = T.get_values(tags, tag + "S")
+    layout = credits.occurrence(credits.layouts(tags, tag), original, 0)
+    if not layout:
+        layout = _plural_layout(original, plural, alternate)
+    members = layout.parts[::2] if layout else [original]
+    if plural and list(map(key, plural)) != list(map(key, members)):
+        return None
+    if alternate and key(original) != key(value):
+        return None
+    result = [overlay.TagOp("set", T.find_key(tags, tag) or tag, [value])]
+    if not layout and not plural:
+        return result
+    parts = [value]
+    if len(members) > 1:
+        # Split only on the already confirmed joins, including custom ones.
+        tail = value
+        parts = []
+        for join in layout.parts[1::2]:
+            name, found, tail = tail.partition(join)
+            if not found or not name.strip():
+                return None
+            parts.extend([name, join])
+        if not tail.strip():
+            return None
+        parts.append(tail)
+        if any(not (same_spelling(a, b) or editorial_variant(a, b))
+               for a, b in zip(members, parts[::2], strict=True)):
+            return None
+    if layout:
+        updated = credits.manual(parts, layout.international)
+        result.append(overlay.TagOp("set", credits.layout_key(tag), [updated.serialized()]))
+    if plural:
+        result.append(overlay.TagOp("set", tag + "S", parts[::2]))
+    return result
