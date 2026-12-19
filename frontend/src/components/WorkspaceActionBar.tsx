@@ -22,7 +22,7 @@ export function ChangedLegend({ n }: { n: number }) {
   if (n <= 0) return null;
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-indigo-700 dark:text-indigo-300" title={t("workspace.changedLegendHint")} data-testid="changed-legend">
-      <span aria-hidden className="inline-block h-2 w-2 rounded-full bg-indigo-500" />
+      <span aria-hidden className="inline-block h-2 w-2 rounded-full bg-(--modified)" />
       {t("workspace.changedN", { n })}
     </span>
   );

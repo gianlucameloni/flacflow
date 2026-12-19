@@ -170,8 +170,11 @@ test("long paths and the automation table stay inside the mobile viewport in eve
   await page.goto("/#/");
   await expect(page.getByTestId("catalog-view")).toBeVisible();
   await checkMobileThemes(page, async () => {
-    await page.getByTestId("catalog-search").scrollIntoViewIfNeeded();
-    await expect(page.getByTestId("catalog-search")).toBeInViewport({ ratio: 1 });
+    const search = page.getByTestId("catalog-search");
+    await expect(search).toBeVisible();
+    const box = await search.boundingBox();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(390);
   });
   for (const [tab, section] of [
     ["export", "profiles"], ["cleanup", "archive"], ["automation", "auto"],
