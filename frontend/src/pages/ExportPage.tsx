@@ -1408,7 +1408,9 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
 
 // ------------------------------------------------------------------ run view
 
-function AlbumRow({ a, ok }: { a: RunAlbum; ok: boolean }) {
+function AlbumRow({ a }: { a: RunAlbum }) {
+  const complete = a.total > 0 && a.done === a.total;
+  const tone = a.error || a.verify_failed ? "error" : a.cancelled ? "warn" : complete ? "ok" : "info";
   const t = useT();
   return (
     <li className="space-y-0.5 py-1.5">
@@ -1420,7 +1422,7 @@ function AlbumRow({ a, ok }: { a: RunAlbum; ok: boolean }) {
         {a.verify_failed > 0 && <Badge tone="error">{t("export.verificationsFailedN", { n: a.verify_failed })}</Badge>}
         {a.error > 0 && <Badge tone="error">{t("count.error", { n: a.error })}</Badge>}
       </div>
-      <Progress size="sm" done={a.done} total={a.total} tone={a.error || a.verify_failed ? "error" : ok && a.done >= a.total ? "ok" : "info"} />
+      <Progress size="sm" done={a.done} total={a.total} tone={tone} />
     </li>
   );
 }
@@ -1565,7 +1567,7 @@ function RunView({ runId, onNew, onStarted }: { runId: number; onNew: () => void
           {albumsShown && (
             <ul className="mt-1 divide-y divide-zinc-100 dark:divide-zinc-800" data-testid="run-albums">
               {r.albums.map((a) => (
-                <AlbumRow key={a.album_id ?? a.name} a={a} ok={success} />
+                <AlbumRow key={a.album_id ?? a.name} a={a} />
               ))}
             </ul>
           )}

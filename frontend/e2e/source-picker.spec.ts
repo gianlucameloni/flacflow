@@ -30,6 +30,9 @@ test("catalog groups by artist, sorts, filters, and opens multi-album selection 
   await page.getByTestId("catalog-album").filter({ hasText: "Tidal Maps" }).click();
   const bar = page.getByTestId("selection-bar");
   await expect(bar).toBeVisible();
+  await page.evaluate(() => document.documentElement.style.setProperty("--player-h", "48px"));
+  expect(await bar.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight - 48)).toBe(true);
+  await page.evaluate(() => document.documentElement.style.removeProperty("--player-h"));
   await expect(bar.getByTestId("open-selected")).toContainText("2");
 
   // Selection persists when switching to Filesystem and shows indeterminate state on parent folders

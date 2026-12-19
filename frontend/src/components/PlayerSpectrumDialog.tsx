@@ -1,3 +1,4 @@
+import { PlayerSeek } from "./PlayerSeek";
 import { Pause, Play, RotateCw } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { effectiveListenMode, type EqSettings, type ListenMode } from "../audio/equalizer";
@@ -154,17 +155,7 @@ export function PlayerSpectrumDialog({ item, url, playback, time, duration, onCl
     >
       <div className="flex items-center gap-2">
         <Button size="sm" icon={playing ? Pause : Play} iconOnly label={t(playing ? "player.pause" : "player.play")} onClick={toggle} />
-        <input
-          type="range"
-          min={0}
-          max={seekMax}
-          step={0.05}
-          value={Math.min(time, seekMax)}
-          onChange={(e) => seekTo(Number(e.target.value))}
-          className="min-w-0 flex-1 accent-indigo-600"
-          aria-label={t("player.seek")}
-          data-testid="spectrum-seek"
-        />
+        <PlayerSeek time={time} duration={seekMax} step={0.05} onSeek={seekTo} className="min-w-0" testId="spectrum-seek" />
         <span className="text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
           {formatDuration(time)} / {formatDuration(seekMax)}
         </span>

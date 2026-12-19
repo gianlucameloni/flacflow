@@ -1011,10 +1011,17 @@ class ExportManager:
         try:
             if cfg.rg_albums:
                 self._replaygain_stage(run_id, jobs, cfg)
-            # tracks first (album order), cover.jpg and extra files after them (no ordering among
-            # them), the manifests last: each one describes the files its album really got
-            rest = [j for j in jobs if not isinstance(j, ManifestJob | PlaylistJob | ChecksumJob | LrcJob)]
-            ordered = sorted(rest, key=lambda j: isinstance(j, CoverJob | ExtraJob))
+            # Planning appends covers after all tracks. Queue them with their album
+            # so earlier albums can finish while later tracks are still encoding.
+            by_album: dict[int, list[Job]] = defaultdict(list)
+            extras: list[Job] = []
+            for job in jobs:
+                if isinstance(job, TrackJob | CoverJob):
+                    by_album[job.album_id].append(job)
+                elif isinstance(job, ExtraJob):
+                    extras.append(job)
+            ordered = [job for group in by_album.values() for job in group]
+            ordered.extend(extras)
             with ThreadPoolExecutor(max_workers=cfg.max_workers) as pool:
                 list(pool.map(lambda j: self._do(run_id, j, cfg), ordered))
             for j in jobs:

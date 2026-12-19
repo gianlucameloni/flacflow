@@ -62,7 +62,7 @@ export function SourceSelectionBar({
 
   return (
     <div
-      className="sticky bottom-3 z-20 mx-auto max-w-5xl rounded-lg border border-indigo-200 bg-white/95 shadow-lg backdrop-blur dark:border-indigo-900/70 dark:bg-zinc-900/95"
+      className="sticky bottom-[calc(0.75rem+var(--player-h,0px))] z-20 mx-auto max-w-5xl rounded-lg border border-indigo-200 bg-white/95 shadow-lg backdrop-blur dark:border-indigo-900/70 dark:bg-zinc-900/95"
       data-testid="selection-bar"
     >
       {expanded && !selectedStandalone && (

@@ -812,7 +812,7 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
         </Section>
       )}
 
-      <div className="card sticky bottom-2 z-10 space-y-2 p-3" style={{ background: "var(--surface)" }} data-testid="cleanup-footer">
+      <div className="card sticky bottom-[calc(0.5rem+var(--player-h,0px))] z-10 space-y-2 p-3" style={{ background: "var(--surface)" }} data-testid="cleanup-footer">
         {job ? (
           <CleanupProgress job={job} />
         ) : (

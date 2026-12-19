@@ -66,8 +66,13 @@ test("queue and playlists survive reload with the current Library track paused",
     await queue.nth(2).getByRole("button", { name: `Remove ${title}` }).click();
     await expect(queue).toHaveCount(6);
     await player.getByRole("button", { name: "Close", exact: true }).click();
-    await bar.getByTestId("player-seek").fill("1.2");
+    const seek = bar.getByTestId("player-seek");
+    await seek.fill("1.2");
+    const played = await seek.evaluate(input => input.style.getPropertyValue("--played"));
+    expect(parseFloat(played)).toBeGreaterThan(0);
+    expect(parseFloat(played)).toBeLessThan(100);
     await bar.getByRole("button", { name: "Now playing" }).click();
+    await expect(player.locator(".ff-seek")).toHaveCSS("--played", played);
     await player.getByLabel("Playlist name").fill("Late night");
     await player.getByRole("button", { name: "Save queue as playlist" }).click();
     await expect(player.getByText(/Late night/)).toBeVisible();

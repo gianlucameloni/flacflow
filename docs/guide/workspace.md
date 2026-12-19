@@ -542,7 +542,7 @@ A *Play* button in each row of the tag grid (next to the file or album name), in
 selected and in the spectrogram dialog plays the track in the browser (FLAC is served as is, with HTTP range requests, so seeking
 is immediate; a converted WAV, AIFF, ALAC or DSD source plays its staged FLAC). A slim player bar appears at the bottom of
 the page with play/pause, the position (a slider with the time), the title and album, previous / next track within the
-album and *Close*. There is a single player: starting another track replaces the current one, a track that ends moves to the next
+album and *Close*. The colored part of the slider shows elapsed time in the player bar, track details and spectrum view. There is a single player: starting another track replaces the current one, a track that ends moves to the next
 one of the album, and playback continues while you move between Workspace, Export, Tools and Settings. Workspace playback stops when you close or change the workspace. `Space` toggles play/pause while the player is open and the focus is not in a field or on a button.
 In the spectrogram dialog a vertical cursor follows the playback; click the image to jump to that point (and keep playing).
 
