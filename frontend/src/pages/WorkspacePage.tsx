@@ -1,3 +1,4 @@
+import { albumsByArtist } from "../albumOrder";
 import { AppendSource } from "../components/AppendSource";
 import { RemoveAlbums } from "../components/RemoveAlbums";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -318,7 +319,7 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
             </tr>
           </thead>
           <tbody>
-            {list.map((a) => (
+            {albumsByArtist(list).map((a) => (
               <AlbumRow
                 remember={() => rememberAlbumOrder(workspaceId, picked.size && !picked.has(a.id) ? [a] : targets)}
                 key={a.id}
@@ -598,7 +599,10 @@ export function WorkspacePage() {
       {view !== "review" && versionGroups.length > 0 && (
         <Alert tone="warn" data-testid="versions-notice">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>{t("versions.notice", { n: compare.size })}</span>
+            <span>
+              {t("versions.notice", { n: compare.size })}
+              {versionGroups.every(group => group.titles_now_match) && ` ${t("versions.titlesNowMatch")}`}
+            </span>
             <Button size="sm" onClick={() => setComparison(0)} data-testid="compare-versions">{t("versions.compare")}</Button>
           </div>
         </Alert>

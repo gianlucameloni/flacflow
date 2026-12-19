@@ -460,9 +460,15 @@ export function FormatsSection() {
 
 function ChecksForm({ d }: { d: GeneralSettings }) {
   const t = useT();
+  const [limit, setLimit] = useState(String(d.max_encoders));
+  const workers = wholeOf(limit);
+  const limitOk = workers >= 1 && workers <= 32;
+  const low = Math.min(32, Math.ceil(d.audio_cpus / 3));
+  const high = Math.min(32, Math.ceil(d.audio_cpus / 2));
   const [coverMin, setCoverMin] = useState(String(d.cover_min_side));
   const [auto, setAuto] = useState(d.auto_analyze);
   const reset = () => {
+    setLimit(String(d.max_encoders));
     setCoverMin(String(d.cover_min_side));
     setAuto(d.auto_analyze);
   };
@@ -472,13 +478,24 @@ function ChecksForm({ d }: { d: GeneralSettings }) {
   useGeneralForm({
     id: "general:checks",
     label: t("settingsNav.checks"),
-    dirty: auto !== d.auto_analyze || (coverMinOk && coverMinNum !== d.cover_min_side),
-    valid: coverMinOk,
-    body: () => ({ cover_min_side: coverMinNum, auto_analyze: auto }),
+    dirty: workers !== d.max_encoders || auto !== d.auto_analyze || (coverMinOk && coverMinNum !== d.cover_min_side),
+    valid: coverMinOk && limitOk,
+    body: () => ({ ...(!d.encoders_managed && { max_encoders: workers }), cover_min_side: coverMinNum, auto_analyze: auto }),
     reset,
   });
   return (
     <div className="space-y-4">
+      <div className="card space-y-2 p-4">
+        <h3 className="text-base font-semibold">{t("settings.audioTitle")}</h3>
+        <Field label={t("settings.audioLimit")} error={limitOk ? undefined : t("settings.audioInvalid")}
+          hint={t("settings.audioHint", { n: d.audio_cpus, range: low === high ? String(low) : `${low}–${high}` })}>
+          <input className="input w-28 tabular-nums" inputMode="numeric" data-testid="max-encoders"
+            aria-label={t("settings.audioLimit")} disabled={d.encoders_managed}
+            value={d.encoders_managed ? d.active_encoders : limit} onChange={(e) => setLimit(e.target.value)} />
+        </Field>
+        {!d.encoders_managed && <RestoreDefault onClick={() => setLimit("2")} disabled={workers === 2} testId="max-encoders-default" />}
+        <p className={hint}>{t(d.encoders_managed ? "settings.audioManaged" : "settings.audioRestart", { n: d.active_encoders })}</p>
+      </div>
       <div className="card space-y-2 p-4">
         <h3 className="text-base font-semibold">{t("settingsSec.coversTitle")}</h3>
         <Field label={t("settings.coverMinSide")} hint={t("settings.coverMinSideHint", { n: d.default_cover_min_side })} error={coverMinOk ? undefined : t("settings.coverMinSideInvalid")}>

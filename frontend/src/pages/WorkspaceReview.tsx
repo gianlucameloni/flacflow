@@ -288,7 +288,9 @@ export function WorkspaceReview({ workspaceId, flowSlot, albums, review, version
               const album = byId.get(group.album_ids[0]!);
               return (
                 <li key={group.token} className="flex flex-wrap items-center justify-between gap-2 p-3">
-                  <span>{album && [album.artist, albumTitle(album)].filter(Boolean).join(" — ")} · {t("count.album", { n: group.album_ids.length })}</span>
+                  <span>{album && [album.artist, albumTitle(album)].filter(Boolean).join(" — ")} · {t("count.album", { n: group.album_ids.length })}
+                    {group.titles_now_match && <span className="block text-xs">{t("versions.titlesNowMatch")}</span>}
+                  </span>
                   <Button size="sm" onClick={() => onCompare(index)}>{t("versions.compare")}</Button>
                 </li>
               );

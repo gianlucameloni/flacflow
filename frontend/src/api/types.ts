@@ -1777,6 +1777,10 @@ export interface GeneralSettings {
   /** DSD to PCM rate (DESIGN 17.2): auto = 88.2 kHz for DSD64, 176.4 kHz above */
   dsd_rate: "auto" | "88.2" | "176.4";
   /** warn when the front cover is smaller than this side in px; 0 = no check (DESIGN 17.7) */
+  max_encoders: number;
+  active_encoders: number;
+  encoders_managed: boolean;
+  audio_cpus: number;
   cover_min_side: number;
   default_cover_min_side: number;
   /** the album-level tags of the Edit panel, in order (DESIGN 18.12): a view of `tag_schema.album` */
@@ -2369,7 +2373,7 @@ export interface EditionTrack {
 }
 export interface WorkspaceVersions {
   workspace_id: number;
-  groups: { album_ids: number[]; reasons: VersionEvidence[]; token: string }[];
+  groups: { album_ids: number[]; reasons: VersionEvidence[]; titles_now_match: boolean; token: string }[];
   albums: Record<number, { bytes: number; cover: [number, number] | null; tags: Record<string, string[]>; tracks: EditionTrack[] }>;
 }
 

@@ -217,6 +217,10 @@ can mean two different masters. The **Tracks** section below the tags shows
 track lengths and flags matching audio MD5s in the FLAC headers. On narrow
 screens, scroll the table sideways to see every edition.
 
+If edits bring two different album titles into agreement, FlacFlow points this out
+in the comparison. For example, removing *(Explicit)* from one title can reveal
+a match. Choosing a copy still works the same way.
+
 Open the comparison from *By album* or *Review*. Check the source folders,
 cover dimensions, audio format, integrity results and tags side by side.
 Choose **Use selected copy** to apply rules and export that purchase. Other copies

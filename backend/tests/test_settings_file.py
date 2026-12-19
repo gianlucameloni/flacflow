@@ -415,3 +415,24 @@ def test_duration_percent_round_trip(client: TestClient):
     assert client.get(url).json()[key] == 2.5
     document["general"][key] = -1
     assert not client.post("/api/settings/file/preview", json=payload).json()["valid"]
+
+
+def test_audio_limit_at_startup(settings: Settings):
+    url = "/api/settings/general"
+    with TestClient(create_app(settings)) as client:
+        for bad in (0, 33, True, 2.5, "4"):
+            assert client.put(url, json={"max_encoders": bad}).status_code == 422
+        result = client.put(url, json={"max_encoders": 6}).json()
+        assert result["audio_cpus"] >= 1
+        assert result["max_encoders"] == 6 and result["active_encoders"] == 2
+
+    with TestClient(create_app(settings)) as client:
+        result = client.get(url).json()
+        assert result["active_encoders"] == 6 and not result["encoders_managed"]
+        assert client.app.state.exporter.settings.max_encoders == 6
+        assert client.app.state.exporter.gate.limit == 6
+
+    with TestClient(create_app(settings.model_copy(update={"max_encoders": 4}))) as client:
+        result = client.put(url, json={"max_encoders": 8}).json()
+        assert result["encoders_managed"] and result["active_encoders"] == 4
+        assert result["max_encoders"] == 6

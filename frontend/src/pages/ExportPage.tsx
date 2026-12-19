@@ -1,3 +1,4 @@
+import { albumsByArtist } from "../albumOrder";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useLocation, useRouter, useSearch } from "@tanstack/react-router";
 import { AlertTriangle, ArrowRight, Check, ChevronDown, ChevronRight, ExternalLink, Info, Play, Square, X } from "lucide-react";
@@ -1042,7 +1043,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
         <Alert tone="info">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>{t("versions.excludedNotice", { n: setAside.length })}</span>
-            {setAside.map((album) => (
+            {albumsByArtist(setAside).map((album) => (
               <Link key={album.id} to="/album/$albumId" params={{ albumId: String(album.id) }} className="link" title={album.folder_rel}>
                 {albumTitle(album)}
               </Link>
@@ -1100,7 +1101,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
           </div>
           <SelectionSummary albums={selectedAlbums} />
           <ul ref={albumList} className="max-h-80 divide-y divide-zinc-100 overflow-auto rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800" data-testid="album-select">
-            {list.map((a) => (
+            {albumsByArtist(list).map((a) => (
               <AlbumChoiceRow key={a.id} a={a} showSource={(titleCounts.get(titleKey(a)) ?? 0) > 1} checked={sel.has(a.id)} suffix={albumSuffixes[a.id]} onToggle={() => toggleAlbum(a.id)} onEditFolder={() => setEditingFolder(a.id)} onNotes={activeDests.includes("flac") ? () => setNotesAlbum(a) : undefined} />
             ))}
           </ul>
