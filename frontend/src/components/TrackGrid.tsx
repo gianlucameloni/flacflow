@@ -1437,6 +1437,11 @@ export function TrackGrid({
                       } ${
                         isActive ? "outline outline-2 -outline-offset-2 outline-(--modified)" : ""
                       } ${copied && copied.col === colId && copied.ids.has(trk.id) ? "copied-cell" : ""}`}
+                      onMouseDown={(e) => {
+                        // Keep WebKit's tab starting point on the grid, not the clicked cell.
+                        if (e.button === 0 && !isEditing && !(e.target as Element).closest("button, a, input, textarea, select"))
+                          e.preventDefault();
+                      }}
                       onClick={(e) => cellClick(e, trk.id, colId)}
                       onDoubleClick={(e) => {
                         if (meta.kind === "tag") startEdit({ id: trk.id, col: colId }, undefined, e.currentTarget);

@@ -75,26 +75,28 @@ for (const width of [1024, 1279, 1280]) {
   });
 }
 
-test("grid keyboard navigation reaches its controls and the toolbar in both directions", async ({ page, api }) => {
+test("grid keyboard navigation reaches its controls and the toolbar in both directions", async ({ page, api, browserName }) => {
+  // On macOS WebKit, Option+Tab includes buttons even when full keyboard access is off.
+  const tab = browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
   await page.setViewportSize({ width: 1440, height: 900 });
   const grid = await openTracks(page, api, "album");
   const cover = grid.locator('[data-cell$=":_cover"]').first();
   await cover.click();
-  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press(`Shift+${tab}`);
   await expect(page.getByTestId("panel-toggle")).toBeFocused();
 
   await cover.click();
   const columns = await grid.locator("[data-col-head]").count();
-  for (let col = 1; col < columns; col++) await page.keyboard.press("Tab");
+  for (let col = 1; col < columns; col++) await page.keyboard.press(tab);
   await expect(grid).toBeFocused();
-  await page.keyboard.press("Tab");
+  await page.keyboard.press(tab);
   await expect(grid.getByRole("checkbox").first()).toBeFocused();
-  await page.keyboard.press("Tab");
+  await page.keyboard.press(tab);
   const sort = grid.locator('[data-col-head="_cover"] button').first();
   await expect(sort).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(sort.locator("xpath=ancestor-or-self::*[@role='columnheader'][1]")).toHaveAttribute("aria-sort", "ascending");
-  await page.keyboard.press("Tab");
+  await page.keyboard.press(tab);
   await expect(grid.getByTestId("colmenu-_cover")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("menu")).toBeVisible();
@@ -104,7 +106,7 @@ test("grid keyboard navigation reaches its controls and the toolbar in both dire
   await page.keyboard.press("Escape");
   await expect(grid.locator('[data-active="1"]')).toHaveCount(0);
   await expect(page.getByTestId("selection-count")).toHaveCount(0);
-  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press(`Shift+${tab}`);
   await expect(page.getByTestId("panel-toggle")).toBeFocused();
 });
 

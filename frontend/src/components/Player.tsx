@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChartNoAxesCombined, ListMusic, ListOrdered, Pause, Play, Repeat2, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
+import { ChartNoAxesCombined, Ellipsis, ListMusic, ListOrdered, Pause, Play, Repeat2, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { LibraryAlbum, LibraryTrack, ListeningOptions, Tags, TrackRow } from "../api/types";
@@ -676,6 +676,22 @@ export function PlayerBar() {
   const { time, duration } = usePlayerClock();
   const [eqOpen, setEqOpen] = useState(false);
   const [spectrumOpen, setSpectrumOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const controls = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!moreOpen) return;
+    const dismiss = (event: Event) => {
+      if (event.target instanceof Node && !controls.current?.contains(event.target) && !moreButton.current?.contains(event.target))
+        setMoreOpen(false);
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+    };
+  }, [moreOpen]);
   const hasTrack = p.current !== null;
   const ambientSeed = p.current ? (p.current.albumId ?? p.current.id) : null;
   useEffect(() => {
@@ -683,7 +699,7 @@ export function PlayerBar() {
     return () => setAmbientSeed(null);
   }, [ambientSeed]);
   useEffect(() => {
-    if (!hasTrack) { setSpectrumOpen(false); setRepeatOpen(false); setLyricsOpen(false); setEqOpen(false); }
+    if (!hasTrack) { setMoreOpen(false); setSpectrumOpen(false); setRepeatOpen(false); setLyricsOpen(false); setEqOpen(false); }
   }, [hasTrack]);
 
   const [lyricsOpen, setLyricsOpen] = useState(false);
@@ -694,15 +710,20 @@ export function PlayerBar() {
   const repeatButton = useRef<HTMLButtonElement>(null);
   const closeRepeat = () => {
     setRepeatOpen(false);
-    repeatButton.current?.focus();
+    (repeatButton.current?.offsetWidth ? repeatButton : moreButton).current?.focus();
   };
   const lyricsButton = useRef<HTMLButtonElement>(null);
   const closeLyrics = () => {
     setLyricsOpen(false);
-    lyricsButton.current?.focus();
+    (lyricsButton.current?.offsetWidth ? lyricsButton : moreButton).current?.focus();
   };
   const details = p.detailsOpen && <PlayerDetails openEq={() => setEqOpen(true)} openSpectrum={() => setSpectrumOpen(true)} />;
   if (!p.current) return details || null;
+  // Dialogs should restore focus to the visible trigger after the mobile controls close.
+  const prepareDialog = (trigger: HTMLButtonElement) => {
+    (moreButton.current?.offsetWidth ? moreButton.current : trigger).focus({ preventScroll: true });
+    setMoreOpen(false);
+  };
   const btn = "btn btn-ghost btn-icon";
   const repeatActive = p.repeat.range.active;
   const repeatLabel = t(repeatActive ? "player.repeatStop" : "player.repeatTitle");
@@ -714,7 +735,7 @@ export function PlayerBar() {
       className="ff-player-bar fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white/95 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/95"
       style={{ height: PLAYER_H }}
     >
-      <div className="ff-player-inner mx-auto flex h-full max-w-[1600px] items-center gap-1 overflow-x-auto px-2 sm:gap-2 sm:px-4">
+      <div className="ff-player-inner mx-auto flex h-full max-w-[1600px] items-center gap-1 px-2 sm:gap-2 sm:px-4">
         <button type="button" className={btn} onClick={p.prev} disabled={!p.hasPrev && time <= 3} aria-label={t("player.previous")} title={t("player.previous")} data-testid="player-prev">
           <SkipBack size={16} />
         </button>
@@ -724,57 +745,72 @@ export function PlayerBar() {
         <button type="button" className={btn} onClick={p.next} disabled={!p.hasNext} aria-label={t("player.next")} title={t("player.next")} data-testid="player-next">
           <SkipForward size={16} />
         </button>
-        <button type="button" onClick={p.openDetails} aria-label={t("player.nowPlaying")} aria-haspopup="dialog"
-          className="flex w-40 min-w-16 items-center gap-1.5 rounded px-1 text-start leading-tight hover:bg-zinc-500/10 sm:mx-2 sm:w-56" data-testid="player-title">
+        <button type="button" onClick={p.openDetails} title={t("player.nowPlaying")} aria-haspopup="dialog"
+          className="flex min-w-0 flex-1 sm:flex-initial items-center gap-1.5 rounded px-1 text-start leading-tight hover:bg-zinc-500/10 sm:mx-2 sm:w-56" data-testid="player-title">
+          <span className="sr-only">{t("player.nowPlaying")}</span>
           <ListOrdered size={16} className="hidden shrink-0 text-zinc-500 sm:block dark:text-zinc-400" aria-hidden />
           <span className="min-w-0">
             <span className="block truncate text-sm font-medium">{p.current.title}</span>
             <span className="block truncate text-xs text-zinc-500 dark:text-zinc-400">{p.current.album}</span>
           </span>
         </button>
-        <span className="w-10 shrink-0 text-right text-xs tabular-nums text-zinc-500 dark:text-zinc-400" data-testid="player-time">
-          {formatDuration(time)}
-        </span>
-        <input
-          type="range"
-          className="ff-seek min-w-10 flex-1 accent-indigo-600"
-          min={0}
-          max={duration || 1}
-          step={0.1}
-          value={Math.min(time, duration || 1)}
-          aria-label={t("player.seek")}
-          data-testid="player-seek"
-          onChange={(e) => p.seek(Number(e.target.value))}
-        />
-        <span className="hidden w-10 shrink-0 text-xs tabular-nums text-zinc-500 sm:block dark:text-zinc-400">{formatDuration(duration)}</span>
-        <button type="button"
-          className={btn} data-active={p.eqSettings.enabled && p.audioReady}
-          onClick={() => setEqOpen(true)} aria-label={t("player.eqTitle")} title={t("player.eqTitle")}
-          aria-haspopup="dialog" data-testid="player-eq-open">
-          <SlidersHorizontal size={16} />
+        <button type="button" className={`${btn} sm:hidden`} ref={moreButton} aria-label={t("player.controls")}
+          aria-expanded={moreOpen} aria-controls="player-controls" data-testid="player-more"
+          onKeyDown={(e) => { if (e.key === "Escape") setMoreOpen(false); }}
+          onClick={(e) => { e.currentTarget.focus(); setMoreOpen(!moreOpen); }}>
+          <Ellipsis size={16} aria-hidden />
         </button>
-        <button type="button" className={btn} onClick={() => { setRepeatOpen(false); setSpectrumOpen(true); }}
-          aria-label={t("spectrum.compare")} title={t("spectrum.compare")} aria-haspopup="dialog" data-testid="player-spectrum-open">
-          <ChartNoAxesCombined size={16} />
-        </button>
-        <button type="button" ref={repeatButton}
-          className={btn}
-          onClick={() => {
-            if (repeatActive) p.repeat.stop();
-            else {
-              setLyricsOpen(false);
-              setRepeatOpen(!repeatOpen);
+        <div id="player-controls" ref={controls} className={`ff-player-controls sm:contents ${moreOpen ? "flex" : "hidden"}`}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && moreOpen) {
+              setMoreOpen(false);
+              moreButton.current?.focus();
             }
-          }}
-          aria-label={repeatLabel} title={repeatLabel} aria-expanded={repeatOpen}
-          aria-controls={repeatOpen ? "player-repeat" : undefined} data-active={repeatActive} data-testid="player-repeat-open">
-          <Repeat2 size={16} />
-        </button>
-        <button type="button" className={btn} ref={lyricsButton}
-          onClick={() => { setRepeatOpen(false); setLyricsOpen(!lyricsOpen); }} aria-label={t("player.lyricsTitle")} title={t("player.lyricsTitle")}
-          aria-expanded={lyricsOpen} aria-controls={lyricsOpen ? "player-lyrics" : undefined} data-testid="player-lyrics-open">
-          <ListMusic size={16} />
-        </button>
+          }}>
+          <span className="w-10 shrink-0 text-right text-xs tabular-nums text-zinc-500 dark:text-zinc-400" data-testid="player-time">
+            {formatDuration(time)}
+          </span>
+          <input
+            type="range"
+            className="ff-seek min-w-10 flex-1 accent-indigo-600"
+            min={0}
+            max={duration || 1}
+            step={0.1}
+            value={Math.min(time, duration || 1)}
+            aria-label={t("player.seek")}
+            data-testid="player-seek"
+            onChange={(e) => p.seek(Number(e.target.value))}
+          />
+          <span className="hidden w-10 shrink-0 text-xs tabular-nums text-zinc-500 sm:block dark:text-zinc-400">{formatDuration(duration)}</span>
+          <button type="button"
+            className={btn} data-active={p.eqSettings.enabled && p.audioReady}
+            onClick={(e) => { prepareDialog(e.currentTarget); setEqOpen(true); }} aria-label={t("player.eqTitle")} title={t("player.eqTitle")}
+            aria-haspopup="dialog" data-testid="player-eq-open">
+            <SlidersHorizontal size={16} />
+          </button>
+          <button type="button" className={btn} onClick={(e) => { prepareDialog(e.currentTarget); setRepeatOpen(false); setSpectrumOpen(true); }}
+            aria-label={t("spectrum.compare")} title={t("spectrum.compare")} aria-haspopup="dialog" data-testid="player-spectrum-open">
+            <ChartNoAxesCombined size={16} />
+          </button>
+          <button type="button" ref={repeatButton}
+            className={btn}
+            onClick={() => {
+              if (repeatActive) p.repeat.stop();
+              else {
+                setLyricsOpen(false);
+                setRepeatOpen(!repeatOpen);
+              }
+            }}
+            aria-label={repeatLabel} title={repeatLabel} aria-expanded={repeatOpen}
+            aria-controls={repeatOpen ? "player-repeat" : undefined} data-active={repeatActive} data-testid="player-repeat-open">
+            <Repeat2 size={16} />
+          </button>
+          <button type="button" className={btn} ref={lyricsButton}
+            onClick={() => { setRepeatOpen(false); setLyricsOpen(!lyricsOpen); }} aria-label={t("player.lyricsTitle")} title={t("player.lyricsTitle")}
+            aria-expanded={lyricsOpen} aria-controls={lyricsOpen ? "player-lyrics" : undefined} data-testid="player-lyrics-open">
+            <ListMusic size={16} />
+          </button>
+        </div>
         <button type="button" className={btn} onClick={() => { setLyricsOpen(false); setEqOpen(false); setRepeatOpen(false); setSpectrumOpen(false); p.close(); }} aria-label={t("player.close")} title={t("player.close")} data-testid="player-close">
           <X size={16} />
         </button>

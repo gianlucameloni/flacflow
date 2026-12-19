@@ -995,7 +995,7 @@ html[data-theme] .ff-split > .btn:nth-child(2) {
   border-inline-start: 1px solid color-mix(in srgb, currentColor 28%, transparent);
 }
 html[data-theme] .ff-split .btn-primary .badge {
-  background: color-mix(in srgb, currentColor 10%, transparent);
+  background: transparent;
   border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
   color: inherit;
   padding: 2px 7px;
@@ -1038,7 +1038,7 @@ html[data-theme="vetro"] [role="columnheader"] {
   background-color: var(--surface-raised);
 }
 
-html[data-theme] .ff-player-inner > .btn-icon {
+html[data-theme] .ff-player-inner .btn-icon {
   flex: none;
   width: 28px;
   height: 28px;
@@ -1056,7 +1056,7 @@ html[data-theme="vetro"] .ff-player-inner > .ff-play {
   color: #101731;
 }
 
-html[data-theme] .ff-player-inner > .btn-ghost:is([data-active="true"], [aria-expanded="true"]) {
+html[data-theme] .ff-player-inner .btn-ghost:is([data-active="true"], [aria-expanded="true"]) {
   color: light-dark(var(--color-indigo-800),var(--color-indigo-200));
   background: var(--surface-selected);
   border-color: var(--modified);

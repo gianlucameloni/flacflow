@@ -181,9 +181,9 @@ export function AlbumPage({ albumId, focusTag, review, release, field, mode }: {
           selection={selection}
           onSelectionChange={setSelection}
           filter={
-            <div className="relative">
+            <div className="relative max-w-full">
               <Search size={14} aria-hidden className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-zinc-500" />
-              <input data-filter-input className="input w-56 !pl-7" placeholder={t("workspace.filterTagsFiles")} aria-label={t("workspace.filter")} value={filter} onChange={(e) => setFilter(e.target.value)} />
+              <input data-filter-input className="input w-56 max-w-full !pl-7" placeholder={t("workspace.filterTagsFiles")} aria-label={t("workspace.filter")} value={filter} onChange={(e) => setFilter(e.target.value)} />
             </div>
           }
           countLabel={`${visible.length} / ${t("count.track", { n: tracks?.length ?? 0 })}`}

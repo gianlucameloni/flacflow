@@ -427,7 +427,7 @@ function PillStatus({ album, density, onFocusTag }: { album: AlbumSummary; densi
     const name = albumTitle(album);
     return (
       <span className="inline-flex items-center gap-1">
-        <button className="rounded-full" aria-haspopup="dialog" aria-label={t("status.showItems", { name })} onClick={(e) => setAnchor(anchorOf(e.currentTarget))} data-testid="album-status">
+        <button className="rounded-full" aria-haspopup="dialog" aria-label={`${model.pill} · ${t("status.showItems", { name })}`} onClick={(e) => setAnchor(anchorOf(e.currentTarget))} data-testid="album-status">
           <StatusPill model={model} size="sm" />
         </button>
         <SuggestionBadges album={album} items={model.suggestions} />

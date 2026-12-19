@@ -31,6 +31,14 @@ test("compare: reference folder -> results with Audio and Metadata badges -> Tag
   const rows = table.locator("tbody tr[data-result]");
   await expect(rows).toHaveCount(3);
   for (let i = 0; i < 3; i++) {
+    const toggle = rows.nth(i).getByRole("button");
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByTestId("cmp-detail")).toBeVisible();
+    await page.keyboard.press("Space");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId("cmp-detail")).toHaveCount(0);
     await expect(rows.nth(i).locator("[data-audio]").last()).toBeVisible();
     await expect(rows.nth(i).locator("[data-metadata]")).toBeVisible();
   }
