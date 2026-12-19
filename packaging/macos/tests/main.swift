@@ -15,4 +15,16 @@ precondition(!Library(source: src, output: base.appending(path: "missing")).usab
 precondition(chosen.config != Library(source: output, output: src).config)
 precondition(chosen.storeID != Library(source: output, output: src).storeID)
 precondition(chosen.storeID == Library(source: src, output: output).storeID)
+let reference = base.appending(path: "Reference 音楽")
+try FileManager.default.createDirectory(at: reference, withIntermediateDirectories: true)
+let comparison = Library(source: src, output: output, reference: reference)
+precondition(comparison.usable && comparison.storeID == chosen.storeID)
+precondition(comparison.config == chosen.config)
+precondition(Library.saved(chosen.paths)?.arguments == chosen.arguments)
+precondition(
+  Library.saved(comparison.paths)?.arguments == chosen.arguments + ["--reference", reference.path])
+precondition(!Library(source: src, output: output, reference: src).usable)
+precondition(!Library(source: src, output: output, reference: base).usable)
+precondition(
+  !Library(source: src, output: output, reference: base.appending(path: "missing")).usable)
 print("Folder checks passed")

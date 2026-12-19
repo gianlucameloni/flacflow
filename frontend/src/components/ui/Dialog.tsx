@@ -31,6 +31,12 @@ export interface DialogProps {
   className?: string;
 }
 
+function onBackdrop(event: React.MouseEvent<HTMLDialogElement>) {
+  if (event.target !== event.currentTarget || event.button !== 0) return false;
+  const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+  return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
+}
+
 // nested dialogs: the page stays locked until the last one closes
 let locks = 0;
 let saved = "";
@@ -50,6 +56,7 @@ function unlockPageScroll(): void {
  */
 export function Dialog({ open, onClose, title, subtitle, headerAside, size = "md", footer, busy, destructive, children, testId, dataKind, className = "" }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const startedOutside = useRef(false);
   const openRef = useRef(open);
   openRef.current = open;
   const titleId = useId();
@@ -58,6 +65,7 @@ export function Dialog({ open, onClose, title, subtitle, headerAside, size = "md
     if (!d) return;
     if (open && !d.open) {
       const trigger = document.activeElement;
+      startedOutside.current = false;
       d.showModal();
       if (destructive) {
         const sec = d.querySelector<HTMLElement>("[data-dialog-footer] button:not(.btn-danger):not(.btn-primary):not(:disabled)");
@@ -83,6 +91,15 @@ export function Dialog({ open, onClose, title, subtitle, headerAside, size = "md
       aria-labelledby={titleId}
       data-testid={testId}
       data-kind={dataKind}
+      onPointerDown={(event) => {
+        startedOutside.current = !busy && event.isPrimary && onBackdrop(event);
+      }}
+      onPointerCancel={() => { startedOutside.current = false; }}
+      onClick={(event) => {
+        const dismiss = startedOutside.current && !busy && onBackdrop(event);
+        startedOutside.current = false;
+        if (dismiss) onClose();
+      }}
       onCancel={(e) => {
         if (e.target !== e.currentTarget) return;
         // Keep React in sync with Esc before any shortcut can reopen the dialog.
@@ -105,7 +122,7 @@ export function Dialog({ open, onClose, title, subtitle, headerAside, size = "md
             {subtitle && <p className="text-sm text-zinc-500 dark:text-zinc-400">{subtitle}</p>}
             {headerAside && <div data-dialog-header-aside className="text-sm text-zinc-500 dark:text-zinc-400">{headerAside}</div>}
           </div>
-          <div className="min-h-0 flex-1 space-y-3 overflow-auto overscroll-contain px-5 py-4" data-dialog-body>
+          <div className="min-h-0 flex-auto space-y-3 overflow-auto overscroll-contain px-5 py-4" data-dialog-body>
             {children}
           </div>
           {footer && (

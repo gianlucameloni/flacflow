@@ -261,3 +261,16 @@ test("environment credentials show set without exposing the values", async ({ pa
     await expect(page.getByTestId(`${id}-state`)).toHaveText("from environment");
   }
 });
+
+test("the last section and search fit together before scrolling the page", async ({ page }) => {
+  await page.setViewportSize({ width: 1512, height: 916 });
+  await page.goto("/#/settings?tab=albums&section=online");
+  const nav = page.getByTestId("settings-nav");
+  const search = nav.getByRole("searchbox");
+  await nav.locator("[data-settings-list]").evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await expect(page.getByTestId("settings-nav-system-info")).toBeInViewport({ ratio: 1 });
+  await expect(search).toBeInViewport({ ratio: 1 });
+  await search.fill("TOKEN discogs");
+  await expect(nav.getByRole("button")).toHaveCount(1);
+  await expect(page.getByTestId("settings-nav-albums-online")).toBeVisible();
+});

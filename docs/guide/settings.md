@@ -4,6 +4,8 @@ How the settings are organised, the interface language, import and export of the
 
 ## How Settings is organised
 
+Use **Search settings** above the sidebar to filter sections by name or keyword. For example, type **Discogs** to find **Online services**. The search stays visible as you scroll through the list.
+
 Settings follows the order of the workflow. A navigation list on the left groups the sections by phase (on a narrow screen it
 is a menu at the top of the page). Every section opens with one sentence about what it is for and one line about where it
 takes effect, with a link to that place. Filter the sidebar by group or section name, or press `Ctrl+K` or `⌘K` from anywhere and type a section name. Copy the address to return to the same section.

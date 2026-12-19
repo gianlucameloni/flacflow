@@ -1,5 +1,5 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArchiveSection, ChecksSection, FormatsSection, HistorySection, OnlineSection, PurchasesSection, RecognitionSection, SourceSection, TagsSection } from "../components/GeneralSections";
 import { AutoModeSection } from "../components/AutoModeTable";
 import { BackupSettingsPanel } from "../components/BackupSettings";
@@ -118,47 +118,88 @@ function Section({ id }: { id: SectionId }): ReactNode {
   }
 }
 
+// Only index public labels and keywords, never the values of settings.
+const keywords: Partial<Record<SectionId, import("../i18n").MessageKey>> = {
+  rules: "settingsSearch.rules",
+  tags: "settingsSearch.tags",
+  recognition: "settingsSearch.recognition",
+  source: "settingsSearch.source",
+  formats: "settingsSearch.formats",
+  checks: "settingsSearch.checks",
+  online: "settingsSearch.online",
+  profiles: "settingsSearch.profiles",
+  encoders: "settingsSearch.encoders",
+  notifications: "settingsSearch.notifications",
+  media: "settingsSearch.media",
+  hooks: "settingsSearch.hooks",
+  appearance: "settingsSearch.appearance",
+  transfer: "settingsSearch.transfer",
+  experimental: "settingsSearch.experimental",
+};
+
 /** Left navigation grouped by phase; on narrow screens a select at the top. */
 function SettingsNavigation({ target, onGo }: { target: SettingsTarget; onGo: (t: SettingsTarget) => void }) {
   const t = useT();
   const [filter, setFilter] = useState("");
   useEffect(() => setFilter(""), [target.section]);
-  const term = filter.trim().toLocaleLowerCase();
+  const nav = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const node = nav.current;
+    if (!node) return;
+    // The title occupies space above the sidebar until it sticks to the header.
+    const measure = () => node.style.setProperty("--nav-top", `${node.getBoundingClientRect().top}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    window.addEventListener("scroll", measure, { passive: true });
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", measure);
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
+  const terms = filter.trim().toLocaleLowerCase().split(/\s+/);
   const groups = GROUPS.map((group) => ({
-    group, sections: SECTIONS[group].filter((s) =>
-      `${t(GROUP_LABEL[group])} ${t(SECTION_LABEL[s])}`.toLocaleLowerCase().includes(term)),
+    group, sections: SECTIONS[group].filter((s) => {
+      const extra = keywords[s];
+      const label = `${t(GROUP_LABEL[group])} ${t(SECTION_LABEL[s])} ${extra ? t(extra) : ""}`.toLocaleLowerCase();
+      return terms.every((term) => label.includes(term));
+    }),
   })).filter((g) => g.sections.length);
   return (
     <>
-      <nav aria-label={t("settings.settingsSections")} className="ff-settings-nav card hidden h-fit space-y-3 p-3 md:sticky md:top-[calc(var(--header-h)+1rem)] md:block md:max-h-[calc(100dvh-var(--header-h)-var(--player-h,0px)-2rem)] md:overflow-auto" data-testid="settings-nav">
-        <input type="search" className="input w-full" aria-label={t("ui.searchSettings")} placeholder={t("ui.searchSettings")}
+      <nav ref={nav} aria-label={t("settings.settingsSections")} className="ff-settings-nav card hidden h-fit flex-col gap-3 p-3 md:sticky md:top-[calc(var(--header-h)+1rem)] md:flex md:max-h-[calc(100dvh-var(--nav-top)-var(--player-h,0px)-1rem)]" data-testid="settings-nav">
+        <input type="search" className="input w-full shrink-0" aria-label={t("ui.searchSettings")} placeholder={t("ui.searchSettings")}
           value={filter} onChange={(e) => setFilter(e.target.value)} />
-        {!groups.length && <p role="status" className="text-sm">{t("commands.empty")}</p>}
-        {groups.map(({ group: g, sections }) => (
-          <div key={g} data-testid={`settings-nav-group-${g}`}>
-            <div className="px-2 pb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t(GROUP_LABEL[g])}</div>
-            <ul className="space-y-0.5">
-              {sections.map((s) => {
-                const active = target.group === g && target.section === s;
-                return (
-                  <li key={s}>
-                    <button
-                      type="button"
-                      aria-current={active ? "page" : undefined}
-                      data-testid={`settings-nav-${g}-${s}`}
-                      onClick={() => onGo({ group: g, section: s } as SettingsTarget)}
-                      className={`block w-full rounded-md px-2 py-1.5 text-left text-sm ${
-                        active ? "bg-indigo-50 font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                      }`}
-                    >
-                      {t(SECTION_LABEL[s])}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
+        <div data-settings-list className="min-h-0 space-y-3 overflow-y-auto">
+          {!groups.length && <p role="status" className="text-sm">{t("commands.empty")}</p>}
+          {groups.map(({ group: g, sections }) => (
+            <div key={g} data-testid={`settings-nav-group-${g}`}>
+              <div className="px-2 pb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t(GROUP_LABEL[g])}</div>
+              <ul className="space-y-0.5">
+                {sections.map((s) => {
+                  const active = target.group === g && target.section === s;
+                  return (
+                    <li key={s}>
+                      <button
+                        type="button"
+                        aria-current={active ? "page" : undefined}
+                        data-testid={`settings-nav-${g}-${s}`}
+                        onClick={() => onGo({ group: g, section: s } as SettingsTarget)}
+                        className={`block w-full rounded-md px-2 py-1.5 text-left text-sm ${
+                          active ? "bg-indigo-50 font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                        }`}
+                      >
+                        {t(SECTION_LABEL[s])}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
       </nav>
       <select
         className="select md:hidden"

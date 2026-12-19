@@ -362,7 +362,7 @@ cleaned up: the next time you open the folder, everything is shown again.
 
 ### Review panel
 
-Online fill, validation, international titles and cover search share a draft over the album page. Switching sections keeps your selections. Choosing an edition for comparison is provisional. Save just the identity to reuse it later or apply the identity and selected changes together. Review the export preview before applying. Undo restores the previous decision and values together. Close it or press Esc to return to the grid. A finding in Workspace or Export can take you directly to the dialog, for example `#/album/<id>?review=cover`. The available reviews are cover search, [international titles](#international-titles) and online fill.
+Online fill, validation, international titles and cover search share a draft over the album page. Switching sections keeps your selections. Choosing an edition for comparison is provisional. Save just the identity to reuse it later or apply the identity and selected changes together. Review the export preview before applying. Undo restores the previous decision and values together. Click outside the dialog or press Esc to return to the grid. A finding in Workspace or Export can take you directly to the dialog, for example `#/album/<id>?review=cover`. The available reviews are cover search, [international titles](#international-titles) and online fill.
 
 ### Tag coverage and online fill
 
