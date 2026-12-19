@@ -1,3 +1,5 @@
+import { ExportHint } from "./ExportHint";
+import { useGridExportHints } from "../hooks/useGridExportHints";
 import { projectedOriginal, type OriginalColumns } from "../grid/originals";
 import {
   type ColumnDef,
@@ -220,9 +222,9 @@ function widthFor(key: string): number {
 }
 
 /** Default width of a tag column: what its header needs, within COL_MIN..COL_MAX (other tags: at least 110). */
-function tagWidth(key: string, headerLabel: string): number {
+function tagWidth(key: string, headerLabel: string, hintWidth: number): number {
   const special = widthFor(key);
-  return Math.min(COL_MAX, Math.max(special || 110, special ? 0 : COL_MIN, headerWidth(headerLabel)));
+  return Math.min(COL_MAX, Math.max(special || 110, special ? 0 : COL_MIN, headerWidth(headerLabel) + hintWidth));
 }
 
 /** Column ids available for the data, in default order. */
@@ -450,6 +452,9 @@ export function TrackGrid({
   onOrder,
 }: TrackGridProps) {
   const t = useT();
+  const exportHints = useGridExportHints(tracks);
+  const hintWidth = useCallback((key?: string) =>
+    key && exportHints?.has(key.toUpperCase()) ? 27 : 0, [exportHints]);
   const keysSig = (knownKeys ?? unionKeys(tracks)).join("\u0001");
   const { custom, pathAfterTitle } = layout;
   const defs = useMemo(
@@ -505,7 +510,7 @@ export function TrackGrid({
           header: meta.label,
           size:
             meta.kind === "tag"
-              ? tagWidth(meta.tagKey as string, meta.label)
+              ? tagWidth(meta.tagKey as string, meta.label, hintWidth(meta.tagKey))
               : meta.kind === "cover"
                 ? 72
                 : Math.max(headerWidth(meta.label), meta.kind === "analysis" ? 200 : meta.kind === "integrity" ? 150 : meta.kind === "path" ? 320 : meta.kind === "album" ? 200 : 260),
@@ -517,7 +522,7 @@ export function TrackGrid({
           meta,
         } satisfies ColumnDef<TrackRow>;
       }),
-    [defs, metaById],
+    [defs, metaById, hintWidth],
   );
 
   const columnOrder = useMemo(() => orderedColumnIds(layout, defs.map((d) => d.id)), [layout, defs]);
@@ -1078,7 +1083,7 @@ export function TrackGrid({
   const autoFit = (id: string) => {
     const meta = metaById.get(id);
     if (!meta) return;
-    let w = headerWidth(meta.label);
+    let w = headerWidth(meta.label) + hintWidth(meta.tagKey);
     if (meta.kind === "cover") w = 72;
     else if (meta.kind === "analysis") w = Math.max(w, 200);
     else if (meta.kind === "integrity") w = Math.max(w, 150);
@@ -1209,6 +1214,7 @@ export function TrackGrid({
                   )}
                   {s && (s.desc ? <ArrowDown size={12} aria-hidden className="ml-1 inline" /> : <ArrowUp size={12} aria-hidden className="ml-1 inline" />)}
                 </button>
+                {meta.tagKey && <ExportHint field={meta.tagKey} summary={exportHints?.get(meta.tagKey.toUpperCase())} />}
                 <button
                   className="rounded px-1 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700"
                   aria-haspopup="menu"

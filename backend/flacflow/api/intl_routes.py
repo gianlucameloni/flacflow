@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import load_only
 from sqlmodel import Session, col, select
 
 from ..core import artist_credits as credits
@@ -279,8 +280,27 @@ def export_preview(
     return _destinations(session, projected, keys, lossy_tracks)
 
 
+class GridHintRequest(BaseModel):
+    track_ids: list[int] = Field(min_length=1, max_length=128)
+
+
+@router.post("/tracks/export-hints")
+def grid_export_hints(
+    body: GridHintRequest,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Project a bounded batch of workspace rows without returning titles, lyrics or other tag values."""
+    tracks = list(session.exec(
+        select(Track).where(Track.workspace_id == ws.id, col(Track.id).in_(body.track_ids))
+        .options(load_only(col(Track.id), col(Track.current_tags), col(Track.lossy), col(Track.codec)))
+    ))
+    return _destinations(session, tracks, None, [t for t in tracks if t.lossy], hints_only=True)
+
+
 def _destinations(
     session: Session, projected: list[Track], keys: tuple[str, ...] | None, lossy_tracks: list[Track],
+    *, hints_only: bool = False,
 ) -> dict[str, Any]:
     fmt = profiles.get_intl_format(session)
     destinations: list[dict[str, Any]] = []
@@ -289,16 +309,25 @@ def _destinations(
             if keys is None and not cfg.enabled:
                 continue
             codec = cfg.codec if isinstance(cfg, profiles.OpusConfig) else None
-            compatible = all(lossy.destination_ok(track.codec, dest, codec) for track in lossy_tracks)
+            incompatible = {t.id for t in lossy_tracks if not lossy.destination_ok(t.codec, dest, codec)}
+            # A grid can mix purchases of different formats. Keep the existing whole-album
+            # compatibility rule for normalization previews.
+            rows = projected
+            if incompatible:
+                rows = [t for t in projected if t.id not in incompatible] if hints_only else []
             encoder_id = cfg.encoder_profile_id if isinstance(cfg, profiles.Mp3Config) else None
             encoder = session.get(EncoderProfile, encoder_id) if encoder_id is not None else None
+            outputs = _project_tags(rows, keys, dest, cfg, fmt, encoder)
+            if hints_only:
+                outputs = [{"track_ids": row["track_ids"], "effects": row.get("effects", {}), "error": row["error"]}
+                           for row in outputs]
             destinations.append({
                 "profile_id": profile.id,
                 "profile": profile.name,
                 "format": dest,
                 "label": profiles.dest_label(dest, cfg),
                 "enabled": cfg.enabled,
-                "outputs": _project_tags(projected, keys, dest, cfg, fmt, encoder) if compatible else [],
+                "outputs": outputs,
             })
     return {"destinations": destinations}
 

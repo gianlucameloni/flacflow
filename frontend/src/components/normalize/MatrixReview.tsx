@@ -1,4 +1,4 @@
-import { ExportHint, exportHints } from "./ExportHint";
+import { ExportHint, exportHints } from "../ExportHint";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useMemo, useRef, useState } from "react";
 import type { Matrix } from "../../api/normalization";
