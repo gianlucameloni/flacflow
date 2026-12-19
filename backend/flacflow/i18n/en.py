@@ -981,6 +981,7 @@ EN: dict[str, Any] = {
     "rule.feat_no_title": "Guest “{guests}” not moved: TITLE is missing",
     "rule.feat_title_has": "The title already has a different “feat.”: guests not moved",
     "rule.feat_aa_not_moved": "ALBUMARTIST: guest “{guests}” not moved",
+    "rule.strip_targets": "Each pattern needs its own list of tags.",
     "rule.strip_empty": "{key} would be empty: value kept",
     "rule.total_differs": "Existing {key} ({existing}) differs from {total}: kept",
     "rule.replace_invalid": "Invalid replacement: {error}",

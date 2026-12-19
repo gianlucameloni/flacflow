@@ -10,7 +10,7 @@ import re
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from ...i18n import Msg
+from ...i18n import LocalizedValueError, Msg
 from .. import tags as T
 from .base import AlbumContext, RuleResult, RuleType, RuleWarning, check_regex, clone_tracks, param
 
@@ -34,7 +34,7 @@ class Params(BaseModel):
     @model_validator(mode="after")
     def check_targets(self) -> Params:
         if self.pattern_tags and len(self.pattern_tags) != len(self.patterns):
-            raise ValueError("Expected one tag list per pattern")
+            raise LocalizedValueError(Msg("rule.strip_targets"))
         return self
 
     @field_validator("patterns")

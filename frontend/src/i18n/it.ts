@@ -5221,6 +5221,7 @@ export const it = {
   "be.rule.replace_invalid": "Sostituzione non valida: {error}",
   "be.rule.source_invalid": "sorgente non valida",
   "be.rule.strip_empty": "{key} resterebbe vuoto: valore mantenuto",
+  "be.rule.strip_targets": "Serve un elenco di tag per ogni pattern.",
   "be.rule.tag_missing": "Tag mancante: {tag}",
   "be.rule.tag_recommended_missing": "Tag consigliato mancante: {tag}",
   "be.rule.tag_required": "indicare un tag",

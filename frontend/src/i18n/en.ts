@@ -5221,6 +5221,7 @@ export const en: Record<MessageKey, Message> = {
   "be.rule.replace_invalid": "Invalid replacement: {error}",
   "be.rule.source_invalid": "invalid source",
   "be.rule.strip_empty": "{key} would be empty: value kept",
+  "be.rule.strip_targets": "Each pattern needs its own list of tags.",
   "be.rule.tag_missing": "Missing tag: {tag}",
   "be.rule.tag_recommended_missing": "Recommended tag missing: {tag}",
   "be.rule.tag_required": "give a tag",
