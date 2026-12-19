@@ -2373,7 +2373,7 @@ export interface EditionTrack {
 }
 export interface WorkspaceVersions {
   workspace_id: number;
-  groups: { album_ids: number[]; reasons: VersionEvidence[]; token: string }[];
+  groups: { album_ids: number[]; reasons: VersionEvidence[]; titles_now_match: boolean; token: string }[];
   albums: Record<number, { bytes: number; cover: [number, number] | null; tags: Record<string, string[]>; tracks: EditionTrack[] }>;
 }
 

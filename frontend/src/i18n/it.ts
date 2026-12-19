@@ -525,6 +525,7 @@ export const it = {
   "versionIntegration.loading": "Preparazione dell’anteprima dei metadati…",
   "versions.badge": "Altre versioni",
   "versions.failed": "Confronto delle versioni non disponibile.",
+  "versions.titlesNowMatch": "Dopo le modifiche, i titoli ora coincidono.",
   "versions.notice": "Ci sono {n} album con possibili corrispondenze nel workspace.",
   "versions.compare": "Confronta versioni",
   "versions.help": "Scegli una copia per le regole e l’export oppure mantieni queste versioni separate. I file sorgente restano al loro posto.",

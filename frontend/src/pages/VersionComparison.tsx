@@ -123,6 +123,7 @@ export function VersionComparison({ albums, data, initial, continueReview = fals
       )}
       {resolution.error && <Alert tone="error">{resolution.error.message}</Alert>}
       <div className="flex flex-wrap items-center gap-2">
+        {group.titles_now_match && <Badge tone="info">{t("versions.titlesNowMatch")}</Badge>}
         {group.reasons.map((r) => <Badge key={r} tone="info">{t(`versions.match.${r}`)}</Badge>)}
       </div>
       <div className="overflow-auto">

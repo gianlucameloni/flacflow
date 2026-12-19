@@ -223,6 +223,11 @@ def resolve(
 def comparison(session: Session, ws: Workspace) -> dict[str, Any]:
     albums = tracks_by_album(session, ws)
     matches = review(session, ws, albums).matches
+    for match in matches:
+        copies = [albums[aid] for aid in match["album_ids"]]
+        original = {_common(items, "ALBUM", original=True) for items in copies}
+        current = {_common(items, "ALBUM") for items in copies}
+        match["titles_now_match"] = len(original) > 1 and "" not in original and len(current) == 1 and "" not in current
     ids = {aid for m in matches for aid in m["album_ids"]}
     covers = {i: next((h for t in albums[i] if (h := front_hash(t))), None) for i in ids}
     hashes = {h for h in covers.values() if h}

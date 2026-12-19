@@ -599,7 +599,10 @@ export function WorkspacePage() {
       {view !== "review" && versionGroups.length > 0 && (
         <Alert tone="warn" data-testid="versions-notice">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>{t("versions.notice", { n: compare.size })}</span>
+            <span>
+              {t("versions.notice", { n: compare.size })}
+              {versionGroups.every(group => group.titles_now_match) && ` ${t("versions.titlesNowMatch")}`}
+            </span>
             <Button size="sm" onClick={() => setComparison(0)} data-testid="compare-versions">{t("versions.compare")}</Button>
           </div>
         </Alert>

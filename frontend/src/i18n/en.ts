@@ -525,6 +525,7 @@ export const en: Record<MessageKey, Message> = {
   "versionIntegration.loading": "Preparing the metadata preview…",
   "versions.badge": "Other versions",
   "versions.failed": "Could not check for other versions.",
+  "versions.titlesNowMatch": "The album titles now match after your edits.",
   "versions.notice": "{n} albums have possible matches in this workspace.",
   "versions.compare": "Compare versions",
   "versions.help": "Choose a copy for rules and export, or keep these versions separate. The source files stay in place.",

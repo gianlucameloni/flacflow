@@ -77,6 +77,7 @@ def test_two_purchases(client, settings, make_flac):
     data = client.get("/api/workspace/versions").json()
     assert len(data["groups"]) == 1
     assert data["groups"][0]["reasons"] == ["audio", "metadata", "durations"]
+    assert not data["groups"][0]["titles_now_match"]
     assert len(data["albums"]) == 2
     for album in data["albums"].values():
         assert album["bytes"] == src.stat().st_size
@@ -175,3 +176,33 @@ def test_grouping_in_one_source_folder_does_not_create_purchase_copies(client, s
     response = client.post("/api/workspace/grouping", json={"mode": "folder", "token": preview["token"]})
     assert response.status_code == 200, response.text
     assert len(client.get("/api/albums").json()) == 1
+
+
+def test_titles_match_only_after_rules(client, settings, make_flac):
+    root = settings.source / "Acquisti"
+    for store, suffix in (("Qobuz", " (Explicit)"), ("Tidal", "")):
+        make_flac(root / store / "01.flac", [("ARTIST", "Billie Eilish"), ("ALBUM", "Happier Than Ever" + suffix)])
+    originals = hash_tree(root)
+    open_ws(client)
+    url = "/api/workspace/versions"
+    assert client.get(url).json()["groups"] == []
+    rule = next(r for r in client.get("/api/providers").json()["common"] if r["type"] == "strip_patterns")
+    params = {"patterns": ["(Explicit)"], "pattern_tags": [["ALBUM"]]}
+    assert client.patch(f"/api/rules/{rule['id']}", json={"params": params}).is_success
+
+    def apply(ids):
+        body = {"album_ids": ids}
+        preview = client.post("/api/pipeline/preview", json=body).json()
+        assert client.post("/api/pipeline/apply", json={**body, "token": preview["token"]}).is_success
+
+    albums = client.get("/api/albums").json()
+    apply([a["id"] for a in albums])
+    data = client.get(url).json()
+    group, = data["groups"]
+    assert group["titles_now_match"]
+    chosen = next(a["id"] for a in albums if "Qobuz" in a["folder_rel"])
+    choice = dict(action="choose", workspace_id=data["workspace_id"], token=group["token"], album_id=chosen)
+    assert client.post(url, json=choice).status_code == 204
+    apply([chosen])
+    assert client.get(url).json()["groups"] == []
+    assert hash_tree(root) == originals
