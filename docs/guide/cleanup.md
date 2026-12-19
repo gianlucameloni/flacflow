@@ -21,6 +21,19 @@ Cleanup is step 3 and has its own page (`#/cleanup`), reached from the *Cleanup*
 
 Deleting asks for a final confirmation in a small dialog (type the number of files after reviewing the eligible albums). *Overwrite* as the policy for existing files asks for a separate confirmation.
 
+### Missing metadata after a retry
+
+*Retry* runs only the failed jobs. Cleanup also checks the FLAC copies that the
+retry reused. A copy can pass export verification and still lack a tag or an
+embedded picture from the original. For example, an edit may have removed one
+of several values for the same tag.
+
+Open *Details* in the album row to see which file triggered the warning. In
+*Archive originals*, expand *Affected albums* in the warning instead. Older
+retries may only record that a copy was reused. Choose *Run checks again* to
+check the files on disk without repeating the export. If the warning remains,
+keep or archive the originals to preserve their metadata.
+
 ### Progress
 
 While FlacFlow prepares the preview, the progress bar shows the current check and

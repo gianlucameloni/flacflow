@@ -326,3 +326,56 @@ test("returning from settings reuses the checks until a manual refresh", async (
   await expect(refresh).toBeEnabled();
   await expect(keep).toBeChecked();
 });
+
+test("cleanup groups reused FLAC warnings and keeps long paths behind Details after reload", async ({ api, page }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/HDtracks");
+  await api.applyPipeline();
+  await page.goto("/#/export");
+  await page.getByTestId("start-export").click();
+  const open = page.getByTestId("cleanup-open");
+  await expect(open).toBeVisible({ timeout: 60_000 });
+  const folder = "Qobuz/A Wilhelm Scream/[2004] Mute Print [FLAC] [16B-44.1kHz]";
+  const path = folder + "/01. Mute Print.flac";
+  let checks = 0;
+  await page.route("**/runs/*/cleanup?*", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    checks++;
+    data.albums = Array.from({ length: 36 }, (_, i) => ({
+      ...data.albums[0], album_id: i + 1, name: "A Wilhelm Scream — Mute Print", folder, files: 11,
+    }));
+    data.keep_album_count = data.albums.length;
+    data.keep_album_ids = data.albums.map(a => a.album_id);
+    data.album_ids = [];
+    data.delete_allowed = false;
+    data.blocked = data.albums.map(({ album_id, name }) => ({
+      album_id, name, kind: "output_unavailable", files: [path],
+      reason: { code: "cleanup.reused_metadata", params: { path } },
+    }));
+    await route.fulfill({ response, json: data });
+  });
+  await open.click();
+  const warning = page.getByTestId("cleanup-delete-blocked");
+  await expect(warning).toContainText("36 albums");
+  await page.reload();
+  await expect(warning).toContainText("36 albums");
+  const previous = checks;
+  await page.getByTestId("cleanup-recheck").click();
+  await expect.poll(() => checks).toBeGreaterThan(previous);
+  await page.getByRole("radio", { name: /Remove from workspace/ }).check();
+  const table = page.getByTestId("cleanup-albums");
+  const header = table.getByRole("columnheader", { name: "Files" });
+  expect(await header.evaluate(el => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getClientRects().length;
+  })).toBe(1);
+  const row = table.getByTestId("cleanup-album-row").first();
+  await expect(row.getByText(path, { exact: false })).toBeHidden();
+  await row.getByText("Details", { exact: true }).click();
+  await expect(row).toContainText("reused from an earlier export");
+  await expect(row.getByText(path, { exact: false })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await table.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
