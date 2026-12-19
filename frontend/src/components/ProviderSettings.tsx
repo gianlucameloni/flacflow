@@ -3,7 +3,7 @@ import { Copy, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { api } from "../api/client";
-import type { Hints, ProviderDef } from "../api/types";
+import type { Hints, ProviderDef, RuleDef } from "../api/types";
 import { useFormGuard, useLeave } from "../hooks/useUnsaved";
 import { useT } from "../i18n";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -11,32 +11,28 @@ import { HintsEditor, HintsTester, hintsInvalid } from "./ProviderDetection";
 import { PipelineEditor } from "./PipelineEditor";
 import { RuleSuggestionCard } from "./RuleSuggestionCard";
 import { Loading, SectionShell, SettingsLink, useSettingsNav } from "./SettingsShell";
-import { SavedMark, useSavedFlash } from "./SettingsSaveBar";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
 
-function ProviderEditor({ provider }: { provider: ProviderDef }) {
+function ProviderEditor({ provider, common }: { provider: ProviderDef; common: RuleDef[] }) {
   const t = useT();
   const qc = useQueryClient();
   const [name, setName] = useState(provider.name);
   const [hints, setHints] = useState<Hints>(provider.hints);
   const wsStatus = useQuery({ queryKey: ["workspace"], queryFn: api.workspace }).data?.status;
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [saved, flashSaved] = useSavedFlash();
+  const [useCommon, setUseCommon] = useState(provider.use_common);
+  useEffect(() => setUseCommon(provider.use_common), [provider.use_common]);
   useEffect(() => {
     setName(provider.name);
     setHints(provider.hints);
   }, [provider.id, provider.name, provider.hints]);
   const invalidate = () => void qc.invalidateQueries();
-  // only the "usa regole comuni" toggle saves on its own («Salvato»); name and clues are a form with the sticky save bar
   const patch = useMutation({
     meta: { inline: true },
     mutationFn: (p: { name?: string; use_common?: boolean; hints?: Hints }) => api.patchProvider(provider.id, p),
-    onSuccess: (_d, vars) => {
-      invalidate();
-      if (vars.use_common !== undefined) flashSaved();
-    },
+    onSuccess: invalidate,
   });
   const dup = useMutation({ meta: { inline: true }, mutationFn: () => api.duplicateProvider(provider.id), onSuccess: invalidate });
   const del = useMutation({
@@ -52,12 +48,16 @@ function ProviderEditor({ provider }: { provider: ProviderDef }) {
   const invalid = hintsInvalid(hints);
   useFormGuard({
     id: `hints:${provider.id}`,
-    label: t("settings.cluesOf", { name: provider.name }),
-    dirty: hintsDirty,
+    label: useCommon !== provider.use_common ? t("settings.rulesOf", { name: provider.name }) : t("settings.cluesOf", { name: provider.name }),
+    dirty: hintsDirty || useCommon !== provider.use_common,
     saving: patch.isPending,
     valid: !invalid && nameOk,
-    save: () => patch.mutateAsync({ name: name.trim(), hints }),
+    save: () => patch.mutateAsync({
+      ...(hintsDirty ? { name: name.trim(), hints } : {}),
+      ...(useCommon !== provider.use_common ? { use_common: useCommon } : {}),
+    }),
     discard: () => {
+      setUseCommon(provider.use_common);
       setName(provider.name);
       setHints(provider.hints);
     },
@@ -75,12 +75,9 @@ function ProviderEditor({ provider }: { provider: ProviderDef }) {
             />
           </Field>
           <label className="flex items-center gap-2 pb-1 text-sm">
-            <input type="checkbox" checked={provider.use_common} onChange={(e) => patch.mutate({ use_common: e.target.checked })} />
+            <input type="checkbox" checked={useCommon} onChange={(e) => setUseCommon(e.target.checked)} />
             {t("settings.useCommonRules")}
           </label>
-          <span className="pb-1">
-            <SavedMark show={saved} />
-          </span>
           <Button icon={Copy} onClick={() => dup.mutate()}>
             {t("common.duplicate")}
           </Button>
@@ -110,7 +107,7 @@ function ProviderEditor({ provider }: { provider: ProviderDef }) {
         )}
       </div>
       <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("settings.rulesOf", { name: provider.name })}</h2>
-      <PipelineEditor providerId={provider.id} rules={provider.rules} />
+      <PipelineEditor providerId={provider.id} rules={provider.rules} common={useCommon ? common : []} />
       <ConfirmDialog
         open={confirmDelete}
         title={t("settings.deleteQuestion", { name: provider.name })}
@@ -175,7 +172,7 @@ export function RulesSection() {
           className="flex gap-1 pt-2"
           onSubmit={(e) => {
             e.preventDefault();
-            if (newName.trim()) create.mutate();
+            if (newName.trim()) leave(() => create.mutate());
           }}
         >
           <input className="input" placeholder={t("settings.newProvider")} aria-label={t("settings.newProviderName")} value={newName} onChange={(e) => setNewName(e.target.value)} />
@@ -194,7 +191,7 @@ export function RulesSection() {
             <PipelineEditor providerId={null} rules={data.common} />
           </div>
         ) : current ? (
-          <ProviderEditor provider={current} />
+          <ProviderEditor key={current.id} provider={current} common={data.common} />
         ) : (
           <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("settings.providerNotFound")}</p>
         )}

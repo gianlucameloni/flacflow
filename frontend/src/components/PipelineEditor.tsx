@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FlaskConical, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
-import type { AlbumDiff, RuleDef } from "../api/types";
+import type { RuleDef } from "../api/types";
 import { DiffView } from "./DiffView";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
@@ -18,18 +18,28 @@ interface Props {
   /** null = the Common pipeline */
   providerId: number | null;
   rules: RuleDef[];
+  common?: RuleDef[];
 }
 
 /** Ordered rule list with drag & drop, add-rule picker and the "Prova" panel. */
-export function PipelineEditor({ providerId, rules }: Props) {
+export function PipelineEditor({ providerId, rules, common = [] }: Props) {
   const t = useT();
   const qc = useQueryClient();
   const types = useQuery({ queryKey: ["rule-types"], queryFn: api.ruleTypes, staleTime: Infinity });
   const wsLoaded = useWorkspaceLoaded();
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, retry: false, enabled: wsLoaded });
+  const [drafts, setDrafts] = useState<Record<number, RuleDef>>({});
+  const changeDraft = (id: number, draft?: RuleDef) => {
+    setDrafts(current => {
+      const next = { ...current };
+      if (draft) next[id] = draft;
+      else delete next[id];
+      return next;
+    });
+  };
   const [picker, setPicker] = useState(false);
   const [albumId, setAlbumId] = useState<number | "">("");
-  const [result, setResult] = useState<{ label: string; diff: AlbumDiff } | null>(null);
+  const previewKey = JSON.stringify([albumId, rules, drafts, common]);
   const invalidate = () => void qc.invalidateQueries({ queryKey: ["providers"] });
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -51,11 +61,12 @@ export function PipelineEditor({ providerId, rules }: Props) {
   });
   const test = useMutation({ meta: { inline: true },
     mutationFn: async (arg: { label: string; body: Parameters<typeof api.testPipeline>[0] }) => ({
+      key: previewKey,
       label: arg.label,
       diff: await api.testPipeline(arg.body),
     }),
-    onSuccess: setResult,
   });
+  const result = test.data?.key === previewKey ? test.data : null;
 
   const onDragEnd = (e: DragEndEvent) => {
     if (!e.over || e.active.id === e.over.id) return;
@@ -78,10 +89,11 @@ export function PipelineEditor({ providerId, rules }: Props) {
   const runPipeline = () =>
     test.mutate({
       label: providerId === null ? t("settings.commonRules") : t("settings.fullRulesProvider"),
-      body:
-        providerId === null
-          ? { album_id: Number(albumId), common_only: true }
-          : { album_id: Number(albumId), provider_id: providerId },
+      body: {
+        album_id: Number(albumId),
+        provider_id: providerId ?? undefined,
+        rules: [...rules.map(r => drafts[r.id] ?? r), ...common].map(({ type, params, enabled }) => ({ type, params, enabled })),
+      },
     });
 
   return (
@@ -93,6 +105,8 @@ export function PipelineEditor({ providerId, rules }: Props) {
               <RuleCard
                 key={r.id}
                 rule={r}
+                draft={drafts[r.id] ?? r}
+                onChange={draft => changeDraft(r.id, draft)}
                 info={types.data?.find((t) => t.type === r.type)}
                 testing={!hasAlbum || test.isPending}
                 testHint={albums.error ? t("settings.testNeedsWorkspace") : !hasAlbum ? t("settings.testNeedsAlbum") : undefined}

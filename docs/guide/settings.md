@@ -76,10 +76,20 @@ and `backup`, `file`, `import` and `import-export` *System › Backup*. The last
 
 ## One save bar
 
-Every form is saved with the *Unsaved changes · Revert changes · Save* bar at the bottom of the page. Each section has its own
-forms (a section of the former *General* tab saves only its own values). Changing section or page with pending changes shows
-a warning. Only simple toggles save by themselves (*Use common rules (after these)* and the notification language show a
-temporary *Saved*; the interface language and interface theme apply immediately in the browser). Every numeric field has *Restore default*.
+Use *Save* in the bar at the bottom of the page to keep your changes, or
+*Revert changes* to undo them. This includes the checkboxes beside each rule
+and *Use common rules (after these)*. If you switch sections or leave the page
+with unsaved changes, FlacFlow asks what to do with them.
+
+In *Rules*, choose an album and click *Test all the rules* to preview the
+checked rules with your current edits. The *Test* button on an individual
+rule lets you try it even when its checkbox is clear. Neither test changes
+the workspace. After saving, run the rules in the workspace to review and
+apply the edits.
+
+The notification language saves automatically. Interface language and theme
+changes take effect immediately in your browser. Numeric fields have a
+*Restore default* button.
 
 ## Interface language
 

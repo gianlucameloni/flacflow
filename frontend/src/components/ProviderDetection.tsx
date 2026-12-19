@@ -140,7 +140,7 @@ export function AutoModeEditor({ auto, onChange }: { auto: AutoOptions; onChange
           </select>
         </Field>
       )}
-      <div className={`grid gap-3 sm:grid-cols-2 ${auto.enabled ? "" : "opacity-60"}`}>
+      <div className="grid gap-3 sm:grid-cols-2">
         <Field label={t("common.exportProfile")} hint={t("settings.ifYouDo")}>
           <select className="select" value={auto.export_profile_id ?? ""} aria-label={t("settings.automaticExportProfile")} data-testid="auto-profile" onChange={(e) => onChange({ ...auto, export_profile_id: e.target.value === "" ? null : Number(e.target.value) })}>
             <option value="">{list[0] ? t("settings.theFirstProfileNamed", { name: list[0].name }) : t("settings.theFirstProfile")}</option>

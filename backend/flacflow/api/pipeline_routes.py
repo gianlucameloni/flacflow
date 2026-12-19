@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import update
 from sqlmodel import Session, col, select
 
-from ..core import overlay, tag_formats, versions
+from ..core import overlay, tag_formats, tag_schema, versions
 from ..core import tags as T
 from ..core import template as tpl
 from ..core.events import EventBus
@@ -459,7 +459,8 @@ def test_pipeline(
     book = load_book(session)
     if body.rules is not None:
         precision = tag_formats.get_date_precision(session)
-        rules = [RuleSpec(r.type, resolve_params(r.type, r.params, precision), r.enabled) for r in body.rules]
+        schema = tag_schema.get_schema(session)
+        rules = [RuleSpec(r.type, resolve_params(r.type, r.params, precision, schema), r.enabled) for r in body.rules]
     elif body.common_only:
         rules = list(book.common)
     elif body.provider_id is not None:

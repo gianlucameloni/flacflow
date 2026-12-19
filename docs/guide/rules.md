@@ -35,6 +35,27 @@ In the *Apply rules* preview, select *Show rule trace* to see each rule that cha
 
 With *Use the tag schema* enabled, the whitelist preserves all three lists in *Settings › Albums and tags › Tags*, along with the tags FlacFlow’s tools manage. A missing required tag raises a warning and a missing recommended tag appears as a note. The default *Keep* list is empty. Add optional identifiers such as `ISRC`, `BARCODE`, `CATALOGNUMBER` or MusicBrainz IDs to preserve them wherever the store supplied them.
 
+## Strip patterns
+
+Open *Settings › Albums and tags › Rules › Common rules › Strip patterns*.
+Each row has a checkbox for each tag. The initial rules target track titles
+(`TITLE`). Existing rules keep their configured tags.
+
+To change *Happier Than Ever (Explicit)* to *Happier Than Ever*, add
+`(Explicit)` and check `ALBUM` on that row. Leave `TITLE` checked if you
+also want to remove it from track titles. Use the checkbox in a column
+heading to select or clear that tag for all patterns. A row with no tags
+has no effect.
+
+*Add tag to all patterns* adds a column for a custom tag. Clear the boxes
+for any rows that should leave that tag alone. You can edit the list as
+text when all patterns target the same tags.
+
+Patterns run from top to bottom. Put longer matches first, such as
+`(Album Version (Explicit))` before `(Explicit)`. Literal matches ignore
+case and can occur anywhere. To match only a suffix, use a regular
+expression such as `regex:\s*\(Explicit\)$`.
+
 ## Standardise genres
 
 In *Settings › Albums and tags › Rules › Common rules*, add *Standardise genres* to enable it. The rule starts with an empty alias list. Enter one literal pair per line, for example `Hip Hop = Hip-Hop`. Matching ignores case and folds repeated spaces. Map each spelling directly to its final form. Conflicting or chained aliases are rejected.

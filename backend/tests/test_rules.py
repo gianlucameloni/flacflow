@@ -183,6 +183,22 @@ def test_strip_patterns_literal_ci_regex_and_order():
     assert res.tracks[1].tags["ALBUM"] == ["X"]
 
 
+def test_strip_patterns_targets_each_row_in_order():
+    ctx = album(track(1, {
+        "TITLE": ["Song (Explicit) (Live)"], "Album": ["Happier Than Ever (Explicit)", "Other (Live)"],
+        "SUBTITLE": ["Bonus (Live)"], "COMMENT": ["  Keep  "],
+    }))
+    result = run("strip_patterns", ctx, patterns=["(Explicit)", r"regex: \(Live\)$", "Keep", "Bonus"],
+                 pattern_tags=[["TITLE", "ALBUM"], ["title", "SUBTITLE"], [], ["subtitle"]])
+    assert result.tracks[0].tags == {
+        "TITLE": ["Song"], "Album": ["Happier Than Ever", "Other (Live)"],
+        "SUBTITLE": ["Bonus (Live)"], "COMMENT": ["  Keep  "],
+    }
+    assert len(result.warnings) == 1
+    with pytest.raises(ValueError):
+        REGISTRY["strip_patterns"].params_model(patterns=["a"], pattern_tags=[[], []])
+
+
 def test_strip_patterns_literal_special_chars_not_regex():
     r = run("strip_patterns", album(track(1, {"TITLE": ["a (x) b"]})), patterns=[" (x)"])
     assert r.tracks[0].tags["TITLE"] == ["a b"]

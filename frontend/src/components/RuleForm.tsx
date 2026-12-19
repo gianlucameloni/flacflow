@@ -1,6 +1,7 @@
 import { Plus, Wand2, X } from "lucide-react";
 import { useState } from "react";
 import type { RuleField } from "../api/types";
+import { StripPatternsEditor } from "./StripPatternsEditor";
 import { PatternBuilder } from "./PatternBuilder";
 import { EffectiveSchemaList, followsSchema, useEffectiveParams } from "./SchemaRuleView";
 import { Button } from "./ui/Button";
@@ -135,6 +136,7 @@ export function RuleForm({
   // a rule that follows the tag schema ignores its own lists: they are replaced by the effective, read-only list
   const follows = followsSchema(ruleType, params);
   const effective = useEffectiveParams(ruleType);
+  if (ruleType === "strip_patterns") return <StripPatternsEditor params={params} onChange={onChange} />;
   const hidden = follows ? (ruleType === "check_required" ? ["tags", "recommended"] : ["tags"]) : [];
   return (
     <div className="space-y-3">
