@@ -1,15 +1,21 @@
 import { Info } from "lucide-react";
 import { useId, useRef } from "react";
-import type { Matrix } from "../../api/normalization";
-import { useT } from "../../i18n";
+import type { Matrix } from "../api/normalization";
+import type { HintDestination, Tags } from "../api/types";
+import { useT } from "../i18n";
+import "./exportHint.css";
 
-type Summary = { destination: Matrix["destinations"][number]; effects: Set<string> }[];
+type Summary = { destination: HintDestination; effects: Set<string> }[];
 
 // A destination may handle the same field differently across tracks.
 export function exportHints(data: Matrix) {
+  return summarizeHints(data.tracks, data.destinations);
+}
+
+export function summarizeHints(tracks: { id: number; after: Tags }[], destinations: HintDestination[]) {
   const hints = new Map<string, Summary>();
-  const keys = new Map(data.tracks.map(tr => [tr.id, Object.keys(tr.after).map(k => k.toUpperCase())]));
-  for (const destination of data.destinations) {
+  const keys = new Map(tracks.map(tr => [tr.id, Object.keys(tr.after).map(k => k.toUpperCase())]));
+  for (const destination of destinations) {
     const effects = new Map<string, Set<string>>();
     for (const output of destination.outputs) {
       for (const id of output.track_ids) {
@@ -26,6 +32,9 @@ export function exportHints(data: Matrix) {
       hints.set(key, summary);
     }
   }
+  for (const [field, summary] of hints) {
+    if (summary.every(row => row.effects.size === 1 && row.effects.has("kept"))) hints.delete(field);
+  }
   return hints;
 }
 
@@ -33,7 +42,7 @@ export function ExportHint({ field, summary }: { field: string; summary?: Summar
   const t = useT();
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
-  if (!summary?.some(row => row.effects.size > 1 || !row.effects.has("kept"))) return null;
+  if (!summary) return null;
   function show(button: HTMLButtonElement) {
     const el = panel.current;
     if (!el) return;
@@ -50,8 +59,8 @@ export function ExportHint({ field, summary }: { field: string; summary?: Summar
       default: return t("norm.effect.used", { tag: effect });
     }
   };
-  return <span className="inline-block">
-    <button type="button" className="ml-1 inline-flex p-1 align-middle rounded hover:bg-zinc-500/15"
+  return <span className="inline-block shrink-0">
+    <button type="button" className="inline-flex p-1 align-middle rounded hover:bg-zinc-500/15"
       aria-label={t("norm.effect.label", { tag: field })} aria-describedby={id} data-export-hint={field}
       onMouseEnter={e => show(e.currentTarget)} onFocus={e => show(e.currentTarget)} onClick={e => show(e.currentTarget)}
       onMouseLeave={e => { if (!e.currentTarget.matches(":focus")) panel.current?.hidePopover(); }}
@@ -63,13 +72,13 @@ export function ExportHint({ field, summary }: { field: string; summary?: Summar
           panel.current.hidePopover();
         }
       }}><Info size={15} /></button>
-    <div popover="auto" role="tooltip" ref={panel} id={id} className="norm-export-hint">
+    <span popover="auto" role="tooltip" ref={panel} id={id} className="ff-export-hint">
       <strong>{t("norm.effect.label", { tag: field })}</strong>
       {summary.map(({ destination: d, effects }) =>
-        <div className="mt-2" key={d.profile_id + "-" + d.format}>
+        <span className="block mt-2" key={d.profile_id + "-" + d.format}>
           <b>{d.profile} · {t.msg(d.label)}</b>
-          <div>{Array.from(effects, describe).join(" · ")}</div>
-        </div>)}
-    </div>
+          <span className="block">{Array.from(effects, describe).join(" · ")}</span>
+        </span>)}
+    </span>
   </span>;
 }

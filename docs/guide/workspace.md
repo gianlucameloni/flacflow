@@ -56,6 +56,21 @@ Open the command palette with the command icon in the header or press Ctrl+K (�
 
 In italiano, la *Tavolozza dei comandi* si apre dall'icona nella barra in alto o con Ctrl+K (⌘K su Mac). Digita parte del nome del comando, selezionalo con le frecce e premi Invio. Esc riporta al controllo precedente. Per esempio, *Vai al filtro* è disponibile quando è aperta la griglia delle tracce. Puoi anche cercare una sezione delle impostazioni, aprire la finestra delle regole o cercare metadati per un singolo album.
 
+## Export hints in track grids
+
+In an album or *All tracks*, hover over, focus or tap the information icon beside
+a tag to see how saved export profiles handle it. The icon appears when at least
+one compatible destination changes or omits the tag, calculates it during export
+or cannot preview it. Filter by album to narrow the results. The grid stays
+editable while the hints load.
+
+Nella griglia di un album o in *Tutte le tracce*, passa il mouse sull’icona
+informativa accanto a un tag, raggiungila con Tab oppure toccala. L’icona
+compare quando almeno una destinazione compatibile modifica il tag, lo omette,
+lo calcola durante l’esportazione o non può mostrarne l’anteprima. Filtra per
+album per restringere i risultati. Puoi continuare a modificare le tracce
+mentre si caricano le indicazioni.
+
 ## Column layouts
 
 Open *Columns › Column layouts* to name the current arrangement of columns. A layout keeps the order, visibility, widths and custom tag columns. Column changes are saved in the layout in use. Apply *Working layout* to return to the original arrangement. The album grid and *All tracks* keep their own layouts in this browser.

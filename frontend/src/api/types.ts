@@ -1044,6 +1044,11 @@ export interface IntlExportProjection {
   }[];
 }
 
+type ProjectionDestination = IntlExportProjection["destinations"][number];
+export type HintDestination = Omit<ProjectionDestination, "outputs"> & {
+  outputs: Omit<ProjectionDestination["outputs"][number], "tags">[];
+};
+
 export interface CoverSearchResult extends ReviewContext {
   candidates: CoverCandidate[];
   errors: { provider: CoverCandidate["provider"] | "musicbrainz"; error: MsgText }[];

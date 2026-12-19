@@ -76,11 +76,3 @@ html:is([data-theme="archivio"],[data-theme="console"],[data-theme="vetro"]) .no
   }
   & .norm-nav [aria-current] span {background:var(--norm-accent);color:var(--norm-surface)}
 }
-
-.norm-export-hint {
-  position:fixed;inset:auto;margin:0;padding:14px;width:min(320px,calc(100vw - 16px));
-  max-height:50dvh;overflow:auto;text-align:left;text-transform:none;letter-spacing:normal;
-  font:400 13px/1.45 var(--font-sans);border-radius:10px;border:1px solid #8886;
-  background:light-dark(var(--color-white),var(--color-zinc-900));
-  color:light-dark(var(--color-zinc-900),var(--color-zinc-100));box-shadow:0 6px 24px #0003;
-}

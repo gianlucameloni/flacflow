@@ -122,3 +122,29 @@ def test_workspace_hints_follow_destination_projection():
     assert tag_effects(tags, destination_tags(tags, cfg, DEFAULT_FORMAT), cfg, DEFAULT_FORMAT, False) == {
         "ARTISTS": "excluded", "TITLE_INTL": "excluded",
     }
+
+
+def test_grid_hints_follow_enabled_destinations_and_never_return_track_values(client, library):
+    from test_export import open_ws
+
+    open_ws(client)
+    put_profile(client, flac={"enabled": True, "artist_mode": "primary_list"},
+                mp3={"enabled": True, "artist_mode": "credit_list"}, opus={"enabled": False})
+    tracks = client.get("/api/tracks").json()["tracks"]
+    tid = tracks[0]["id"]
+    result = client.patch("/api/tracks/tags", json={"track_ids": [tid], "ops": [
+        {"op": "set", "key": "ARTISTS", "values": ["One", "Two"]},
+        {"op": "set", "key": "LYRICS", "values": ["Do not send me back"]},
+    ]})
+    assert result.status_code == 200
+    url = "/api/tracks/export-hints"
+    response = client.post(url, json={"track_ids": [tid, tid, -1]})
+    assert response.status_code == 200
+    assert "Do not send me back" not in response.text
+    outputs = {d["format"]: d["outputs"] for d in response.json()["destinations"]}
+    assert set(outputs) == {"flac", "mp3"}
+    [flac] = outputs["flac"]
+    assert flac["track_ids"] == [tid] and "tags" not in flac
+    assert flac["effects"]["ARTISTS"] == "ARTIST"
+    assert "ARTISTS" not in outputs["mp3"][0]["effects"]
+    assert client.post(url, json={"track_ids": [tid] * 129}).status_code == 422

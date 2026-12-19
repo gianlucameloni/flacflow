@@ -63,6 +63,7 @@ import type {
   IntlEdit,
   IntlCreditEdit,
   IntlExportPreviewRequest,
+  HintDestination,
   IntlExportProjection,
   IntlTitles,
   IntlTitleMode,
@@ -368,6 +369,8 @@ export const api = {
       body: JSON.stringify({ album_id: albumId }),
     }),
   tagCoverage: () => request<TagCoverage>("api/tag-coverage"),
+  gridExportHints: (track_ids: number[], signal: AbortSignal) =>
+    request<{ destinations: HintDestination[] }>("api/tracks/export-hints", { method: "POST", ...json({ track_ids }), signal }),
   allTracks: () => request<AllTracks>("api/tracks"),
   ruleTypes: () => request<RuleTypeInfo[]>("api/rule-types"),
   providers: () => request<ProvidersResponse>("api/providers"),
