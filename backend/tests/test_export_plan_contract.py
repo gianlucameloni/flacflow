@@ -50,3 +50,21 @@ def test_split_album_files_follow_the_same_groups(client, library, settings):
         folders = [item["path"].rsplit("/", 1)[0] for item in preview[group]]
         assert sorted(folders) == sorted(["Other/Night/Disc 1", "Yuki/Night"] * (2 if group == "checksums" else 1))
     assert not (settings.export_flac / "Other").exists()
+
+
+def test_replacing_existing_playlist_invalidates_overwrite_approval(client, settings, library):
+    open_ws(client)
+    wait_integrity(client)
+    profile = put_profile(client, flac={"playlist": True})
+    ids = [album_id(client, "Blue")]
+    playlist = settings.export_flac / "RINA/Blue/Blue.m3u8"
+    playlist.parent.mkdir(parents=True, exist_ok=True)
+    playlist.write_bytes(b"first")
+    first = plan(client, ("flac",), ids, profile)
+    playlist.write_bytes(b"replacement")
+    second = plan(client, ("flac",), ids, profile)
+    assert first["ok"] and second["ok"]
+    assert first["existing_count"] == second["existing_count"] == 1
+    assert first["playlists"] == second["playlists"]
+    assert first["token"] != second["token"]
+    assert playlist.read_bytes() == b"replacement"

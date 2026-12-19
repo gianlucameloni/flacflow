@@ -24,7 +24,7 @@ from .. import template as tpl
 from ..integrity import effective_status
 from ..intl_compose import DEFAULT_FORMAT, IntlMode, original_conflicts, primary_tags
 from ..overlay import OverlayError, validate_key
-from ..paths import UnsafePathError, resolve_inside
+from ..paths import UnsafePathError, resolve_inside, split_staged_rel
 from ..providers import load_book
 from ..scan import SOURCE_EXTS
 from ..summary import album_summary, source_kind, source_summary
@@ -556,7 +556,6 @@ def _previous_paths(
     return list(warnings.values())
 
 
-
 class _OutputPaths:
     """Reserve names across all albums and destinations without creating anything on disk."""
 
@@ -607,7 +606,6 @@ class _OutputPaths:
             self.album_folders.setdefault(_norm_key(str(resolved)), (resolved, set()))[1].add(item.album_id)
             if suffix:
                 self.edition_paths.setdefault(item.album_id, {}).setdefault(d, set()).add(str(folder))
-
 
 
 def _selected_albums(
@@ -853,6 +851,202 @@ def _output_key(bases: dict[str, Path], d: str, rel: str) -> str:
     return _norm_key(posixpath.join(str(bases[d]), rel))
 
 
+def _destination_bases(
+    settings: Settings, guard: dst.Guard, destinations: list[str], cfgs: dict[str, DestinationConfig],
+    labels: dict[str, str], plan_errors: list[str],
+) -> dict[str, Path]:
+    bases: dict[str, Path] = {}
+    for d in destinations:
+        base, err = dst.validate_base(settings, guard, cfgs[d].base_path, d)
+        if base is None:
+            plan_errors.append(Msg("plan.sentence", text=err))
+            continue
+        problem = base_problem(base)
+        if problem:
+            plan_errors.append(Msg("plan.base_problem", label=labels[d], path=base, problem=problem))
+            continue
+        bases[d] = base
+
+    plan_errors.extend(dst.nested_problems(bases, labels))
+    return bases
+
+
+def _check_encoders(
+    session: Session, destinations: list[str], cfgs: dict[str, DestinationConfig], plan_errors: list[str],
+) -> EncoderProfile | None:
+    enc: EncoderProfile | None = None
+    if "opus" in destinations:
+        ocfg = cfgs["opus"]
+        assert isinstance(ocfg, OpusConfig)
+        missing = lossy.encoder_missing(ocfg.codec)
+        if missing:
+            plan_errors.append(missing)
+    if "flac_lite" in destinations and (missing := flac_lite.lite_problem()):
+        plan_errors.append(missing)
+    if "mp3" in destinations:
+        mp3cfg = cfgs["mp3"]
+        assert isinstance(mp3cfg, Mp3Config)
+        if mp3cfg.encoder_profile_id is not None:
+            enc = session.get(EncoderProfile, mp3cfg.encoder_profile_id)
+        if enc is None:
+            plan_errors.append(Msg("plan.no_mp3_encoder"))
+        elif not mp3cfg.supports_artist_mode(enc.id3_version):
+            raise PlanError(Msg("profile.artist_requires_v24"))
+    return enc
+
+
+def _active_destinations(
+    plan: ExportPlan, cfgs: dict[str, DestinationConfig], album_id: int, tracks: list[Track], notes: list[Msg],
+) -> list[str]:
+    """A mixed album follows the strictest source codec to prevent lossy re-encoding."""
+    lossy_tracks = [t for t in tracks if t.lossy]
+    if not lossy_tracks:
+        return plan.destinations
+    summary = source_summary(tracks)
+    description = summary if isinstance(summary, str) else ""
+    active, skipped = [], []
+    for d in plan.destinations:
+        codec = cfgs[d].codec if isinstance(cfgs[d], OpusConfig) else None
+        if all(L.destination_ok(t.codec, d, codec) for t in lossy_tracks):
+            active.append(d)
+            notes.append(Msg("plan.lossy_copied", album=plan.albums[album_id], label=plan.labels[d], format=description))
+        else:
+            skipped.append(d)
+            notes.append(Msg("plan.lossy_no_reencode", album=plan.albums[album_id], label=plan.labels[d]))
+    plan.lossy_albums[album_id] = {
+        "kind": source_kind(tracks), "summary": description, "exported": active, "skipped": skipped,
+    }
+    return active
+
+
+def _source_errors(settings: Settings, t: Track, problem: Msg | None) -> list[str]:
+    src_errors: list[str] = [problem] if problem else []
+    try:
+        st = sources.resolve_source(settings, t.rel_path).stat()
+        if st.st_size != t.size or st.st_mtime_ns != t.mtime_ns:
+            src_errors.append(Msg("plan.source_changed"))
+    except (OSError, UnsafePathError):
+        src_errors.append(Msg("plan.source_missing"))
+    for key in t.current_tags:
+        try:
+            validate_key(key)
+        except OverlayError:
+            src_errors.append(Msg("plan.tag_name_invalid", key=key))
+    return src_errors
+
+
+@dataclass
+class _PlanBuilder:
+    plan: ExportPlan
+    settings: Settings
+    paths: _OutputPaths
+    cfgs: dict[str, DestinationConfig]
+    cfg: tpl.SanitizeConfig
+    exts: dict[str, str]
+    intl_format: str
+    target_preview: portable.TargetPreview
+    forced_ids: set[int]
+    mount_problems: dict[str, Msg] | None
+    zip_error: Msg | None
+    lossy_notes: list[Msg] = field(default_factory=list)
+    state: list[Any] = field(default_factory=list)
+
+    def add_album(self, album: Album, tracks: list[Track], provider: str) -> None:
+        plan, cfgs = self.plan, self.cfgs
+        assert album.id is not None
+        summary = album_summary(album, tracks)
+        plan.albums[album.id] = (
+            f"{summary['artist'] or '?'} — {summary['name'] or summary['folder_name']}"
+        )
+        active = _active_destinations(plan, cfgs, album.id, tracks, self.lossy_notes)
+        missing_cover = sum(not t.current_pictures for t in tracks)
+        if active and 0 < missing_cover < len(tracks):
+            plan.warnings.append(Msg("plan.partial_cover", album=summary["name"], n=missing_cover * len(active)))
+        name = summary["name"] or summary["folder_name"]
+        items = self._tracks(album, tracks, active, provider, name)
+        plan.items.extend(items)
+        for d in active:
+            sp = detect_split(
+                album, plan.albums[album.id], d, cfgs[d].template, tracks,
+                {i.track_id: i.path for i in items if i.destination == d},
+            )
+            if sp is not None:
+                plan.splits.append(sp)
+
+        files = AlbumFiles(plan, self.paths, cfgs, self.cfg, album, tracks, active, items)
+        files.covers(self.target_preview)
+        files.extras(self.settings)
+        files.playlists(name or "playlist")
+        files.lyrics()
+        files.checksums()
+
+    def _tracks(
+        self, album: Album, tracks: list[Track], active: list[str], provider: str, name: str,
+    ) -> list[PlanItem]:
+        items: list[PlanItem] = []
+        cfgs, cfg, exts, intl_format = self.cfgs, self.cfg, self.exts, self.intl_format
+        multidisc = tpl.album_is_multidisc([(t.current_tags, t.suggested_disc) for t in tracks])
+        suffix_template = self.plan.album_folder_suffixes.get(album.id)
+        suffix_by_dest: dict[str, tuple[str, Msg | None]] = {}
+        if suffix_template:
+            for d in active:
+                contexts = [
+                    _track_context(t, album, multidisc, provider, exts[d], cfgs[d].intl_titles, intl_format)
+                    for t in tracks
+                ]
+                suffix_by_dest[d] = _edition_suffix(suffix_template, contexts, cfg)
+        for t in tracks:
+            # the source must be unchanged since it was loaded
+            archive = split_staged_rel(t.rel_path)
+            problem = self.mount_problems.get(archive[0]) if archive and self.mount_problems is not None else self.zip_error
+            src_errors = _source_errors(self.settings, t, problem)
+            integ = effective_status(t)
+            is_forced = t.id in self.forced_ids and integ == "corrupt"
+            self.state.append(
+                [t.id, t.rel_path, t.size, t.mtime_ns, t.current_tags, t.current_pictures,
+                 src_errors, [integ == "corrupt", is_forced]]
+            )
+            for d in active:
+                ext = exts[d]
+                ctx = _track_context(
+                    t, album, multidisc, provider, ext, cfgs[d].intl_titles, intl_format,
+                )
+                rendered = tpl.render_path(cfgs[d].template, ctx, cfg, reserve_last=len(ext) + 1)
+                path, errors, warnings = _output_path(rendered, ext)
+                depth = _album_folder_depth(rendered)
+                suffix, suffix_error = suffix_by_dest.get(d, ("", None))
+                if suffix and path and not errors:
+                    album_name = ""
+                    if not depth:
+                        # Without an album segment in the profile, keep the full layout under the new folder.
+                        album_name = tpl.sanitize_segment(
+                            unicodedata.normalize("NFC", name), cfg
+                        ).lstrip(".")
+                    path, depth, suffix_error = _apply_edition_suffix(path, depth, album_name, suffix, cfg)
+                errors = [*src_errors, *errors, *original_conflicts(t.current_tags, cfgs[d].intl_titles)]
+                if suffix_error:
+                    errors.append(suffix_error)
+                warnings = [*warnings, *_integrity_notes(integ, t.integrity_message, is_forced)]
+                if integ == "corrupt" and not is_forced:
+                    errors.append(Msg("plan.source_corrupt", detail=t.integrity_message or Msg("plan.integrity_failed_default")))
+                item = PlanItem(
+                    t.id, album.id, d, t.rel_path, path, errors, warnings,  # type: ignore[arg-type]
+                    integrity=integ, forced=is_forced, lossy=t.lossy,
+                    duration=t.duration, channels=t.channels, audition_encoded=audition.uses_encoder(t, d, cfgs),
+                )
+                self.paths.track(item, depth, suffix)
+                if cfgs[d].usb is not None and not item.errors:
+                    try:
+                        item.usb, issues = self.target_preview.embedded(t, d, cfgs[d])
+                        issues.extend(portable.path_issues(item.path, cfgs[d].usb))
+                        item.warnings.extend(issues)
+                        self.target_preview.record(d, item.path, issues)
+                    except portable.IMAGE_ERRORS:
+                        item.errors.append(Msg("plan.usb_invalid"))
+                items.append(item)
+        return items
+
+
 def make_plan(
     session: Session,
     ws: Workspace,
@@ -880,41 +1074,10 @@ def make_plan(
     intl_format = get_intl_format(session)
     target_preview = portable.TargetPreview(session, settings)
     plan_errors: list[str] = []
-    plan_warnings: list[str] = []
     ws_dir = sources.guard_dir(settings, ws) or settings.source
     guard = dst.Guard(settings, ws_dir)
-    bases: dict[str, Path] = {}
-    for d in destinations:
-        base, err = dst.validate_base(settings, guard, cfgs[d].base_path, d)
-        if base is None:
-            plan_errors.append(Msg("plan.sentence", text=err))
-            continue
-        problem = base_problem(base)
-        if problem:
-            plan_errors.append(Msg("plan.base_problem", label=labels[d], path=base, problem=problem))
-            continue
-        bases[d] = base
-
-    plan_errors.extend(dst.nested_problems(bases, labels))
-
-    enc: EncoderProfile | None = None
-    if "opus" in destinations:
-        ocfg = cfgs["opus"]
-        assert isinstance(ocfg, OpusConfig)
-        missing = lossy.encoder_missing(ocfg.codec)
-        if missing:
-            plan_errors.append(missing)
-    if "flac_lite" in destinations and (missing := flac_lite.lite_problem()):
-        plan_errors.append(missing)
-    if "mp3" in destinations:
-        mp3cfg = cfgs["mp3"]
-        assert isinstance(mp3cfg, Mp3Config)
-        if mp3cfg.encoder_profile_id is not None:
-            enc = session.get(EncoderProfile, mp3cfg.encoder_profile_id)
-        if enc is None:
-            plan_errors.append(Msg("plan.no_mp3_encoder"))
-        elif not mp3cfg.supports_artist_mode(enc.id3_version):
-            raise PlanError(Msg("profile.artist_requires_v24"))
+    bases = _destination_bases(settings, guard, destinations, cfgs, labels, plan_errors)
+    enc = _check_encoders(session, destinations, cfgs, plan_errors)
 
     albums, by_album = _selected_albums(session, ws, album_ids, projected_tracks)
     all_tracks = [t for a in albums for t in by_album[a.id]]  # type: ignore[index]
@@ -924,141 +1087,24 @@ def make_plan(
     }
 
     book = load_book(session)
-    forced_ids = set(force_tracks or [])
     plan = ExportPlan(
         profile_id=profile.id, profile_name=profile.name, destinations=destinations,
         album_ids=[a.id for a in albums], items=[], covers=[], errors=plan_errors,
-        warnings=plan_warnings, token="", labels=labels, bases=bases, album_folder_suffixes=suffixes,
+        warnings=[], token="", labels=labels, bases=bases, album_folder_suffixes=suffixes,
     )
-    plan_notes_lossy: list[Msg] = []
-    state: list[Any] = []
     paths = _OutputPaths(bases, guard)
-    from ..paths import split_staged_rel
-
     problems = sources.mount_problems(settings, ws)
-    zip_err = sources.zip_problem(settings, ws)  # a ZIP replaced/modified after opening
+    builder = _PlanBuilder(
+        plan=plan, settings=settings, paths=paths, cfgs=cfgs, cfg=cfg, exts=exts,
+        intl_format=intl_format, target_preview=target_preview,
+        forced_ids=set(force_tracks or []), mount_problems=problems if ws.mounts else None,
+        zip_error=sources.zip_problem(settings, ws),
+    )
     for album in albums:
         tracks = by_album[album.id]  # type: ignore[index]
-        summary = album_summary(album, tracks)
-        plan.albums[album.id] = (  # type: ignore[index]
-            f"{summary['artist'] or '?'} — {summary['name'] or summary['folder_name']}"
-        )
-        multidisc = tpl.album_is_multidisc([(t.current_tags, t.suggested_disc) for t in tracks])
         provider_id = (projected_providers or {}).get(album.id, album.provider_id)
         prov = book.providers.get(provider_id) if provider_id is not None else None
-        first_item = len(plan.items)
-        # lossy sources are never re-encoded (DESIGN 18.15): the album (a mixed one counts as lossy, the stricter
-        # rule) goes only to the destinations of the same format; every other one is skipped with a note
-        lossy_tracks = [t for t in tracks if t.lossy]
-        skipped: set[str] = set()
-        if lossy_tracks:
-            for d in plan.destinations:
-                dcodec = cfgs[d].codec if isinstance(cfgs[d], OpusConfig) else None
-                if not all(L.destination_ok(t.codec, d, dcodec) for t in lossy_tracks):
-                    skipped.add(d)
-            summ_txt = source_summary(tracks)
-            for d in plan.destinations:
-                if d in skipped:
-                    plan_notes_lossy.append(Msg("plan.lossy_no_reencode", album=plan.albums[album.id], label=plan.labels[d]))  # type: ignore[index]
-                else:
-                    plan_notes_lossy.append(Msg(
-                        "plan.lossy_copied", album=plan.albums[album.id], label=plan.labels[d],  # type: ignore[index]
-                        format=summ_txt if isinstance(summ_txt, str) else "",
-                    ))
-            plan.lossy_albums[album.id] = {  # type: ignore[index]
-                "kind": source_kind(tracks),
-                "summary": summ_txt if isinstance(summ_txt, str) else "",
-                "exported": [d for d in plan.destinations if d not in skipped],
-                "skipped": [d for d in plan.destinations if d in skipped],
-            }
-        active = [d for d in plan.destinations if d not in skipped]
-        missing_cover = sum(not t.current_pictures for t in tracks)
-        if active and 0 < missing_cover < len(tracks):
-            plan.warnings.append(Msg("plan.partial_cover", album=summary["name"], n=missing_cover * len(active)))
-        provider = prov.name if prov else ""
-        suffix_template = plan.album_folder_suffixes.get(album.id)
-        suffix_by_dest: dict[str, tuple[str, Msg | None]] = {}
-        if suffix_template:
-            for d in active:
-                contexts = [
-                    _track_context(t, album, multidisc, provider, exts[d], cfgs[d].intl_titles, intl_format)
-                    for t in tracks
-                ]
-                suffix_by_dest[d] = _edition_suffix(suffix_template, contexts, cfg)
-        for t in tracks:
-            # the source must be unchanged since it was loaded
-            archive = split_staged_rel(t.rel_path)
-            problem = problems.get(archive[0]) if archive and ws.mounts else zip_err
-            src_errors: list[str] = [problem] if problem else []
-            try:
-                st = sources.resolve_source(settings, t.rel_path).stat()
-                if st.st_size != t.size or st.st_mtime_ns != t.mtime_ns:
-                    src_errors.append(Msg("plan.source_changed"))
-            except (OSError, UnsafePathError):
-                src_errors.append(Msg("plan.source_missing"))
-            for key in t.current_tags:
-                try:
-                    validate_key(key)
-                except OverlayError:
-                    src_errors.append(Msg("plan.tag_name_invalid", key=key))
-            integ = effective_status(t)
-            is_forced = t.id in forced_ids and integ == "corrupt"
-            state.append(
-                [t.id, t.rel_path, t.size, t.mtime_ns, t.current_tags, t.current_pictures,
-                 src_errors, [integ == "corrupt", is_forced]]
-            )
-            for d in active:
-                ext = exts[d]
-                ctx = _track_context(
-                    t, album, multidisc, provider, ext, cfgs[d].intl_titles, intl_format,
-                )
-                rendered = tpl.render_path(cfgs[d].template, ctx, cfg, reserve_last=len(ext) + 1)
-                path, errors, warnings = _output_path(rendered, ext)
-                depth = _album_folder_depth(rendered)
-                suffix, suffix_error = suffix_by_dest.get(d, ("", None))
-                if suffix and path and not errors:
-                    album_name = ""
-                    if not depth:
-                        # Without an album segment in the profile, keep the full layout under the new folder.
-                        album_name = tpl.sanitize_segment(
-                            unicodedata.normalize("NFC", summary["name"] or summary["folder_name"]), cfg
-                        ).lstrip(".")
-                    path, depth, suffix_error = _apply_edition_suffix(path, depth, album_name, suffix, cfg)
-                errors = [*src_errors, *errors, *original_conflicts(t.current_tags, cfgs[d].intl_titles)]
-                if suffix_error:
-                    errors.append(suffix_error)
-                warnings = [*warnings, *_integrity_notes(integ, t.integrity_message, is_forced)]
-                if integ == "corrupt" and not is_forced:
-                    errors.append(Msg("plan.source_corrupt", detail=t.integrity_message or Msg("plan.integrity_failed_default")))
-                item = PlanItem(
-                    t.id, album.id, d, t.rel_path, path, errors, warnings,  # type: ignore[arg-type]
-                    integrity=integ, forced=is_forced, lossy=t.lossy,
-                    duration=t.duration, channels=t.channels, audition_encoded=audition.uses_encoder(t, d, cfgs),
-                )
-                paths.track(item, depth, suffix)
-                if cfgs[d].usb is not None and not item.errors:
-                    try:
-                        item.usb, issues = target_preview.embedded(t, d, cfgs[d])
-                        issues.extend(portable.path_issues(item.path, cfgs[d].usb))
-                        item.warnings.extend(issues)
-                        target_preview.record(d, item.path, issues)
-                    except portable.IMAGE_ERRORS:
-                        item.errors.append(Msg("plan.usb_invalid"))
-                plan.items.append(item)
-        for d in active:
-            sp = detect_split(
-                album, plan.albums[album.id], d, cfgs[d].template, tracks,  # type: ignore[index]
-                {i.track_id: i.path for i in plan.items[first_item:] if i.destination == d},
-            )
-            if sp is not None:
-                plan.splits.append(sp)
-
-        files = AlbumFiles(plan, paths, cfgs, cfg, album, tracks, active, plan.items[first_item:])
-        files.covers(target_preview)
-        files.extras(settings)
-        files.playlists(summary["name"] or summary["folder_name"] or "playlist")
-        files.lyrics()
-        files.checksums()
+        builder.add_album(album, tracks, prov.name if prov else "")
 
     plan.edition_folders = {
         album_id: {d: sorted(paths) for d, paths in folders.items()}
@@ -1068,9 +1114,9 @@ def make_plan(
     _check_collisions(plan, cfgs, paths.seen)
     _encoding_warnings(plan, cfgs, all_tracks)
     _integrity_messages(plan, cfgs, all_tracks)
-    plan.notes.extend(plan_notes_lossy)
+    plan.notes.extend(builder.lossy_notes)
     _portable_warnings(plan, cfgs, target_preview)
-    plan.recovery_signature = _recovery_signature(plan, profile, enc, cfg, intl_format, cfgs, state)
+    plan.recovery_signature = _recovery_signature(plan, profile, enc, cfg, intl_format, cfgs, builder.state)
     _bind_approval(session, plan, folder_warnings)
     if include_space:
         from .space import estimate
