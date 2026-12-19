@@ -1789,6 +1789,7 @@ export const it = {
   "player.eqDeletePreset": "Elimina preset",
   "player.eqVolume": "Volume di ascolto ({n}%)",
   "player.bar": "Lettore",
+  "player.controls": "Altri controlli di riproduzione",
   "player.nowPlaying": "In riproduzione",
   "player.queue": "Coda",
   "player.queueEmpty": "La coda è vuota.",

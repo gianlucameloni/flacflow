@@ -270,7 +270,18 @@ test("delete refuses an extra swapped while confirmation is open", async ({ api,
     await page.getByTestId("start-export").click();
     await page.getByTestId("cleanup-open").click();
     await page.getByRole("radio", { name: /Elimina sorgenti/ }).check();
-    await page.getByTestId("cleanup-run").click();
+    await checkMobileThemes(page, async () => {
+      const region = page.getByTestId("cleanup-step-albums").getByRole("region");
+      await region.focus();
+      await expect(region).toBeFocused();
+      expect(await region.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    });
+    const trigger = page.getByTestId("cleanup-run");
+    await trigger.click();
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Annulla" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    await trigger.click();
     await expect(page.getByTestId("cleanup-confirm-count")).toBeVisible();
     fs.unlinkSync(old);
     fs.writeFileSync(incoming, "invoice");

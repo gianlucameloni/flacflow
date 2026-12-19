@@ -148,6 +148,11 @@ function CleanupDone({ job, onContinue }: { job: CleanupJobState; onContinue: ()
   );
 }
 
+// The table headers stay available to screen readers when narrow rows stack.
+function MobileColumn({ label }: { label: string }) {
+  return <span aria-hidden className="block text-xs text-zinc-600 sm:hidden dark:text-zinc-300">{label}</span>;
+}
+
 function StatusIcon({ status, copyOnly }: { status: CleanupAlbumStatus | "waiting"; copyOnly: boolean }) {
   const t = useT();
   const label = status === "skipped" && copyOnly ? t("cleanup.copySkipped") : t.dyn("cleanup.status", status);
@@ -572,9 +577,9 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
         actions={filterBox(rows.length)}
         testId="cleanup-step-albums"
       >
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm" data-testid="cleanup-albums">
-            <thead>
+        <div className="overflow-x-auto" role="region" aria-label={t("cleanup.albums")} tabIndex={0}>
+          <table role="table" className="ff-cleanup-table w-full text-sm [overflow-wrap:anywhere]" data-testid="cleanup-albums">
+            <thead className="max-sm:sr-only">
               <tr className="border-b border-zinc-200 dark:border-zinc-700">
                 <th className={th}>{t("cleanup.colAlbum")}</th>
                 <th className={th}>{t("cleanup.colFolder")}</th>
@@ -582,15 +587,15 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
                 <th className={th}>{t("cleanup.colStatus")}</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {shown.map((a) => (
-                <tr key={a.album_id} className="border-b border-zinc-100 align-top dark:border-zinc-800" data-testid="cleanup-album-row">
-                  <td className="px-2 py-1">{a.name || "—"}</td>
-                  <td className="max-w-xs px-2 py-1">
-                    <span className="block truncate font-mono text-xs" title={a.folder}>{a.folder || "."}</span>
+                <tr role="row" key={a.album_id} className="border-b border-zinc-100 align-top dark:border-zinc-800" data-testid="cleanup-album-row">
+                  <td role="cell" className="px-2 py-1">{a.name || "—"}</td>
+                  <td role="cell" className="max-w-xs px-2 py-1"><MobileColumn label={t("cleanup.colFolder")} />
+                    <span className="block sm:truncate font-mono text-xs" title={a.folder}>{a.folder || "."}</span>
                   </td>
-                  <td className="px-2 py-1 text-right tabular-nums">{a.files}</td>
-                  <td className="px-2 py-1 text-xs">
+                  <td role="cell" className="px-2 py-1 text-right tabular-nums"><MobileColumn label={t("cleanup.colFiles")} />{a.files}</td>
+                  <td role="cell" className="px-2 py-1 text-xs"><MobileColumn label={t("cleanup.colStatus")} />
                     {job ? (
                       <StatusIcon status={statusOf(a.album_id)} copyOnly={copyOnly} />
                     ) : mode === "archive" && archiveOnlyIds.includes(a.album_id) ? (
@@ -786,7 +791,7 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
               <Link to="/export" className="btn" data-testid="cleanup-back">
                 <ArrowLeft size={14} aria-hidden /> {t(mode === "keep" && unexported.size ? "cleanup.exportAgain" : "cleanup.backToExport")}
               </Link>
-              <Button variant={mode === "delete" ? "danger" : "primary"} disabled={nothing || busy} onClick={onRun} data-testid="cleanup-run">
+              <Button variant={mode === "delete" ? "danger" : "primary"} disabled={nothing || busy} onClick={(e) => { e.currentTarget.focus({ preventScroll: true }); onRun(); }} data-testid="cleanup-run">
                 {mode === "archive" ? archiveAction : LABEL[mode]}
               </Button>
             </div>
@@ -927,6 +932,7 @@ function ArchiveGroupCard({
   onReset: () => void;
 }) {
   const t = useT();
+  const groupName = g.rule ? t("archive.ruleGroup", { source: g.rule.source }) : t("archive.defaultGroup");
   const edited = g.destination !== g.default_destination;
   const samples = g.moves.filter((m) => m.kind !== "file");
   const sample = (samples.find((m) => m.from.split("/").length >= 3) ?? samples[0])?.from;
@@ -937,9 +943,9 @@ function ArchiveGroupCard({
   return (
     <li className="space-y-2 rounded-md border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="archive-group" data-group-id={g.id}>
       <div className="flex flex-wrap items-center gap-2">
-        <button className="flex items-center gap-1 text-sm font-medium" aria-expanded={open} aria-label={t("cleanup.toggleGroup")} onClick={onToggle} data-testid="archive-group-toggle">
+        <button className="flex items-center gap-1 text-sm font-medium" aria-expanded={open} aria-label={`${groupName} · ${t("cleanup.toggleGroup")}`} onClick={onToggle} data-testid="archive-group-toggle">
           {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
-          {g.rule ? t("archive.ruleGroup", { source: g.rule.source }) : t("archive.defaultGroup")}
+          {groupName}
         </button>
         <span className="text-zinc-500 dark:text-zinc-400" data-testid="archive-group-counts">
           {t("count.album", { n: g.moves.length })} · {t("count.file", { n: g.file_count ?? 0 })}
@@ -996,9 +1002,9 @@ function ArchiveGroupCard({
         </>
       )}
       {open && !g.do_not_move && !g.error && (
-        <div className="overflow-x-auto">
-          <table className="w-full" data-testid="archive-group-table">
-            <thead>
+        <div className="overflow-x-auto" role="region" aria-label={groupName} tabIndex={0}>
+          <table role="table" className="ff-cleanup-table w-full [overflow-wrap:anywhere]" data-testid="archive-group-table">
+            <thead className="max-sm:sr-only">
               <tr className="border-b border-zinc-200 dark:border-zinc-700">
                 <th className={th}>{t("cleanup.colAlbum")}</th>
                 <th className={th}>{t("cleanup.colFrom")}</th>
@@ -1007,17 +1013,17 @@ function ArchiveGroupCard({
                 <th className={`${th} text-right`}>{t("cleanup.colConflicts")}</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {moves.map((m) => (
-                <tr key={m.from} className="border-b border-zinc-100 align-top dark:border-zinc-800" data-testid="archive-album-row">
-                  <td className="px-2 py-1">
+                <tr role="row" key={m.from} className="border-b border-zinc-100 align-top dark:border-zinc-800" data-testid="archive-album-row">
+                  <td role="cell" className="px-2 py-1">
                     {(m.albums ?? []).join(", ") || "—"}
                     {m.archive_only && <span className="block text-zinc-500 dark:text-zinc-400">{t("cleanup.archiveOnly")}</span>}
                   </td>
-                  <td className="max-w-[16rem] px-2 py-1"><span className="block truncate font-mono" title={m.from} data-testid="archive-row-from">{m.from}</span></td>
-                  <td className="px-2 py-1"><span className="break-all font-mono text-indigo-700 dark:text-indigo-300" data-testid="archive-row-to">{m.to ?? "—"}</span></td>
-                  <td className="px-2 py-1 text-right tabular-nums">{m.files ?? 0}</td>
-                  <td className={`px-2 py-1 text-right tabular-nums ${(m.conflicts ?? 0) > 0 ? "font-medium text-red-700 dark:text-red-400" : ""}`}>{m.conflicts ?? 0}</td>
+                  <td role="cell" className="max-w-[16rem] px-2 py-1"><MobileColumn label={t("cleanup.colFrom")} /><span className="block sm:truncate font-mono" title={m.from} data-testid="archive-row-from">{m.from}</span></td>
+                  <td role="cell" className="px-2 py-1"><MobileColumn label={t("cleanup.colTo")} /><span className="break-all font-mono text-indigo-700 dark:text-indigo-300" data-testid="archive-row-to">{m.to ?? "—"}</span></td>
+                  <td role="cell" className="px-2 py-1 text-right tabular-nums"><MobileColumn label={t("cleanup.colFiles")} />{m.files ?? 0}</td>
+                  <td role="cell" className={`px-2 py-1 text-right tabular-nums ${(m.conflicts ?? 0) > 0 ? "font-medium text-red-700 dark:text-red-400" : ""}`}><MobileColumn label={t("cleanup.colConflicts")} />{m.conflicts ?? 0}</td>
                 </tr>
               ))}
               {moves.length === 0 && (

@@ -160,14 +160,14 @@ function CommandMenuButton({ onClick }: { onClick: () => void }) {
     <Button
       variant="ghost"
       icon={Command}
-      aria-label={t("commands.title")}
+      aria-label={`${t("commands.title")} · ${shortcut}`}
       aria-haspopup="dialog"
       aria-keyshortcuts="Control+K Meta+K"
       title={`${t("commands.title")} (${shortcut})`}
-      onClick={onClick}
+      onClick={(e) => { e.currentTarget.focus({ preventScroll: true }); onClick(); }}
       data-testid="command-menu-button"
     >
-      <span className="hidden text-xs xl:inline">{shortcut}</span>
+      <span aria-hidden className="hidden text-xs xl:inline">{shortcut}</span>
     </Button>
   );
 }

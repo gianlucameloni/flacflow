@@ -1789,6 +1789,7 @@ export const en: Record<MessageKey, Message> = {
   "player.eqDeletePreset": "Delete preset",
   "player.eqVolume": "Playback volume ({n}%)",
   "player.bar": "Player",
+  "player.controls": "More playback controls",
   "player.nowPlaying": "Now playing",
   "player.queue": "Queue",
   "player.queueEmpty": "The queue is empty.",

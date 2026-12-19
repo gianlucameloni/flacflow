@@ -96,7 +96,7 @@ export function Segmented<T extends string>({ items, value, onChange, label, idP
       role={asTabs ? "tablist" : "radiogroup"}
       aria-label={label}
       onKeyDown={onKeyDown}
-      className={`inline-flex rounded-(--radius-control) border border-zinc-300 p-0.5 dark:border-zinc-700 ${className}`}
+      className={`inline-flex max-w-full flex-wrap rounded-(--radius-control) border border-zinc-300 p-0.5 dark:border-zinc-700 ${className}`}
     >
       {items.map((it) => {
         const active = it.value === value;

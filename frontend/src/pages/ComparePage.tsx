@@ -340,10 +340,18 @@ function Results() {
           </thead>
           <tbody>
             {r.items.map((it) => {
+              const expanded = open === it.ref_id;
+              const detailId = `comparison-${it.ref_id}`;
               return (
                 <Fragment key={it.ref_id}>
                   <tr className="cursor-pointer border-t border-zinc-100 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/50" onClick={() => setOpen(open === it.ref_id ? null : it.ref_id)} data-result={it.ref_id} data-verdict={it.verdict.verdict} data-audio={it.verdict.audio}>
-                    <td className="px-2 py-1.5">{open === it.ref_id ? <ChevronDown size={14} aria-label={t("compare.collapse")} /> : <ChevronRight size={14} aria-label={t("compare.expand")} />}</td>
+                    <td className="px-2 py-1.5">
+                      <button type="button" className="rounded p-1.5" aria-expanded={expanded}
+                        aria-controls={expanded ? detailId : undefined}
+                        aria-label={`${t(expanded ? "compare.collapse" : "compare.expand")} ${it.match.track?.title || it.name}`}>
+                        {expanded ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+                      </button>
+                    </td>
                     <td className="px-2 py-1.5">
                       <div className="font-medium">{it.match.track?.title || it.name}</div>
                       <div className="text-xs text-zinc-500 dark:text-zinc-400">{it.name}</div>
@@ -359,8 +367,8 @@ function Results() {
                     <td className={`whitespace-nowrap px-2 py-1.5 text-right font-mono text-xs tabular-nums ${snrTone(it.audio?.delta_snr_db) ?? ""}`}>{it.audio?.delta_snr_db !== undefined ? sgn(it.audio.delta_snr_db, "dB") : "—"}</td>
                     <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono text-xs tabular-nums">{it.audio?.delta_lufs !== undefined ? sgn(it.audio.delta_lufs, "LU") : "—"}</td>
                   </tr>
-                  {open === it.ref_id && (
-                    <tr className="bg-zinc-50/60 dark:bg-zinc-900/60">
+                  {expanded && (
+                    <tr id={detailId} className="bg-zinc-50/60 dark:bg-zinc-900/60">
                       <td colSpan={8}>
                         <CompareDetail item={it} />
                       </td>
