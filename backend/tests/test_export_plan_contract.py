@@ -34,3 +34,19 @@ def test_shared_folder_preview_is_repeatable_and_read_only(client, settings, lib
         assert all(i["path"].startswith("RINA/Blue/") for i in first[group])
     assert [i["path"] for i in first["playlists"]] == ["RINA/Blue/Blue.m3u8", "RINA/Blue/Blue (MP3).m3u8"]
     assert (hash_tree(settings.export_flac), hash_tree(library)) == before
+
+
+def test_split_album_files_follow_the_same_groups(client, library, settings):
+    open_ws(client)
+    wait_integrity(client)
+    night = album_id(client, "Night")
+    tracks = client.get(f"/api/albums/{night}/tracks").json()["tracks"]
+    edit = {"track_id": tracks[0]["id"], "ops": [{"op": "set", "key": "ARTIST", "values": ["Other"]}]}
+    response = client.post("/api/tracks/edit", json={"items": [edit]})
+    assert response.status_code == 200, response.text
+    profile = put_profile(client, flac={"cover_jpg": True, "checksums": "both", "playlist": True, "manifest": True})
+    preview = plan(client, ("flac",), [night], profile)
+    for group in ("covers", "manifests", "playlists", "checksums"):
+        folders = [item["path"].rsplit("/", 1)[0] for item in preview[group]]
+        assert sorted(folders) == sorted(["Other/Night/Disc 1", "Yuki/Night"] * (2 if group == "checksums" else 1))
+    assert not (settings.export_flac / "Other").exists()

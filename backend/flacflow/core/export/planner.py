@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
 import os
@@ -30,19 +29,21 @@ from ..providers import load_book
 from ..scan import SOURCE_EXTS
 from ..summary import album_summary, source_kind, source_summary
 from . import audition, flac_lite
-from . import checksums as cks
 from . import destinations as dst
-from . import extras as ex
 from . import lossy_encoder as lossy
 from . import targets as portable
-from .lrc import lrc_text
+from .plan_files import (
+    AlbumFiles,
+    ChecksumItem,
+    CoverItem,
+    ExtraItem,
+    LrcItem,
+    ManifestItem,
+    PlaylistItem,
+)
 from .profiles import (
     DESTINATIONS,
-    LRC_EXT,
-    MANIFEST_NAME,
-    PLAYLIST_EXT,
     DestinationConfig,
-    FlacConfig,
     Mp3Config,
     OpusConfig,
     dest_label,
@@ -98,145 +99,6 @@ class PlanItem:
             "channels": self.channels,
             "audition_encoded": self.audition_encoded,
             **({"usb": self.usb} if self.usb is not None else {}),
-        }
-
-
-@dataclass
-class CoverItem:
-    album_id: int
-    destination: str
-    path: str
-    errors: list[str] = field(default_factory=list)
-    exists: bool = False
-    # another destination writes this very cover.jpg (same folder): written once, by that one
-    shared: bool = False
-    artwork: dict[str, Any] | None = None
-
-    def view(self) -> dict[str, Any]:
-        return {
-            "album_id": self.album_id,
-            "destination": self.destination,
-            "path": self.path,
-            "errors": self.errors,
-            "exists": self.exists,
-            "shared": self.shared,
-            **({"artwork": self.artwork} if self.artwork is not None else {}),
-        }
-
-
-@dataclass
-class ExtraItem:
-    """A file copied next to the album (DESIGN 13.7)."""
-
-    album_id: int
-    destination: str
-    src_rel: str  # identity of the source file
-    src: Path | None
-    size: int
-    mtime_ns: int
-    path: str  # relative to the destination base path
-    errors: list[str] = field(default_factory=list)
-    exists: bool = False
-    notes: dict[str, str] | None = None
-
-    def view(self) -> dict[str, Any]:
-        return {
-            "album_id": self.album_id,
-            "destination": self.destination,
-            "src_rel": self.src_rel,
-            "size": self.size,
-            "path": self.path,
-            "errors": self.errors,
-            "exists": self.exists,
-        }
-
-
-@dataclass
-class ManifestItem:
-    """``flacflow.json`` of one album folder (DESIGN 13.8). ``folder`` is relative to the base."""
-
-    album_id: int
-    destination: str
-    folder: str
-    path: str
-    errors: list[str] = field(default_factory=list)
-    exists: bool = False
-
-    def view(self) -> dict[str, Any]:
-        return {
-            "album_id": self.album_id,
-            "destination": self.destination,
-            "path": self.path,
-            "errors": self.errors,
-            "exists": self.exists,
-        }
-
-
-@dataclass
-class PlaylistItem:
-    """``<album>.m3u8`` of one album folder of a destination (DESIGN 13.11). ``folder`` is relative
-    to the base path; the playlist lists only the tracks written under that folder."""
-
-    album_id: int
-    destination: str
-    folder: str
-    path: str
-    errors: list[str] = field(default_factory=list)
-    exists: bool = False
-
-    def view(self) -> dict[str, Any]:
-        return {
-            "album_id": self.album_id,
-            "destination": self.destination,
-            "path": self.path,
-            "errors": self.errors,
-            "exists": self.exists,
-        }
-
-
-@dataclass
-class LrcItem:
-    """``<track file stem>.lrc`` next to a track that has synced lyrics (DESIGN 18.1). The text is
-    read from the track's ``SYNCEDLYRICS`` when the run starts (the plan digest covers the tags)."""
-
-    track_id: int
-    album_id: int
-    destination: str
-    path: str
-    errors: list[str] = field(default_factory=list)
-    exists: bool = False
-
-    def view(self) -> dict[str, Any]:
-        return {
-            "track_id": self.track_id,
-            "album_id": self.album_id,
-            "destination": self.destination,
-            "path": self.path,
-            "errors": self.errors,
-            "exists": self.exists,
-        }
-
-
-@dataclass
-class ChecksumItem:
-    """``<album folder>.ffp`` / ``.md5`` of one album folder of a destination (DESIGN 17.9)."""
-
-    album_id: int
-    destination: str
-    folder: str  # relative to the base path
-    path: str
-    fmt: str  # ffp | md5
-    errors: list[str] = field(default_factory=list)
-    exists: bool = False
-
-    def view(self) -> dict[str, Any]:
-        return {
-            "album_id": self.album_id,
-            "destination": self.destination,
-            "path": self.path,
-            "fmt": self.fmt,
-            "errors": self.errors,
-            "exists": self.exists,
         }
 
 
@@ -560,29 +422,6 @@ def first_segment_vars(template: str) -> set[str] | None:
     return None  # no "/" at all: a single segment, nothing to split
 
 
-def _split_cover_folders(folders: list[str]) -> list[str]:
-    """cover.jpg targets for an album whose tracks have no common folder.
-
-    Folders are grouped by their first segment (where a split usually starts, e.g. a differing
-    artist folder); each group gets its common folder, unless that would climb more than one
-    level above its shallowest folder (e.g. up to the artist folder), in which case every folder
-    of the group gets its own cover.jpg.
-    """
-    groups: dict[str, list[str]] = {}
-    for f in sorted(set(folders)):
-        if f:
-            groups.setdefault(f.split("/", 1)[0], []).append(f)
-    out: list[str] = []
-    for fs in groups.values():
-        common = posixpath.commonpath(fs)
-        min_depth = min(f.count("/") for f in fs)
-        if common and common.count("/") >= min_depth - 1:
-            out.append(common)
-        else:
-            out.extend(fs)
-    return out
-
-
 def detect_split(
     album: Album,
     name: str,
@@ -715,6 +554,59 @@ def _previous_paths(
                 "plan.previous_intl_path", old=old.dest_path, new=str(base / item.path),
             )
     return list(warnings.values())
+
+
+
+class _OutputPaths:
+    """Reserve names across all albums and destinations without creating anything on disk."""
+
+    def __init__(self, bases: dict[str, Path], guard: dst.Guard) -> None:
+        self.bases = bases
+        self.guard = guard
+        by_base = {base: _DirCache(base) for base in set(bases.values())}
+        self.caches = {d: by_base[base] for d, base in bases.items()}
+        self.dir_checked: dict[str, Msg | None] = {}
+        self.seen: dict[str, list[PlanItem]] = {}
+        self.album_folders: dict[str, tuple[Path, set[int]]] = {}
+        self.resolved_folders: dict[Path, Path] = {}
+        self.edition_paths: dict[int, dict[str, set[str]]] = {}
+
+    def reserve(
+        self, item: PlanItem | CoverItem | ExtraItem | ManifestItem | PlaylistItem | ChecksumItem | LrcItem,
+    ) -> None:
+        d = item.destination
+        cache = self.caches[d]
+        item.path, exists = cache.canonical(item.path)
+        cache.reserve(item.path)
+        folder = posixpath.join(str(self.bases[d]), posixpath.dirname(item.path))
+        if folder not in self.dir_checked:
+            self.dir_checked[folder] = self.guard.dir_problem(Path(folder))
+        if (why := self.dir_checked[folder]) is not None:
+            item.errors.append(why)
+        elif exists and cache.is_dir(item.path):
+            item.errors.append(Msg("plan.cover_dir_exists") if isinstance(item, CoverItem) else Msg("plan.dir_at_dest"))
+        else:
+            item.exists = exists
+
+    def track(self, item: PlanItem, depth: int, suffix: str) -> None:
+        d = item.destination
+        if not item.path or d not in self.bases:
+            return
+        if not item.errors:
+            try:
+                resolve_inside(self.bases[d], item.path)
+            except UnsafePathError as exc:
+                item.errors.append(Msg("plan.unsafe_path", error=error_msg(exc)))
+        self.reserve(item)
+        self.seen.setdefault(_output_key(self.bases, d, item.path), []).append(item)
+        if not item.errors and depth:
+            folder = self.bases[d] / "/".join(item.path.split("/")[:depth])
+            if folder not in self.resolved_folders:
+                self.resolved_folders[folder] = folder.resolve()
+            resolved = self.resolved_folders[folder]
+            self.album_folders.setdefault(_norm_key(str(resolved)), (resolved, set()))[1].add(item.album_id)
+            if suffix:
+                self.edition_paths.setdefault(item.album_id, {}).setdefault(d, set()).add(str(folder))
 
 
 
@@ -1030,7 +922,6 @@ def make_plan(
         a.id: suffix for a in albums
         if (suffix := (album_folder_suffixes or {}).get(a.id, "").strip())
     }
-    edition_paths: dict[int, dict[str, set[str]]] = {}
 
     book = load_book(session)
     forced_ids = set(force_tracks or [])
@@ -1041,30 +932,7 @@ def make_plan(
     )
     plan_notes_lossy: list[Msg] = []
     state: list[Any] = []
-    by_base: dict[Path, _DirCache] = {}
-    caches = {d: by_base.setdefault(b, _DirCache(b)) for d, b in bases.items()}
-    seen: dict[str, list[PlanItem]] = {}  # full output path (case-insensitive) -> items
-    album_folders: dict[str, tuple[Path, set[int]]] = {}
-    resolved_folders: dict[Path, Path] = {}
-    dir_checked: dict[str, str | None] = {}
-
-    def dir_problem(d: str, rel: str) -> str | None:
-        folder = posixpath.join(str(bases[d]), posixpath.dirname(rel))
-        if folder not in dir_checked:
-            dir_checked[folder] = guard.dir_problem(Path(folder))
-        return dir_checked[folder]
-
-    def reserve(d: str, rel: str, errors: list[str]) -> tuple[str, bool]:
-        real, there = caches[d].canonical(rel)
-        caches[d].reserve(real)
-        if (why := dir_problem(d, real)) is not None:
-            errors.append(why)
-            return real, False
-        if there and caches[d].is_dir(real):
-            errors.append(Msg("plan.dir_at_dest"))
-            return real, False
-        return real, there
-
+    paths = _OutputPaths(bases, guard)
     from ..paths import split_staged_rel
 
     problems = sources.mount_problems(settings, ws)
@@ -1167,33 +1035,7 @@ def make_plan(
                     integrity=integ, forced=is_forced, lossy=t.lossy,
                     duration=t.duration, channels=t.channels, audition_encoded=audition.uses_encoder(t, d, cfgs),
                 )
-                if path and d in plan.bases:
-                    if not errors:
-                        try:
-                            resolve_inside(plan.bases[d], path)
-                        except UnsafePathError as exc:
-                            item.errors.append(Msg("plan.unsafe_path", error=error_msg(exc)))
-                    # the item carries the path as it really is on disk (existing casing, or the
-                    # spelling another destination sharing this base path already planned)
-                    real, there = caches[d].canonical(path)
-                    caches[d].reserve(real)
-                    item.path = real
-                    seen.setdefault(_output_key(bases, d, real), []).append(item)
-                    if (why := dir_problem(d, real)) is not None:
-                        item.errors.append(why)
-                    elif there:
-                        if caches[d].is_dir(real):
-                            item.errors.append(Msg("plan.dir_at_dest"))
-                        else:
-                            item.exists = True
-                    if not item.errors and depth:
-                        folder = plan.bases[d] / "/".join(real.split("/")[:depth])
-                        if folder not in resolved_folders:
-                            resolved_folders[folder] = folder.resolve()
-                        resolved = resolved_folders[folder]
-                        album_folders.setdefault(_norm_key(str(resolved)), (resolved, set()))[1].add(item.album_id)
-                        if suffix:
-                            edition_paths.setdefault(item.album_id, {}).setdefault(d, set()).add(str(folder))
+                paths.track(item, depth, suffix)
                 if cfgs[d].usb is not None and not item.errors:
                     try:
                         item.usb, issues = target_preview.embedded(t, d, cfgs[d])
@@ -1210,192 +1052,20 @@ def make_plan(
             )
             if sp is not None:
                 plan.splits.append(sp)
-        # cover.jpg per album folder (common parent of its track folders)
-        for d in active:
-            if not cfgs[d].cover_jpg:
-                continue
-            paths = [i.path for i in plan.items[first_item:] if i.destination == d and i.path]
-            folders = [posixpath.dirname(p) for p in paths]
-            common = posixpath.commonpath(folders) if folders else ""
-            # An album split across folders (e.g. differing artist folders, already reported as a
-            # split warning) has no common folder: write one cover.jpg in each of its folders.
-            targets = [common] if common else _split_cover_folders(folders)
-            for folder in targets or [""]:
-                ci = CoverItem(album.id, d, posixpath.join(folder, "cover.jpg") if folder else "")  # type: ignore[arg-type]
-                if not folder:
-                    ci.errors.append(Msg("plan.cover_folder_unknown"))
-                elif d in caches:
-                    ci.path, there = caches[d].canonical(ci.path)
-                    caches[d].reserve(ci.path)
-                    if (why := dir_problem(d, ci.path)) is not None:
-                        ci.errors.append(why)
-                    elif there:
-                        ci.exists = not caches[d].is_dir(ci.path)
-                        if not ci.exists:
-                            ci.errors.append(Msg("plan.cover_dir_exists"))
-                if not ci.errors and (cfgs[d].usb or cfgs[d].folder_cover):
-                    try:
-                        ci.artwork = target_preview.folder(album, tracks, cfgs[d])
-                        if ci.artwork is None:
-                            target_preview.record(d, ci.path, [Msg("plan.folder_missing")])
-                    except portable.IMAGE_ERRORS:
-                        ci.errors.append(Msg("plan.usb_invalid"))
-                plan.covers.append(ci)
 
-        # extra files and manifest next to the FLAC album (DESIGN 13.7, 13.8)
-        fcfg = cfgs["flac"]
-        assert isinstance(fcfg, FlacConfig)
-        if "flac" in active and (fcfg.extra_ext_set() or fcfg.manifest or album.liner_notes):
-            fpaths = [i.path for i in plan.items[first_item:] if i.destination == "flac" and i.path]
-            ffolders = [posixpath.dirname(p) for p in fpaths]
-            fcommon = posixpath.commonpath(ffolders) if ffolders else ""
-            ftargets = [fcommon] if fcommon else _split_cover_folders(ffolders)
-            skip_files: list[Path] = []
-            if fcfg.cover_jpg and album.cover_file:  # already the folder cover.jpg's fallback
-                with contextlib.suppress(UnsafePathError, OSError):
-                    skip_files.append(sources.resolve_source(settings, album.cover_file))
-            found, warns = ex.collect(settings, album, tracks, fcfg.extra_ext_set(), skip_files)
-            plan.warnings.extend(Msg("plan.album_prefix", album=plan.albums[album.id], warning=w) for w in warns)  # type: ignore[index]
-
-            if notes := album.liner_notes:
-                found.append(ex.SourceExtra("liner-notes.txt", None, "", len(notes["text"].encode()), 0, notes))
-            for folder in ftargets or [""]:
-                if not folder:
-                    if found:
-                        plan.extras.append(ExtraItem(
-                            album.id, "flac", found[0].src_rel, found[0].src, found[0].size,  # type: ignore[arg-type]
-                            found[0].mtime_ns, "",
-                            [Msg("plan.extras_folder_unknown")],
-                        ))
-                    if fcfg.manifest:
-                        plan.manifests.append(ManifestItem(
-                            album.id, "flac", "", "",  # type: ignore[arg-type]
-                            [Msg("plan.manifest_folder_unknown")],
-                        ))
-                    continue
-                for x in found:
-                    rel, err = ex.dest_name(x.sub, cfg)
-                    it = ExtraItem(
-                        album.id, "flac", x.src_rel, x.src, x.size, x.mtime_ns,  # type: ignore[arg-type]
-                        posixpath.join(folder, rel) if rel else "", notes=x.notes,
-                    )
-                    if err:
-                        it.errors.append(err)
-                    elif "flac" in caches:
-                        try:
-                            resolve_inside(plan.bases["flac"], it.path)
-                        except UnsafePathError as exc:
-                            it.errors.append(Msg("plan.unsafe_path", error=error_msg(exc)))
-                        it.path, it.exists = reserve("flac", it.path, it.errors)
-                    plan.extras.append(it)
-                if fcfg.manifest:
-                    mi = ManifestItem(
-                        album.id, "flac", folder, posixpath.join(folder, MANIFEST_NAME)  # type: ignore[arg-type]
-                    )
-                    if "flac" in caches:
-                        mi.path, mi.exists = reserve("flac", mi.path, mi.errors)
-                    plan.manifests.append(mi)
-
-        # playlists: one <album>.m3u8 per album folder (group) of every destination that asks
-        shared_first: dict[tuple[str, str], str] = {}  # (base, folder) -> first destination there
-        for d in active:
-            if not getattr(cfgs[d], "playlist", False) or d not in plan.bases:
-                continue
-            dpaths = [i.path for i in plan.items[first_item:] if i.destination == d and i.path]
-            dfolders = [posixpath.dirname(p) for p in dpaths]
-            dcommon = posixpath.commonpath(dfolders) if dfolders else ""
-            dtargets = [dcommon] if dcommon else _split_cover_folders(dfolders)
-            aname = summary["name"] or summary["folder_name"] or "playlist"
-            for folder in dtargets or [""]:
-                if not folder:
-                    plan.playlists.append(PlaylistItem(
-                        album.id, d, "", "",  # type: ignore[arg-type]
-                        [Msg("plan.playlist_folder_unknown")],
-                    ))
-                    continue
-                key = (str(plan.bases[d]), folder)
-                # two destinations writing into the same folder: the first keeps the plain name,
-                # the others get their label (the playlists list different files)
-                first = shared_first.setdefault(key, d)
-                fname = f"{aname}.{PLAYLIST_EXT}" if first == d else f"{aname} ({plan.labels[d]}).{PLAYLIST_EXT}"
-                rel, err = ex.dest_name(fname, cfg)
-                pi = PlaylistItem(
-                    album.id, d, folder, posixpath.join(folder, rel) if rel else "",  # type: ignore[arg-type]
-                )
-                if err:
-                    pi.errors.append(err)
-                else:
-                    try:
-                        resolve_inside(plan.bases[d], pi.path)
-                    except UnsafePathError as exc:
-                        pi.errors.append(Msg("plan.unsafe_path", error=error_msg(exc)))
-                    pi.path, pi.exists = reserve(d, pi.path, pi.errors)
-                plan.playlists.append(pi)
-
-        # lyrics: <track stem>.lrc beside every written track that has synced lyrics (DESIGN 18.1)
-        synced = {t.id: lrc_text(t.current_tags) for t in tracks}
-        for d in active:
-            if not getattr(cfgs[d], "lrc", False) or d not in plan.bases:
-                continue
-            for it in plan.items[first_item:]:
-                if it.destination != d or not it.path or not synced.get(it.track_id):
-                    continue
-                stem = posixpath.splitext(posixpath.basename(it.path))[0]
-                rel, err = ex.dest_name(f"{stem}.{LRC_EXT}", cfg)
-                li = LrcItem(
-                    it.track_id, album.id, d,  # type: ignore[arg-type]
-                    posixpath.join(posixpath.dirname(it.path), rel) if rel else "",
-                )
-                if err:
-                    li.errors.append(err)
-                else:
-                    try:
-                        resolve_inside(plan.bases[d], li.path)
-                    except UnsafePathError as exc:
-                        li.errors.append(Msg("plan.unsafe_path", error=error_msg(exc)))
-                    li.path, li.exists = reserve(d, li.path, li.errors)
-                plan.lrcs.append(li)
-
-        # checksum files: .ffp / .md5 per album folder of the FLAC destinations that ask (DESIGN 17.9)
-        ck_first: dict[tuple[str, str, str], str] = {}
-        for d in active:
-            kinds = cks.wanted(getattr(cfgs[d], "checksums", "none"))
-            if not kinds or d not in plan.bases:
-                continue
-            dpaths = [i.path for i in plan.items[first_item:] if i.destination == d and i.path]
-            dfolders = [posixpath.dirname(p) for p in dpaths]
-            dcommon = posixpath.commonpath(dfolders) if dfolders else ""
-            dtargets = [dcommon] if dcommon else _split_cover_folders(dfolders)
-            for folder in dtargets or [""]:
-                for kind in kinds:
-                    if not folder:
-                        plan.checksums.append(ChecksumItem(
-                            album.id, d, "", "", kind,  # type: ignore[arg-type]
-                            [Msg("plan.checksum_folder_unknown")],
-                        ))
-                        continue
-                    key = (str(plan.bases[d]), folder, kind)
-                    first = ck_first.setdefault(key, d)  # two destinations in one folder: label the 2nd
-                    stem = posixpath.basename(folder)
-                    fname = f"{stem}.{kind}" if first == d else f"{stem} ({plan.labels[d]}).{kind}"
-                    rel, err = ex.dest_name(fname, cfg)
-                    ci = ChecksumItem(album.id, d, folder, posixpath.join(folder, rel) if rel else "", kind)  # type: ignore[arg-type]
-                    if err:
-                        ci.errors.append(err)
-                    else:
-                        try:
-                            resolve_inside(plan.bases[d], ci.path)
-                        except UnsafePathError as exc:
-                            ci.errors.append(Msg("plan.unsafe_path", error=error_msg(exc)))
-                        ci.path, ci.exists = reserve(d, ci.path, ci.errors)
-                    plan.checksums.append(ci)
+        files = AlbumFiles(plan, paths, cfgs, cfg, album, tracks, active, plan.items[first_item:])
+        files.covers(target_preview)
+        files.extras(settings)
+        files.playlists(summary["name"] or summary["folder_name"] or "playlist")
+        files.lyrics()
+        files.checksums()
 
     plan.edition_folders = {
         album_id: {d: sorted(paths) for d, paths in folders.items()}
-        for album_id, folders in edition_paths.items()
+        for album_id, folders in paths.edition_paths.items()
     }
-    folder_warnings = _check_folders(session, plan, albums, all_tracks, album_folders)
-    _check_collisions(plan, cfgs, seen)
+    folder_warnings = _check_folders(session, plan, albums, all_tracks, paths.album_folders)
+    _check_collisions(plan, cfgs, paths.seen)
     _encoding_warnings(plan, cfgs, all_tracks)
     _integrity_messages(plan, cfgs, all_tracks)
     plan.notes.extend(plan_notes_lossy)
