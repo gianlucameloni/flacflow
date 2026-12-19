@@ -4,8 +4,8 @@ After an export, albums whose every export item counts as exported can be forgot
 moved or copied to the archive folder unchanged (``archive``, DESIGN 12.7) or deleted (``delete``). Albums
 with forced tracks (corrupt sources exported on request) can be kept or archived - moving
 destroys nothing - but never deleted. ``skipped`` items (destination
-already present) count only when the existing FLAC destination provably carries the same audio
-(STREAMINFO MD5). Other skipped outputs require an explicit opt-in for archive and block deletion. A changed
+already present) require an output digest bound to the planned metadata and matching audio.
+Other skipped outputs require an explicit opt-in for archive and block deletion. A changed
 source or overlay leaves only ``keep`` available. Forgetting unexported edits requires confirmation.
 
 Conservative by design:
@@ -34,6 +34,7 @@ import os
 import secrets
 import shutil
 import unicodedata
+from collections import Counter
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -209,7 +210,7 @@ def _flac_md5(path: Path) -> int:
 
 def _skipped_verified(settings: Settings, item: ExportItem, src_rel: str) -> bool:
     """A skipped item counts as exported only if the existing FLAC destination has the same audio."""
-    if item.destination != "flac" or not src_rel:
+    if item.destination != "flac" or not src_rel or not item.output_sha256:
         return False  # MP3 (re-encoded) files cannot be verified
     try:
         base = Path(item.base_path) if item.base_path else settings.default_base("flac")
@@ -248,8 +249,22 @@ def counts_as_exported(item: ExportItem) -> bool:
     return item.status == "written" and not item.verify_enabled
 
 
-def _output_issue(settings: Settings, item: ExportItem) -> Msg | None:
+def _missing_original_metadata(src: Path, dest: Path) -> bool:
+    """A matching profile can still omit a source field or an embedded picture."""
+    from mutagen.flac import FLAC
+
+    original, copy = FLAC(src), FLAC(dest)
+    fields = Counter(key.upper() for key, _ in original.tags or [])
+    fields.subtract(key.upper() for key, _ in copy.tags or [])
+    pictures = Counter((pic.type, pic.desc, pic.data) for pic in original.pictures)
+    pictures.subtract((pic.type, pic.desc, pic.data) for pic in copy.pictures)
+    return bool(+fields or +pictures)
+
+
+def _output_issue(settings: Settings, item: ExportItem, *, deleting: bool = True) -> Msg | None:
     """Check the current bytes at the original destination and explain any deletion block."""
+    from mutagen import MutagenError
+
     path = Path(item.base_path) / item.path
     try:
         base = Path(item.base_path) if item.base_path else settings.default_base(item.destination)
@@ -260,13 +275,16 @@ def _output_issue(settings: Settings, item: ExportItem) -> Msg | None:
         if not dest.is_file():
             return Msg("cleanup.output_missing", path=str(path))
         if item.output_sha256:
-            if dest.stat().st_size and _checked_digest(dest) == item.output_sha256:
-                return None
-            return Msg("cleanup.output_changed", path=str(path))
-        if item.status == "skipped" and _skipped_verified(settings, item, item.src_rel):
+            if not dest.stat().st_size or _checked_digest(dest) != item.output_sha256:
+                return Msg("cleanup.output_changed", path=str(path))
+            if (deleting and item.status == "skipped" and item.destination == "flac"
+                    and _missing_original_metadata(sources.resolve_source(settings, item.src_rel), dest)):
+                return Msg("cleanup.source_metadata", path=item.src_rel)
             return None
+        if item.status == "skipped" and item.destination == "flac":
+            return Msg("cleanup.skipped_metadata", path=str(path))
         return Msg("cleanup.output_no_digest", path=str(path))
-    except (OSError, ValueError, RuntimeError):
+    except (OSError, ValueError, RuntimeError, MutagenError):
         return Msg("cleanup.output_unavailable", path=str(path))
 
 
@@ -404,7 +422,7 @@ def classify_albums(
         skipped = [
             r for r in track_rows
             if r.status == "skipped" and not (
-                _output_issue(settings, r) is None if archive and r.output_sha256
+                _output_issue(settings, r, deleting=False) is None if archive and r.output_sha256
                 else _skipped_verified(settings, r, r.src_rel)
             )
         ]

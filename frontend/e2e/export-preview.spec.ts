@@ -176,3 +176,29 @@ test("compare purchases, identify the store and resolve the shared folder", asyn
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("skipping a FLAC missing a pending tag keeps deletion disabled", async ({ api, page }) => {
+  const [profile] = await api.json<{ id: number; mp3: Record<string, unknown> }[]>("get", "/api/export-profiles");
+  await api.json("put", `/api/export-profiles/${profile!.id}`, { ...profile, mp3: { ...profile!.mp3, enabled: false } });
+  await prepareAlbum(api);
+  await page.goto("/#/export");
+  const start = page.getByTestId("start-export");
+  await start.click();
+  await expect(page.getByTestId("run-view")).toHaveAttribute("data-status", "done", { timeout: 30_000 });
+
+  const [album] = await api.albums();
+  const { tracks } = await api.json<{ tracks: { id: number }[] }>("get", `/api/albums/${album!.id}/tracks`);
+  await api.json("patch", "/api/tracks/tags", {
+    track_ids: [tracks[0]!.id], ops: [{ op: "set", key: "COMMENT", values: ["Only in workspace"] }],
+  });
+  await page.getByRole("button", { name: "Nuovo export" }).click();
+  const conflicts = page.getByTestId("plan-conflicts");
+  await conflicts.getByRole("button", { name: "Confronta i file audio esistenti" }).click();
+  await expect(conflicts).toContainText("COMMENT");
+  await conflicts.getByRole("radio", { name: "Salta i file esistenti" }).check();
+  await start.click();
+  await expect(page.getByTestId("run-no-writes")).toBeVisible();
+  await page.getByTestId("cleanup-open").click();
+  await expect(page.getByRole("radio", { name: /Elimina sorgenti/ })).toBeDisabled();
+  await expect(page.getByTestId("cleanup-delete-blocked")).toContainText("tag e immagini");
+});

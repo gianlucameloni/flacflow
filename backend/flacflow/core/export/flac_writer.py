@@ -6,6 +6,8 @@ Audio frames are never touched: only metadata blocks are rewritten (mutagen).
 from __future__ import annotations
 
 import hashlib
+import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -55,6 +57,16 @@ class PictureSpec:
     pic_type: int
     description: str
     cache_key: str | None = None
+
+
+def is_temp_name(name: str) -> bool:
+    """Recognize only the names produced by current and legacy export writers."""
+    if name.startswith(TMP_MARK):
+        token, dot, ext = name[len(TMP_MARK):].partition(".")
+        return (re.fullmatch("[0-9a-f]{32}", token) is not None
+                and (not dot or (bool(ext) and "." not in ext and len(os.fsencode(ext)) <= 7)))
+    stem, marker, token = name.rpartition(LEGACY_TMP_MARK)
+    return bool(marker and stem.startswith(".") and len(stem) > 1 and re.fullmatch("[0-9a-f]{12}", token))
 
 
 def tmp_path_for(dest: Path) -> Path:

@@ -788,7 +788,7 @@ export function TrackGrid({
     const cur = lookup(row.tags, key) ?? [];
     if (cur.join("\u0000") === values.join("\u0000")) return;
     await edit(
-      [{ track_id: pos.id, expected_title: key.toUpperCase() === "TITLE" ? initial : undefined, ops: [values.length ? { op: "set", key, values } : { op: "remove", key }] }],
+      [{ track_id: pos.id, expected_tags: { [key]: initial }, ops: [values.length ? { op: "set", key, values } : { op: "remove", key }] }],
       values.length ? { code: "label.edit_key", params: { key } } : { code: "label.op_remove", params: { key } },
     );
   };

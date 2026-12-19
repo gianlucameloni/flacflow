@@ -697,7 +697,7 @@ export interface PictureOpItem {
 }
 
 export interface EditItem {
-  expected_title?: string[];
+  expected_tags?: Tags;
   track_id: number;
   ops: TagOp[];
   /** optional picture op applied in the SAME changeset as the tag ops */

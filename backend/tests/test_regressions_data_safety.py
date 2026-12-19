@@ -685,3 +685,77 @@ def test_many_parallel_edits_do_not_exhaust_db_connections(client, library):
 
     with ThreadPoolExecutor(max_workers=32) as pool:
         assert list(pool.map(edit, range(64))) == [200] * 64
+
+
+@pytest.mark.parametrize("difference", ["tag", "picture", "overlay", "after_preview"])
+def test_skipped_flac_must_match_export_metadata_before_delete(client, library, settings, difference):
+    from mutagen.flac import Picture
+
+    source = next(library.rglob("01 a.flac"))
+    audio = FLAC(source)
+    audio["X-SESSION"] = ["studio", "live"]
+    pic = Picture()
+    pic.type, pic.mime, pic.data = 4, "image/jpeg", jpeg_bytes()
+    audio.add_picture(pic)
+    audio.save()
+    open_ws(client)
+    export(client, ["Blue"])
+    dest = next(settings.export_flac.rglob("*.flac"))
+    if difference == "overlay":
+        aid = album_id(client, "Blue")
+        tid = client.get(f"/api/albums/{aid}/tracks").json()["tracks"][0]["id"]
+        assert client.patch("/api/tracks/tags", json={
+            "track_ids": [tid], "ops": [{"op": "set", "key": "COMMENT", "values": ["New"]}],
+        }).is_success
+    elif difference != "after_preview":
+        copy = FLAC(dest)
+        if difference == "tag":
+            del copy["X-SESSION"]
+        else:
+            copy.clear_pictures()
+        copy.save()
+    before = hash_tree(settings.source)
+    run = export(client, ["Blue"], conflict="skip")
+    pv = preview(client, run)
+    if difference == "after_preview":
+        assert pv["album_ids"]
+        copy = FLAC(dest)
+        del copy["X-SESSION"]
+        copy.save()
+    else:
+        assert not pv["album_ids"] and pv["unverified"]
+    assert pcm_md5(source) == pcm_md5(dest)
+    response = cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup", json={
+        "mode": "delete", "confirm_count": 4, "delete_token": pv["delete_token"],
+    })
+    assert response.status_code in (400, 409)
+    assert hash_tree(settings.source) == before
+
+
+def test_skipped_profile_can_omit_an_original_field(client, library, settings):
+    src = next(library.rglob("01 a.flac"))
+    audio = FLAC(src)
+    audio["X-SESSION"] = ["Studio"]
+    audio.save()
+    open_ws(client)
+    aid = album_id(client, "Blue")
+    tid = client.get(f"/api/albums/{aid}/tracks").json()["tracks"][0]["id"]
+    assert client.patch("/api/tracks/tags", json={
+        "track_ids": [tid], "ops": [{"op": "remove", "key": "X-SESSION"}],
+    }).is_success
+    export(client, ["Blue"])
+    pv = preview(client, export(client, ["Blue"], conflict="skip"))
+    assert not pv["album_ids"] and pv["blocked"]
+    assert pv["archive"]["album_ids"] == [aid]
+    assert FLAC(src)["X-SESSION"] == ["Studio"]
+
+
+def test_startup_keeps_unrelated_files_with_temporary_markers(settings, library):
+    root = settings.export_flac
+    root.mkdir(parents=True)
+    for name in (".fftmp-notes.txt", ".session.flacflow-tmp-notes.txt",
+                 ".fftmp-Backup.flac", ".x.flac.flacflow-tmp-abc123", ".fftmp-" + "0" * 32 + ".flac.bak"):
+        (root / name).write_bytes(next(library.rglob("01 a.flac")).read_bytes())
+    before = hash_tree(root)
+    with TestClient(create_app(settings)):
+        assert hash_tree(root) == before
