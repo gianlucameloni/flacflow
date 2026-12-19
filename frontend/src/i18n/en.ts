@@ -2254,6 +2254,7 @@ export const en: Record<MessageKey, Message> = {
   "settings.notificationLanguage": "Notification language",
   "settings.notificationLanguageHint": "Titles and texts sent by ntfy, Gotify and webhook are written in this language, whatever the interface language.",
   "settings.languageAuto": "Automatic (browser)",
+  "settings.languageFailed": "Could not load the selected language. Reload the page and try again.",
   "settings.languageHint": "Applies immediately and only to this browser; it is not part of the exported settings.",
   "settings.lastBackupFailed": "Last backup failed ({when}): {error}",
   "settings.lastBackupOk": "Last backup: {when} ({trigger}), succeeded.",

@@ -84,8 +84,7 @@ def genre_spellings(session: Session) -> list[dict[str, Any]]:
 
 def _conditions(session: Session, query: Browse) -> list:
     conditions = [
-        or_(col(LibraryAlbum.search_text).contains(term, autoescape=True),
-            col(LibraryTrack.search_text).contains(term, autoescape=True))
+        or_(func.instr(LibraryAlbum.search_text, term) > 0, func.instr(LibraryTrack.search_text, term) > 0)
         for term in dict.fromkeys(normalized(query.q).split())
     ]
     if query.metric:
@@ -158,15 +157,16 @@ def albums(session: Session, access: Access, query: Page) -> dict[str, Any]:
     groups = _format_groups(session, conditions, query)
     matches = (
         select(LibraryTrack.album_id, func.count().label("matched_tracks")).join(LibraryAlbum).where(*conditions)
-        .group_by(col(LibraryTrack.album_id)).subquery()
+        .group_by(col(LibraryTrack.album_id)).cte("matched_albums")
     )
-    total = session.exec(select(func.count()).select_from(matches)).one()
+    count_query = select(func.count()).select_from(matches)
     rows = session.exec(
-        select(LibraryAlbum, LibraryFolder, matches.c.matched_tracks).join(LibraryFolder)
+        select(LibraryAlbum, LibraryFolder, matches.c.matched_tracks, count_query.scalar_subquery()).join(LibraryFolder)
         .join(matches, matches.c.album_id == col(LibraryAlbum.id))
         .order_by(*_ALBUM_ORDER).offset(query.offset).limit(query.limit)
     ).all()
-    ids = [album.id for album, _, _ in rows]
+    total = rows[0][3] if rows else (session.exec(count_query).one() if query.offset else 0)
+    ids = [album.id for album, _, _, _ in rows]
     roots: dict[int | None, Path | None] = {}
     available = set()
     for track, album, folder in session.exec(_track_rows().where(*conditions, col(LibraryAlbum.id).in_(ids))):
@@ -175,15 +175,26 @@ def albums(session: Session, access: Access, query: Page) -> dict[str, Any]:
     return {"items": [
         {**album_view(album, folder, album.id in available), "matched_tracks": count,
          "variants": [{"id": v.id, "codec": v.codec} for v in groups.get(album.id, [])]}
-        for album, folder, count in rows
+        for album, folder, count, _ in rows
     ], "total": total}
 
 
 def tracks(session: Session, access: Access, query: Page) -> dict[str, Any]:
     conditions = _conditions(session, query)
     _format_groups(session, conditions, query)
-    total = session.exec(select(func.count()).select_from(LibraryTrack).join(LibraryAlbum).where(*conditions)).one()
-    rows = session.exec(_track_rows().where(*conditions).order_by(*_TRACK_ORDER).offset(query.offset).limit(query.limit))
+    # Reuse the text matches for the page and its total without materializing full track rows.
+    if query.q.strip():
+        matches = (select(LibraryTrack.id, func.count().over().label("total"))
+                   .join(LibraryAlbum).where(*conditions).subquery())
+        count_query = select(func.count()).select_from(matches)
+        page = _track_rows().join(matches, matches.c.id == col(LibraryTrack.id))
+        result = session.exec(page.add_columns(matches.c.total).order_by(
+            *_TRACK_ORDER).offset(query.offset).limit(query.limit)).all()
+        total = result[0][3] if result else (session.exec(count_query).one() if query.offset else 0)
+        rows = [row[:3] for row in result]
+    else:
+        total = session.exec(select(func.count()).select_from(LibraryTrack).join(LibraryAlbum).where(*conditions)).one()
+        rows = session.exec(_track_rows().where(*conditions).order_by(*_TRACK_ORDER).offset(query.offset).limit(query.limit))
     roots: dict[int | None, Path | None] = {}
     return {"items": [
         _track_item(track, album, folder, _available(access, roots, folder, track)) for track, album, folder in rows

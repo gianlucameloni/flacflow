@@ -20,7 +20,6 @@ from ..core import (
     library_matches,
     library_media,
     library_playlist,
-    library_stats,
     lossy,
     overlay,
     purchase_compare,
@@ -107,8 +106,8 @@ def list_tracks(
 
 
 @router.get("/statistics")
-def statistics(session: Session = Depends(get_session)) -> dict:
-    return library_stats.summary(session)
+def statistics(request: Request, session: Session = Depends(get_session)) -> dict:
+    return request.app.state.library_stats.get(session)
 
 
 @router.get("/genres")

@@ -501,3 +501,15 @@ def test_multi_artist_upgrade_keeps_ids_and_search_without_reading_audio(client,
     assert (restored["id"], restored["artist"]) == (album["id"], album["artist"])
     [restored_track] = tracks(client, album["id"])
     assert (restored_track["id"], restored_track["artist"]) == (track["id"], track["artist"])
+
+
+def test_text_search_counts_out_of_range_pages_and_literal_wildcards(client, settings, make_flac):
+    for i in range(3):
+        tagged(make_flac, settings.export_flac / str(i) / "01.flac", title="100%_Jazz", album=f"Été {i}")
+    add(client, settings.export_flac)
+    for endpoint in ("tracks", "albums"):
+        for offset, length in ((1, 1), (3, 0)):
+            params = {"q": "ÉTÉ %_jazz", "offset": offset, "limit": 1}
+            result = client.get(f"/api/library/{endpoint}", params=params).json()
+            assert result["total"] == 3 and len(result["items"]) == length
+        assert client.get(f"/api/library/{endpoint}", params={"q": "%_missing"}).json()["total"] == 0

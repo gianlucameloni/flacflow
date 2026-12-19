@@ -7,6 +7,7 @@ import { toast } from "./components/Toast";
 import "./index.css";
 import "./themes.css";
 import { I18nProvider } from "./i18n";
+import { initializeLanguage, languageLoadError } from "./i18n/core";
 import { router } from "./router";
 import { applyTheme, readTheme } from "./theme";
 
@@ -28,12 +29,17 @@ queryClient.setQueryDefaults(["cleanup-draft"], { gcTime: Infinity });
 
 applyTheme(readTheme());
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <I18nProvider>
-      <QueryClientProvider client={queryClient}>
-        <ErrorBoundary><RouterProvider router={router} /></ErrorBoundary>
-      </QueryClientProvider>
-    </I18nProvider>
-  </StrictMode>,
-);
+const root = document.getElementById("root")!;
+void initializeLanguage().then(() => {
+  createRoot(root).render(
+    <StrictMode>
+      <I18nProvider>
+        <QueryClientProvider client={queryClient}>
+          <ErrorBoundary><RouterProvider router={router} /></ErrorBoundary>
+        </QueryClientProvider>
+      </I18nProvider>
+    </StrictMode>,
+  );
+}, () => {
+  root.textContent = languageLoadError;
+});

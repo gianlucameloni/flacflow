@@ -72,6 +72,7 @@ from .core.history import RetentionPruner
 from .core.hooks import HookRunner
 from .core.integrity import IntegrityManager
 from .core.library import LibraryIndex
+from .core.library_stats import SummaryCache
 from .core.lyrics_job import LyricsJob
 from .core.media_servers import MediaServerHub, Trigger
 from .core.metadata_review import Offers
@@ -332,6 +333,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.cleanup_previews = PreviewManager()
         app.state.dest_check = dest_check
         app.state.library = library_index
+        app.state.library_stats = SummaryCache()
         app.state.gate = gate
         app.state.notifier = notifier
         app.state.media_servers = media_servers
