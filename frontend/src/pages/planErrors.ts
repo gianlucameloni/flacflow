@@ -1,4 +1,4 @@
-import type { AlbumSummary, Destination, ExportPlan } from "../api/types";
+import type { AlbumSummary, Destination, ExportPlan, PlanItem } from "../api/types";
 import { msgCode, msgParamOf, msgText, translate, type MsgText } from "../i18n";
 import { albumTitle, flacSummary } from "../lib";
 
@@ -13,7 +13,7 @@ export interface ErrorGroup {
   title: string;
   /** probable cause and the way out */
   cause: string;
-  trackIds: number[];
+  affected: { item: PlanItem; values: string[] }[];
   destinations: Destination[];
   /** the raw messages the group was built from (first few) */
   messages: MsgText[];
@@ -95,8 +95,8 @@ function probableCause(kind: CauseKind, album: AlbumSummary | undefined): string
 /** Blocking errors of a plan grouped by album and probable cause («Night Signals: 6 tracce senza TRACKNUMBER»). */
 export function groupPlanErrors(plan: ExportPlan, albums: AlbumSummary[]): ErrorGroup[] {
   const byAlbum = new Map(albums.map((a) => [a.id, a]));
-  const groups = new Map<string, ErrorGroup & { tracks: Set<number>; dests: Set<Destination> }>();
-  const add = (albumId: number, msg: MsgText, trackId: number | null, dest: Destination, forceable: boolean) => {
+  const groups = new Map<string, ErrorGroup & { tracks: Map<number, ErrorGroup["affected"][number]>; dests: Set<Destination> }>();
+  const add = (albumId: number, msg: MsgText, item: PlanItem | null, dest: Destination, forceable: boolean) => {
     const c = classify(msg);
     const key = `${albumId}|${c.key}`;
     let g = groups.get(key);
@@ -109,19 +109,29 @@ export function groupPlanErrors(plan: ExportPlan, albums: AlbumSummary[]): Error
         kind: c.kind,
         title: "",
         cause: probableCause(c.kind, album),
-        trackIds: [],
+        affected: [],
         destinations: [],
         messages: [],
         hasCover: false,
         forceable: [],
-        tracks: new Set(),
+        tracks: new Map(),
         dests: new Set(),
       };
       groups.set(key, g);
     }
-    if (trackId === null) g.hasCover = true;
+    if (!item) g.hasCover = true;
     else {
-      g.tracks.add(trackId);
+      const trackId = item.track_id;
+      let track = g.tracks.get(trackId);
+      if (!track) {
+        track = { item, values: [] };
+        g.tracks.set(trackId, track);
+      }
+      if (c.kind === "empty-name") {
+        const value = paramText(msg, "value");
+        const detail = tagOf(paramText(msg, "var")) + " → " + value;
+        if (value && !track.values.includes(detail)) track.values.push(detail);
+      }
       if (forceable) g.forceable.push(trackId);
     }
     g.dests.add(dest);
@@ -129,14 +139,14 @@ export function groupPlanErrors(plan: ExportPlan, albums: AlbumSummary[]): Error
     (g as { phraseFn?: (n: number) => string }).phraseFn = c.phrase;
   };
   for (const it of plan.items)
-    for (const e of it.errors) add(it.album_id, e, it.track_id, it.destination, msgCode(e) === "plan.source_corrupt" && it.integrity === "corrupt");
+    for (const e of it.errors) add(it.album_id, e, it, it.destination, msgCode(e) === "plan.source_corrupt" && it.integrity === "corrupt");
   for (const c of plan.covers) for (const e of c.errors) add(c.album_id, e, null, c.destination, false);
   for (const c of [...(plan.extras ?? []), ...(plan.manifests ?? []), ...(plan.checksums ?? [])]) for (const e of c.errors) add(c.album_id, e, null, c.destination, false);
   const out: ErrorGroup[] = [];
   for (const g of groups.values()) {
     const fn = (g as unknown as { phraseFn: (n: number) => string }).phraseFn;
     const n = g.tracks.size;
-    g.trackIds = [...g.tracks];
+    g.affected = [...g.tracks.values()];
     g.destinations = (["flac", "mp3", "opus", "flac_lite"] as Destination[]).filter((d) => g.dests.has(d));
     g.forceable = [...new Set(g.forceable)];
     g.title = n > 0 ? fn(n) : msgText(g.messages[0]);

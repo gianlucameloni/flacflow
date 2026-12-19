@@ -258,6 +258,7 @@ def delete_export_profile(profile_id: int, session: Session = Depends(get_sessio
 
 
 class ExportSettingsIn(BaseModel):
+    dots_only: str | None = None
     strip_trailing_dots: StrictBool | None = None
     collapse_spaces: StrictBool | None = None
     replacements: dict[str, str] | None = None
@@ -266,6 +267,7 @@ class ExportSettingsIn(BaseModel):
 def _settings_view(session: Session, settings: Settings) -> dict[str, Any]:
     return {
         **prof.path_options(session),
+        "dots_only": prof.dots_only(session),
         "replacements": prof.get_replacements(session),
         "default_replacements": DEFAULT_REPLACEMENTS,
         "source_name": settings.source.name or "source",
@@ -289,6 +291,12 @@ def put_export_settings(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
+    if body.dots_only is not None:
+        try:
+            prof.validate_replacements({".": body.dots_only})
+        except ValueError as exc:
+            raise HTTPException(400, detail(exc)) from exc
+        prof.store_setting(session, "dots_only", body.dots_only)
     if body.replacements is not None:
         try:
             table = prof.validate_replacements(body.replacements)

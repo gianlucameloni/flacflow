@@ -57,7 +57,7 @@ export function AlbumGuide({ album, state, selectionActive, hiddenTracks, onFocu
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3" data-testid="guided-summary">
         {ready ? (
           <div className="flex min-w-0 flex-1 basis-72 flex-wrap items-center gap-2 text-sm" data-testid="review-ok" data-status="ready">
-            <Badge tone="ok"><Check size={14} aria-hidden />{t("status.ready")}</Badge>
+            <Badge tone="ok"><Check size={14} aria-hidden />{t("detail.tagsComplete")}</Badge>
             <span className="text-zinc-600 dark:text-zinc-300">{[t("detail.complete"), profile].filter(Boolean).join(" · ")}</span>
           </div>
         ) : (

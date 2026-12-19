@@ -454,8 +454,13 @@ def get_replacements(session: Session) -> dict[str, str]:
     return dict(val) if isinstance(val, dict) else dict(DEFAULT_REPLACEMENTS)
 
 
+def dots_only(session: Session) -> str:
+    value = get_setting(session, "dots_only")
+    return value if isinstance(value, str) else SanitizeConfig().dots_only
+
+
 def sanitize_config(session: Session) -> SanitizeConfig:
-    return SanitizeConfig(replacements=get_replacements(session), **path_options(session))
+    return SanitizeConfig(replacements=get_replacements(session), dots_only=dots_only(session), **path_options(session))
 
 
 def path_options(session: Session) -> dict[str, bool]:

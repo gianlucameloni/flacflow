@@ -325,7 +325,7 @@ In a rules preview, compare before and after values. Expand grouped changes to s
 
 ### To review
 
-Under the header a strip lists what the album asks of you, in one list: blocks (red) and decisions (amber) first, then suggestions (labelled *· suggestion*). The header *TO REVIEW (n)* counts only blocks and decisions; suggestions are never counted. At most three lines are shown, then *+N more*. *hide* collapses the strip to one summary line (*show* brings it back; the choice is remembered for you, not per album), and selecting tracks in the grid collapses it too. With nothing to review the strip is one green line, *Ready to export*, or the blue *Rules not applied* with its hint.
+Under the header a strip lists what the album asks of you, in one list: blocks (red) and decisions (amber) first, then suggestions (labelled *· suggestion*). The header *TO REVIEW (n)* counts only blocks and decisions; suggestions are never counted. At most three lines are shown, then *+N more*. *hide* collapses the strip to one summary line (*show* brings it back; the choice is remembered for you, not per album), and selecting tracks in the grid collapses it too. The green *Required tags complete* badge means the required fields are filled in. The export preview checks the file names and destinations separately. If rules are pending, the strip shows *Rules not applied*.
 
 Dismissing: findings have *Keep as is*, suggestions have *Not needed* (the same mechanism: nothing is written to the files). The look-up of the international titles stays inline: it expands under its line.
 

@@ -21,7 +21,7 @@ import { useT } from "../i18n";
 import { exportReturnForAlbum } from "./exportReturn";
 import { RestoreVersion, VersionComparison } from "./VersionComparison";
 
-export function AlbumPage({ albumId, focusTag, review, release, field, mode }: { albumId: number; focusTag?: string; review?: string; release?: string; field?: string; mode?: string }) {
+export function AlbumPage({ albumId, trackId, focusTag, review, release, field, mode }: { albumId: number; trackId?: number; focusTag?: string; review?: string; release?: string; field?: string; mode?: string }) {
   const t = useT();
   const navigate = useNavigate();
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
@@ -174,6 +174,7 @@ export function AlbumPage({ albumId, focusTag, review, release, field, mode }: {
             <span className="h-px flex-1 bg-zinc-500/25" />
           </div>
         <TrackWorkbench
+          initialTrackId={trackId}
           tracks={visible}
           allTracks={tracks ?? []}
           mode="album"

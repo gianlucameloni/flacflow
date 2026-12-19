@@ -90,10 +90,16 @@ choose **Defaults** and save. This also removes custom rows and turns both switc
 Check the preview before exporting or applying a structure. Changing the table alone
 leaves existing files in place.
 
+The dot row applies only to template values made entirely of periods. For example,
+a track titled `...` becomes `01. ．．．.flac` with the template `{track:02}. {title}`.
+The TITLE tag stays `...`. The rule leaves `A.B` and the separator after `01` alone.
+Edit the replacement (`．`, U+FF0E) or clear it to disable this rule. A custom rule
+for all periods takes precedence. Both export and *Apply structure* use these settings.
+
 FlacFlow removes control characters, skips empty or dots-only segments and limits each
 name to 255 UTF-8 bytes including the extension. A segment that starts with `.` (hidden folders/files) has its leading dots
 replaced by `_`. If the value of a non-empty variable becomes empty after sanitization (for
-example `...`), the track gets a blocking error in the preview instead of silently losing the segment. The live previews under the template fields (Settings › Export › Export profiles, *Apply structure*) show real tracks.
+example `...` with the dot rule disabled), the track gets a blocking error in the preview instead of silently losing the segment. The live previews under the template fields (Settings › Export › Export profiles, *Apply structure*) show real tracks.
 
 Export paths are always normalized to NFC (even if the tags are NFD), and name collisions
 are checked on case-insensitive NFC keys.

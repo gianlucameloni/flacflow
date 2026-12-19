@@ -332,10 +332,11 @@ def test_leading_dots_and_vanishing_values_in_paths():
     from flacflow.core import template as tpl
 
     ctx = tpl.TemplateContext(tags={"TITLE": [".hidden"], "ALBUM": ["..."], "TRACKNUMBER": ["1"]})
-    res = tpl.render_path("{title}/{album}/{track:02}", ctx)
+    disabled = tpl.SanitizeConfig(dots_only="")
+    res = tpl.render_path("{title}/{album}/{track:02}", ctx, disabled)
     assert res.segments[0] == "_hidden"
     assert res.sanitized_empty == ["album"]
-    out, errors, _w = planner.render_output("{album}/{title}", ctx, tpl.SanitizeConfig(), "flac")
+    out, errors, _w = planner.render_output("{album}/{title}", ctx, disabled, "flac")
     assert any(e["code"] == "plan.empty_after_sanitize" for e in errors)
     out, errors, _w = planner.render_output("..{title}/x", ctx, tpl.SanitizeConfig(), "flac")
     assert out.startswith("__") and not errors

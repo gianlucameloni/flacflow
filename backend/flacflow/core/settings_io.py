@@ -149,6 +149,7 @@ def export_document(
         "version": VERSION,
         "general": {
             **prof.path_options(session),
+            "dots_only": prof.dots_only(session),
             "disc_regex": general.get_disc_regex(session, settings),
             "cover_names": general.get_cover_names(session),
             "dsd_rate": general.get_dsd_rate(session),
@@ -294,6 +295,8 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
         else:
             out: dict[str, Any] = {}
             try:
+                if "dots_only" in g:
+                    out["dots_only"] = prof.validate_replacements({".": g["dots_only"]})["."]
                 for key in prof.PATH_OPTIONS:
                     if key in g:
                         if not isinstance(g[key], bool):
@@ -677,7 +680,7 @@ def preview(session: Session, p: Parsed, mode: Mode, settings: Settings) -> dict
             "changed": sorted(k for k in set(cur) | set(new) if cur.get(k) != new.get(k))
         }
     if p.general is not None:
-        cur_g = general.view(session, settings)
+        cur_g = {**general.view(session, settings), **prof.path_options(session), "dots_only": prof.dots_only(session)}
         sec["general"] = {
             "changes": [
                 {"key": k, "old": cur_g.get(k), "new": v}
@@ -870,6 +873,7 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
     if p.general:
         keys = {
             **{key: key for key in prof.PATH_OPTIONS},
+            "dots_only": "dots_only",
             "disc_regex": general.SETTING_DISC_REGEX,
             "cover_names": general.SETTING_COVER_NAMES,
             "dsd_rate": general.SETTING_DSD_RATE,

@@ -157,6 +157,19 @@ function ErrorGroups({
             </div>
             <ul className="space-y-2">
               {gs.map((g) => {
+                const tracks = g.affected.map(({ item, values }) => (
+                  <div key={item.track_id} className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="break-all">
+                      {[item.disc_number && t("planErr.disc") + " " + item.disc_number,
+                        item.track_number && t("common.track") + " " + item.track_number,
+                        item.src_rel, ...values].filter(Boolean).join(" · ")}
+                    </span>
+                    <Link to="/album/$albumId" params={{ albumId: String(albumId) }} search={{ track: item.track_id }}
+                      className="link" data-testid="open-track">
+                      {t("planErr.openTrack")}
+                    </Link>
+                  </div>
+                ));
                 const raw = g.messages[0] ? splitTechnical(g.messages[0]) : null;
                 return (
                   <li key={g.key} className="space-y-0.5" data-testid="error-group">
@@ -169,6 +182,12 @@ function ErrorGroups({
                         </Button>
                       )}
                     </div>
+                    {tracks.length > 1 ? (
+                      <details className="ml-5 space-y-1">
+                        <summary className="cursor-pointer text-xs">{t("count.track", { n: tracks.length })}</summary>
+                        {tracks}
+                      </details>
+                    ) : tracks.length === 1 && <div className="ml-5">{tracks}</div>}
                     {(g.cause || raw?.detail) && (
                       <details className="ml-5 text-xs text-zinc-600 dark:text-zinc-400">
                         <summary className="cursor-pointer">{t("export.technicalDetail")}</summary>
