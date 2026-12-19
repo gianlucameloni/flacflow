@@ -85,3 +85,34 @@ test("Unicode edits sync both ways and resetting saved rules needs a save", asyn
     await request.put(url, { data: { replacements: DEFAULTS } });
   }
 });
+
+test("dot-only rule saves Unicode, can be disabled and respects global dot rules", async ({ page, request, state }) => {
+  const url = state.baseURL + "/api/settings/export";
+  try {
+    await page.goto("/#/settings?tab=export&section=names");
+    const row = page.getByTestId("sanitize-row-dots");
+    const value = row.getByRole("textbox").first();
+    const codes = row.getByRole("textbox").last();
+    const save = page.getByTestId("unsaved-save");
+    await expect(codes).toHaveValue("U+FF0E");
+    await codes.fill("U+00B7");
+    await expect(value).toHaveValue("·");
+    await save.click();
+    await expect(save).toBeHidden();
+    await page.reload();
+    await expect(value).toHaveValue("·");
+    await value.clear();
+    await save.click();
+    await expect(save).toBeHidden();
+    await page.reload();
+    await expect(value).toHaveValue("");
+    await page.locator(".card").filter({ has: codes }).getByRole("button", { name: "Valori predefiniti" }).click();
+    await expect(value).toHaveValue("．");
+    await page.getByRole("button", { name: "Carattere" }).click();
+    await page.getByTestId("sanitize-row").last().getByRole("textbox", { name: "Carattere", exact: true }).fill(".");
+    await expect(value).toBeDisabled();
+    await expect(save).toBeEnabled();
+  } finally {
+    await request.put(url, { data: { dots_only: "．", replacements: DEFAULTS } });
+  }
+});

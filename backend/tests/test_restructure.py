@@ -205,6 +205,17 @@ def test_multidisc_from_disctotal_and_folder_name(root: Path, make_flac):
 # ------------------------------------------------------------------ preview exclusions
 
 
+def test_dots_only_preview_and_collision(root: Path, make_flac, client: TestClient):
+    make_flac(root / "loose" / "01.flac", tags(title="..."))
+    assert client.put("/api/settings/export", json={"dots_only": "·"}).is_success
+    body = preview(client, root).json()
+    assert body["albums"][0]["files"][0]["to"] == "Rina/Blue/01 ···.flac"
+    make_flac(root / "loose" / "other.flac", tags(title="···"))
+    body = preview(client, root).json()
+    assert body["totals"]["conflicts"] == 2
+    assert body["totals"]["movable"] == 0
+
+
 def test_preview_exclusions(root: Path, make_flac, client: TestClient):
     make_flac(root / "Rina" / "Blue" / "01 One.flac", tags())  # already in place
     make_flac(root / "loose" / "m.flac", [("ALBUM", "Blue"), ("ARTIST", "Rina"), ("TRACKNUMBER", "2")])  # no title

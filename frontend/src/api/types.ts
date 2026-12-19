@@ -1204,6 +1204,7 @@ export type ExportProfileCreate = { name: string } & {
 };
 
 export interface ExportSettings {
+  dots_only: string;
   strip_trailing_dots: boolean;
   collapse_spaces: boolean;
   replacements: Record<string, string>;
@@ -1266,6 +1267,8 @@ export interface FolderListing {
 }
 
 export interface PlanItem {
+  disc_number?: string;
+  track_number?: string;
   usb?: UsbPreview;
   track_id: number;
   album_id: number;

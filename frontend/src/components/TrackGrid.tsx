@@ -87,6 +87,7 @@ export interface TrackGridProps {
   groupByAlbum?: boolean;
   /** with grouping on: render album header rows (default) or only the ordered track rows */
   showAlbumHeaders?: boolean;
+  initialTrackId?: number;
   selection: ReadonlySet<number>;
   onSelectionChange: (next: Set<number>, explicit?: boolean) => void;
   /** Lets the workbench dismiss an overlapping drawer before the editor takes focus. */
@@ -386,6 +387,7 @@ export function TrackGrid({
   mode,
   groupByAlbum,
   showAlbumHeaders = true,
+  initialTrackId,
   selection,
   onSelectionChange,
   onEditStart,
@@ -678,6 +680,18 @@ export function TrackGrid({
     },
     [items, virt, identityId],
   );
+
+  const revealedTrack = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!initialTrackId || revealedTrack.current === initialTrackId || !visibleIds.includes(initialTrackId)) return;
+    revealedTrack.current = initialTrackId;
+    anchor.current = initialTrackId;
+    const pos = { id: initialTrackId, col: identityId };
+    onSelectionChange(new Set([initialTrackId]));
+    setActive(pos);
+    reveal(pos);
+    scrollRef.current?.scrollIntoView({ block: "nearest" });
+  }, [initialTrackId, visibleIds, identityId, onSelectionChange, reveal]);
 
   const moveActive = (dr: number, dc: number, extend: boolean) => {
     if (visibleIds.length === 0 || colIds.length === 0) return;

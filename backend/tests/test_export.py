@@ -1017,3 +1017,27 @@ def test_cleanup_after_retry_explains_reused_flacs_and_preserves_originals(clien
                 row.message = Msg(code)
             session.commit()
             check(reason)
+
+
+def test_dots_only_title_preview_and_export(client, settings, make_flac):
+    src = settings.source / "Acquisti" / "SABLE" / "01.flac"
+    make_flac(src, [
+        ("ARTIST", "Bon Iver"), ("ALBUMARTIST", "Bon Iver"), ("DATE", "2025"),
+        ("ALBUM", "SABLE, fABLE"), ("TITLE", "..."), ("TRACKNUMBER", "01"), ("DISCNUMBER", "01"),
+    ])
+    original = src.read_bytes()
+    open_ws(client)
+    url = "/api/settings/export"
+    assert client.put(url, json={"dots_only": "/"}).status_code == 400
+    assert client.put(url, json={"dots_only": ""}).is_success
+    blocked = plan(client, ("flac",), raw=True)["items"][0]
+    assert blocked["disc_number"] == blocked["track_number"] == "01"
+    assert blocked["errors"][0]["params"] == {"var": "title", "value": "..."}
+    for replacement in ["·", "．"]:
+        assert client.put(url, json={"dots_only": replacement}).is_success
+        preview = plan(client, ("flac",))
+        item = preview["items"][0]
+        assert not item["errors"] and item["path"].endswith(f"01. {replacement * 3}.flac")
+    assert run_export(client, preview)["totals"]["verified"] == 1
+    assert FLAC(settings.export_flac / item["path"])["TITLE"] == ["..."]
+    assert src.read_bytes() == original

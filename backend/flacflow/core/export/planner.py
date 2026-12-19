@@ -81,10 +81,14 @@ class PlanItem:
     channels: int = 0
     audition_encoded: bool = False
     usb: dict[str, Any] | None = None
+    disc_number: str = ""
+    track_number: str = ""
 
     def view(self) -> dict[str, Any]:
         return {
             "track_id": self.track_id,
+            "disc_number": self.disc_number,
+            "track_number": self.track_number,
             "lossy": self.lossy,
             "integrity": self.integrity,
             "forced": self.forced,
@@ -352,7 +356,7 @@ def _output_path(res: tpl.PathResult, ext: str) -> tuple[str, list[str], list[st
     for v in required:
         errors.append(Msg("plan.missing_tag", var=v))
     for v in res.sanitized_empty:
-        errors.append(Msg("plan.empty_after_sanitize", var=v))
+        errors.append(Msg("plan.empty_after_sanitize", var=v, value=res.vanished.get(v, "")))
     others = [v for v in res.empty_vars if v not in required]
     if res.dropped and others:
         errors.append(Msg("plan.empty_segment", vars=", ".join(f"{{{v}}}" for v in others)))
@@ -1032,6 +1036,8 @@ class _PlanBuilder:
                 item = PlanItem(
                     t.id, album.id, d, t.rel_path, path, errors, warnings,  # type: ignore[arg-type]
                     integrity=integ, forced=is_forced, lossy=t.lossy,
+                    disc_number=T.get_first(t.current_tags, "DISCNUMBER") or str(t.suggested_disc or ""),
+                    track_number=T.get_first(t.current_tags, "TRACKNUMBER") or "",
                     duration=t.duration, channels=t.channels, audition_encoded=audition.uses_encoder(t, d, cfgs),
                 )
                 self.paths.track(item, depth, suffix)

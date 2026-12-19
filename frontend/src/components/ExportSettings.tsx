@@ -950,10 +950,10 @@ function EncoderProfiles() {
 const MANDATORY_CHARS = ["/", "\\", ":", "*", "?", '"', "<", ">", "|"];
 
 /** The mandatory characters first (in a fixed order), then the user's own rows as they are. */
-function orderRows(table: Record<string, string>): [string, string][] {
+function orderRows(table: Record<string, string>, dotsOnly: string): [string, string][] {
   const fixed = MANDATORY_CHARS.map((c): [string, string] => [c, table[c] ?? ""]);
   const extra = Object.entries(table).filter(([k]) => !MANDATORY_CHARS.includes(k));
-  return [...fixed, ...extra];
+  return [...fixed, [".", dotsOnly], ...extra];
 }
 
 // Keep the draft while typing so padding or a partial code never moves the caret.
@@ -967,7 +967,7 @@ function SanitisationCard() {
   const [dots, setDots] = useState(true);
   const [spaces, setSpaces] = useState(true);
   function reset(settings: Settings) {
-    setRows(orderRows(settings.replacements));
+    setRows(orderRows(settings.replacements, settings.dots_only));
     setDots(settings.strip_trailing_dots);
     setSpaces(settings.collapse_spaces);
   }
@@ -978,13 +978,15 @@ function SanitisationCard() {
   }, [q.data]);
   // a character listed twice: only one replacement could be saved, so the save waits until it is fixed
   const seen = new Map<string, number>();
-  for (const [k] of rows) if (k !== "") seen.set(k, (seen.get(k) ?? 0) + 1);
+  const scopedIndex = MANDATORY_CHARS.length;
+  const globalRows = rows.filter((_, i) => i !== scopedIndex);
+  for (const [k] of globalRows) if (k !== "") seen.set(k, (seen.get(k) ?? 0) + 1);
   const duplicates = new Set([...seen].filter(([, n]) => n > 1).map(([k]) => k));
-  const values = rows.map(([k, v]) => [k, v]);
+  const values = globalRows.map(([k, v]) => [k, v]);
   const invalid = rows.map(([, v, draft]) => parseCodes(draft ?? formatCodes(v)) === null);
   const hasInvalid = invalid.includes(true);
   const save = useMutation({
-    mutationFn: () => api.putExportSettings({ strip_trailing_dots: dots, collapse_spaces: spaces, replacements: Object.fromEntries(values.filter(([k]) => k !== "")) }),
+    mutationFn: () => api.putExportSettings({ dots_only: rows[scopedIndex]?.[1], strip_trailing_dots: dots, collapse_spaces: spaces, replacements: Object.fromEntries(values.filter(([k]) => k !== "")) }),
     onSuccess: () => {
       toast(t("common.settingsSaved"));
       void qc.invalidateQueries({ queryKey: ["export-settings"] });
@@ -996,7 +998,7 @@ function SanitisationCard() {
     id: "sanitize",
     label: t("exportSettings.nameSanitisation"),
     dirty: !!q.data && (dots !== q.data.strip_trailing_dots || spaces !== q.data.collapse_spaces ||
-      hasInvalid || JSON.stringify(values) !== JSON.stringify(orderRows(q.data.replacements))),
+      hasInvalid || JSON.stringify(rows.map(([k, v]) => [k, v])) !== JSON.stringify(orderRows(q.data.replacements, q.data.dots_only))),
     saving: save.isPending,
     valid: duplicates.size === 0 && !hasInvalid,
     save: () => save.mutateAsync(),
@@ -1043,11 +1045,13 @@ function SanitisationCard() {
             <tbody>
               {rows.map(([k, v, draft], i) => {
                 const fixed = i < MANDATORY_CHARS.length;
-                const dup = duplicates.has(k);
+                const scoped = i === scopedIndex;
+                const overridden = scoped && seen.has(".");
+                const dup = !scoped && duplicates.has(k);
                 return (
-                  <tr key={i} data-testid={fixed ? "sanitize-row-fixed" : "sanitize-row"}>
+                  <tr key={i} data-testid={scoped ? "sanitize-row-dots" : fixed ? "sanitize-row-fixed" : "sanitize-row"}>
                     <td className="pr-3">
-                      {fixed ? (
+                      {scoped ? <span className="inline-block w-16 text-center font-mono">.</span> : fixed ? (
                         <span className="inline-flex w-16 items-center justify-center gap-1 font-mono" title={t("exportSettings.alwaysReplaced")}>
                           {k}
                           <Lock size={12} aria-label={t("exportSettings.alwaysReplaced")} className="text-zinc-400" />
@@ -1057,12 +1061,13 @@ function SanitisationCard() {
                       )}
                     </td>
                     <td className="pr-3">
-                      <input className="input w-24 font-mono sm:w-40" value={v} aria-invalid={invalid[i] || undefined} aria-label={t("exportSettings.replacementOf", { k })} onChange={(e) => setRow(i, [k, e.target.value])} />
+                      <input className="input w-24 font-mono sm:w-40" disabled={overridden} value={v} aria-invalid={invalid[i] || undefined} aria-label={t("exportSettings.replacementOf", { k })} onChange={(e) => setRow(i, [k, e.target.value])} />
                     </td>
                     <td className="pr-3">
                       <input
                         className={`input w-32 font-mono sm:w-60 ${invalid[i] ? "border-red-500" : ""}`}
                         spellCheck={false}
+                        disabled={overridden}
                         value={draft ?? formatCodes(v)}
                         aria-label={t("exportSettings.unicodeFor", { k })}
                         aria-invalid={invalid[i] || undefined}
@@ -1074,7 +1079,12 @@ function SanitisationCard() {
                       />
                     </td>
                     <td>
-                      {!fixed && (
+                      {scoped && (
+                        <span className="text-xs" title={t("exportSettings.dotsHint")}>
+                          {t(overridden ? "exportSettings.dotsOverride" : "exportSettings.dotsOnly")}
+                        </span>
+                      )}
+                      {!fixed && !scoped && (
                         <Button size="sm" variant="ghost" iconOnly icon={X} className="btn-remove" onClick={() => setRows(rows.filter((_, j) => j !== i))} label={t("exportSettings.removeReplacementOf", { k: k || t("exportSettings.characterWord") })} />
                       )}
                     </td>
@@ -1097,7 +1107,7 @@ function SanitisationCard() {
           <Button icon={Plus} onClick={() => setRows([...rows, ["", ""]])}>
             {t("exportSettings.character")}
           </Button>
-          <Button onClick={() => { setRows(orderRows(q.data.default_replacements)); setDots(true); setSpaces(true); }}>{t("common.defaults")}</Button>
+          <Button onClick={() => { setRows(orderRows(q.data.default_replacements, "．")); setDots(true); setSpaces(true); }}>{t("common.defaults")}</Button>
         </div>
       </div>
     </div>

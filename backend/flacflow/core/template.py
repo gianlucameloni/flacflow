@@ -566,6 +566,7 @@ class SanitizeConfig:
     max_bytes: int = MAX_SEGMENT_BYTES
     strip_trailing_dots: bool = True
     collapse_spaces: bool = True
+    dots_only: str = "．"
 
     def signature(self) -> dict[str, str]:
         # Preserve existing recovery signatures with the portable defaults. Replacement keys
@@ -575,6 +576,8 @@ class SanitizeConfig:
             data["strip_trailing_dots"] = "off"
         if not self.collapse_spaces:
             data["collapse_spaces"] = "off"
+        if self.dots_only != "．":
+            data["dots_only"] = self.dots_only
         return data
 
 
@@ -637,6 +640,7 @@ class _Renderer:
         self.empty: list[str] = []
         self.unknown: list[str] = []
         self.sanitized_empty: list[str] = []  # non-empty values that vanish when sanitized
+        self.vanished: dict[str, str] = {}
         self.segment_vars: list[set[str]] = [set()]
 
     def chain(self, steps: tuple[Step, ...]) -> tuple[str, str | None]:
@@ -681,13 +685,19 @@ class _Renderer:
                 if node.width is not None and v.strip().isascii() and v.strip().isdigit():
                     v = v.strip().zfill(node.width)
                 if self.cfg:
-                    v = _apply_table(v, self.cfg.replacements)
+                    original = v
+                    # Only variable values qualify. A user-defined global rule takes precedence.
+                    if self.cfg.dots_only and "." not in self.cfg.replacements and re.fullmatch(r"\.+", v.strip()):
+                        v = _apply_table(self.cfg.dots_only, self.cfg.replacements) * len(v.strip())
+                    else:
+                        v = _apply_table(v, self.cfg.replacements)
                     if v and source is not None:
                         self.segment_vars[-1].add(source)
                     if not _clean(v, self.cfg):
                         label = "|".join(node.names)
                         if label not in self.sanitized_empty:
                             self.sanitized_empty.append(label)
+                            self.vanished[label] = original
                 out.append(v)
             else:
                 truth = _truthy(self.chain(node.steps)[0])
@@ -711,6 +721,7 @@ class PathResult:
     dropped: int = 0  # path segments that rendered empty and were removed
     sanitized_empty: list[str] = field(default_factory=list)  # {vars} whose value sanitized to ""
     segment_vars: list[set[str]] = field(default_factory=list)  # rendered variables in each surviving segment
+    vanished: dict[str, str] = field(default_factory=dict)
 
     @property
     def path(self) -> str:
@@ -750,4 +761,4 @@ def render_path(
     # a leading dot would create a hidden file/folder: each leading dot becomes "_"
     surviving = [(s, variables) for s, variables in zip(segments, segment_vars, strict=True) if s]
     segments = [_HIDDEN.sub(lambda m: "_" * len(m.group()), s) for s, _ in surviving]
-    return PathResult(segments, r.empty, r.unknown, dropped, r.sanitized_empty, [v for _, v in surviving])
+    return PathResult(segments, r.empty, r.unknown, dropped, r.sanitized_empty, [v for _, v in surviving], r.vanished)

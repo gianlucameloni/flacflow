@@ -22,7 +22,7 @@ test("keep as is: a decision leaves the pill and the Export page count, and Rest
   const item = page.getByTestId("status-item").filter({ hasText: "DISCTOTAL dice 2 dischi" });
   await item.getByTestId("finding-keep").click();
   await expect(item).toHaveCount(0);
-  await expect(page.getByTestId("review-ok")).toContainText("Pronto per l'export");
+  await expect(page.getByTestId("review-ok")).toContainText("Tag obbligatori completi");
 
   // listed under Album info › Kept as is (n)
   await expect(page.getByTestId("album-details")).toHaveCount(0); // not a disclosure of the page: only the popover

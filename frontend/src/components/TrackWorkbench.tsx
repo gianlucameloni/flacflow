@@ -81,6 +81,7 @@ export function TrackWorkbench({
   view,
   onRunPipeline,
   checkRequest,
+  initialTrackId,
   focusRequest,
   forceColumns: requiredColumns,
   onQualityReport,
@@ -106,6 +107,7 @@ export function TrackWorkbench({
   /** request for "Avvia verifica integrità" / "Avvia analisi" given the selected ids */
   checkRequest: (selectedIds: number[]) => { all?: boolean; album_ids?: number[]; track_ids?: number[] };
   /** a status item asked to edit one tag of the selection: open the panel and focus that field */
+  initialTrackId?: number;
   focusRequest?: { tag: string; id: number } | null;
   /** columns the page wants visible right now (e.g. Integrity while filtering on its problems); not saved */
   forceColumns?: string[];
@@ -409,6 +411,7 @@ export function TrackWorkbench({
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <TrackGrid
+            initialTrackId={initialTrackId}
             originals={originals}
             knownKeys={knownKeys}
             tracks={tracks}

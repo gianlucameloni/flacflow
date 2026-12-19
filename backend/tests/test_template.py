@@ -257,13 +257,13 @@ def test_optional_path_cleanup_preserves_punctuation_without_allowing_relative_p
     assert sanitize_segment("..abc", SanitizeConfig(max_bytes=2, strip_trailing_dots=False)) == ""
     assert sanitize_segment("Blue  Moon.", SanitizeConfig(strip_trailing_dots=False)) == "Blue Moon."
     assert sanitize_segment("Blue  Moon.", SanitizeConfig(collapse_spaces=False)) == "Blue  Moon"
-    assert render_path("{title}", ctx({"TITLE": [".."]}), cfg).sanitized_empty == ["title"]
+    assert render_path("{title}", ctx({"TITLE": [".."]}), cfg).path == "．．"
     assert cfg.signature() != SanitizeConfig().signature()
 
 
 def test_dot_dot_segments_dropped():
     assert render_path("../{title}/./..", ctx({"TITLE": ["t"]})).segments == ["t"]
-    assert render_path("{title}", ctx({"TITLE": [".."]})).segments == []
+    assert render_path("{title}", ctx({"TITLE": [".."]}), SanitizeConfig(dots_only="")).segments == []
 
 
 def test_empty_segments_dropped():
@@ -325,3 +325,15 @@ def test_album_is_multidisc():
     assert album_is_multidisc([({}, 1), ({}, 2)])
     assert not album_is_multidisc([({}, None), ({}, None)])
     assert not album_is_multidisc([({"DISCTOTAL": ["1"]}, None)])
+
+
+def test_dots_only_rule_is_scoped_to_variables():
+    for value, expected in [(".", "．"), ("..", "．．"), ("...", "．．．"), ("A.B", "A.B"), ("A.", "A")]:
+        result = render_path("album/{title}", ctx({"TITLE": [value]}))
+        assert result.path == f"album/{expected}"
+    dots = ctx({"TITLE": ["..."]})
+    assert render_path("../{title}", dots).path == "．．．"
+    assert render_path("{title}", dots, SanitizeConfig(replacements={".": "-"})).path == "---"
+    assert render_path("{title}", dots, SanitizeConfig(dots_only=".")).sanitized_empty == ["title"]
+    removed = SanitizeConfig(dots_only="·", replacements={"·": ""})
+    assert render_path("01. {title}", dots, removed).sanitized_empty == ["title"]
