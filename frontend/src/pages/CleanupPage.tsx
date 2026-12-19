@@ -23,13 +23,41 @@ import { useFlowStatus } from "../hooks/useFlowStatus";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { markWorkspaceClosed, WORKSPACE_KEYS } from "../hooks/useWorkspaceLoaded";
 import { fmtSize } from "../lib";
-import { labelMap, useT } from "../i18n";
+import { labelMap, msgCode, useT } from "../i18n";
 
 type Mode = "keep" | "archive" | "delete";
 const LABEL = labelMap<Mode>("cleanupMode");
 /** more albums than this: the tables get a filter and the archive groups start collapsed */
 const MANY = 10;
 type GroupChange = Omit<ArchiveGroupChoice, "id">;
+
+type Block = CleanupPreview["blocked"][number];
+const metadataCodes = new Set(["cleanup.source_metadata", "cleanup.reused_metadata", "cleanup.verified_metadata"]);
+
+function BlockDetails({ block }: { block: Block }) {
+  const t = useT();
+  return (
+    <div className="mt-1 [overflow-wrap:anywhere]">
+      {t.msg(block.reason)}
+      {block.files && block.files.length > 1 && (
+        <ul className="ml-4 list-disc">{block.files.map((path) => <li key={path}>{path}</li>)}</ul>
+      )}
+    </div>
+  );
+}
+
+function BlockStatus({ block }: { block: Block }) {
+  const t = useT();
+  return (
+    <details className="text-(--warning)">
+      <summary className="cursor-pointer">
+        {t(metadataCodes.has(msgCode(block.reason)) ? "cleanup.metadataMissing" : "cleanup.deleteBlockedLabel")}
+        <span className="ml-2 underline">{t("cleanup.detailsLabel")}</span>
+      </summary>
+      <BlockDetails block={block} />
+    </details>
+  );
+}
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -400,6 +428,10 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
   const unexported = new Set(p.unexported_album_ids);
   const rows = [...p.albums, ...(mode === "archive" ? candidates : [])].filter((a) => modeIds.has(a.album_id));
   const blockedIds = new Map(p.blocked.filter(b => mode !== "archive" || b.kind !== "output_unavailable").map((b) => [b.album_id, b]));
+  const warnings = p.blocked.filter(b => b.kind === "output_unavailable");
+  const metadataWarnings = warnings.filter(b => metadataCodes.has(msgCode(b.reason)));
+  const otherWarnings = warnings.filter(b => !metadataCodes.has(msgCode(b.reason)) &&
+    (mode !== "archive" || ["cleanup.quality", "cleanup.skipped_metadata"].includes(msgCode(b.reason))));
   const unverifiedIds = new Set(unverified.map((u) => u.album_id));
   const q = filter.trim().toLowerCase();
   const match = (...s: string[]) => !q || s.some((x) => x.toLowerCase().includes(q));
@@ -527,14 +559,21 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
             !p.delete_allowed,
           )}
         </div>
-        {p.blocked.filter(b => b.kind === "output_unavailable" &&
-          (mode !== "archive" || (b.reason && typeof b.reason === "object" &&
-            ["cleanup.quality", "cleanup.skipped_metadata", "cleanup.source_metadata"].includes(b.reason.code)))).map((b) => (
-          <div key={b.album_id} role="status" className="break-words rounded-md border border-amber-400 p-2 text-sm" data-testid="cleanup-delete-blocked">
-            <strong>{b.name}</strong> · {t.msg(b.reason)}
-            {b.files && b.files.length > 1 && (
-              <ul className="ml-4 list-disc">{b.files.map((path) => <li key={path}>{path}</li>)}</ul>
+        {metadataWarnings.length > 0 && (
+          <div className="rounded-md border border-amber-400 p-2 text-sm" data-testid="cleanup-delete-blocked">
+            <p role="status"><strong>{t("cleanup.deleteBlockedLabel")} · {t("count.album", { n: metadataWarnings.length })}</strong> {t("cleanup.metadataSummary")}</p>
+            {(mode !== "keep" || metadataWarnings.some(b => !modeIds.has(b.album_id))) && (
+              <details className="mt-1">
+                <summary className="cursor-pointer">{t("cleanup.affectedAlbums")}</summary>
+                {metadataWarnings.map(b => <div key={b.album_id} className="mt-2"><strong>{b.name}</strong><BlockDetails block={b} /></div>)}
+              </details>
             )}
+          </div>
+        )}
+        {otherWarnings.map(b => (
+          <div key={b.album_id} role="status" className="break-words rounded-md border border-amber-400 p-2 text-sm" data-testid="cleanup-delete-blocked">
+            <strong>{b.name}</strong>
+            <BlockDetails block={b} />
           </div>
         ))}
         {mode === "archive" && (
@@ -579,12 +618,12 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
         testId="cleanup-step-albums"
       >
         <div className="overflow-x-auto" role="region" aria-label={t("cleanup.albums")} tabIndex={0}>
-          <table role="table" className="ff-cleanup-table w-full text-sm [overflow-wrap:anywhere]" data-testid="cleanup-albums">
+          <table role="table" className="ff-cleanup-table w-full sm:table-fixed text-sm [overflow-wrap:anywhere]" data-testid="cleanup-albums">
             <thead className="max-sm:sr-only">
               <tr className="border-b border-zinc-200 dark:border-zinc-700">
                 <th className={th}>{t("cleanup.colAlbum")}</th>
                 <th className={th}>{t("cleanup.colFolder")}</th>
-                <th className={`${th} text-right`}>{t("cleanup.colFiles")}</th>
+                <th className={`${th} w-20 whitespace-nowrap text-right`}>{t("cleanup.colFiles")}</th>
                 <th className={th}>{t("cleanup.colStatus")}</th>
               </tr>
             </thead>
@@ -595,7 +634,7 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
                   <td role="cell" className="max-w-xs px-2 py-1"><MobileColumn label={t("cleanup.colFolder")} />
                     <span className="block sm:truncate font-mono text-xs" title={a.folder}>{a.folder || "."}</span>
                   </td>
-                  <td role="cell" className="px-2 py-1 text-right tabular-nums"><MobileColumn label={t("cleanup.colFiles")} />{a.files}</td>
+                  <td role="cell" className="whitespace-nowrap px-2 py-1 text-right tabular-nums"><MobileColumn label={t("cleanup.colFiles")} />{a.files}</td>
                   <td role="cell" className="px-2 py-1 text-xs"><MobileColumn label={t("cleanup.colStatus")} />
                     {job ? (
                       <StatusIcon status={statusOf(a.album_id)} copyOnly={copyOnly} />
@@ -604,7 +643,7 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
                     ) : mode === "keep" && unexported.has(a.album_id) ? (
                       <span className="text-(--warning)">{t("cleanup.unexported")}</span>
                     ) : blockedIds.get(a.album_id)?.kind === "output_unavailable" ? (
-                      <span className="break-all text-(--warning)">{t.msg(blockedIds.get(a.album_id)!.reason)}</span>
+                      <BlockStatus block={blockedIds.get(a.album_id)!} />
                     ) : blockedIds.has(a.album_id) ? (
                       <span className="text-(--warning)">{t("cleanup.statusChanged")}</span>
                     ) : unverifiedIds.has(a.album_id) ? (
@@ -773,7 +812,7 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
         </Section>
       )}
 
-      <div className="card sticky bottom-2 z-10 space-y-2 p-3" data-testid="cleanup-footer">
+      <div className="card sticky bottom-2 z-10 space-y-2 p-3" style={{ background: "var(--surface)" }} data-testid="cleanup-footer">
         {job ? (
           <CleanupProgress job={job} />
         ) : (
@@ -1010,8 +1049,8 @@ function ArchiveGroupCard({
                 <th className={th}>{t("cleanup.colAlbum")}</th>
                 <th className={th}>{t("cleanup.colFrom")}</th>
                 <th className={th}>{t("cleanup.colTo")}</th>
-                <th className={`${th} text-right`}>{t("cleanup.colFiles")}</th>
-                <th className={`${th} text-right`}>{t("cleanup.colConflicts")}</th>
+                <th className={`${th} whitespace-nowrap text-right`}>{t("cleanup.colFiles")}</th>
+                <th className={`${th} whitespace-nowrap text-right`}>{t("cleanup.colConflicts")}</th>
               </tr>
             </thead>
             <tbody role="rowgroup">
@@ -1023,8 +1062,8 @@ function ArchiveGroupCard({
                   </td>
                   <td role="cell" className="max-w-[16rem] px-2 py-1"><MobileColumn label={t("cleanup.colFrom")} /><span className="block sm:truncate font-mono" title={m.from} data-testid="archive-row-from">{m.from}</span></td>
                   <td role="cell" className="px-2 py-1"><MobileColumn label={t("cleanup.colTo")} /><span className="break-all font-mono text-indigo-700 dark:text-indigo-300" data-testid="archive-row-to">{m.to ?? "—"}</span></td>
-                  <td role="cell" className="px-2 py-1 text-right tabular-nums"><MobileColumn label={t("cleanup.colFiles")} />{m.files ?? 0}</td>
-                  <td role="cell" className={`px-2 py-1 text-right tabular-nums ${(m.conflicts ?? 0) > 0 ? "font-medium text-red-700 dark:text-red-400" : ""}`}><MobileColumn label={t("cleanup.colConflicts")} />{m.conflicts ?? 0}</td>
+                  <td role="cell" className="whitespace-nowrap px-2 py-1 text-right tabular-nums"><MobileColumn label={t("cleanup.colFiles")} />{m.files ?? 0}</td>
+                  <td role="cell" className={`whitespace-nowrap px-2 py-1 text-right tabular-nums ${(m.conflicts ?? 0) > 0 ? "font-medium text-red-700 dark:text-red-400" : ""}`}><MobileColumn label={t("cleanup.colConflicts")} />{m.conflicts ?? 0}</td>
                 </tr>
               ))}
               {moves.length === 0 && (

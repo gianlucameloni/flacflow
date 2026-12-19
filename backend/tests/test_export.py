@@ -962,3 +962,58 @@ def test_overwrite_only_replaces_confirmed_versions(client, library, settings, m
     assert existing.read_bytes() != b"approved"
     assert run["totals"]["error"] == 1
     assert not list(settings.export_flac.rglob(".fftmp-*"))
+
+
+def test_cleanup_after_retry_explains_reused_flacs_and_preserves_originals(client, library, settings, monkeypatch):
+    from sqlmodel import select
+
+    from flacflow.db.models import ExportItem
+    from flacflow.i18n import Msg
+
+    for path in library.rglob("*.flac"):
+        source = FLAC(path)
+        source["TESTSOURCE"] = ["one", "two"]
+        source.save()
+    before = hash_tree(settings.source)
+    open_ws(client)
+    ids = [t["id"] for a in client.get("/api/albums").json()
+           for t in client.get(f"/api/albums/{a['id']}/tracks").json()["tracks"]]
+    assert client.patch("/api/tracks/tags", json={
+        "track_ids": ids, "ops": [{"op": "set", "key": "TESTSOURCE", "values": ["one"]}],
+    }).is_success
+    export_track = runner.ExportManager._export_track
+    errors = []
+
+    def fail_twice(self, job, cfg):
+        if job.destination == "mp3" and job.path.startswith("Yuki/") and len(errors) < 2:
+            errors.append(job.path)
+            raise OSError(errno.EINVAL, "Invalid argument")
+        return export_track(self, job, cfg)
+
+    monkeypatch.setattr(runner.ExportManager, "_export_track", fail_twice)
+    original = run_export(client, plan(client), conflict="overwrite")
+    assert original["totals"]["error"] == 2
+    started = client.post(f"/api/export/runs/{original['id']}/retry")
+    final = wait_run(client, started.json()["id"])
+    assert final["totals"]["verified"] == 2
+    assert final["totals"]["skipped"] == 20
+    url = f"/api/export/runs/{final['id']}/cleanup"
+
+    def check(reason):
+        preview = client.get(url).json(raw=True)
+        assert not preview["delete_allowed"]
+        assert len(preview["blocked"]) == 3
+        assert {b["reason"]["code"] for b in preview["blocked"]} == {reason}
+        assert hash_tree(settings.source) == before
+
+    check("cleanup.verified_metadata")
+    # Earlier releases only recorded that the retry left the output alone.
+    with Session(client.app.state.engine) as session:
+        for code, reason in [("export.retry_untouched", "cleanup.reused_metadata"),
+                             ("export.recovery_kept", "cleanup.reused_metadata"),
+                             ("export.already_present", "cleanup.source_metadata")]:
+            for row in session.exec(select(ExportItem).where(ExportItem.run_id == final["id"],
+                                                            ExportItem.destination == "flac")):
+                row.message = Msg(code)
+            session.commit()
+            check(reason)

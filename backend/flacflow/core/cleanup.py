@@ -53,7 +53,7 @@ from ..db.models import (
     Track,
     Workspace,
 )
-from ..i18n import LocalizedError, Msg, error_msg, join
+from ..i18n import LocalizedError, Msg, code_of, error_msg, join
 from ..settings import Settings
 from . import archive_rules, general, overlay, sources, zipimport
 from . import cleanup_preview as preview
@@ -279,6 +279,11 @@ def _output_issue(settings: Settings, item: ExportItem, *, deleting: bool = True
                 return Msg("cleanup.output_changed", path=str(path))
             if (deleting and item.status == "skipped" and item.destination == "flac"
                     and _missing_original_metadata(sources.resolve_source(settings, item.src_rel), dest)):
+                origin = code_of(item.message)
+                if origin == "export.previously_verified":
+                    return Msg("cleanup.verified_metadata", path=item.src_rel)
+                if origin in ("export.retry_untouched", "export.recovery_kept"):
+                    return Msg("cleanup.reused_metadata", path=item.src_rel)
                 return Msg("cleanup.source_metadata", path=item.src_rel)
             return None
         if item.status == "skipped" and item.destination == "flac":
