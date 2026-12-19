@@ -213,8 +213,9 @@ albums stay in place. Removing every album closes the workspace.
 Bought the same album from two stores? Open the folder that contains both purchases.
 If FlacFlow finds a possible match, choose **Compare versions**. The labels above
 the table tell you why the albums came up together. A shared artist and title
-can mean two different masters. **Compare tracks** lets you check the lengths
-and see which tracks have the same audio MD5 in their FLAC headers.
+can mean two different masters. The **Tracks** section below the tags shows
+track lengths and flags matching audio MD5s in the FLAC headers. On narrow
+screens, scroll the table sideways to see every edition.
 
 Open the comparison from *By album* or *Review*. Check the source folders,
 cover dimensions, audio format, integrity results and tags side by side.
