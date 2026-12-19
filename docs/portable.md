@@ -4,6 +4,8 @@ Use this ZIP if you want to supply uv and the audio tools. The [standalone downl
 
 Download **flacflow.zip** and **flacflow.zip.sha256** from the same [release](https://github.com/gianlucameloni/flacflow/releases). Check the SHA-256 digest before extracting the ZIP into a writable folder. Use `shasum -a 256 -c flacflow.zip.sha256` on macOS, `sha256sum -c flacflow.zip.sha256` on Linux or compare `Get-FileHash .\flacflow.zip` in PowerShell with the text file.
 
+Before upgrading, [back up your configuration and check how to restore a compatible database](guide/settings.md#before-upgrading-or-going-back-to-an-older-version).
+
 ## Install the prerequisites
 
 FlacFlow needs [uv](https://docs.astral.sh/uv/getting-started/installation/), `ffmpeg`, `ffprobe`, `flac` and `lame`.

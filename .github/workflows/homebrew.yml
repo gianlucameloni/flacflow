@@ -31,7 +31,7 @@ jobs:
     outputs:
       list: ${{ steps.pick.outputs.list }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -67,7 +67,7 @@ jobs:
         channel: ${{ fromJSON(needs.channels.outputs.list) }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Install the formula from this checkout

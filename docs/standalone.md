@@ -12,6 +12,8 @@ Extract the entire ZIP into a user-owned folder. Open your system's launcher and
 
 The launchers are unsigned. If your desktop declines to open a launcher, open a terminal in the extracted `FlacFlow` folder. Run `sh flacflow.sh --demo --port 0` on macOS and Linux or `.\flacflow.cmd --demo --port 0` in Windows PowerShell. Use `--help` for source and export locations and other options. The normal server uses port 8441. Choose a consistent alternative with `--port` to keep browser preferences between sessions.
 
+Before upgrading, [back up your configuration and check how to restore a compatible database](guide/settings.md#before-upgrading-or-going-back-to-an-older-version).
+
 ## Use a dedicated window
 
 Press **W** in the launcher menu, or open a terminal inside the extracted folder and run `sh flacflow.sh --window` on macOS and Linux or `.\flacflow.cmd --window` on Windows. Add `--demo --port 0` to try it with sample albums. Closing the window stops FlacFlow. Finish any exports before closing it. The regular launcher opens your browser.

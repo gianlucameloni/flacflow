@@ -225,7 +225,7 @@ TestClient.__init__ = _testclient_init  # type: ignore[method-assign]
 # API messages are {"code", "params", "message"} (DESIGN 15.3). Tests that check the wording read the
 # Italian rendering (no X-FlacFlow-Lang header = the default language): ``Response.json()`` replaces every
 # message by its text; ``Response.json(raw=True)`` returns the structure with the codes.
-import httpx  # noqa: E402
+import httpx2 as httpx  # noqa: E402
 
 _orig_json = httpx.Response.json
 

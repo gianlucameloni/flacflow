@@ -163,6 +163,8 @@ def serve(settings, port: int, display: str) -> None:
                                                   proxy_headers=False, timeout_graceful_shutdown=5))
             try:
                 server.run(sockets=[sock])
+                if not server.started:
+                    raise SystemExit(1)
                 if window is not None and window.poll() not in (0, None):
                     raise launcher_error(Msg("launcher.window_failed", status=window.returncode))
             finally:

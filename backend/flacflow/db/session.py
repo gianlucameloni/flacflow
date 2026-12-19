@@ -9,6 +9,8 @@ from sqlalchemy import URL, Engine, event
 from sqlalchemy.pool import NullPool
 from sqlmodel import Session, create_engine
 
+from .recovery import protect_upgrade
+
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 
 
@@ -62,6 +64,7 @@ def run_migrations(engine: Engine, legacy_roots: dict[str, str] | None = None) -
             with conn.begin():
                 # pysqlite legacy mode otherwise commits DDL before the first DML.
                 conn.exec_driver_sql("BEGIN IMMEDIATE")
+                protect_upgrade(conn, cfg)
                 cfg.attributes["connection"] = conn
                 command.upgrade(cfg, "head")
                 bad = conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall()

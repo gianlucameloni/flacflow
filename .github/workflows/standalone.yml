@@ -25,30 +25,30 @@ jobs:
     env:
       PYTHONUTF8: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: local-build
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.12'
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
       - name: Collect frontend license files
         run: npm ci --omit=dev --ignore-scripts --prefix frontend
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6.1.0
         id: audio
         with:
           path: audio
           key: audio-v1-${{ matrix.runner }}-${{ hashFiles('packaging/standalone/build-audio.sh', 'packaging/standalone/audio-sources.txt') }}
       - if: runner.os == 'Windows' && steps.audio.outputs.cache-hit != 'true'
-        uses: msys2/setup-msys2@v2
+        uses: msys2/setup-msys2@v2.35.0
         with:
           msystem: UCRT64
           install: make tar diffutils perl mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf
@@ -57,13 +57,19 @@ jobs:
         run: bash packaging/standalone/build-audio.sh audio
       - if: runner.os != 'Windows' && steps.audio.outputs.cache-hit != 'true'
         run: bash packaging/standalone/build-audio.sh audio
-      - if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
       - if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev xvfb xauth openbox wmctrl squashfs-tools
-      - run: python packaging/standalone/build.py
+      - name: Build with the Visual Studio x64 tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'Visual Studio x64 tools are missing' }
+          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          python packaging/standalone/build.py
+      - if: runner.os != 'Windows'
+        run: python packaging/standalone/build.py
       - name: Launch and export from the extracted archive
         run: python packaging/smoke.py standalone-artifacts/flacflow-${{ matrix.label }}.zip
       # Exercise the portable ZIP after the standalone smoke test so the extra
@@ -87,7 +93,7 @@ jobs:
       - if: runner.os == 'Windows'
         name: Validate the Scoop manifest against the packaged launchers
         run: python packaging/scoop.py standalone-artifacts/flacflow-windows-x64.zip "${{ github.repository }}" 0.0.0
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: standalone-${{ matrix.label }}
           path: standalone-artifacts/*.zip

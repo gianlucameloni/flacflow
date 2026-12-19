@@ -6,6 +6,10 @@ from typing import Any
 
 EN: dict[str, Any] = {
     # ---- local launcher
+    "launcher.unknown_schema": "This version of FlacFlow cannot open database revision {revision} at {path}. Keep a copy of the current configuration. Use the version that last opened this database or restore a compatible backup from before the upgrade.",
+    "launcher.snapshot_link": "Use a regular folder for migration backups instead of a link.",
+    "launcher.snapshot_invalid": "SQLite could not verify the backup.",
+    "launcher.snapshot_failed": "FlacFlow stopped before updating the database. Check free space and write access to {path}, then try again. Details: {reason}",
     "launcher.missing_window": "This build has no desktop window helper. Download the standalone archive or omit --window to use your browser.",
     "launcher.window_failed": "The desktop window exited with status {status}. Check the system webview runtime or omit --window to use your browser.",
     "launcher.missing_generator": "Missing sample generator: {path}. Set FLACFLOW_SAMPLE_SCRIPT to make_samples.py.",

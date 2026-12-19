@@ -24,6 +24,8 @@ Post-export scripts in the `hooks` folder require macOS or Linux.
 
 The source folder must already exist. Choose a separate folder for exports. FlacFlow serves the interface at `http://127.0.0.1:8441` and opens your browser when it’s ready. Use `--no-browser` to open the URL yourself or `--port 8442` if another application uses port 8441. Keep the terminal open while you work and press Ctrl+C there to stop.
 
+Before upgrading, [back up your configuration and check how to restore a compatible database](settings.md#before-upgrading-or-going-back-to-an-older-version).
+
 ## Open a dedicated desktop window
 
 The standalone release and Homebrew formula include the native helper. In a source checkout, build it once with `python3 packaging/window/build.py desktop`, then add `--window` to your normal launch command. On macOS use the Xcode command line tools. On Linux use a C++17 compiler, pkg-config, GTK 3 and WebKitGTK 4.1 development files. On Windows run the build with Python 3.12 from an x64 Visual Studio developer prompt. The helper uses the installed system webview and downloads verified build inputs during compilation.
