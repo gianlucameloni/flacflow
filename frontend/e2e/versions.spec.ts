@@ -31,6 +31,15 @@ test("review two stores, defer, then choose one copy for rules and export", asyn
     await page.getByTestId("version-badge").first().click();
     const modal = page.getByTestId("version-comparison");
     await expect(modal).toContainText("Same audio MD5s");
+    await expect(modal.getByRole("radio").first()).toBeInViewport({ ratio: 1 });
+    await modal.locator("[data-dialog-header]").hover();
+    await page.mouse.down();
+    await page.mouse.move(2, 2);
+    await page.mouse.up();
+    await expect(modal).toBeVisible();
+    await page.mouse.click(2, 2);
+    await expect(modal).toBeHidden();
+    await opener.click();
     await expect(page.getByTestId("versions-choose")).toBeDisabled();
     await expect(modal.getByRole("rowheader", { name: "ALBUM", exact: true })).toBeVisible();
     await page.getByTestId("version-tracks").click();
