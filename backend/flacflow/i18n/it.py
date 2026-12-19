@@ -93,6 +93,8 @@ IT: dict[str, Any] = {
     "cleanup.quality": "Eliminazione bloccata. Manca una copia verificata a piena qualità per {path}. Archivia gli originali o rimuovili solo dal workspace.",
     "cleanup.output_missing": "Eliminazione bloccata. File audio assente o non accessibile ({path}).",
     "cleanup.output_changed": "Eliminazione bloccata. La copia audio è diversa da quella registrata durante l’export ({path}).",
+    "cleanup.source_metadata": "Nella copia saltata mancano campi o immagini presenti in {path}. Archivia l’originale per conservarli.",
+    "cleanup.skipped_metadata": "Eliminazione bloccata. Verifica tag e immagini della copia saltata rispetto al profilo di export ({path}).",
     "cleanup.output_no_digest": "Eliminazione bloccata. La copia audio esiste ma manca un’impronta verificabile dell’export ({path}).",
     "cleanup.output_unavailable": "Eliminazione bloccata. Impossibile leggere o verificare la copia audio ({path}).",
     "cleanup.confirm_discard_edits": "Aggiorna l’anteprima e conferma gli album di cui vuoi scartare le modifiche non esportate.",
@@ -396,6 +398,7 @@ IT: dict[str, Any] = {
     "label.bulk_with_tag": "{base} {tag}",
     "label.bulk_rename": "{base} {key} → {new_key}",
     # ---- edit_routes
+    "edit.tag_changed": "Il campo {key} è cambiato mentre lo modificavi. Controlla il valore aggiornato e riprova.",
     "edit.title_changed": "Il titolo è cambiato mentre lo modificavi. Controlla il valore aggiornato e riprova.",
     "edit.ops_required": "servono operazioni o immagini",
     # ---- encoders

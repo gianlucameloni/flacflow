@@ -292,6 +292,7 @@ class ExportPlan:
     edition_folders: dict[int, dict[str, list[str]]] = field(default_factory=dict)
 
     recovery_bytes: int = 0
+    existing_signatures: dict[str, str] = field(default_factory=dict)
 
     def matches_inspection(self, token: str) -> bool:
         # Read-only audits examine the latest contents of the same planned paths.
@@ -1372,7 +1373,7 @@ def make_plan(
         from ..activity import retention
         from ..library_media import file_signature
 
-        existing = {}
+        existing = plan.existing_signatures
         for output in outputs:
             if output.exists and output.path and output.destination in bases:
                 path = bases[output.destination] / output.path

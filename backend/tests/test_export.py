@@ -465,7 +465,7 @@ def test_recover_marks_running_as_interrupted_and_purges_tmp(settings, library):
             s.commit()
             s.add(ExportItem(run_id=r.id, destination="flac", status="running"))
             s.commit()
-    stale = settings.export_flac / "A" / ".x.flac.flacflow-tmp-abc123"
+    stale = settings.export_flac / "A" / ".x.flac.flacflow-tmp-abc123456789"
     stale.parent.mkdir(parents=True)
     stale.write_bytes(b"x")
     keep = settings.export_flac / "A" / "x.flac"
@@ -932,3 +932,33 @@ def test_path_rules_change_export_path_but_not_album_tag(client, settings, make_
     assert after["items"][0]["path"] == expected
     assert run_export(client, after)["totals"]["verified"] == 1
     assert FLAC(settings.export_flac / expected)["ALBUM"] == ["Your Name."]
+
+
+@pytest.mark.parametrize("changed", [True, False])
+@pytest.mark.parametrize("verify", [True, False])
+def test_overwrite_only_replaces_confirmed_versions(client, library, settings, monkeypatch, changed, verify):
+    open_ws(client)
+    prof = std_profile(client)
+    prof["flac"]["verify"] = verify
+    assert client.put(f"/api/export-profiles/{prof['id']}", json=prof).is_success
+    preview = plan(client, ("flac",))
+    existing, target = [settings.export_flac / i["path"] for i in preview["items"][:2]]
+    for path in (existing, target):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    existing.write_bytes(b"approved")
+    if changed:
+        target.write_bytes(b"old")
+    preview = plan(client, ("flac",))
+    original = runner.ExportManager._export_track
+
+    def arrive(self, job, cfg):
+        if job.path == preview["items"][1]["path"]:
+            target.write_bytes(b"a different copy")
+        return original(self, job, cfg)
+
+    monkeypatch.setattr(runner.ExportManager, "_export_track", arrive)
+    run = run_export(client, preview, conflict="overwrite")
+    assert target.read_bytes() == b"a different copy"
+    assert existing.read_bytes() != b"approved"
+    assert run["totals"]["error"] == 1
+    assert not list(settings.export_flac.rglob(".fftmp-*"))

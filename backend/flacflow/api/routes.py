@@ -1097,6 +1097,23 @@ def picture(
 # ------------------------------------------------------------------ edits
 
 
+def check_expected_tags(
+    session: Session, ws: Workspace, track_id: int, expected: dict[str, list[str]],
+    navigation_revision: str | None = None,
+) -> None:
+    """Compare inside the same mutation lock that protects the ensuing write."""
+    track = session.get(Track, track_id)
+    if track is None or track.workspace_id != ws.id:
+        raise fail(409, "workspace.remove_changed")
+    for key, values in expected.items():
+        if T.get_values(track.current_tags, key) != values and not overlay.navigated_tag(
+            session, ws, navigation_revision, track, key, values
+        ):
+            if key.upper() == "TITLE":
+                raise fail(409, "edit.title_changed")
+            raise fail(409, "edit.tag_changed", key=key)
+
+
 @router.patch("/tracks/tags")
 def edit_tags(
     body: EditTagsRequest,
@@ -1106,11 +1123,15 @@ def edit_tags(
     manager: WorkspaceManager = Depends(get_manager),
 ) -> dict[str, Any]:
     ops = [overlay.TagOp(o.op, o.key, o.values, o.new_key) for o in body.ops]
-    try:
-        cs = overlay.edit_tags(session, ws, body.track_ids, ops, label_of(body.label))
-    except overlay.OverlayError as exc:
-        raise HTTPException(400, detail(exc)) from exc
-    return _history_result(cs, session, ws, bus, manager)
+    with overlay.mutation(session):
+        if body.expected_tags is not None:
+            for track_id in body.track_ids:
+                check_expected_tags(session, ws, track_id, body.expected_tags)
+        try:
+            cs = overlay.edit_tags(session, ws, body.track_ids, ops, label_of(body.label))
+        except overlay.OverlayError as exc:
+            raise HTTPException(400, detail(exc)) from exc
+        return _history_result(cs, session, ws, bus, manager)
 
 
 @router.post("/workspace/restore")

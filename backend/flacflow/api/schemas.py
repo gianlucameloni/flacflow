@@ -17,6 +17,7 @@ class TagOpModel(BaseModel):
 
 
 class EditTagsRequest(BaseModel):
+    expected_tags: dict[str, list[str]] | None = None
     track_ids: list[int] = Field(min_length=1)
     ops: list[TagOpModel] = Field(min_length=1)
     label: Any = None  # a message {code, params} (or a plain text)

@@ -52,11 +52,10 @@ from .artist_tags import destination_tags
 from .flac_lite import decide as lite_decide
 from .flac_lite import write_flac_lite
 from .flac_writer import (
-    LEGACY_TMP_MARK,
-    TMP_MARK,
     Cancelled,
     PictureSpec,
     decoded_pcm_md5,
+    is_temp_name,
     tmp_path_for,
     write_flac,
 )
@@ -274,6 +273,7 @@ class RunConfig:
     rg_albums: list[rgm.AlbumRequest] = field(default_factory=list)
     recovering: bool = False
     separate_albums: bool = False
+    existing_signatures: dict[str, str] = field(default_factory=dict)
 
 
 def summarize(
@@ -824,6 +824,8 @@ class ExportManager:
             hist_run_id, dict(plan.bases), dst.Guard(self.settings, sources.guard_dir(self.settings, ws)).dir_problem,
         )
         cfg.recovering = recovery is not None
+        if policy == "overwrite" and not cfg.recovering:
+            cfg.existing_signatures = plan.existing_signatures
         # A shared directory can contain a cover used by multiple albums.
         owners: dict[str, set[int]] = defaultdict(set)
         for job in jobs:
@@ -1160,22 +1162,21 @@ class ExportManager:
         from .. import activity
 
         batch = f"export-{run_id}" + (f"-{original.album_id}" if cfg.separate_albums else "")
-        capture = activity.publication.set((self.engine, self.settings, batch, original.dest))
-        publication = recovery_write.set(cfg.recovering or cfg.policy != "overwrite")
+        approved = cfg.existing_signatures.get(str(original.dest))
+        capture = activity.publication.set((self.engine, self.settings, batch, original.dest, approved))
+        publication = recovery_write.set(approved is None)
         source_sha256 = None
+        skipped_sha256 = None
         try:
             if isinstance(job, TrackJob):
                 stamp = self._source_stamp(job.src)
-                digest = hashlib.sha256()
-                with job.src.open("rb") as stream:
-                    while chunk := stream.read(1024 * 1024):
-                        self._check_cancel()
-                        digest.update(chunk)
-                source_sha256 = digest.hexdigest()
+                source_sha256 = self._digest_file(job.src)
             if cfg.recovering and os.path.lexists(job.dest):
                 raise ExportError(Msg("export.recovery_arrived"))
             if os.path.lexists(job.dest) and cfg.policy != "overwrite":
                 status, message = "skipped", Msg("export.already_present")
+                if isinstance(job, TrackJob) and job.destination == "flac" and not job.lossy and not job.forced:
+                    skipped_sha256 = self._checked_skip(job, cfg)
             elif isinstance(job, TrackJob):
                 assert self.gate is not None
                 with self.gate.slot(self._cancel) as got:
@@ -1227,7 +1228,9 @@ class ExportManager:
                 self._check_cancel()
                 publish(job.dest, original.dest)
         except FileExistsError as exc:
-            if cfg.policy != "overwrite" and not cfg.recovering and os.path.lexists(job.dest):
+            if cfg.policy == "overwrite" and not cfg.recovering:
+                status, message = "error", Msg("export.plan_changed")
+            elif not cfg.recovering and os.path.lexists(job.dest):
                 status, message = "skipped", Msg("export.already_present")
             else:
                 status, message = "error", Msg("export.exception", type=type(exc).__name__, error=error_msg(exc))
@@ -1253,7 +1256,7 @@ class ExportManager:
         if fp is not None and _counts_as_exported(status, cfg.cfgs[job.destination].verify):
             self._record_history(job, cfg, status, fp)
         self._set_status(run_id, job.item_id, status, message,
-                         fp[2] if fp and status in ("written", "verified") else None, source_sha256)
+                         fp[2] if fp and status in ("written", "verified") else skipped_sha256, source_sha256)
         self.bus.publish(
             "export.file",
             {"run_id": run_id, "item_id": job.item_id, "destination": job.destination,
@@ -1298,6 +1301,32 @@ class ExportManager:
             data = read_image(path, r.hash) if projected else path.read_bytes()
             out.append(PictureSpec(data, r.mime, r.pic_type, r.description, r.hash))
         return out
+
+    def _digest_file(self, path: Path) -> str:
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            while chunk := stream.read(1024 * 1024):
+                self._check_cancel()
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    def _checked_skip(self, job: TrackJob, cfg: RunConfig) -> str | None:
+        """Bind cleanup to a copy matching the actual export tags and embedded pictures."""
+        from .verify import _verify_flac_meta
+
+        try:
+            stamp = self._source_stamp(job.dest)
+            opts = cfg.cfgs[job.destination].embedded_options()
+            matches, _ = _verify_flac_meta(job.dest, job.tags, self._specs(job.pictures, cfg), opts)
+            if matches:
+                digest = self._digest_file(job.dest)
+                if self._source_stamp(job.dest) == stamp:
+                    return digest
+        except Cancelled:
+            raise
+        except Exception:  # noqa: BLE001 - an unreadable skipped file cannot justify deletion
+            return None
+        return None
 
     def _export_track(self, job: TrackJob, cfg: RunConfig) -> PreparedImage | None:
         """Write the file; returns the prepared MP3 cover (None for FLAC / no cover)."""
@@ -1734,7 +1763,7 @@ def purge_temp_files(
                 if forbid(cp) is not None:
                     continue
             for name in files:
-                if not (name.startswith(TMP_MARK) or (name.startswith(".") and LEGACY_TMP_MARK in name)):
+                if not is_temp_name(name):
                     continue
                 p = cp / name
                 if p.is_file() and not p.is_symlink() and p.resolve() not in keep:

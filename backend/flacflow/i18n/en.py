@@ -93,6 +93,8 @@ EN: dict[str, Any] = {
     "cleanup.quality": "Deletion blocked. No verified full-quality copy for {path}. Archive the originals or remove them from the workspace only.",
     "cleanup.output_missing": "Deletion blocked. Audio file missing or inaccessible ({path}).",
     "cleanup.output_changed": "Deletion blocked. The audio copy differs from the file recorded during export ({path}).",
+    "cleanup.source_metadata": "The skipped copy is missing fields or embedded pictures from {path}. Archive the original to keep them.",
+    "cleanup.skipped_metadata": "Deletion blocked. The tags and pictures in the skipped copy could not be matched to the profile. Compare the file before proceeding ({path}).",
     "cleanup.output_no_digest": "Deletion blocked. The audio copy exists but no verifiable export fingerprint is available ({path}).",
     "cleanup.output_unavailable": "Deletion blocked. Unable to read or verify the audio copy ({path}).",
     "cleanup.confirm_discard_edits": "Refresh the preview and confirm which albums should lose their unexported edits.",
@@ -396,6 +398,7 @@ EN: dict[str, Any] = {
     "label.bulk_with_tag": "{base} {tag}",
     "label.bulk_rename": "{base} {key} → {new_key}",
     # ---- edit_routes
+    "edit.tag_changed": "The {key} field changed while you were editing it. Check the updated value and try again.",
     "edit.title_changed": "The title changed while you were editing. Check the updated title and try again.",
     "edit.ops_required": "ops or pictures required",
     # ---- encoders

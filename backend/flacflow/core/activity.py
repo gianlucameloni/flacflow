@@ -26,7 +26,7 @@ from .export.profiles import get_setting
 from .history import file_sha256
 from .library_media import file_signature
 
-publication: ContextVar[tuple[Engine, Settings, str, Path] | None] = ContextVar("publication", default=None)
+publication: ContextVar[tuple[Engine, Settings, str, Path, str | None] | None] = ContextVar("publication", default=None)
 
 
 def retention(session: Session) -> int:
@@ -146,14 +146,19 @@ def publishing(tmp: Path, dest: Path) -> Iterator[None]:
     if not current or current[3] != dest:
         yield
         return
-    engine, settings, batch, _ = current
+    engine, settings, batch, _, approved = current
     from .export.publication import recovery_write
 
     exists = os.path.lexists(dest)
     if exists and recovery_write.get():
         raise FileExistsError(str(dest))
+    if approved is not None and (not exists or file_signature(dest.lstat()) != approved):
+        raise OSError(Msg("export.plan_changed"))
     mode = "replace" if exists else "export"
     with record(engine, settings, batch, mode, dest if exists else None, dest, file_sha256(tmp)):
+        # Making the history backup can take time. Recheck before replacing anything.
+        if exists and file_signature(dest.lstat()) != approved:
+            raise OSError(Msg("export.plan_changed"))
         guard = recovery_write.set(not exists)
         try:
             yield

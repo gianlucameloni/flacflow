@@ -528,7 +528,8 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
           )}
         </div>
         {p.blocked.filter(b => b.kind === "output_unavailable" &&
-          (mode !== "archive" || (typeof b.reason === "object" && b.reason?.code === "cleanup.quality"))).map((b) => (
+          (mode !== "archive" || (b.reason && typeof b.reason === "object" &&
+            ["cleanup.quality", "cleanup.skipped_metadata", "cleanup.source_metadata"].includes(b.reason.code)))).map((b) => (
           <div key={b.album_id} role="status" className="break-words rounded-md border border-amber-400 p-2 text-sm" data-testid="cleanup-delete-blocked">
             <strong>{b.name}</strong> · {t.msg(b.reason)}
             {b.files && b.files.length > 1 && (

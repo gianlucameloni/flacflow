@@ -759,3 +759,21 @@ def test_navigation_revision_cannot_hide_a_later_title_edit(ws):
     assert edit(ws, [title("Another tab")]).is_success
     assert ws.post("/api/tracks/edit", json=request).status_code == 409
     assert tags_by_id(ws)[track["id"]]["TITLE"] == ["Another tab"]
+
+
+def test_stale_field_blocks_whole_batch_but_allows_independent_edits(ws):
+    first, second = night(ws)[:2]
+    items = [{"track_id": t["id"], "expected_tags": {"comment": []},
+              "ops": [{"op": "set", "key": "COMMENT", "values": ["Other tab"]}]}
+             for t in (first, second)]
+    assert edit(ws, [items[1]]).is_success
+    before = tags_by_id(ws)
+    assert edit(ws, items).status_code == 409
+    patch = {"track_ids": [first["id"], second["id"]], "expected_tags": {"COMMENT": []},
+             "ops": [{"op": "remove", "key": "COMMENT"}]}
+    assert ws.patch("/api/tracks/tags", json=patch).status_code == 409
+    assert tags_by_id(ws) == before
+    assert len(history(ws)["items"]) == 1
+    assert edit(ws, [{"track_id": second["id"], "expected_tags": {"X-OTHER": []},
+                      "ops": [{"op": "set", "key": "X-OTHER", "values": ["New"]}]}]).is_success
+    assert tags_by_id(ws)[second["id"]]["COMMENT"] == ["Other tab"]

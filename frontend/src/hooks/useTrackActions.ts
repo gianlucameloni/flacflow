@@ -5,7 +5,7 @@ import { refreshAfterHistory } from "../api/historyQueue";
 import type { AlbumTracks, AllTracks, BulkAction, EditItem, HistoryResult, PictureAction, TrackRow, WorkspaceInfo } from "../api/types";
 import { toast } from "../components/Toast";
 import { tMsg, translate, type Msg } from "../i18n";
-import { applyOpsLocal, modifiedKeys } from "../grid/tags";
+import { applyOpsLocal, lookup, modifiedKeys } from "../grid/tags";
 
 export interface TrackActions {
   /** Per-track tag ops as ONE changeset (optimistic, reconciled with the server). */
@@ -46,18 +46,24 @@ export function useTrackActions(): TrackActions {
     };
     return {
       async edit(items, label) {
-        const byId = new Map(items.map((i) => [i.track_id, i.ops]));
+        // Preserve the editor's opening values even if another tab refreshed the cache.
+        const guarded = items.map((item) => ({ ...item }));
+        const byId = new Map(guarded.map((item) => [item.track_id, item]));
         void qc.cancelQueries({ queryKey: ["album-tracks"] });
         void qc.cancelQueries({ queryKey: ["all-tracks"] });
         patchTracks(qc, (t) => {
-          const ops = byId.get(t.id);
-          if (!ops) return t;
-          const tags = applyOpsLocal(t.tags, ops);
+          const item = byId.get(t.id);
+          if (!item) return t;
+          if (!item.expected_tags) {
+            const keys = item.ops.flatMap((op) => op.new_key ? [op.key, op.new_key] : [op.key]);
+            item.expected_tags = Object.fromEntries(keys.map((key) => [key, lookup(t.tags, key) ?? []]));
+          }
+          const tags = applyOpsLocal(t.tags, item.ops);
           const mk = modifiedKeys(t.original_tags, tags);
           return { ...t, tags, modified_keys: mk, modified: mk.length > 0 || t.pictures_modified };
         });
         try {
-          const res = await api.editTracks(items, label, qc.getQueryData<WorkspaceInfo>(["workspace"])?.id);
+          const res = await api.editTracks(guarded, label, qc.getQueryData<WorkspaceInfo>(["workspace"])?.id);
           done(res);
           return res;
         } catch (e) {
