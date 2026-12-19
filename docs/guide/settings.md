@@ -148,12 +148,22 @@ Files are written under a temporary name and renamed at the end: a listed backup
 
 Restoring settings: download the backup's JSON and import it from Settings › System › Import/export.
 
-Restoring the database (manual procedure):
+## Before upgrading or going back to an older version
 
-1. Stop the container.
-2. Copy the chosen `.db` file from `/config/backups` to `/config/flacflow.db`, replacing the existing one.
-3. Delete `/config/flacflow.db-wal` and `/config/flacflow.db-shm`, if present.
-4. Start the container. At startup the migrations bring the database to the schema of the version in use.
+Stop FlacFlow and save a separate copy of the entire configuration folder before upgrading. In a container this is the host folder mounted at `/config`. For a desktop installation, use the folder passed to `--config` or the [default config folder](local.md#where-your-files-go).
+
+When startup needs to change an existing database schema, FlacFlow first saves and checks a SQLite copy in `migration-backups` inside that folder. The filename includes the old revision and UTC time, for example `before-0053-20261219T090000Z-abcdefgh.db`. Allow space for a full database copy. If the copy fails, startup stops before the migration. Check free space and permissions, then restart.
+
+These copies contain saved credentials. Keep them private. Scheduled backup retention leaves them alone. After you verify the upgrade and have another backup, you can remove older copies manually. A fresh installation or an update with no schema change creates no migration copy. An update from a version that already migrated your database cannot recreate an earlier snapshot.
+
+### Restore a database
+
+An older version may refuse to open a newer database. If you see “Can't locate revision” or a message about an unknown revision, use the version that last opened the database or restore a compatible copy.
+
+1. Stop FlacFlow, including any containers using this configuration. Save the current configuration folder separately. Restoring an older copy loses database changes made since that copy.
+2. Choose a database from `migration-backups` or `backups` that predates the incompatible change. For a full configuration backup, restore the matching folder instead. Importing the settings JSON alone cannot restore the library.
+3. Move the current `flacflow.db` and any `flacflow.db-wal` and `flacflow.db-shm` files out of the config folder together. Copy the chosen database into that folder as `flacflow.db`. Keep the original backup.
+4. Start the compatible release and check your library, export profiles and pending edits before writing files. A database restore cannot undo changes to audio files on disk.
 
 ## See also
 

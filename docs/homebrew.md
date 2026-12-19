@@ -10,6 +10,8 @@ brew install gianlucameloni/flacflow/flacflow
 
 If your Homebrew version has no `brew trust` command, skip that line.
 
+Before upgrading, [back up your configuration and check how to restore a compatible database](guide/settings.md#before-upgrading-or-going-back-to-an-older-version).
+
 ## Try the demo
 
 ```sh

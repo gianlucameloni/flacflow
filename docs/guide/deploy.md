@@ -2,6 +2,8 @@
 
 Use the [Compose file](https://github.com/gianlucameloni/flacflow/blob/main/compose.yaml) with Docker or Portainer. On Unraid you can also install the [user template](https://gianlucameloni.github.io/flacflow/unraid.html) from the Docker tab.
 
+Before upgrading, [back up your configuration and check how to restore a compatible database](settings.md#before-upgrading-or-going-back-to-an-older-version).
+
 ## Volumes
 
 The left side of each mount is a folder on your server. The right side is the path FlacFlow sees.

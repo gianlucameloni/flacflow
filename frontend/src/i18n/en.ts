@@ -4790,6 +4790,8 @@ export const en: Record<MessageKey, Message> = {
   "be.launcher.missing_tools": "Install the missing audio tools and add them to PATH: {tools}",
   "be.launcher.missing_window": "This build has no desktop window helper. Download the standalone archive or omit --window to use your browser.",
   "be.launcher.overlap": "Source, export and config folders must be separate: {first} overlaps {second}",
+  "be.launcher.snapshot_failed": "FlacFlow stopped before updating the database. Check free space and write access to {path}, then try again. Details: {reason}",
+  "be.launcher.unknown_schema": "This version of FlacFlow cannot open database revision {revision} at {path}. Keep a copy of the current configuration. Use the version that last opened this database or restore a compatible backup from before the upgrade.",
   "be.launcher.window_failed": "The desktop window exited with status {status}. Check the system webview runtime or omit --window to use your browser.",
   "be.library.cover_unavailable": "No readable cover is available for this album.",
   "be.library.folder_unavailable": "The indexed folder is unavailable. Check that the drive is connected and readable.",

@@ -8,3 +8,5 @@ Use the [FlacFlow template](../container/unraid/my-FlacFlow.xml) to install the 
 4. Click **Apply**, then open **WebUI** from the container’s menu. In the Workspace, check that your purchases appear. Check **Settings → System → Info** to see whether FlacFlow can write to both export roots.
 
 For permission settings and optional volumes for archives, reference folders, or phone exports, see the [Deploy guide](guide/deploy.md).
+
+Before upgrading, [back up your configuration and check how to restore a compatible database](guide/settings.md#before-upgrading-or-going-back-to-an-older-version).
