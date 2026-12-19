@@ -24,7 +24,7 @@ class RecoveryError(RuntimeError):
 def _snapshot(database: Path, folder: Path, revision: str) -> Path:
     folder.mkdir(mode=0o700, exist_ok=True)
     if folder.is_symlink() or folder.is_junction():
-        raise OSError("the migration backup directory must not be a link")
+        raise OSError(render(Msg("launcher.snapshot_link"), "en"))
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     with NamedTemporaryFile(dir=folder, prefix=f"before-{revision}-{stamp}-", suffix=".part", delete=False) as file:
         temporary = Path(file.name)
@@ -37,7 +37,7 @@ def _snapshot(database: Path, folder: Path, revision: str) -> Path:
             source.backup(target)
             target.execute("PRAGMA journal_mode=DELETE")
             if target.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
-                raise sqlite3.DatabaseError("backup failed SQLite quick_check")
+                raise sqlite3.DatabaseError(render(Msg("launcher.snapshot_invalid"), "en"))
         return temporary.rename(temporary.with_suffix(".db"))
     finally:
         temporary.unlink(missing_ok=True)

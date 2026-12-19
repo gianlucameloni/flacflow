@@ -4791,6 +4791,8 @@ export const it = {
   "be.launcher.missing_window": "Questa versione non include la finestra desktop. Scarica l’archivio standalone oppure ometti --window per usare il browser.",
   "be.launcher.overlap": "Le cartelle di origine, esportazione e configurazione devono essere separate: {first} si sovrappone a {second}",
   "be.launcher.snapshot_failed": "FlacFlow si è fermato prima di aggiornare il database. Controlla lo spazio disponibile e i permessi di scrittura in {path}, poi riprova. Dettagli: {reason}",
+  "be.launcher.snapshot_invalid": "SQLite non ha potuto verificare il backup.",
+  "be.launcher.snapshot_link": "Usa una cartella normale per i backup delle migrazioni al posto di un collegamento.",
   "be.launcher.unknown_schema": "Questa versione di FlacFlow non può aprire il database con revisione {revision} in {path}. Conserva una copia della configurazione attuale. Usa la versione che ha aperto il database per ultima o ripristina un backup compatibile precedente all’aggiornamento.",
   "be.launcher.window_failed": "La finestra desktop si è chiusa con il codice {status}. Controlla il runtime webview di sistema oppure ometti --window per usare il browser.",
   "be.library.cover_unavailable": "Per questo album non è disponibile una copertina leggibile.",
