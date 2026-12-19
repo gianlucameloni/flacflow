@@ -93,8 +93,8 @@ With `user: "99:100"` in the compose file the container starts unprivileged. The
 Each release includes a container image for Linux on x86-64 and ARM64. Choose a tag according to how you want to handle updates.
 
 ```
-ghcr.io/gianlucameloni/flacflow:0.183.0         # exact release
-ghcr.io/gianlucameloni/flacflow:0.183         # latest patch of the 0.183 series
+ghcr.io/gianlucameloni/flacflow:0.193.5         # exact release
+ghcr.io/gianlucameloni/flacflow:0.193         # latest patch of the 0.193 series
 ghcr.io/gianlucameloni/flacflow:0             # latest 0.x
 ghcr.io/gianlucameloni/flacflow:latest
 ```
@@ -109,7 +109,7 @@ The image includes Python 3.12, `lame`, `flac` and static builds of `ffmpeg` and
 ## Portainer stack
 
 1. In Portainer: *Stacks → Add stack*, paste the contents of `compose.yaml` and set the version to use in `image:`
-   (e.g. `ghcr.io/gianlucameloni/flacflow:0.183.0`).
+   (e.g. `ghcr.io/gianlucameloni/flacflow:0.193.5`).
 2. Adapt the four volumes to your paths and, if needed, `PUID` / `PGID` (Unraid: `99` / `100`).
 3. *Deploy the stack*; the interface is at `http://<unraid-ip>:8080`.
 
