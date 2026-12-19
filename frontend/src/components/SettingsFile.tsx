@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { api } from "../api/client";
 import type { ImportMode, ImportPreview, NameDiff } from "../api/types";
 import { usePlayer } from "./Player";
+import { Dialog } from "./ui/Dialog";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
@@ -65,6 +66,8 @@ function PreviewView({ pv }: { pv: ImportPreview }) {
       <DiffRow label={t("settings.encoderProfiles")} d={s.encoder_profiles} />
       <DiffRow label={t("common.exportProfiles")} d={s.export_profiles} />
       <DiffRow label={t("hooks.title")} d={s.hooks} />
+      <DiffRow label={t("reset.notifications")} d={s.notifications} />
+      <DiffRow label={t("reset.media")} d={s.media_servers} />
       {s.sanitize_replacements && (
         <div className="text-sm">
           <h3 className="font-semibold">{t("common.nameSanitisation")}</h3>
@@ -226,6 +229,7 @@ export function SettingsFilePanel() {
           </>
         )}
       </div>
+      <RestoreDefaults />
       <ConfirmDialog
         open={confirm}
         title={mode === "replace" ? t("settings.replaceAllSettings") : t("settings.importTheSettings")}
@@ -236,5 +240,63 @@ export function SettingsFilePanel() {
         onCancel={() => setConfirm(false)}
       />
     </div>
+  );
+}
+
+function RestoreDefaults() {
+  const t = useT();
+  const [confirm, setConfirm] = useState(false);
+  const [localError, setLocalError] = useState(false);
+  const preview = useMutation({ mutationFn: api.previewReset, meta: { inline: true } });
+  const reset = useMutation({
+    mutationFn: api.resetSettings,
+    meta: { inline: true },
+    onSettled: () => setConfirm(false),
+    onSuccess: () => {
+      // Keep local playlists, listening data, private listening choices and player paths.
+      try {
+        const preferences = [
+          "lang", "theme", "archiveCopyOnly", "cleanupMode", "compareSource", "exportAdvanced",
+          "exportAlbumFolderSuffixes", "exportProfile", "firstExportGuideDismissed", "grid", "groupByAlbum",
+          "hint", "intlImportPrompt", "library.browse", "library.matrix", "panelAutoOpen", "panelOpen",
+          "phoneFolderNotice", "picker", "player.repeat", "player.shuffle", "player.replaygain",
+          "player.eqPresets", "reviewStrip", "settingsTab", "showAlbumHeaders", "workspaceOutputs", "workspaceViews",
+        ];
+        for (const key of Object.keys(localStorage)) {
+          if (preferences.some((p) => key === `flacflow.${p}` || key.startsWith(`flacflow.${p}.`))) localStorage.removeItem(key);
+        }
+      } catch {
+        setLocalError(true);
+      }
+    },
+  });
+  const plan = preview.data;
+  if (reset.data) return (
+    <Dialog open title={t("reset.title")} onClose={() => window.location.reload()} size="sm">
+      <p>{t("reset.done", { name: reset.data.backup })}</p>
+      {localError && <Alert tone="warn">{t("reset.localError")}</Alert>}
+      <Button variant="primary" onClick={() => window.location.reload()}>{t("reset.reload")}</Button>
+    </Dialog>
+  );
+  return (
+    <section className="space-y-3 border-t border-zinc-300 pt-5 text-sm dark:border-zinc-700">
+      <h3 className="font-semibold">{t("reset.title")}</h3>
+      <p>{t("reset.scope")}</p>
+      <Button disabled={preview.isPending || reset.isPending} onClick={() => { reset.reset(); preview.mutate(); }} data-testid="reset-preview">
+        {t("reset.preview")}
+      </Button>
+      {(preview.error || reset.error) && <Alert tone="error">{errMsg(preview.error ?? reset.error)}</Alert>}
+      {plan && !reset.error && (
+        <div className="space-y-3 wrap-anywhere">
+          <Alert tone="warn">{t("reset.extra")}</Alert>
+          <PreviewView pv={plan} />
+          {[[t("reset.paths"), plan.paths], [t("reset.devices"), plan.devices], [t("reset.auto"), plan.automatic]].map(([label, names]) =>
+            Array.isArray(names) && names.length > 0 && <div key={String(label)}><h4 className="font-semibold">{label}</h4>{names.join(", ")}</div>)}
+          <Button variant="danger-ghost" onClick={() => setConfirm(true)} data-testid="reset-confirm">{t("reset.title")}</Button>
+          <ConfirmDialog open={confirm} danger busy={reset.isPending} title={t("reset.confirm")} message={t("reset.backup")}
+            confirmLabel={t("reset.title")} onConfirm={() => reset.mutate(plan.token)} onCancel={() => setConfirm(false)} />
+        </div>
+      )}
+    </section>
   );
 }

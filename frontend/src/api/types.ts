@@ -1845,6 +1845,8 @@ export interface ImportPreview {
     eq_presets?: NameDiff;
     export_profiles?: NameDiff;
     hooks?: NameDiff;
+    notifications?: NameDiff;
+    media_servers?: NameDiff;
     sanitize_replacements?: { changed: string[] };
     general?: { changes: { key: string; old: unknown; new: unknown }[] };
   };

@@ -1,5 +1,20 @@
 # Open FlacFlow on your computer
 
+## Mac app
+
+On Apple silicon with macOS 15 or later, download the [DMG](https://github.com/gianlucameloni/flacflow/releases/latest/download/FlacFlow-macos-arm64.dmg) and its [SHA-256 checksum](https://github.com/gianlucameloni/flacflow/releases/latest/download/FlacFlow-macos-arm64.dmg.sha256). Both appear after the Mac build finishes. To check the download, run `shasum -a 256 -c FlacFlow-macos-arm64.dmg.sha256` in the folder containing both files.
+
+1. Open the DMG, drag **FlacFlow** to **Applications**, eject the disk image and open the installed copy.
+2. FlacFlow has an ad hoc signature and no Apple notarization. If macOS cannot verify the developer, check where you downloaded the app. If you trust the copy, follow [Apple’s instructions](https://support.apple.com/102445) for **System Settings → Privacy & Security → Open Anyway**. Stop if macOS reports damage or malware. A managed Mac may prevent opening the app.
+3. Choose **Try demo** for temporary albums. Quitting discards all demo files, including exports. For your own music, click **Choose folders…** and select your purchases, then a separate writable export folder. Check both paths and choose **Open library**. Grant access to the selected folders when prompted.
+4. Review the export preview before writing any files. Wait for jobs to finish before quitting. To switch folders, quit and launch again.
+
+The app includes Python and the audio tools. It opens a local WebKit window and uses port 8441 on this Mac for your library. Quit other launchers using that port first. Each pair of paths gets its own database under `~/Library/Application Support/FlacFlow/Desktop/<identifier>` and separate WebKit preferences. Selecting the original pair reopens that workspace. The ZIP and Homebrew formula use their own configuration. To transfer settings, export the JSON from the first installation and review the import preview in the second.
+
+Before upgrading, [back up your configuration](guide/settings.md#before-upgrading-or-going-back-to-an-older-version). Quit the app, then replace it in Applications. You may need to approve the updated copy again. Removing the app preserves your configuration, purchases and exports.
+
+## ZIP downloads
+
 Pick the ZIP for your computer from the [FlacFlow releases](https://github.com/gianlucameloni/flacflow/releases). Each contains Python, the web interface, FFmpeg, ffprobe, FLAC and LAME. You can run it offline after downloading it.
 
 - **macOS on Apple silicon** · [Download ZIP](https://github.com/gianlucameloni/flacflow/releases/latest/download/flacflow-macos-arm64.zip) · [SHA-256](https://github.com/gianlucameloni/flacflow/releases/latest/download/flacflow-macos-arm64.zip.sha256). After extracting, run `FlacFlow.command`.

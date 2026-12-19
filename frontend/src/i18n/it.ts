@@ -2,6 +2,20 @@ import type { Message } from "./core";
 
 /** Italian catalog: the source of truth (today's wording). Keys are typed from this object. */
 export const it = {
+  "reset.title": "Ripristina impostazioni originali",
+  "reset.preview": "Anteprima del ripristino",
+  "reset.scope": "Il ripristino vale per tutti gli utenti del server. Musica, modifiche, cronologia, playlist e percorsi restano invariati. I profili con destinazioni distinte conservano i percorsi e tornano alle opzioni iniziali.",
+  "reset.extra": "Elimina anche le credenziali salvate di Discogs e fanart.tv, disattiva controlli pianificati, Subsonic e funzioni sperimentali e ripristina le preferenze di visualizzazione su questo dispositivo. Le variabili di ambiente restano valide.",
+  "reset.confirm": "Ripristinare le impostazioni originali per tutti?",
+  "reset.backup": "FlacFlow salverà prima il database e le credenziali dei dispositivi in reset-backups nella cartella di configurazione. Proteggi questa copia. Il backup esclude le preferenze locali del browser.",
+  "reset.paths": "Percorsi di esportazione mantenuti",
+  "reset.devices": "Dispositivi da scollegare",
+  "reset.auto": "Automazioni da disattivare",
+  "reset.notifications": "Notifiche",
+  "reset.media": "Server multimediali",
+  "reset.done": "Impostazioni ripristinate. Backup salvato in reset-backups/{name}.",
+  "reset.reload": "Ricarica FlacFlow",
+  "reset.localError": "Cancella manualmente le preferenze locali. Il browser ha bloccato l’accesso alla memoria locale.",
   "activity.links": "Verifica questi riferimenti esterni. Il ripristino non aggiorna le playlist o i fogli CUE fuori dal gruppo.",
   "activity.title": "Attività libreria",
   "purchase.profile": "Profilo per l’anteprima",
@@ -5241,6 +5255,7 @@ export const it = {
   "be.rule.unknown_type_named": "Tipo di regola sconosciuto: {type}",
   "be.rule.val_at": "{loc}: {message}",
   "be.settings.invalid_document": "Documento non valido",
+  "be.settings.reset_changed": "Le impostazioni sono cambiate. Controlla di nuovo l’anteprima.",
   "be.spectrogram.busy": "Occupato, riprova tra qualche istante",
   "be.spectrogram.failed": "Spettrogramma non generato: {error}",
   "be.structure.cancelled": "annullato prima di sostituire il file",

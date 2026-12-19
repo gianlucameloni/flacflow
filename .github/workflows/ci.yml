@@ -193,6 +193,43 @@ jobs:
     with:
       macos: ${{ needs.changes.outputs.macos == 'true' }}
 
+  # Only the versioned app needs another macOS runner. Never modify it after signing.
+  macos-dmg:
+    name: Sign and publish macOS disk image
+    needs: [release, standalone]
+    if: needs.release.outputs.published == 'true'
+    runs-on: macos-15
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: standalone-macos-arm64
+          path: standalone-artifacts
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - run: |
+          bash packaging/macos/build.sh "$VERSION"
+          bash packaging/macos/check.sh "$VERSION"
+          python packaging/macos/cask.py "$VERSION" > flacflow-desktop.rb
+          ruby -c flacflow-desktop.rb
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "v$VERSION" standalone-artifacts/FlacFlow-macos-arm64.dmg{,.sha256} --repo "$GITHUB_REPOSITORY"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: homebrew-cask-${{ needs.release.outputs.version }}
+          path: flacflow-desktop.rb
+          retention-days: 14
+
   # Runs once the native bundles are ready, after the release: the tag and the image no longer wait for the macOS
   # queue. If a bundle fails, the version stays without archives and the stable channels on the previous one:
   # "Re-run failed jobs" on this run (artifacts last a day) attaches them.

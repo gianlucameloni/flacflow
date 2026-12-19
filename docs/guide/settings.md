@@ -158,6 +158,16 @@ Files are written under a temporary name and renamed at the end: a listed backup
 
 Restoring settings: download the backup's JSON and import it from Settings › System › Import/export.
 
+## Restore defaults
+
+Open **Settings → System → Import/export → Restore defaults** on any installation. Choose **Preview reset**. Check the profiles, providers, devices and destinations listed there, then confirm. On a shared server this changes settings for everyone. Finish running jobs first. If another user changes settings, review a new preview.
+
+FlacFlow restores the built-in rules and encoders. It resets export options and keeps distinct sets of destination paths. It removes custom providers, duplicate profiles, saved EQ presets, notification targets, media servers, hook registrations, API credentials stored in settings and Subsonic device access. It disables automatic processing and scheduled folder checks. Script files and environment variables stay in place.
+
+Music, workspace edits, library folders, playlists, history, archive mappings and retention limits stay in place. Albums assigned to a removed provider lose that assignment. Reload the page when prompted. The reset clears interface preferences including language, theme and grid layouts only in the current browser or app.
+
+Before applying changes FlacFlow saves a verified SQLite copy and any Subsonic device file under `reset-backups/before-reset-…` inside the configuration folder. The reset stops if the copy fails. These copies contain secrets and remain until you remove them. Browser preferences are outside the backup. To undo a reset, stop FlacFlow, save your current configuration separately, then follow the database restore steps below using the saved database and matching `subsonic-devices.json` if present. Restoring an old database discards subsequent database changes.
+
 ## Before upgrading or going back to an older version
 
 Stop FlacFlow and save a separate copy of the entire configuration folder before upgrading. In a container this is the host folder mounted at `/config`. For a desktop installation, use the folder passed to `--config` or the [default config folder](local.md#where-your-files-go).

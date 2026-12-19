@@ -2,6 +2,20 @@ import type { Message, MessageKey } from "./core";
 
 /** English catalog: a missing or extra key is a type error. */
 export const en: Record<MessageKey, Message> = {
+  "reset.title": "Restore defaults",
+  "reset.preview": "Preview reset",
+  "reset.scope": "This resets settings for everyone on this server. Music, edits, history, playlists and folder paths stay in place. Profiles with distinct destinations keep their paths and return to default options.",
+  "reset.extra": "This also clears stored Discogs and fanart.tv credentials, disables scheduled checks, Subsonic and experimental features, and resets display preferences on this device. Environment variables still apply.",
+  "reset.confirm": "Restore the original settings for everyone?",
+  "reset.backup": "FlacFlow will first save the database and device credentials in reset-backups inside the configuration folder. Protect this copy. Browser preferences are local and are excluded from the backup.",
+  "reset.paths": "Export paths to keep",
+  "reset.devices": "Devices to disconnect",
+  "reset.auto": "Automation to disable",
+  "reset.notifications": "Notifications",
+  "reset.media": "Media servers",
+  "reset.done": "Settings restored. Backup saved in reset-backups/{name}.",
+  "reset.reload": "Reload FlacFlow",
+  "reset.localError": "Clear local preferences manually. The browser blocked storage access.",
   "activity.links": "Review these external references. Restoring this group leaves other playlists and CUE sheets unchanged.",
   "activity.title": "Library activity",
   "purchase.profile": "Preview profile",
@@ -5241,6 +5255,7 @@ export const en: Record<MessageKey, Message> = {
   "be.rule.unknown_type_named": "Unknown rule type: {type}",
   "be.rule.val_at": "{loc}: {message}",
   "be.settings.invalid_document": "Invalid document",
+  "be.settings.reset_changed": "Settings changed. Review the reset again.",
   "be.spectrogram.busy": "Busy, try again in a moment",
   "be.spectrogram.failed": "Spectrogram not generated: {error}",
   "be.structure.cancelled": "cancelled before the file was replaced",
