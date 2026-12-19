@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useT } from "../i18n";
-import { EMPTY_LAYOUT, type GridLayout, type GridMode } from "./TrackGrid";
+import { EMPTY_LAYOUT, type GridLayout, type GridMode } from "../grid/layout";
 import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Dialog } from "./ui/Dialog";
