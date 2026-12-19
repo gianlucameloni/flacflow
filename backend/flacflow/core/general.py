@@ -17,6 +17,10 @@ from .export import profiles as prof
 from .online import DEFAULT_DURATION_PERCENT
 from .scan import COVER_NAMES, disc_number
 
+SETTING_MAX_ENCODERS = "max_encoders"
+MAX_AUDIO_WORKERS = 32
+
+
 SETTING_ACCURATERIP_ENABLED = "accuraterip_enabled"
 SETTING_DISC_REGEX = "disc_regex"
 SETTING_COVER_NAMES = "cover_names"
@@ -33,6 +37,11 @@ INTL_PREFERENCES = ("automatic", "prefer_official", "prefer_transliteration")
 ENV_DISCOGS_TOKEN = "FLACFLOW_DISCOGS_TOKEN"
 SETTING_ALBUM_FIELDS = tag_schema.SETTING_ALBUM_FIELDS  # legacy; the album fields are the schema's album list (18.12)
 DEFAULT_ALBUM_FIELDS = tag_schema.DEFAULT_ALBUM
+
+
+def saved_encoders(session: Session) -> int:
+    value = prof.get_setting(session, SETTING_MAX_ENCODERS)
+    return value if type(value) is int and 1 <= value <= MAX_AUDIO_WORKERS else 2
 
 
 def validate_disc_regex(rx: str) -> str:
@@ -245,6 +254,10 @@ def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> di
         "intl_preference": get_intl_preference(session),
         "fanart_api_key": fanart_key(session)[1],
         "discogs_token": discogs_token(session)[1],  # never the value: "env" | "setting" | "none"
+        "max_encoders": saved_encoders(session),
+        "active_encoders": settings.max_encoders,
+        "encoders_managed": "max_encoders" in settings.model_fields_set,
+        "audio_cpus": len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1,
         "cover_min_side": get_cover_min_side(session),
         "default_cover_min_side": DEFAULT_COVER_MIN_SIDE,
         "itunes_metadata": itunes_metadata(session),

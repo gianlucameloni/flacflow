@@ -274,3 +274,20 @@ test("the last section and search fit together before scrolling the page", async
   await expect(nav.getByRole("button")).toHaveCount(1);
   await expect(page.getByTestId("settings-nav-albums-online")).toBeVisible();
 });
+
+test("save the audio process limit for the next launch", async ({ page, api }) => {
+  await page.goto("/#/settings?tab=albums&section=checks");
+  const input = page.getByTestId("max-encoders");
+  await expect(input).toHaveValue("2");
+  await input.fill("33");
+  await expect(page.getByTestId("unsaved-save")).toBeDisabled();
+  await input.fill("6");
+  await page.getByTestId("unsaved-save").click();
+  await expect(page.getByTestId("unsaved-bar")).toHaveCount(0);
+  expect(await api.json("get", "/api/settings/general")).toMatchObject({ max_encoders: 6, active_encoders: 2 });
+  await page.reload();
+  await expect(input).toHaveValue("6");
+  await page.getByTestId("max-encoders-default").click();
+  await page.getByTestId("unsaved-save").click();
+  await expect(page.getByTestId("unsaved-bar")).toHaveCount(0);
+});

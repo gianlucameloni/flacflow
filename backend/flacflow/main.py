@@ -51,6 +51,7 @@ from .api.routes import router
 from .api.settings_routes import router as settings_router
 from .api.subsonic_routes import access_filter
 from .api.subsonic_routes import router as subsonic_router
+from .core import general
 from .core.accuraterip import DECODERS as ACCURATERIP_DECODERS
 from .core.activity import reconcile
 from .core.analysis_job import AnalysisManager
@@ -211,16 +212,24 @@ LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
-    settings = settings or get_settings()
+    startup_settings = settings or get_settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        settings = startup_settings
         settings.ensure_dirs()
         engine = make_engine(settings.db_path)
         run_migrations(
             engine,
             {d: str(settings.default_base(d)) for d in ("flac", "mp3")},
         )
+        if "max_encoders" not in settings.model_fields_set:
+            with Session(engine) as session:
+                workers = general.saved_encoders(session)
+            if workers != settings.max_encoders:
+                settings = settings.model_copy(update={"max_encoders": workers})
+                # Only a launch override should lock the control in Settings.
+                settings.model_fields_set.discard("max_encoders")
         seed_providers(engine)
         seed_export(engine, settings)
         dst.startup_check(settings)
@@ -385,14 +394,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine.dispose()
 
     app = FastAPI(
-        title="FlacFlow", version=settings.version, root_path=settings.root_path, lifespan=lifespan,
+        title="FlacFlow", version=startup_settings.version, root_path=startup_settings.root_path, lifespan=lifespan,
         default_response_class=LocalizedJSONResponse,
     )
     app.add_middleware(SlowWorkspaceRequests)
     app.add_middleware(UploadCapMiddleware)
     app.add_middleware(CustomHeaderMiddleware)
     app.add_middleware(LangMiddleware)
-    hosts = settings.allowed_host_list
+    hosts = startup_settings.allowed_host_list
     if hosts == ["*"]:
         logging.getLogger("flacflow").warning(
             "Host validation is disabled. Set FLACFLOW_ALLOWED_HOSTS to your server names and addresses."
@@ -436,7 +445,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(restructure_router)
     app.include_router(backup_router)
 
-    static = _static_dir(settings)
+    static = _static_dir(startup_settings)
     if static is not None:
         if (static / "assets").is_dir():
             app.mount("/assets", StaticFiles(directory=static / "assets"), name="assets")

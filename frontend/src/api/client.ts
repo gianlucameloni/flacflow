@@ -571,6 +571,7 @@ export const api = {
     itunes_covers?: boolean;
     accuraterip_enabled?: boolean;
     dsd_rate?: string;
+    max_encoders?: number;
     cover_min_side?: number;
     archive_dir?: string;
     archive_rules?: { source: string; destination: string; keep_from: ArchiveKeepFrom }[];

@@ -1,3 +1,4 @@
+import { albumsByArtist } from "../albumOrder";
 import { AppendSource } from "../components/AppendSource";
 import { RemoveAlbums } from "../components/RemoveAlbums";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -318,7 +319,7 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
             </tr>
           </thead>
           <tbody>
-            {list.map((a) => (
+            {albumsByArtist(list).map((a) => (
               <AlbumRow
                 remember={() => rememberAlbumOrder(workspaceId, picked.size && !picked.has(a.id) ? [a] : targets)}
                 key={a.id}
