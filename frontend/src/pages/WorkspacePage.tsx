@@ -15,17 +15,13 @@ import { AlbumStatus } from "../components/AlbumStatus";
 import { SourceBadge } from "../components/SourceBadge";
 import { MenuHeading, MenuItem, Popover, anchorOf, type Anchor } from "../components/Popover";
 import { useBulkFillState } from "../hooks/useBulkFill";
-import { BulkFillReview } from "../components/BulkFillReview";
-import { TagCoverageDialog } from "../components/TagCoverageDialog";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { ProviderPicker, useProviders } from "../components/ProviderPicker";
 import { UndoRedo } from "../components/UndoRedo";
 import { AlbumRowActions, AlbumWorkflow, albumFlow, rememberAlbumOrder } from "../components/AlbumWorkflow";
 import { LibraryNotice } from "../components/LibraryNotice";
 import { IntlImportReview } from "../components/IntlImportReview";
-import { AlbumGroupingDialog } from "../components/AlbumGroupingDialog";
 import { ChangedLegend, WorkspaceActionBar } from "../components/WorkspaceActionBar";
-import { WorkspaceArtistCreditReview } from "../components/WorkspaceArtistCreditReview";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { albumTitle, fmtSize, formatDuration } from "../lib";
 import { Alert } from "../components/ui/Alert";
@@ -39,11 +35,15 @@ import { albumStatus, isBlocked, preparationFields } from "../components/statusM
 import { Spinner } from "../components/ui/Spinner";
 import { Segmented, TabPanel } from "../components/ui/Tabs";
 import { WorkspaceReview, workspaceReviewItems } from "./WorkspaceReview";
-import { VersionComparison } from "./VersionComparison";
 import { FolderBrowser } from "./FolderBrowser";
 import { markWorkspaceClosed, useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { labelMap, msgCode, useT } from "../i18n";
 
+const AlbumGroupingDialog = lazy(() => import("../components/AlbumGroupingDialog").then(m => ({ default: m.AlbumGroupingDialog })));
+const WorkspaceArtistCreditReview = lazy(() => import("../components/WorkspaceArtistCreditReview").then(m => ({ default: m.WorkspaceArtistCreditReview })));
+const TagCoverageDialog = lazy(() => import("../components/TagCoverageDialog").then(m => ({ default: m.TagCoverageDialog })));
+const BulkFillReview = lazy(() => import("../components/BulkFillReview").then(m => ({ default: m.BulkFillReview })));
+const VersionComparison = lazy(() => import("./VersionComparison").then(m => ({ default: m.VersionComparison })));
 const AllTracksView = lazy(() => import("./AllTracksView").then((m) => ({ default: m.AllTracksView })));
 
 const STAGE_LABELS = labelMap("loadStage");
@@ -344,10 +344,10 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
       </div>
       <PipelineDialog request={request} title={scoped ? t("workspace.onlyRules", { n: request?.album_ids?.length ?? ruleAlbums.length }) : t("workspace.runRulesOnAllAlbums")} onClose={() => setRequest(null)} />
       {grouping && (
-        <AlbumGroupingDialog
+        <Suspense fallback={null}><AlbumGroupingDialog
           onClose={() => setGrouping(false)}
           onApplied={() => { setPicked(new Set()); setGrouping(false); }}
-        />
+        /></Suspense>
       )}
     </div>
   );
@@ -603,8 +603,8 @@ export function WorkspacePage() {
           </div>
         </Alert>
       )}
-      {matches && versionGroups.length > 0 && comparison !== null && <VersionComparison continueReview key={w.id} albums={albums.data ?? []} data={matches}
-            initial={comparison} onClose={() => setComparison(null)} />}
+      {matches && versionGroups.length > 0 && comparison !== null && <Suspense fallback={null}><VersionComparison continueReview key={w.id} albums={albums.data ?? []} data={matches}
+            initial={comparison} onClose={() => setComparison(null)} /></Suspense>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segmented
           label={t("workspace.workspaceView")}
@@ -656,22 +656,22 @@ export function WorkspacePage() {
         )}
       </TabPanel>
       {creditReview && creditReview.workspaceId === w.id && (
-        <WorkspaceArtistCreditReview workspaceId={creditReview.workspaceId} albums={albums.data ?? []}
+        <Suspense fallback={null}><WorkspaceArtistCreditReview workspaceId={creditReview.workspaceId} albums={albums.data ?? []}
           credits={pendingCredits.filter((credit) => creditReview.albumId === undefined
             || credit.tracks.some((track) => track.album_id === creditReview.albumId))}
-          onClose={() => setCreditReview(null)} />
+          onClose={() => setCreditReview(null)} /></Suspense>
       )}
       {dialog}
-      <BulkFillReview open={search.bulkfill === "1"} onClose={() => setSearch(search.missing ? { missing: search.missing } : {})} />
-      <TagCoverageDialog
-        open={search.coverage === "1"}
+      {search.bulkfill === "1" && <Suspense fallback={null}><BulkFillReview open onClose={() => setSearch(search.missing ? { missing: search.missing } : {})} /></Suspense>}
+      {search.coverage === "1" && <Suspense fallback={null}><TagCoverageDialog
+        open
         onClose={() => setSearch(search.missing ? { missing: search.missing } : {})}
         onPick={(tag) => {
           // the filter lives in the By album list: show it
           setView("albums");
           setSearch({ missing: tag });
         }}
-      />
+      /></Suspense>}
     </div>
   );
 }

@@ -1,17 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 import { Disc3, ListEnd, ListOrdered, ListStart, Play } from "lucide-react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { api } from "../api/client";
 import type { AlbumSummary, LibraryAlbum } from "../api/types";
 import { useT } from "../i18n";
 import { albumTitle, formatDuration } from "../lib";
-import { PurchaseCompare } from "./PurchaseCompare";
 import { SimilarMusic } from "./SimilarMusic";
 import { toLibraryPlayItem, usePlayer } from "./Player";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
+
+const PurchaseCompare = lazy(() => import("./PurchaseCompare").then(m => ({ default: m.PurchaseCompare })));
 
 export function LibraryCover({ album }: { album: LibraryAlbum }) {
   const [failed, setFailed] = useState(false);
@@ -120,7 +121,7 @@ export function LibraryNotice({ workspaceId, albums }: { workspaceId: number; al
         </div>)}
       </details>
     </Alert>
-    {comparison && <PurchaseCompare {...comparison} close={() => compare(undefined)} />}
+    {comparison && <Suspense fallback={null}><PurchaseCompare {...comparison} close={() => compare(undefined)} /></Suspense>}
     {selected && <LibraryDetail album={selected} close={() => setSelected(undefined)} />}
   </>;
 }

@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import type { ExportRoot } from "../api/types";
 import { setLangChoice, useLangChoice, useT, type LangChoice, type MessageKey } from "../i18n";
 import { THEMES, type ThemeId, useTheme } from "../theme";
+import { toast } from "./Toast";
 import { ReleaseCheck } from "./ReleaseCheck";
 import { Loading, SectionShell, useGeneral, useGeneralForm } from "./SettingsShell";
 import { Alert } from "./ui/Alert";
@@ -18,7 +19,9 @@ export function LanguageSection() {
     <SectionShell testId="section-language" title={t("settingsNav.language")} intro={t("settingsSec.languageIntro")} effect={t("settingsSec.languageEffect")}>
       <div className="card space-y-3 p-4" data-testid="general-settings">
         <Field label={t("settings.interfaceLanguage")} hint={t("settings.languageHint")}>
-          <select className="select w-auto" value={langChoice} onChange={(e) => setLangChoice(e.target.value as LangChoice)} data-testid="language-select">
+          <select className="select w-auto" value={langChoice} onChange={(e) => {
+            void setLangChoice(e.target.value as LangChoice).catch(() => toast(t("settings.languageFailed"), "error"));
+          }} data-testid="language-select">
             <option value="auto">{t("settings.languageAuto")}</option>
             <option value="it">Italiano</option>
             <option value="en">English</option>

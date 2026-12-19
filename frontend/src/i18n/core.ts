@@ -1,6 +1,5 @@
 /** Language state and message lookup, free of React so non-component code (api client, toasts) can use it. */
-import { en } from "./en";
-import { it } from "./it";
+import type { it } from "./it";
 
 export type Lang = "it" | "en";
 export type LangChoice = "auto" | Lang;
@@ -19,7 +18,12 @@ export interface Msg {
 export type MsgText = Msg | string | null | undefined;
 
 const STORAGE_KEY = "flacflow.lang";
-const catalogs: Record<Lang, Record<string, Message>> = { it, en };
+type Catalog = Record<string, Message>;
+const catalogs: Partial<Record<Lang, Catalog>> = {};
+
+async function loadCatalog(lang: Lang): Promise<Catalog> {
+  return catalogs[lang] ??= lang === "it" ? (await import("./it")).it : (await import("./en")).en;
+}
 
 /** Italian if the first browser language we support is Italian, English otherwise (DESIGN 15.1). */
 export function detectBrowserLang(langs: readonly string[] = typeof navigator === "undefined" ? [] : navigator.languages): Lang {
@@ -46,6 +50,27 @@ export function resolveLang(choice: LangChoice): Lang {
 }
 
 let current: Lang = resolveLang(readChoice());
+let active: Catalog = {};
+// This message must remain available when neither catalog can be downloaded.
+export const languageLoadError = current === "it"
+  ? "Impossibile caricare FlacFlow. Controlla la connessione e ricarica la pagina."
+  : "Could not load FlacFlow. Check your connection and reload the page.";
+
+export async function initializeLanguage() {
+  try {
+    active = await loadCatalog(current);
+  } catch {
+    current = current === "it" ? "en" : "it";
+    active = await loadCatalog(current);
+  }
+  if (typeof document !== "undefined") document.documentElement.lang = current;
+}
+
+function message(key: MessageKey, lang: Lang) {
+  return catalogs[lang]?.[key] ?? catalogs.it?.[key] ?? active[key];
+}
+
+let choiceRevision = 0;
 const listeners = new Set<() => void>();
 
 if (typeof document !== "undefined") document.documentElement.lang = current;
@@ -56,14 +81,18 @@ export const subscribeLang = (l: () => void) => {
   return () => listeners.delete(l);
 };
 
-export function setLangChoice(choice: LangChoice) {
+export async function setLangChoice(choice: LangChoice) {
+  const revision = ++choiceRevision;
+  const next = resolveLang(choice);
+  const catalog = await loadCatalog(next);
+  if (revision !== choiceRevision) return;
+  active = catalog;
   try {
     if (choice === "auto") localStorage.removeItem(STORAGE_KEY);
     else localStorage.setItem(STORAGE_KEY, choice);
   } catch {
     /* ignore */
   }
-  const next = resolveLang(choice);
   // An explicit choice can resolve to the same language as Auto.
   current = next;
   if (typeof document !== "undefined") document.documentElement.lang = next;
@@ -84,22 +113,22 @@ export function pick(msg: Message, lang: Lang, params?: Params): string {
 }
 
 export function translate(key: MessageKey, params?: Params, lang: Lang = current): string {
-  const msg = catalogs[lang][key] ?? it[key];
+  const msg = message(key, lang);
   return msg === undefined ? key : pick(msg, lang, params);
 }
 
 export function hasKey(key: string): key is MessageKey {
-  return key in it;
+  return key in active;
 }
 
 /** Message template with `{name}` placeholders for rich content: returns the literal pieces and the names between them. */
 export function templateParts(key: MessageKey, lang: Lang = current): string[] {
-  const msg = catalogs[lang][key] ?? it[key];
+  const msg = message(key, lang);
   return (typeof msg === "string" ? msg : msg?.other ?? "").split(/(\{\w+\})/);
 }
 
 export function lookup(key: MessageKey, lang: Lang = current): Message {
-  return catalogs[lang][key] ?? it[key] ?? key;
+  return message(key, lang) ?? key;
 }
 
 const isMsg = (v: unknown): v is Msg => typeof v === "object" && v !== null && typeof (v as Msg).code === "string";
@@ -126,7 +155,7 @@ export function msgText(m: MsgText, lang: Lang = current): string {
   }
   if (m.code === "raw") return String(p.text ?? "");
   const key = `be.${m.code}`;
-  const tpl = catalogs[lang][key];
+  const tpl = (catalogs[lang] ?? active)[key];
   if (tpl === undefined) return m.message ?? m.code;
   const params: Params = {};
   for (const [k, v] of Object.entries(p)) params[k] = msgParam(v, lang);

@@ -36,3 +36,32 @@ def test_original_decade_and_reference_exclusion(client, settings, make_flac, tm
     assert {row["label"] for row in data["groups"]["original_decade"]} == {"1980", "?"}
     assert data["groups"]["decade"][0]["count"] == 2
     assert client.get("/api/library/tracks", params={"metric": "original_decade:?"}).json()["total"] == 1
+
+
+def test_statistics_reuse_and_invalidation(client, settings, make_flac, monkeypatch):
+    from test_library import refresh
+
+    from flacflow.core import library_stats
+
+    compute = library_stats.summary
+    calls = []
+
+    def counted(session):
+        calls.append(1)
+        return compute(session)
+
+    monkeypatch.setattr(library_stats, "summary", counted)
+    root = settings.export_flac
+    path = root / "One" / "01.flac"
+    tagged(make_flac, path, GENRE="Folk")
+    folder = add(client, root)
+    url = "/api/library/statistics"
+    first = client.get(url).json()
+    assert first["groups"]["genre"][0]["label"] == "Folk"
+    assert client.get(url).json() == first and len(calls) == 1
+    tagged(make_flac, path, GENRE="Jazz")
+    refresh(client, folder)
+    assert client.get(url).json()["groups"]["genre"][0]["label"] == "Jazz"
+    assert client.delete(f"/api/library/folders/{folder}").is_success
+    assert client.get(url).json()["files"] == 0
+    assert len(calls) == 3

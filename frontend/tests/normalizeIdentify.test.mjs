@@ -7,6 +7,8 @@ const server = await createServer({
   configFile: false, server: { middlewareMode: true, hmr: false, watch: null },
   optimizeDeps: { noDiscovery: true }, logLevel: "silent",
 });
+const { initializeLanguage } = await server.ssrLoadModule("/src/i18n/core.ts");
+await initializeLanguage();
 const { providerDetail } = await server.ssrLoadModule("/src/components/normalize/ReviewAlerts.tsx");
 const { automaticReference, declaredTotal, identifier, missingOnlineTags, requiredOnlineTags, shouldConfirmLocal, purchaseDate } = await server
   .ssrLoadModule("/src/components/normalize/Identify.tsx").finally(() => server.close());

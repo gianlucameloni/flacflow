@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Check, ChevronDown, PanelRight, Play, Wrench, X } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AlbumSummary, TrackRow } from "../api/types";
 import { isTextEntry, orderedKeys } from "../grid/tags";
 import { useAnalysisRun } from "../hooks/useAnalysis";
@@ -8,13 +8,15 @@ import { useIntegrityCheck } from "../hooks/useIntegrity";
 import { useTrackActions } from "../hooks/useTrackActions";
 import { useT } from "../i18n";
 import { MergeDialog, MoveDialog } from "./AlbumDialogs";
-import { BulkDialog, type BulkSpec } from "./BulkDialog";
+import type { BulkSpec } from "./BulkDialog";
 import { useWorkspaceCommands } from "../hooks/useCommands";
-import { LyricsDialog } from "./LyricsDialog";
 import { AdvancedTools } from "./AdvancedTools";
 import { MenuItem, anchorOf, type Anchor } from "./Popover";
 import { SHORTCUTS_EVENT } from "./ShortcutSheet";
 import { Button } from "./ui/Button";
+
+const BulkDialog = lazy(() => import("./BulkDialog").then(m => ({ default: m.BulkDialog })));
+const LyricsDialog = lazy(() => import("./LyricsDialog").then(m => ({ default: m.LyricsDialog })));
 
 /** «● n changed»: how many tracks (or albums) have at least one tag different from the file; nothing when zero. */
 export function ChangedLegend({ n }: { n: number }) {
@@ -301,19 +303,19 @@ export function WorkspaceActionBar({
         />
       )}
 
-      <BulkDialog
-        spec={bulk?.spec ?? null}
-        selectedIds={bulk?.selectedIds ?? []}
-        visibleIds={bulk?.visibleIds ?? []}
+      {bulk && <Suspense fallback={null}><BulkDialog
+        spec={bulk.spec}
+        selectedIds={bulk.selectedIds}
+        visibleIds={bulk.visibleIds}
         hiddenTrackIds={hiddenTrackIds}
         wholeWorkspace={mode === undefined}
         keys={[...new Set(["TITLE", "ARTIST", "ALBUM", "ALBUMARTIST", ...knownKeys])]}
         actions={actions}
         onClose={() => setBulk(null)}
-      />
+      /></Suspense>}
       <MoveDialog open={moveIds !== null} trackIds={moveIds ?? []} actions={actions} onClose={() => setMoveIds(null)} />
       <MergeDialog open={mergeIds !== null} initialIds={mergeIds ?? []} actions={actions} onClose={() => setMergeIds(null)} onDone={onMergeDone} />
-      <LyricsDialog open={lyricsOpen} onClose={() => setLyricsOpen(false)} albumIds={lyrics.albumIds} albumLabel={lyrics.albumLabel} trackIds={lyrics.trackIds} />
+      {lyricsOpen && <Suspense fallback={null}><LyricsDialog open onClose={() => setLyricsOpen(false)} albumIds={lyrics.albumIds} albumLabel={lyrics.albumLabel} trackIds={lyrics.trackIds} /></Suspense>}
     </>
   );
 }

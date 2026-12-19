@@ -1,6 +1,7 @@
 """Statistics over the export index, with the same stable filters for browsing and queues."""
 
 from collections import defaultdict
+from threading import Lock
 
 from sqlalchemy import func
 from sqlmodel import Session, col, select
@@ -57,6 +58,26 @@ def condition(session: Session, metric: str):
     return expr & col(LibraryTrack.id).in_(select(LibraryTrackValue.track_id).where(
         LibraryTrackValue.field == field, LibraryTrackValue.key == value,
     ))
+
+
+class SummaryCache:
+    """Keep one summary per index. Scans commit the folder timestamp with their track changes."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._revision: tuple | None = None
+        self._data: dict = {}
+
+    def get(self, session: Session) -> dict:
+        with self._lock:
+            folders = select(
+                LibraryFolder.id, LibraryFolder.scanned_at, LibraryFolder.track_count, LibraryFolder.album_count,
+            ).where(LibraryFolder.kind == "export").order_by(LibraryFolder.id)
+            revision = tuple(session.exec(folders))
+            if revision != self._revision:
+                self._data = summary(session)
+                self._revision = revision
+            return self._data
 
 
 def summary(session: Session) -> dict:

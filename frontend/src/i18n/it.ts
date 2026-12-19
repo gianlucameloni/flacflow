@@ -2254,6 +2254,7 @@ export const it = {
   "settings.notificationLanguage": "Lingua delle notifiche",
   "settings.notificationLanguageHint": "Titoli e testi di ntfy, Gotify e webhook sono scritti in questa lingua, a prescindere da quella dell'interfaccia.",
   "settings.languageAuto": "Automatico (browser)",
+  "settings.languageFailed": "Impossibile caricare la lingua scelta. Ricarica la pagina e riprova.",
   "settings.languageHint": "Si applica subito e vale solo per questo browser; non fa parte delle impostazioni esportate.",
   "settings.lastBackupFailed": "Ultimo backup non riuscito ({when}): {error}",
   "settings.lastBackupOk": "Ultimo backup: {when} ({trigger}), riuscito.",
