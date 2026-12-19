@@ -2,7 +2,7 @@
 
 ## Mac app
 
-On Apple silicon with macOS 15 or later, download the [DMG](https://github.com/gianlucameloni/flacflow/releases/latest/download/FlacFlow-macos-arm64.dmg) and its [SHA-256 checksum](https://github.com/gianlucameloni/flacflow/releases/latest/download/FlacFlow-macos-arm64.dmg.sha256). Both appear after the Mac build finishes. To check the download, run `shasum -a 256 -c FlacFlow-macos-arm64.dmg.sha256` in the folder containing both files.
+On Apple silicon with macOS 15 or later, [install with Homebrew](homebrew.md#mac-app-for-apple-silicon) or download the [DMG](https://github.com/gianlucameloni/flacflow/releases/latest/download/FlacFlow-macos-arm64.dmg) and its [SHA-256 checksum](https://github.com/gianlucameloni/flacflow/releases/latest/download/FlacFlow-macos-arm64.dmg.sha256). Both appear after the Mac build finishes. To check the download, run `shasum -a 256 -c FlacFlow-macos-arm64.dmg.sha256` in the folder containing both files.
 
 1. Open the DMG, drag **FlacFlow** to **Applications**, eject the disk image and open the installed copy.
 2. FlacFlow has an ad hoc signature and no Apple notarization. If macOS cannot verify the developer, check where you downloaded the app. If you trust the copy, follow [Apple’s instructions](https://support.apple.com/102445) for **System Settings → Privacy & Security → Open Anyway**. Stop if macOS reports damage or malware. A managed Mac may prevent opening the app.
