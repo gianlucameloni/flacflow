@@ -23,14 +23,13 @@ import {
   EMPTY_LAYOUT,
   type GridLayout,
   type GridMode,
-  TrackGrid,
-  defaultColumnIds,
   isColumnHidden,
   isMultiDisc,
   orderedColumnIds,
   tagColId,
   withHidden,
-} from "./TrackGrid";
+} from "../grid/layout";
+import { TrackGrid, defaultColumnIds } from "./TrackGrid";
 import { labelMap, useT } from "../i18n";
 
 const NO_SELECTION: ReadonlySet<number> = new Set();
