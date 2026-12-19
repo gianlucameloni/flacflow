@@ -136,6 +136,10 @@ def fresh_client(tmp_path: Path, settings: Settings) -> TestClient:
 
 def test_roundtrip_identical(client: TestClient, tmp_path: Path, settings: Settings):
     customise(client)
+    assert client.post("/api/rules", json={
+        "type": "strip_patterns", "params": {"patterns": ["(Explicit)", "(Live)"],
+                                            "pattern_tags": [["TITLE", "ALBUM"], ["TITLE"]]},
+    }).status_code == 201
     path_rules = {"strip_trailing_dots": False, "collapse_spaces": False}
     assert client.put("/api/settings/export", json=path_rules).status_code == 200
     doc = client.get("/api/settings/file")

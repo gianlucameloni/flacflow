@@ -303,6 +303,36 @@ def test_preview_requires_selection_and_workspace(client, store):
     assert client.post("/api/pipeline/preview", json={}).status_code == 422
 
 
+def test_strip_album_preview_matches_apply_and_leaves_sources_alone(client, store):
+    from mutagen.flac import FLAC
+
+    for path in (store / "Qobuz").rglob("*.flac"):
+        source = FLAC(path)
+        source["ALBUM"] = ["Happier Than Ever (Explicit)"]
+        source["TITLE"] = ["Song (Explicit) (Live)"]
+        source.save()
+    original = hash_tree(store)
+    open_ws(client)
+    album = albums_by_name(client)["Marlowe - Live"]
+    rule = next(r for r in client.get("/api/providers").json()["common"] if r["type"] == "strip_patterns")
+    params = {"patterns": ["(Explicit)", "(Live)"], "pattern_tags": [["ALBUM"], ["TITLE"]]}
+    draft = {"album_id": album["id"], "rules": [{"type": rule["type"], "params": params}]}
+    diff = client.post("/api/pipeline/test", json=draft).json()
+    assert len(diff["tracks"]) == 2
+    for track in diff["tracks"]:
+        assert {edit["key"]: edit["new"] for edit in track["tags"]} == {
+            "ALBUM": ["Happier Than Ever"], "TITLE": ["Song (Explicit)"],
+        }
+    assert client.patch(f"/api/rules/{rule['id']}", json={"params": params}).is_success
+    scope = {"album_ids": [album["id"]]}
+    preview = client.post("/api/pipeline/preview", json=scope).json()
+    assert albums_by_name(client)["Marlowe - Live"]["name"] == "Happier Than Ever (Explicit)"
+    assert client.post("/api/pipeline/apply", json={**scope, "token": preview["token"]}).is_success
+    assert albums_by_name(client)["Marlowe - Live"]["name"] == "Happier Than Ever"
+    assert all(t["tags"]["TITLE"] == ["Song (Explicit)"] for t in tracks_of(client, album["id"]))
+    assert hash_tree(store) == original
+
+
 def test_pipeline_test_endpoint(client, store):
     open_ws(client)
     night = albums_by_name(client)["Night Signals"]

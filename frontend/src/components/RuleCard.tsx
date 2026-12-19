@@ -2,7 +2,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, FlaskConical, GripVertical, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api } from "../api/client";
 import type { RuleDef, RuleTypeInfo } from "../api/types";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -17,6 +17,8 @@ import { useT } from "../i18n";
 
 interface Props {
   rule: RuleDef;
+  draft: RuleDef;
+  onChange: (draft?: RuleDef) => void;
   info: RuleTypeInfo | undefined;
   onTest: (params: Record<string, unknown>) => void;
   testing: boolean;
@@ -25,25 +27,28 @@ interface Props {
 }
 
 /** One pipeline step: drag handle, enable switch, generic parameter form, save/test/delete. */
-export function RuleCard({ rule, info, onTest, testing, testHint }: Props) {
+export function RuleCard({ rule, draft, onChange, info, onTest, testing, testHint }: Props) {
   const t = useT();
   const qc = useQueryClient();
   const sortable = useSortable({ id: rule.id });
   const [open, setOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [draft, setDraft] = useState<Record<string, unknown>>(rule.params);
-  const sig = JSON.stringify(rule.params);
-  useEffect(() => setDraft(JSON.parse(sig) as Record<string, unknown>), [sig]);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(rule.params);
-  const invalidate = () => void qc.invalidateQueries({ queryKey: ["providers"] });
+  const dirty = draft !== rule;
+  const edit = (next: RuleDef) => {
+    const unchanged = next.enabled === rule.enabled && JSON.stringify(next.params) === JSON.stringify(rule.params);
+    onChange(unchanged ? undefined : next);
+  };
+  const invalidate = () => qc.invalidateQueries({ queryKey: ["providers"] });
   const save = useMutation({
     meta: { inline: true },
-    mutationFn: () => api.patchRule(rule.id, { params: draft }),
-    onSuccess: invalidate,
-  });
-  const toggle = useMutation({
-    mutationFn: (enabled: boolean) => api.patchRule(rule.id, { enabled }),
-    onSuccess: invalidate,
+    mutationFn: () => api.patchRule(rule.id, {
+      enabled: draft.enabled,
+      params: draft.params === rule.params ? undefined : draft.params,
+    }),
+    onSuccess: async () => {
+      await invalidate();
+      onChange();
+    },
   });
   const del = useMutation({
     meta: { inline: true },
@@ -61,7 +66,7 @@ export function RuleCard({ rule, info, onTest, testing, testHint }: Props) {
     saving: save.isPending,
     valid: true,
     save: () => save.mutateAsync(),
-    discard: () => setDraft(JSON.parse(sig) as Record<string, unknown>),
+    discard: () => onChange(),
   });
 
   const style = { transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition };
@@ -71,7 +76,7 @@ export function RuleCard({ rule, info, onTest, testing, testHint }: Props) {
       style={style}
       className={`rounded-md border bg-white dark:bg-zinc-900 ${
         sortable.isDragging ? "z-10 shadow-lg" : ""
-      } ${rule.enabled ? "border-zinc-200 dark:border-zinc-700" : "border-dashed border-zinc-300 opacity-60 dark:border-zinc-700"}`}
+      } border-zinc-200 dark:border-zinc-700`}
     >
       <div className="flex items-center gap-2 px-2 py-2">
         <button
@@ -84,10 +89,11 @@ export function RuleCard({ rule, info, onTest, testing, testHint }: Props) {
         </button>
         <input
           type="checkbox"
-          checked={rule.enabled}
-          onChange={(e) => toggle.mutate(e.target.checked)}
-          aria-label={t(rule.enabled ? "settings.disableRuleNamed" : "settings.enableRuleNamed", { name: ruleName })}
-          title={rule.enabled ? t("settings.disable") : t("settings.enabled2")}
+          checked={draft.enabled}
+          disabled={save.isPending}
+          onChange={(e) => edit({ ...draft, enabled: e.target.checked })}
+          aria-label={t(draft.enabled ? "settings.disableRuleNamed" : "settings.enableRuleNamed", { name: ruleName })}
+          title={draft.enabled ? t("settings.disable") : t("settings.enabled2")}
         />
         <button className="min-w-0 flex-1 rounded text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
           <div className="truncate text-sm font-medium">
@@ -101,10 +107,10 @@ export function RuleCard({ rule, info, onTest, testing, testHint }: Props) {
           >
             {info ? ruleTypeDescription(info) : t("settings.unknownType", { type: rule.type })}
           </div>
-          <SchemaSummary ruleType={rule.type} params={draft} />
+          <SchemaSummary ruleType={rule.type} params={draft.params} />
         </button>
         {dirty && <Badge tone="accent">{t("settings.modified")}</Badge>}
-        <Button size="sm" icon={FlaskConical} disabled={testing} onClick={() => onTest(draft)} title={testing && testHint ? testHint : t("settings.testThisRule")} data-testid="rule-test">
+        <Button size="sm" icon={FlaskConical} disabled={testing} onClick={() => onTest(draft.params)} title={testing && testHint ? testHint : t("settings.testThisRule")} data-testid="rule-test">
           {t("settings.test")}
         </Button>
         <Button
@@ -116,10 +122,13 @@ export function RuleCard({ rule, info, onTest, testing, testHint }: Props) {
           onClick={() => setOpen(!open)}
         />
       </div>
+      {save.error && <Alert tone="error">{save.error.message}</Alert>}
       {open && info && (
         <div className="space-y-3 border-t border-zinc-200 p-3 dark:border-zinc-700">
-          <RuleForm fields={info.fields} params={draft} onChange={setDraft} ruleType={rule.type} />
-          {(save.error || del.error) && <Alert tone="error">{(save.error ?? del.error)?.message}</Alert>}
+          <fieldset className="min-w-0" disabled={save.isPending}>
+            <RuleForm fields={info.fields} params={draft.params} onChange={params => edit({ ...draft, params })} ruleType={rule.type} />
+          </fieldset>
+          {del.error && <Alert tone="error">{del.error.message}</Alert>}
           <div className="flex gap-2">
             <Button variant="danger-ghost" icon={Trash2} className="ml-auto" disabled={del.isPending} onClick={() => setConfirmDelete(true)}>
               {t("settings.deleteRule")}
