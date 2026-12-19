@@ -186,7 +186,7 @@ export function PatternBuilder({ open, onClose, source, onUse }: Props) {
                             key={i}
                             data-i={i}
                             aria-hidden
-                            className={`inline-block min-w-[0.6em] cursor-text text-center ${on ? "bg-indigo-600 text-white" : ""} ${a ? "" : "text-zinc-800 dark:text-zinc-200"}`}
+                            className={`inline-block min-w-[0.6em] cursor-text text-center ${on ? "bg-indigo-600 text-(--on-accent)" : ""} ${a ? "" : "text-zinc-800 dark:text-zinc-200"}`}
                             onMouseDown={(e) => {
                               if (e.detail > 1) return;
                               dragging.current = true;

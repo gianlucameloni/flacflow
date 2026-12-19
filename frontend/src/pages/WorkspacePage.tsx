@@ -110,7 +110,7 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
   ].filter(Boolean);
   return (
     <tr
-      className={`border-t border-zinc-100 dark:border-zinc-800 ${checked ? "bg-indigo-50 dark:bg-indigo-950/40" : "hover:bg-zinc-50 dark:hover:bg-zinc-800/50"}`}
+      className={`border-t border-zinc-100 dark:border-zinc-800 ${checked ? "bg-(--surface-selected)" : "hover:bg-zinc-50 dark:hover:bg-zinc-800/50"}`}
       data-album-id={a.id}
       data-album-status={albumStatus(a).level}
     >
@@ -121,7 +121,7 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
         <button type="button" className="group relative block rounded" data-testid="workspace-play"
           aria-label={t("listen.album", { name: albumTitle(a) })} title={t("listen.album", { name: albumTitle(a) })} onClick={onListen}>
           <Cover albumId={a.id} has={a.cover !== null} />
-          <span className="absolute -right-1 -bottom-1 grid size-6 place-items-center rounded-full bg-zinc-900/80 text-white group-hover:bg-indigo-600"><Play size={13} aria-hidden /></span>
+          <span className="absolute -right-1 -bottom-1 grid size-6 place-items-center rounded-full bg-zinc-900/80 text-white group-hover:bg-indigo-600 group-hover:text-(--on-accent)"><Play size={13} aria-hidden /></span>
         </button>
       </td>
       <td className="min-w-0 px-3 py-2">
@@ -135,7 +135,7 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
         </div>
         {(multiArtist || reviewCredits) && (
           <div className="mt-1 flex flex-wrap items-center gap-2">
-            {multiArtist && <Badge tone="info" data-testid="workspace-multi-artist">{t("artistCredits.multiple")}</Badge>}
+            {multiArtist && <Badge data-testid="workspace-multi-artist">{t("artistCredits.multiple")}</Badge>}
             {reviewCredits && <button type="button" className="link text-xs" onClick={reviewCredits}>
               {t("artistCredits.review")}
             </button>}
@@ -536,9 +536,9 @@ export function WorkspacePage() {
                 ? t("workspace.selectedFoldersN", { n: w.source_roots.length })
                 : (w.root_rel || w.name)}
             </span>
-            {w.source_kind === "cue" && <Badge tone="info" className="ml-1.5" data-testid="cue-badge">{t("cue.label")}</Badge>}
+            {w.source_kind === "cue" && <Badge className="ml-1.5" data-testid="cue-badge">{t("cue.label")}</Badge>}
             {w.source_kind === "zip" && (
-              <Badge tone="info" className="ml-1.5 align-middle" title={t("workspace.theWorkspaceWorks")} data-testid="zip-badge">
+              <Badge className="ml-1.5 align-middle" title={t("workspace.theWorkspaceWorks")} data-testid="zip-badge">
                 <Archive size={11} aria-hidden /> {t("common.zip")}
               </Badge>
             )}{" "}

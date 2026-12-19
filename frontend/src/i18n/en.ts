@@ -1141,6 +1141,7 @@ export const en: Record<MessageKey, Message> = {
   "export.noFilesWritten": "No files written",
   "export.noMatch": "no match",
   "export.noPath": "(no path)",
+  "export.emptySelection": "Select at least one album to preview the export.",
   "export.noProblemsFound": "No problems found in the selected albums.",
   "export.noRows": "No rows.",
   "export.noSampleAvailable": "No sample available",

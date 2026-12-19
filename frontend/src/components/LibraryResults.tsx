@@ -45,9 +45,9 @@ export function LibraryAlbumResults({ albums, grid, open, selected, toggle }: Se
     <label className="flex items-center gap-2 text-sm"><SelectPage ids={ids} selected={selected} toggle={toggle} />
       {t("library.selectPage")}
     </label>
-    <div className="grid gap-5 [grid-template-columns:repeat(auto-fill,minmax(min(100%,11rem),1fr))]">
-      {albums.map((a) => <article key={a.id} className="relative min-w-0">
-        <div className="absolute right-2 top-2 z-10 rounded bg-white/95 p-1.5 leading-none shadow dark:bg-zinc-900/95">
+    <div className="grid gap-4 sm:gap-6 [grid-template-columns:repeat(auto-fill,minmax(min(100%,10rem),1fr))]">
+      {albums.map((a) => <article key={a.id} className="group/album relative min-w-0">
+        <div className="absolute right-2 top-2 z-10 rounded-(--radius-control) bg-white/95 p-1.5 leading-none shadow-2xs dark:bg-zinc-900/95 [@media(hover:hover)]:opacity-0 group-hover/album:opacity-100 group-focus-within/album:opacity-100 has-checked:opacity-100">
           <SelectRow id={a.id} title={a.title} selected={selected} toggle={toggle} />
         </div>
         <button type="button" data-testid="library-album" onClick={() => open(a)}

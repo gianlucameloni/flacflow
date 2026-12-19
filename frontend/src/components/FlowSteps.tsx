@@ -47,7 +47,7 @@ export function FlowSteps() {
             <span
               aria-hidden
               className={`ff-flow-marker flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${
-                isCurrent ? "bg-indigo-600 text-white" : it.available ? "bg-zinc-200 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200" : "bg-zinc-100 text-zinc-400 dark:bg-zinc-800 dark:text-zinc-600"
+                isCurrent ? "bg-indigo-600 text-(--on-accent)" : it.available ? "bg-zinc-200 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200" : "bg-zinc-100 text-zinc-400 dark:bg-zinc-800 dark:text-zinc-600"
               }`}
             >
               {i + 1}

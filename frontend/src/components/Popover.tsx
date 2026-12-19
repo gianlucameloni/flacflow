@@ -90,7 +90,7 @@ export function Popover({
       onKeyDown={onKeyDown}
       aria-label={label}
       style={{ position: "fixed", left: pos.left, top: pos.top }}
-      className={`z-40 max-w-[calc(100vw-0.5rem)] max-h-[80vh] outline-none overflow-auto rounded-md border border-zinc-200 bg-white text-sm shadow-xl dark:border-zinc-700 dark:bg-zinc-900 ${className}`}
+      className={`z-40 max-w-[calc(100vw-0.5rem)] max-h-[80vh] outline-none overflow-auto rounded-(--radius-dialog) border border-zinc-200 bg-white text-sm shadow-xl dark:border-zinc-700 dark:bg-zinc-900 ${className}`}
     >
       {children}
     </div>,

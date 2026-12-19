@@ -66,8 +66,8 @@ function AutoModeTable() {
       return n;
     });
   return (
-    <div className="card overflow-x-auto" data-testid="auto-table">
-      <table className="w-full text-sm">
+    <div className="card relative overflow-x-auto" data-testid="auto-table">
+      <table className="w-full min-w-[42rem] wrap-normal text-sm">
         <thead>
           <tr className="border-b border-zinc-200 text-left text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
             <th className="px-3 py-2">{t("common.provider")}</th>

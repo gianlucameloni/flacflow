@@ -118,7 +118,7 @@ export function Layout() {
             {/* the same mark as the favicon (index.html): a waveform on the indigo square */}
             <svg viewBox="0 0 32 32" className="h-6 w-6 shrink-0" aria-hidden data-testid="app-logo">
               <rect width="32" height="32" rx="7" className="fill-indigo-600" />
-              <path d="M7 20c3-8 6 4 9-4s6 4 9-4" stroke="white" strokeWidth="2.5" fill="none" strokeLinecap="round" />
+              <path d="M7 20c3-8 6 4 9-4s6 4 9-4" stroke="var(--on-accent)" strokeWidth="2.5" fill="none" strokeLinecap="round" />
             </svg>
             FlacFlow
             {version.data && (

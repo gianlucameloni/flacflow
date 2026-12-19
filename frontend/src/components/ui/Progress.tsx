@@ -17,7 +17,7 @@ const BAR: Record<ProgressTone, string> = {
 export function Progress({
   done,
   total,
-  tone = "info",
+  tone,
   label,
   detail,
   className = "",
@@ -35,6 +35,7 @@ export function Progress({
 }) {
   const t = useT();
   const known = !!total && total > 0;
+  const barTone = tone ?? (total && done >= total ? "ok" : "info");
   const pct = known ? Math.min(100, Math.round((done / (total as number)) * 100)) : 0;
   return (
     <div className={`min-w-0 ${className}`} data-testid={testId}>
@@ -52,7 +53,7 @@ export function Progress({
         aria-valuemin={0}
         aria-valuemax={100}
       >
-        <div className={`h-full rounded-full transition-all ${BAR[tone]} ${known ? "" : "w-1/3 animate-pulse"}`} style={known ? { width: `${pct}%` } : undefined} />
+        <div className={`h-full rounded-full transition-all ${BAR[barTone]} ${known ? "" : "w-1/3 animate-pulse"}`} style={known ? { width: `${pct}%` } : undefined} />
       </div>
     </div>
   );

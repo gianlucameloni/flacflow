@@ -94,7 +94,7 @@ export function Dialog({ open, onClose, title, subtitle, headerAside, size = "md
         // A delayed close event from a previous opening must not dismiss a reopened dialog.
         if (openRef.current && !e.currentTarget.open) onClose();
       }}
-      className={`m-auto max-h-[88vh] w-full flex-col overflow-hidden rounded-lg border border-zinc-200 bg-white p-0 text-zinc-900 shadow-xl backdrop:bg-black/40 open:flex dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 ${SIZE[size]} ${className}`}
+      className={`m-auto max-h-[88vh] w-full flex-col overflow-hidden rounded-(--radius-dialog) border border-zinc-200 bg-white p-0 text-zinc-900 shadow-xl backdrop:bg-black/40 open:flex dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 ${SIZE[size]} ${className}`}
     >
       {open && (
         <>

@@ -5,7 +5,7 @@ import { api } from "../api/client";
 import { albumTitle } from "../lib";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
-import { Check, Play, Sparkles, Trash2 } from "lucide-react";
+import { Check, ListChecks, Play, Sparkles, Trash2 } from "lucide-react";
 import type { AlbumSummary } from "../api/types";
 import { useT } from "../i18n";
 import { AlbumStatus } from "./AlbumStatus";
@@ -51,9 +51,9 @@ export function AlbumGuide({ album, state, selectionActive, hiddenTracks, onFocu
   const hasFindings = model.block.length + model.decision.length + model.suggestions.length > 0;
 
   return (
-    <section data-testid="flow-buttons" className={`space-y-3 rounded-xl border bg-linear-to-br to-transparent to-75% px-4 ${ready
-      ? "border-emerald-300 from-emerald-50 py-2 dark:border-emerald-800 dark:from-emerald-950/60"
-      : "border-indigo-300 from-indigo-50 py-4 dark:border-indigo-800 dark:from-indigo-950/60"}`}>
+    <section data-testid="flow-buttons" className={`space-y-2 rounded-(--radius-panel) border px-3 sm:px-4 ${ready
+      ? "border-emerald-300 bg-emerald-50/50 py-2 dark:border-emerald-800 dark:bg-emerald-950/30"
+      : "border-indigo-200 bg-indigo-50/50 py-3 dark:border-indigo-400/30 dark:bg-indigo-950/25"}`}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3" data-testid="guided-summary">
         {ready ? (
           <div className="flex min-w-0 flex-1 basis-72 flex-wrap items-center gap-2 text-sm" data-testid="review-ok" data-status="ready">
@@ -67,7 +67,7 @@ export function AlbumGuide({ album, state, selectionActive, hiddenTracks, onFocu
             </h2>
             <div className="flex flex-wrap items-center gap-2">
               <strong>{t(draft ? "norm.saved" : "detail.finish")}</strong>
-              {album.pipeline_pending && <Badge tone="accent" className="max-w-full whitespace-normal wrap-anywhere">{[t(included ? "guide.preparation" : "norm.rulesOut"), profile].filter(Boolean).join(" · ")}</Badge>}
+              {album.pipeline_pending && <span className="min-w-0 wrap-anywhere text-xs text-zinc-600 dark:text-zinc-300"><ListChecks className="mr-1 inline" size={14} aria-hidden />{[t(included ? "guide.preparation" : "norm.rulesOut"), profile].filter(Boolean).join(" · ")}</span>}
             </div>
             {!!filled.length && <p>{t("guide.filled", { tags: filled.join(", ") })}</p>}
             {!!missing.length && <p>{t("guide.missing", { tags: missing.join(", ") })}{" "}
@@ -77,7 +77,7 @@ export function AlbumGuide({ album, state, selectionActive, hiddenTracks, onFocu
                 </Link>
               ))}
             </p>}
-            {!!album.rule_conflicts && <Badge tone="warn">{t("guide.overlap", { tags: album.rule_conflict_fields?.join(", ") ?? "" })}</Badge>}
+            {!!album.rule_conflicts && <Badge tone="warn" className="max-w-full whitespace-normal wrap-anywhere">{t("guide.overlap", { tags: album.rule_conflict_fields?.join(", ") ?? "" })}</Badge>}
             <p className="text-xs text-zinc-600 dark:text-zinc-400">{t("detail.confirm")}</p>
           </div>
         )}

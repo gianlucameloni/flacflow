@@ -719,10 +719,10 @@ function AlbumChoiceRow({ a, showSource, checked, suffix, onToggle, onEditFolder
   const t = useT();
   const editLabel = t(suffix ? "export.editionControlSet" : "export.editionControl");
   return (
-    <li className="flex items-center">
-      <label className="grid min-w-0 flex-1 cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] items-center gap-x-3 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/50" data-testid="export-album-row">
+    <li className="flex flex-wrap items-center justify-end max-md:pb-2">
+      <label className="flex min-w-0 flex-1 basis-full cursor-pointer flex-wrap items-center gap-x-3 gap-y-2 px-3 py-1.5 md:basis-auto text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/50" data-testid="export-album-row">
         <input type="checkbox" checked={checked} onChange={onToggle} />
-        <span className="min-w-0 truncate">
+        <span className="min-w-0 flex-1 basis-40 truncate">
           <span className="font-medium">{albumTitle(a)}</span> <span className="text-zinc-500 dark:text-zinc-400">— {a.artist ?? "?"}</span>
           {showSource && <span className="block whitespace-normal break-all text-xs text-zinc-500 dark:text-zinc-400">{a.folder_rel}</span>}
         </span>
@@ -730,6 +730,7 @@ function AlbumChoiceRow({ a, showSource, checked, suffix, onToggle, onEditFolder
         <SourceBadge kind={a.source_kind} summary={a.source_summary} compact />
         {/* the pill opens the album's items with their one-click fixes; a click on it must not toggle the row */}
         <span
+          className="min-w-0 max-w-full [&_.badge]:whitespace-normal"
           data-testid="export-album-badges"
           onClick={(e) => {
             if (e.currentTarget.contains(e.target as Node)) e.preventDefault();
@@ -770,7 +771,9 @@ function SelectionSummary({ albums }: { albums: AlbumSummary[] }) {
   if (pending > 0) bits.push({ text: t("export.rulesPendingN", { n: pending }), tone: "warn" });
   return (
     <p className="flex flex-wrap items-center gap-x-2 text-sm" data-testid="selection-summary">
-      {bits.length === 0 ? (
+      {albums.length === 0 ? (
+        <span className="text-zinc-600 dark:text-zinc-400">{t("export.emptySelection")}</span>
+      ) : bits.length === 0 ? (
         <span className="text-green-700 dark:text-green-400">
           <Check size={14} aria-hidden className="mr-1 inline" />
           {t("export.noProblemsFound")}
@@ -1192,7 +1195,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
         }
       >
         {/* the summary and the start button, side by side: nothing else to press */}
-        <div className="flex flex-wrap items-center gap-3 rounded-md border border-zinc-200 p-3 dark:border-zinc-700" data-testid="export-summary">
+        <div className="flex flex-wrap items-center gap-3 rounded-md border border-zinc-200 border-s-4 border-s-indigo-500 p-3 dark:border-zinc-700 dark:border-s-indigo-400" data-testid="export-summary">
           <div className="min-w-0 flex-1 space-y-0.5 text-sm">
             {!request ? (
               <span className="text-zinc-500 dark:text-zinc-400">{t("export.noPreviewChoose")}</span>
@@ -1211,7 +1214,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
             ) : (
               <>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1" data-testid="plan-header">
-                  <span data-testid="plan-workload">
+                  <span className="text-base tabular-nums" data-testid="plan-workload">
                     <strong>{t("export.plannedAudioN", { n: plan.item_count })}</strong>
                     {plan.ok && ` · ${t("export.audioToWriteN", { n: plan.item_count - audioToSkip })}`}
                     {audioToSkip > 0 && plan.ok && ` · ${t("export.audioToSkipN", { n: audioToSkip })}`}
