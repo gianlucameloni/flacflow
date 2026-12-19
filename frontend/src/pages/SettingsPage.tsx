@@ -214,9 +214,9 @@ function SettingsContent() {
     <SettingsNavProvider value={nav}>
       <div className="space-y-4">
         <PageHeader title={t("settings.settings")} subtitle={t("settingsNav.subtitle")} />
-        <div className="grid gap-4 md:grid-cols-[14rem_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-[14rem_minmax(0,1fr)]">
           <SettingsNavigation target={target} onGo={go} />
-          <div className="min-w-0" data-testid="settings-content" data-section={targetKey(target)}>
+          <div className="min-w-0 wrap-anywhere ff-settings-content" data-testid="settings-content" data-section={targetKey(target)}>
             <Section id={target.section} />
           </div>
         </div>

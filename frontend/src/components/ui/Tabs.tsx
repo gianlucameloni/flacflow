@@ -96,7 +96,7 @@ export function Segmented<T extends string>({ items, value, onChange, label, idP
       role={asTabs ? "tablist" : "radiogroup"}
       aria-label={label}
       onKeyDown={onKeyDown}
-      className={`inline-flex rounded-md border border-zinc-300 p-0.5 dark:border-zinc-700 ${className}`}
+      className={`inline-flex rounded-(--radius-control) border border-zinc-300 p-0.5 dark:border-zinc-700 ${className}`}
     >
       {items.map((it) => {
         const active = it.value === value;
@@ -116,8 +116,8 @@ export function Segmented<T extends string>({ items, value, onChange, label, idP
             tabIndex={active ? 0 : -1}
             disabled={it.disabled}
             onClick={() => onChange(it.value)}
-            className={`inline-flex items-center gap-1.5 rounded font-medium transition-colors disabled:opacity-50 ${size === "sm" ? "px-2 py-0.5 text-xs" : "px-3 py-1 text-sm"} ${
-              active ? "bg-indigo-600 text-white" : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+            className={`inline-flex items-center gap-1.5 rounded-[max(2px,calc(var(--radius-control)-2px))] font-medium transition-colors disabled:opacity-50 ${size === "sm" ? "px-2 py-0.5 text-xs" : "px-3 py-1 text-sm"} ${
+              active ? "bg-indigo-600 text-(--on-accent)" : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
             }`}
           >
             {it.label}

@@ -31,12 +31,16 @@ test("editing screens, block A: editable headers, modified marker, hint bar, pan
 
   // modified: left border on the cell + "Dal file: <original>" tooltip (no filled chip)
   await expect(cell).toHaveAttribute("data-cell-modified", "1");
-  await expect(cell).toHaveCSS("box-shadow", /rgb\(99, 102, 241\)/);
+  const marker = await cell.evaluate(el => getComputedStyle(el).boxShadow);
+  expect(marker).toContain("3px 0px 0px 0px inset");
   await expect(cell.locator('[data-modified="1"]')).toHaveAttribute("title", "Dal file: Opening");
   await expect(cell.locator('[data-modified="1"]')).not.toHaveClass(/bg-indigo/);
   // editing selects the row (selection bar); the legend lives in the normal row, so deselect first
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("changed-legend")).toHaveText("1 modificati");
+  const legend = page.getByTestId("changed-legend");
+  await expect(legend).toHaveText("1 modificati");
+  const swatch = await legend.locator("[aria-hidden]").evaluate(el => getComputedStyle(el).backgroundColor);
+  expect(marker).toContain(swatch);
 
   // the hint bar: dismiss persists across reloads, "Come si modifica" in Advanced tools brings it back
   const hint = page.getByTestId("edit-hint");

@@ -16,7 +16,7 @@ import { Dialog } from "./ui/Dialog";
 export function LibraryCover({ album }: { album: LibraryAlbum }) {
   const [failed, setFailed] = useState(false);
   return (
-    <span className="grid aspect-square w-full place-items-center overflow-hidden rounded-md bg-zinc-100 text-zinc-400 dark:bg-zinc-800">
+    <span className="grid aspect-square w-full place-items-center overflow-hidden rounded-(--radius-cover) bg-zinc-100 text-zinc-400 dark:bg-zinc-800">
       {album.available && album.cover && !failed
         ? <img src={`api/library/albums/${album.id}/cover`} loading="lazy" alt="" className="h-full w-full object-contain" onError={() => setFailed(true)} />
         : <Disc3 className="h-1/3 w-1/3" aria-hidden />}

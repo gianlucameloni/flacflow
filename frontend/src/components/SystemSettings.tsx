@@ -41,9 +41,9 @@ function ThemePreview({ id }: { id: ThemeId }) {
     return (
       <div aria-hidden="true" className="relative h-20 w-full overflow-hidden rounded-md border border-[#d4d4d8]">
         <div className="grid h-full grid-cols-2">
-          <div className="flex flex-col bg-[#fafafa]">
+          <div className="flex flex-col bg-[#f5f6f8]">
             <div className="flex h-4 items-center gap-1 border-b border-[#e4e4e7] bg-[#ffffff] px-2">
-              <span className="h-2 w-2 rounded-[2px] bg-[#4f46e5]" />
+              <span className="h-2 w-2 rounded-[2px] bg-[#5145cd]" />
               <span className="h-1 w-6 rounded-full bg-[#c7d2fe]" />
             </div>
             <div className="space-y-1.5 p-2">
@@ -51,14 +51,14 @@ function ThemePreview({ id }: { id: ThemeId }) {
               <div className="h-7 rounded bg-[#ffffff] shadow-2xs ring-1 ring-[#e4e4e7]" />
             </div>
           </div>
-          <div className="flex flex-col border-l border-[#3f3f46] bg-[#09090b]">
-            <div className="flex h-4 items-center gap-1 border-b border-[#27272a] bg-[#18181b] px-2">
-              <span className="h-2 w-2 rounded-[2px] bg-[#6366f1]" />
+          <div className="flex flex-col border-l border-[#3f3f46] bg-[#101114]">
+            <div className="flex h-4 items-center gap-1 border-b border-[#27272a] bg-[#191b20] px-2">
+              <span className="h-2 w-2 rounded-[2px] bg-[#6255dc]" />
               <span className="h-1 w-6 rounded-full bg-[#312e81]" />
             </div>
             <div className="space-y-1.5 p-2">
-              <div className="h-2.5 w-3/4 rounded bg-[#18181b] ring-1 ring-[#27272a]" />
-              <div className="h-7 rounded bg-[#18181b] ring-1 ring-[#27272a]" />
+              <div className="h-2.5 w-3/4 rounded bg-[#191b20] ring-1 ring-[#27272a]" />
+              <div className="h-7 rounded bg-[#191b20] ring-1 ring-[#27272a]" />
             </div>
           </div>
         </div>
@@ -70,7 +70,7 @@ function ThemePreview({ id }: { id: ThemeId }) {
       <div aria-hidden="true" className="flex h-20 w-full overflow-hidden rounded-md border border-[#d8d0c0] bg-[#f4efe4]">
         <div className="flex w-11 shrink-0 flex-col gap-1.5 border-r border-[#d8d0c0] bg-[#ebe4d6] p-2">
           <span className="h-2 w-5 rounded-[2px] bg-[#2a2520]" />
-          <span className="h-1.5 w-full rounded-[2px] bg-[#c83e2b]" />
+          <span className="h-1.5 w-full rounded-[2px] bg-[#a84b32]" />
           <span className="h-1.5 w-4/5 rounded-[2px] bg-[#bdb3a1]" />
           <span className="h-1.5 w-3/5 rounded-[2px] bg-[#bdb3a1]" />
         </div>

@@ -1141,6 +1141,7 @@ export const it = {
   "export.noFilesWritten": "Nessun file scritto",
   "export.noMatch": "non corrisponde",
   "export.noPath": "(nessun percorso)",
+  "export.emptySelection": "Seleziona almeno un album per vedere l’anteprima.",
   "export.noProblemsFound": "Nessun problema rilevato negli album selezionati.",
   "export.noRows": "Nessuna riga.",
   "export.noSampleAvailable": "Nessun esempio disponibile",

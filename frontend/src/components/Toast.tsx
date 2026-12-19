@@ -1,3 +1,4 @@
+import { CircleAlert, Info, TriangleAlert } from "lucide-react";
 import { useT } from "../i18n";
 import { useSyncExternalStore } from "react";
 
@@ -52,7 +53,7 @@ export function Toaster() {
           key={t.id}
           role={t.kind === "error" ? "alert" : "status"}
           data-testid="toast"
-          className={`pointer-events-auto rounded-md border px-3 py-2 text-sm shadow-lg ${
+          className={`pointer-events-auto rounded-(--radius-control) border px-3 py-2 text-sm shadow-lg ${
             t.kind === "error"
               ? "border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
               : t.kind === "warn"
@@ -62,7 +63,10 @@ export function Toaster() {
         >
           <button type="button" className="float-right ml-2 px-1" aria-label={translate("common.close")}
             onClick={() => { items = items.filter((item) => item.id !== t.id); emit(); }}>×</button>
-          <span className="break-words">{t.text}</span>
+          {t.kind === "error" ? <CircleAlert aria-hidden className="mr-2 inline" size={16} />
+            : t.kind === "warn" ? <TriangleAlert aria-hidden className="mr-2 inline" size={16} />
+              : <Info aria-hidden className="mr-2 inline" size={16} />}
+          <span className="wrap-anywhere">{t.text}</span>
           {t.action && (
             <button
               className="link ml-3 font-medium underline"

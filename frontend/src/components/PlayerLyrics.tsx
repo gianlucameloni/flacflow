@@ -65,7 +65,7 @@ export function PlayerLyrics({ item, time, duration, onSeek, onClose, inline = f
   return (
     <section
       id="player-lyrics" aria-labelledby="player-lyrics-title" data-testid="player-lyrics"
-      className={`flex flex-col overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900 ${inline
+      className={`flex flex-col overflow-hidden rounded-(--radius-panel) border border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900 ${inline
         ? "max-h-64"
         : "absolute inset-x-2 bottom-full mb-2 max-h-[min(60dvh,28rem)] shadow-xl sm:right-4 sm:left-auto sm:w-[min(28rem,calc(100vw-2rem))]"}`}
       onKeyDown={(e) => {

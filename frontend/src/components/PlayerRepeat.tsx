@@ -29,7 +29,7 @@ export function PlayerRepeat({ start, end, onMarkStart, onMarkEnd, onStart, onCl
   return (
     <section
       id="player-repeat" aria-labelledby="player-repeat-title" data-testid="player-repeat"
-      className="absolute inset-x-2 bottom-full mb-2 rounded-lg border border-zinc-200 bg-white p-3 shadow-xl sm:right-4 sm:left-auto sm:w-88 dark:border-zinc-700 dark:bg-zinc-900"
+      className="absolute inset-x-2 bottom-full mb-2 rounded-(--radius-panel) border border-zinc-200 bg-white p-3 shadow-xl sm:right-4 sm:left-auto sm:w-88 dark:border-zinc-700 dark:bg-zinc-900"
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.preventDefault();

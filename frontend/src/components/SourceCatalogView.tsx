@@ -225,7 +225,7 @@ export function SourceCatalogView({
                   onClick={() => onStatusFilter(chip.value)}
                   className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
                     active
-                      ? "bg-indigo-600 text-white"
+                      ? "bg-indigo-600 text-(--on-accent)"
                       : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
                   }`}
                 >

@@ -6,7 +6,7 @@ export function Section({ step, title, subtitle, actions, children, className = 
     <section className={`card space-y-3 p-4 ${className}`} data-testid={testId}>
       <div className="flex items-center gap-2">
         {step !== undefined && (
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-xs font-semibold text-white" aria-hidden>
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-xs font-semibold text-(--on-accent)" data-testid="section-number" aria-hidden>
             {step}
           </span>
         )}

@@ -1,3 +1,4 @@
+import { checkMobileThemes } from "./mobileThemes";
 import { expect, test } from "./fixtures";
 
 const THEMES = ["default", "archivio", "console", "vetro"] as const;
@@ -163,4 +164,65 @@ test("every theme renders Workspace, Album, Export, Library, Settings, Player an
   await assertNoOverflow("archivio/narrow-workspace");
 
   expect(errors).toEqual([]);
+});
+
+test("long paths and the automation table stay inside the mobile viewport in every theme", async ({ page }) => {
+  await page.goto("/#/");
+  await expect(page.getByTestId("catalog-view")).toBeVisible();
+  await checkMobileThemes(page, async () => {
+    const search = page.getByTestId("catalog-search");
+    await expect(search).toBeVisible();
+    const box = await search.boundingBox();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+  });
+  for (const [tab, section] of [
+    ["export", "profiles"], ["cleanup", "archive"], ["automation", "auto"],
+    ["automation", "hooks"], ["system", "backup"], ["system", "info"],
+  ]) {
+    await page.goto(`/#/settings?tab=${tab}&section=${section}`);
+    await expect(page.getByTestId(`section-${section}`)).toBeVisible();
+    await checkMobileThemes(page, async () => {
+      await expect(page.getByTestId("settings-content")).toHaveAttribute("data-section", `${tab}#${section}`);
+    });
+  }
+});
+
+test("accent labels remain readable on both light and dark accents", async ({ api, page }) => {
+  await api.openWorkspace("Acquisti/HDtracks");
+  await page.goto("/#/tools/compare");
+  await expect(page.getByTestId("cmp-source")).toBeVisible();
+  await checkMobileThemes(page, async () => {
+    const contrast = await page.getByTestId("section-number").first().evaluate(marker => {
+      const style = getComputedStyle(marker);
+      const canvas = document.createElement("canvas").getContext("2d")!;
+      const luminance = (color: string) => {
+        canvas.fillStyle = color;
+        canvas.fillRect(0, 0, 1, 1);
+        const [r, g, b] = Array.from(canvas.getImageData(0, 0, 1, 1).data, value => {
+          const channel = value / 255;
+          return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+      };
+      const a = luminance(style.color);
+      const b = luminance(style.backgroundColor);
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    });
+    expect(contrast).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+test("clearing the export selection removes the success message", async ({ api, page }) => {
+  await api.openWorkspace("Acquisti/HDtracks");
+  await page.goto("/#/export");
+  await checkMobileThemes(page, async () => {
+    const row = page.getByTestId("export-album-row").first();
+    await expect(row).toBeVisible();
+    expect(await row.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await row.locator("span.font-medium").first().evaluate(el => el.parentElement!.clientWidth)).toBeGreaterThan(80);
+  });
+  await page.getByTestId("export-step-1").getByRole("button", { name: "Nessuno", exact: true }).click();
+  await expect(page.getByTestId("selection-summary")).toHaveText("Seleziona almeno un album per vedere l’anteprima.");
+  await expect(page.getByTestId("start-export")).toBeDisabled();
 });

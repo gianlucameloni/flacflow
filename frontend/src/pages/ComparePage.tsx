@@ -98,7 +98,7 @@ type RefSource = "reference" | "export" | "upload";
 function SourceCards({ value, onChange, items }: { value: RefSource; onChange: (v: RefSource) => void; items: { value: RefSource; icon: LucideIcon; title: string; hint: string; disabled?: boolean }[] }) {
   const t = useT();
   return (
-    <div role="radiogroup" aria-label={t("compare.whereAreThe")} className="grid gap-2 sm:grid-cols-3" data-testid="cmp-source">
+    <div role="radiogroup" aria-label={t("compare.whereAreThe")} className="grid grid-cols-1 gap-2 sm:grid-cols-3" data-testid="cmp-source">
       {items.map((it) => {
         const active = it.value === value;
         const Icon = it.icon;
@@ -118,7 +118,7 @@ function SourceCards({ value, onChange, items }: { value: RefSource; onChange: (
             <Icon size={20} aria-hidden className={`mt-0.5 shrink-0 ${active ? "text-indigo-600 dark:text-indigo-400" : "text-zinc-500"}`} />
             <span className="min-w-0">
               <span className="block text-sm font-medium">{it.title}</span>
-              <span className="block break-words text-xs text-zinc-500 dark:text-zinc-400">{it.hint}</span>
+              <span className="block wrap-anywhere text-xs text-zinc-500 dark:text-zinc-400">{it.hint}</span>
             </span>
           </button>
         );

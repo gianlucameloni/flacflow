@@ -161,10 +161,10 @@ const STICKY_BG = "bg-white dark:bg-zinc-900";
 const STICKY_EDGE = "border-r border-zinc-200 shadow-[3px_0_4px_-3px_rgba(0,0,0,0.25)] dark:border-zinc-700";
 /** Opaque background of a pinned cell: it must hide what scrolls underneath, in every row state. */
 const stickyBg = (selected: boolean) =>
-  selected ? "bg-indigo-50 dark:bg-[#14132f]" : `${STICKY_BG} group-hover:bg-zinc-50 dark:group-hover:bg-zinc-800`;
+  selected ? "bg-(--surface-selected)" : `${STICKY_BG} group-hover:bg-zinc-50 dark:group-hover:bg-zinc-800`;
 
 // i18n-ignore (CSS)
-const MODIFIED_BAR = "inset 3px 0 0 0 #6366f1";
+const MODIFIED_BAR = "inset 3px 0 0 0 var(--modified)";
 // i18n-ignore (CSS)
 const MODIFIED_BAR_STICKY = `${MODIFIED_BAR}, 3px 0 4px -3px rgba(0,0,0,0.25)`;
 const ROW_H = 32;
@@ -1336,7 +1336,7 @@ export function TrackGrid({
                   setCtxMenu({ anchor: { x: e.clientX, y: e.clientY }, id: trk.id });
                 }}
                 className={`group flex select-none items-center border-b border-zinc-100 text-sm dark:border-zinc-800 ${
-                  sel ? "bg-indigo-50 dark:bg-[#14132f]" : "hover:bg-zinc-50 dark:hover:bg-zinc-800/50"
+                  sel ? "bg-(--surface-selected)" : "hover:bg-zinc-50 dark:hover:bg-zinc-800/50"
                 }`}
               >
                 <div
@@ -1435,7 +1435,7 @@ export function TrackGrid({
                       }${
                         colId === identityId ? `sm:sticky z-[1] ${stickyBg(sel)} ${STICKY_EDGE}` : ""
                       } ${
-                        isActive ? "outline outline-2 -outline-offset-2 outline-indigo-500" : ""
+                        isActive ? "outline outline-2 -outline-offset-2 outline-(--modified)" : ""
                       } ${copied && copied.col === colId && copied.ids.has(trk.id) ? "copied-cell" : ""}`}
                       onClick={(e) => cellClick(e, trk.id, colId)}
                       onDoubleClick={(e) => {

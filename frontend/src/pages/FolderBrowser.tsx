@@ -372,8 +372,8 @@ export function FolderBrowser() {
         />
 
         {tab === "catalog" && (
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:justify-end">
-            <div className="relative min-w-[12rem] flex-1 sm:max-w-xs">
+          <div className="flex min-w-0 flex-1 basis-64 flex-wrap items-center gap-2 sm:justify-end">
+            <div className="relative min-w-0 flex-1 basis-48 sm:max-w-xs">
               <Search
                 size={14}
                 aria-hidden

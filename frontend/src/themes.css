@@ -1,16 +1,54 @@
 /* ==========================================================================
    FlacFlow Appearance Themes
-   - default : unchanged native light/dark system theme (defined in index.css)
+   - default : system light/dark
    - archivio: warm editorial paper, left catalog sidebar, OBI status strips
    - console : anodized studio hardware rack, OLED readouts, amber accents
    - vetro   : adaptive ambient midnight canvas, frosted glass controls
    ========================================================================== */
+
+/* Semantic colors resolve against the active palette, including pinned themes. */
+:root {
+  --surface: light-dark(var(--color-white), var(--color-zinc-900));
+  --surface-raised: light-dark(var(--color-zinc-100), var(--color-zinc-800));
+  --surface-selected: light-dark(#e2e4ff, #35345f);
+  --accent: var(--color-indigo-600);
+  --on-accent: #fff;
+  --modified: light-dark(var(--color-indigo-600), var(--color-indigo-400));
+  --success: light-dark(#056347, #70e1c4);
+  --warning: light-dark(var(--color-amber-700), var(--color-amber-400));
+  --danger: light-dark(var(--color-red-700), var(--color-red-400));
+  --radius-control: 6px;
+  --radius-panel: 9px;
+  --radius-dialog: 10px;
+  --radius-cover: 6px;
+  --plot-reference: light-dark(#b45309, #ffab58);
+  --plot-current: light-dark(#0369a1, #55c5ff);
+  --plot-source: light-dark(#047857, #49d799);
+}
+
+html[data-theme="default"] {
+  --color-zinc-50: #f5f6f8;
+  --color-zinc-200: #dfe3e9;
+  --color-zinc-500: light-dark(#606778, #939bad);
+  --color-zinc-900: light-dark(#181a21, #191b20);
+  --color-zinc-950: #101114;
+  --color-zinc-800: #22252c;
+  --color-zinc-700: #343841;
+  --color-zinc-400: light-dark(#8a91a0, #a3abba);
+  --color-zinc-100: #f1f3f6;
+  --color-indigo-600: light-dark(#5145cd, #6255dc);
+}
 
 /* ==========================================================================
    1. ARCHIVIO — Warm Editorial Paper & Left Catalog Rail
    ========================================================================== */
 
 html[data-theme="archivio"] {
+  --radius-control: 2px;
+  --radius-panel: 2px;
+  --radius-dialog: 3px;
+  --radius-cover: 2px;
+  --surface-selected: #efcfbf;
   color-scheme: light;
 
   --color-white: #fbf8f1;
@@ -31,8 +69,8 @@ html[data-theme="archivio"] {
   --color-indigo-200: #e5b7ac;
   --color-indigo-300: #d68b7a;
   --color-indigo-400: #c95843;
-  --color-indigo-500: #b93f2a;
-  --color-indigo-600: #b93f2a;
+  --color-indigo-500: #a84b32;
+  --color-indigo-600: #a84b32;
   --color-indigo-700: #a0321f;
   --color-indigo-800: #852818;
   --color-indigo-900: #692013;
@@ -52,7 +90,7 @@ html[data-theme="archivio"] {
   --color-red-50: #faf0ee;
   --color-red-100: #f6dfdb;
   --color-red-300: #dfa49a;
-  --color-red-600: #9f2419;
+  --color-red-600: #a11d2c;
   --color-red-700: #8c1e15;
   --color-red-800: #761912;
 
@@ -102,7 +140,7 @@ html[data-theme="archivio"] .ff-nav .ff-nav-active {
   background-color: #fbf8f1 !important;
   color: #1a1816 !important;
   border-color: #bfb39d;
-  border-bottom: 2px solid #b93f2a;
+  border-bottom: 2px solid #a84b32;
   font-weight: 600;
 }
 
@@ -167,7 +205,7 @@ html[data-theme="archivio"] .ff-player-bar {
   html[data-theme="archivio"] .ff-nav .ff-nav-active {
     border-color: #9f9482;
     border-bottom: 1px solid #9f9482;
-    border-left: 3px solid #b93f2a;
+    border-left: 3px solid #a84b32;
     background-color: #fbf8f1 !important;
     color: #1a1816 !important;
   }
@@ -195,14 +233,14 @@ html[data-theme="archivio"] .ff-player-bar {
 
 /* Editorial sharp surfaces, buttons, inputs, badges */
 html[data-theme="archivio"] .card {
-  border-radius: 2px;
+  border-radius: var(--radius-panel);
   border-color: #d5cbb8;
   background-color: #fbf8f1;
   box-shadow: none;
 }
 
 html[data-theme="archivio"] .btn {
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   border-color: #9f9482;
   background-color: #fbf8f1;
   color: #1a1816;
@@ -227,8 +265,8 @@ html[data-theme="archivio"] .btn-primary:hover:not(:disabled) {
 }
 
 html[data-theme="archivio"] .btn-danger {
-  border-color: #9f2419;
-  background-color: #9f2419;
+  border-color: #a11d2c;
+  background-color: #a11d2c;
   color: #ffffff;
 }
 
@@ -244,7 +282,7 @@ html[data-theme="archivio"] .btn-danger-ghost {
 }
 
 html[data-theme="archivio"] .btn-danger-ghost:hover:not(:disabled) {
-  border-color: #9f2419;
+  border-color: #a11d2c;
   background-color: #f6dfdb;
 }
 
@@ -262,7 +300,7 @@ html[data-theme="archivio"] .btn-ghost:hover:not(:disabled) {
 
 html[data-theme="archivio"] .input,
 html[data-theme="archivio"] .select {
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   border-color: #9f9482;
   background-color: #fbf8f1;
   color: #1a1816;
@@ -281,7 +319,7 @@ html[data-theme="archivio"] .link {
 
 html[data-theme="archivio"] th {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: #655e53;
@@ -303,7 +341,7 @@ html[data-theme="archivio"] .ff-flow-step[aria-current="step"] {
   background-color: transparent;
   color: #1a1816;
   font-weight: 600;
-  border-bottom: 2px solid #b93f2a;
+  border-bottom: 2px solid #a84b32;
   border-radius: 0;
 }
 
@@ -324,11 +362,11 @@ html[data-theme="archivio"] tr[data-album-status="ready"] > td:first-child {
 }
 
 html[data-theme="archivio"] tr[data-album-status="decision"] > td:first-child {
-  box-shadow: inset 4px 0 0 #b93f2a;
+  box-shadow: inset 4px 0 0 #a84b32;
 }
 
 html[data-theme="archivio"] tr[data-album-status="block"] > td:first-child {
-  box-shadow: inset 4px 0 0 #9f2419;
+  box-shadow: inset 4px 0 0 #a11d2c;
 }
 
 html[data-theme="archivio"] tr[data-album-status="pending"] > td:first-child,
@@ -345,7 +383,7 @@ html[data-theme="archivio"] .ff-settings-nav {
 
 html[data-theme="archivio"] .ff-settings-nav button[aria-current="page"] {
   border-radius: 0 2px 2px 0;
-  border-left: 3px solid #b93f2a;
+  border-left: 3px solid #a84b32;
   background-color: #f4efe4;
   color: #1a1816;
   font-weight: 600;
@@ -353,8 +391,8 @@ html[data-theme="archivio"] .ff-settings-nav button[aria-current="page"] {
 
 /* Dialogs, popovers, native options, copied-cell */
 html[data-theme="archivio"] dialog {
-  border-radius: 3px;
-  border: 2px solid #1a1816;
+  border-radius: var(--radius-dialog);
+  border: 1px solid #1a1816;
   background-color: #fbf8f1;
   color: #1a1816;
 }
@@ -376,7 +414,7 @@ html[data-theme="archivio"] optgroup {
 }
 
 html[data-theme="archivio"] .copied-cell {
-  --ant: #b93f2a;
+  --ant: #a84b32;
 }
 
 /* ==========================================================================
@@ -384,6 +422,12 @@ html[data-theme="archivio"] .copied-cell {
    ========================================================================== */
 
 html[data-theme="console"] {
+  --radius-control: 4px;
+  --radius-panel: 4px;
+  --radius-dialog: 6px;
+  --radius-cover: 4px;
+  --surface-selected: #49340f;
+  --on-accent: #111316;
   color-scheme: dark;
 
   --color-zinc-950: #0f1115;
@@ -410,11 +454,14 @@ html[data-theme="console"] {
   --color-indigo-100: #fde68a;
   --color-indigo-50: #fffbeb;
 
-  --color-green-400: #22c57b;
+  --color-green-400: #32d583;
+  --color-amber-400: #ff895b;
+  --color-amber-300: #ffac84;
+  --color-amber-900: #642e1e;
   --color-green-300: #4ade97;
   --color-sky-400: #38bdf8;
   --color-sky-300: #7dd3fc;
-  --color-red-400: #f25f5c;
+  --color-red-400: #ff6565;
   --color-red-300: #fca5a5;
 }
 
@@ -524,16 +571,16 @@ html[data-theme="console"] .ff-flow-sep {
 
 /* Tactile hardware surfaces, bevelled controls & OLED fields */
 html[data-theme="console"] .card {
-  border-radius: 4px;
+  border-radius: var(--radius-panel);
   border-color: #2a303b;
   background-color: #171a20;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 
 html[data-theme="console"] .btn {
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   border-color: #3b4352;
-  background: linear-gradient(180deg, #262b35 0%, #1c2028 100%);
+  background: linear-gradient(180deg, #252a34, #20252e);
   color: #eef2f7;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.4);
 }
@@ -565,19 +612,19 @@ html[data-theme="console"] .btn-primary .badge {
 
 html[data-theme="console"] .btn-danger {
   border-color: #ff7a77;
-  background: linear-gradient(180deg, #e54d4a 0%, #b82d2a 100%);
+  background: linear-gradient(180deg, #c33538 0%, #b82d2a 100%);
   color: #ffffff;
 }
 
 html[data-theme="console"] .btn-danger:hover:not(:disabled) {
-  background: linear-gradient(180deg, #ee5b58 0%, #c73532 100%);
+  background: linear-gradient(180deg, #b82d2a 0%, #c73532 100%);
 }
 
 html[data-theme="console"] .btn-danger-ghost {
   border-color: rgba(242, 95, 92, 0.45);
   background: transparent;
   box-shadow: none;
-  color: #f25f5c;
+  color: #ff6565;
 }
 
 html[data-theme="console"] .btn-danger-ghost:hover:not(:disabled) {
@@ -599,7 +646,7 @@ html[data-theme="console"] .btn-ghost:hover:not(:disabled) {
 
 html[data-theme="console"] .input,
 html[data-theme="console"] .select {
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   border-color: #38404f;
   background-color: #0a0c0f;
   color: #eef2f7;
@@ -614,16 +661,9 @@ html[data-theme="console"] .badge {
 
 html[data-theme="console"] th {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-}
-
-/* Ensure active segmented toggle pills keep AAA dark ink on amber (excluding large theme cards) */
-html[data-theme="console"] [role="radiogroup"] [aria-checked="true"]:not([data-theme-card]),
-html[data-theme="console"] [role="tablist"].border [aria-selected="true"] {
-  color: #111316;
-  font-weight: 600;
 }
 
 /* Transport deck player bar */
@@ -649,7 +689,7 @@ html[data-theme="console"] .ff-settings-nav button[aria-current="page"] {
 
 /* Dialogs, popovers, native options, copied-cell */
 html[data-theme="console"] dialog {
-  border-radius: 6px;
+  border-radius: var(--radius-dialog);
   border-color: #3b4352;
   background-color: #171a20;
   color: #eef2f7;
@@ -680,7 +720,14 @@ html[data-theme="console"] .copied-cell {
    ========================================================================== */
 
 html[data-theme="vetro"] {
+  --radius-control: 10px;
+  --radius-panel: 16px;
+  --radius-dialog: 17px;
+  --radius-cover: 11px;
+  --surface-selected: #293e6a;
+  --on-accent: #111316;
   color-scheme: dark;
+  --surface-raised: #242d42;
   --ff-ambient-1: #2d478e;
   --ff-ambient-2: #141d3d;
 
@@ -774,7 +821,7 @@ html[data-theme="vetro"] .card {
   backdrop-filter: blur(20px) saturate(140%);
   -webkit-backdrop-filter: blur(20px) saturate(140%);
   border-color: rgba(255, 255, 255, 0.14);
-  border-radius: 16px;
+  border-radius: var(--radius-panel);
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
@@ -807,7 +854,7 @@ html[data-theme="vetro"] .ff-flow-step[aria-current="step"] .ff-flow-marker {
 
 /* Buttons and glass fields */
 html[data-theme="vetro"] .btn {
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   border-color: rgba(255, 255, 255, 0.16);
   background: rgba(255, 255, 255, 0.08);
   color: #f5f7fb;
@@ -839,13 +886,13 @@ html[data-theme="vetro"] .btn-primary .badge {
 }
 
 html[data-theme="vetro"] .btn-danger {
-  background: rgba(244, 63, 94, 0.9);
+  background: #be2348;
   border-color: rgba(251, 113, 133, 0.85);
   color: #ffffff;
 }
 
 html[data-theme="vetro"] .btn-danger:hover:not(:disabled) {
-  background: rgba(244, 63, 94, 1);
+  background: #a81d40;
 }
 
 html[data-theme="vetro"] .btn-danger-ghost {
@@ -871,7 +918,7 @@ html[data-theme="vetro"] .btn-ghost:hover:not(:disabled) {
 
 html[data-theme="vetro"] .input,
 html[data-theme="vetro"] .select {
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   border-color: rgba(193, 207, 255, 0.28);
   background: rgba(10, 13, 22, 0.58);
   color: #f5f7fb;
@@ -904,7 +951,7 @@ html[data-theme="vetro"] .ff-player-bar {
 
 /* Dialogs, popovers, native options, copied-cell */
 html[data-theme="vetro"] dialog {
-  border-radius: 20px;
+  border-radius: var(--radius-dialog);
   border-color: rgba(255, 255, 255, 0.2);
   background: rgba(16, 20, 31, 0.9);
   backdrop-filter: blur(28px) saturate(150%);
@@ -920,7 +967,7 @@ html[data-theme="vetro"] dialog::backdrop {
 html[data-theme="vetro"] [role="menu"] {
   border-radius: 14px;
   border-color: rgba(255, 255, 255, 0.18);
-  background: rgba(16, 20, 31, 0.92);
+  background: #151b29;
   backdrop-filter: blur(24px) saturate(150%);
   -webkit-backdrop-filter: blur(24px) saturate(150%);
 }
@@ -967,6 +1014,88 @@ html[data-theme] .btn:disabled {
 html[data-theme] tr[data-album-status] > td {
   border-bottom-color: color-mix(in srgb,currentColor 16%,transparent);
 }
-html[data-theme] tr[data-album-status]:hover {
+html[data-theme] tr[data-album-status]:not(:has(input:checked)):hover {
   background: color-mix(in srgb,var(--color-indigo-500) 8%,transparent);
+}
+
+:where(input[type="checkbox"], input[type="radio"]) {
+  accent-color: var(--accent);
+}
+
+html[data-theme] .ff-settings-content .card .card {
+  box-shadow: none;
+  background-color: transparent;
+  backdrop-filter: none;
+  border-width: 1px 0 0;
+  border-radius: 0;
+}
+
+html[data-theme="vetro"] :is([role="grid"], .card:has(> table)) {
+  background-color: var(--surface);
+}
+
+html[data-theme="vetro"] [role="columnheader"] {
+  background-color: var(--surface-raised);
+}
+
+html[data-theme] .ff-player-inner > .btn-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+html[data-theme] .ff-player-inner > .ff-play {
+  width: 34px;
+  height: 34px;
+}
+
+html[data-theme="vetro"] .ff-player-inner > .ff-play {
+  border-radius: 50%;
+  background: white;
+  color: #101731;
+}
+
+html[data-theme] .ff-player-inner > .btn-ghost:is([data-active="true"], [aria-expanded="true"]) {
+  color: light-dark(var(--color-indigo-800),var(--color-indigo-200));
+  background: var(--surface-selected);
+  border-color: var(--modified);
+}
+
+.ff-seek {
+  height: 24px;
+  cursor: pointer;
+  --track-height: 4px;
+}
+
+.ff-seek:hover { --track-height: 6px; }
+.ff-seek::-webkit-slider-runnable-track { height: var(--track-height); }
+.ff-seek::-webkit-slider-thumb { margin-top: calc(var(--track-height) / 2 - 8px); }
+.ff-seek::-moz-range-track { height: var(--track-height); }
+
+@media (max-width: 639px) {
+  html[data-theme] .ff-nav .ff-nav-link {
+    gap: 3px;
+    padding-inline: 4px;
+    font-size: 12px;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+  html[data-theme] .ff-nav { flex-wrap: wrap; gap: 2px; }
+  html[data-theme="console"] .ff-nav .ff-nav-link { font-family: inherit; }
+  .ff-nav-active { box-shadow: inset 0 -2px var(--modified); }
+  html[data-theme] .ff-flow-step {
+    padding-inline: 4px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  html[data-theme] .ff-flow-sep { display: none; }
+  .ff-header-actions .btn-icon, .btn-icon.btn-sm {
+    min-width: 32px;
+    min-height: 32px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .copied-cell { animation: none; }
 }

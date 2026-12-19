@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
-import { AlertTriangle, Archive, ArrowLeft, Check, ChevronDown, ChevronRight, Clock, RefreshCw, Folder, Info, MinusCircle, Settings, XCircle } from "lucide-react";
+import { AlertTriangle, Archive, ArrowLeft, Check, ChevronDown, ChevronRight, Clock, RefreshCw, Folder, Info, MinusCircle, Settings, Trash2, XCircle } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { ArchiveGroup, ArchiveGroupChoice, ArchiveKeepFrom, CleanupAlbumStatus, CleanupJobState, CleanupPreview, ConflictPolicy, ExportRun } from "../api/types";
@@ -361,14 +361,18 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
       className={`flex gap-3 rounded-md border p-3 text-sm ${disabled || busy ? "cursor-not-allowed opacity-50" : "cursor-pointer"} ${
         mode === v
           ? v === "delete"
-            ? "border-red-500 bg-red-50 dark:border-red-700 dark:bg-red-950/40"
+            ? "border-red-500 dark:border-red-400"
             : "border-indigo-500 bg-indigo-50 dark:border-indigo-500 dark:bg-indigo-950/40"
           : "border-zinc-200 dark:border-zinc-700"
       }`}
     >
       <input type="radio" name="cleanup-mode" checked={mode === v} disabled={disabled || busy} onChange={() => { setIncludeUnverified(false); setMode(v); }} />
-      <span>
-        <span className="block font-medium">{title}</span>
+      <span className="min-w-0 wrap-anywhere">
+        <span className="flex items-center gap-2 font-medium">
+          {v === "delete" ? <Trash2 size={16} aria-hidden className="text-(--danger)" />
+            : v === "archive" ? <Archive size={16} aria-hidden /> : <Folder size={16} aria-hidden />}
+          {title}
+        </span>
         <span className="text-zinc-500 dark:text-zinc-400">{desc}</span>
       </span>
     </label>
@@ -455,7 +459,7 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
               albums: p.zip.albums,
             })}
           </p>
-          {zipReason && <p className="mt-1 font-medium text-amber-700 dark:text-amber-400" data-testid="cleanup-zip-reason">{t.msg(zipReason)}</p>}
+          {zipReason && <p className="mt-1 font-medium text-(--warning)" data-testid="cleanup-zip-reason">{t.msg(zipReason)}</p>}
         </div>
       )}
       {mode === "archive" && unverified.length > 0 && (
@@ -592,11 +596,11 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
                     ) : mode === "archive" && archiveOnlyIds.includes(a.album_id) ? (
                       <span>{t("cleanup.archiveOnly")}</span>
                     ) : mode === "keep" && unexported.has(a.album_id) ? (
-                      <span className="text-amber-700 dark:text-amber-400">{t("cleanup.unexported")}</span>
+                      <span className="text-(--warning)">{t("cleanup.unexported")}</span>
                     ) : blockedIds.get(a.album_id)?.kind === "output_unavailable" ? (
-                      <span className="break-all text-amber-700 dark:text-amber-400">{t.msg(blockedIds.get(a.album_id)!.reason)}</span>
+                      <span className="break-all text-(--warning)">{t.msg(blockedIds.get(a.album_id)!.reason)}</span>
                     ) : blockedIds.has(a.album_id) ? (
-                      <span className="text-amber-700 dark:text-amber-400">{t("cleanup.statusChanged")}</span>
+                      <span className="text-(--warning)">{t("cleanup.statusChanged")}</span>
                     ) : unverifiedIds.has(a.album_id) ? (
                       <span>{t("cleanup.statusUnverified")}</span>
                     ) : (
@@ -723,7 +727,7 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
           )}
           <div className="space-y-1 rounded-md bg-zinc-100 p-2 text-xs dark:bg-zinc-800">
             {archive.left.length > 0 && (
-              <div className="text-amber-700 dark:text-amber-400">
+              <div className="text-(--warning)">
                 {t.rich("export.leftUnexported", { n: archive.left.length, list: <span className="font-mono">{archive.left.join(", ")}</span> })}
               </div>
             )}
@@ -746,7 +750,7 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
             )}
             {p.files.length > 0 && <div>{t("export.singleFiles", { n: p.files.length })}</div>}
             {p.left.length > 0 && (
-              <div className="text-amber-700 dark:text-amber-400">
+              <div className="text-(--warning)">
                 {t.rich("export.leftUnexported", { n: p.left.length, list: <span className="font-mono">{p.left.join(", ")}</span> })}
               </div>
             )}
@@ -979,7 +983,7 @@ function ArchiveGroupCard({
           </div>
           {w && !g.error && (
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 dark:border-amber-800 dark:bg-amber-950/40" data-testid="archive-duplicate-segment">
-              <AlertTriangle size={14} aria-hidden className="shrink-0 text-amber-700 dark:text-amber-400" />
+              <AlertTriangle size={14} aria-hidden className="shrink-0 text-(--warning)" />
               <span className="min-w-0 flex-1">{t("archive.duplicateSegment", { segment: w.destination_segment })}</span>
               {g.rule && g.keep_from !== "rule_folder" && (
                 <Button size="sm" disabled={busy} onClick={() => onChange({ keep_from: "rule_folder" })} data-testid="archive-use-rule-folder">

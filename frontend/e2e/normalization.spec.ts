@@ -131,10 +131,18 @@ test("identification recommends online lookup for missing dates without starting
   const table=page.getByTestId("norm-matrix").locator(".norm-scroll");
   for(const scheme of ["dark","light"] as const){
     await page.emulateMedia({colorScheme:scheme});
-    const bg=scheme==="dark"?"rgb(39, 39, 42)":"rgb(238, 238, 245)";
+    const bg=scheme==="dark"?"rgb(34, 37, 44)":"rgb(241, 243, 246)";
     await expect(table.locator("thead th").first()).toHaveCSS("background-color",bg);
     await expect(table.locator("tbody td").first()).toHaveCSS("background-color",bg);
-    await expect(table.getByRole("button").first()).toHaveCSS("color",scheme==="dark"?"rgb(199, 210, 254)":"rgb(67, 56, 202)");
+    const accent = await page.evaluate(() => {
+      const probe = document.createElement("span");
+      probe.className = "text-indigo-700 dark:text-indigo-300";
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    });
+    await expect(table.getByRole("button").first()).toHaveCSS("color", accent);
   }
   expect(requests).toEqual([]);
 });

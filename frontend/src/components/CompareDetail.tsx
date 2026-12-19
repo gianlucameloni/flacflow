@@ -182,9 +182,9 @@ function CoverTab({ id, cover }: { id: string; cover: CompareItem["cover"] }) {
 }
 
 const SERIES = [
-  { key: "ref", label: "compare.reference", color: "#d97706", dash: undefined },
-  { key: "ours", label: "compare.seriesFlacflow", color: "#4f46e5", dash: undefined },
-  { key: "src", label: "compare.seriesSource", color: "#059669", dash: "5 3" },
+  { key: "ref", label: "compare.reference", color: "var(--plot-reference)", dash: "8 3" },
+  { key: "ours", label: "compare.seriesFlacflow", color: "var(--plot-current)", dash: undefined },
+  { key: "src", label: "compare.seriesSource", color: "var(--plot-source)", dash: "5 3" },
 ] as const;
 
 /** Average spectra on a log frequency axis (plain SVG). */

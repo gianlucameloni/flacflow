@@ -718,7 +718,7 @@ export function PlayerBar() {
         <button type="button" className={btn} onClick={p.prev} disabled={!p.hasPrev && time <= 3} aria-label={t("player.previous")} title={t("player.previous")} data-testid="player-prev">
           <SkipBack size={16} />
         </button>
-        <button type="button" className={btn} onClick={p.toggle} aria-label={p.playing ? t("player.pause") : t("player.play")} title={p.playing ? t("player.pause") : t("player.play")} data-testid="player-toggle">
+        <button type="button" className="btn btn-primary btn-icon ff-play" onClick={p.toggle} aria-label={p.playing ? t("player.pause") : t("player.play")} title={p.playing ? t("player.pause") : t("player.play")} data-testid="player-toggle">
           {p.playing ? <Pause size={16} /> : <Play size={16} />}
         </button>
         <button type="button" className={btn} onClick={p.next} disabled={!p.hasNext} aria-label={t("player.next")} title={t("player.next")} data-testid="player-next">
@@ -737,7 +737,7 @@ export function PlayerBar() {
         </span>
         <input
           type="range"
-          className="min-w-10 flex-1 accent-indigo-600"
+          className="ff-seek min-w-10 flex-1 accent-indigo-600"
           min={0}
           max={duration || 1}
           step={0.1}
@@ -748,7 +748,7 @@ export function PlayerBar() {
         />
         <span className="hidden w-10 shrink-0 text-xs tabular-nums text-zinc-500 sm:block dark:text-zinc-400">{formatDuration(duration)}</span>
         <button type="button"
-          className={`${btn} ${p.eqSettings.enabled && p.audioReady ? "text-indigo-700 dark:text-indigo-300" : ""}`}
+          className={btn} data-active={p.eqSettings.enabled && p.audioReady}
           onClick={() => setEqOpen(true)} aria-label={t("player.eqTitle")} title={t("player.eqTitle")}
           aria-haspopup="dialog" data-testid="player-eq-open">
           <SlidersHorizontal size={16} />
@@ -758,7 +758,7 @@ export function PlayerBar() {
           <ChartNoAxesCombined size={16} />
         </button>
         <button type="button" ref={repeatButton}
-          className={`${btn} ${repeatActive ? "bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200" : ""}`}
+          className={btn}
           onClick={() => {
             if (repeatActive) p.repeat.stop();
             else {
