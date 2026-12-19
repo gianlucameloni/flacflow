@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/homebrew.yml
       - Formula/flacflow.rb
+      - Casks/flacflow-desktop.rb
       - backend/flacflow/__main__.py
       - backend/pyproject.toml
       - backend/uv.lock
@@ -30,6 +31,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       list: ${{ steps.pick.outputs.list }}
+      cask: ${{ steps.pick.outputs.cask }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -40,9 +42,13 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "$GITHUB_EVENT_NAME" != pull_request ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo 'cask=true' >> "$GITHUB_OUTPUT"
             echo 'list=["stable","head"]' >> "$GITHUB_OUTPUT"; exit 0
           fi
           files="$(git diff --name-only "$BASE" "$GITHUB_SHA")"
+          if grep -qxE '\.github/workflows/homebrew\.yml|Casks/flacflow-desktop\.rb' <<< "$files"; then
+            echo 'cask=true' >> "$GITHUB_OUTPUT"
+          fi
           stable=false; head=false
           if grep -qxE '\.github/workflows/homebrew\.yml|Formula/flacflow\.rb' <<< "$files"; then stable=true; fi
           # the build inputs among the trigger paths (a stable-pin PR also touches README, compose, docs: not these)
@@ -113,3 +119,37 @@ jobs:
           test -n "$url"
           curl --fail --silent --show-error "$url/api/health" | grep -q '"status":"ok"'
           curl --fail --silent --show-error "$url/" | grep -q '<title>FlacFlow</title>'
+
+  cask:
+    name: Install the published Mac app
+    needs: channels
+    if: needs.channels.outputs.cask == 'true'
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the release digest and installed version
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          tap="$(mktemp -d "$RUNNER_TEMP/flacflow-cask.XXXXXX")"
+          mkdir "$tap/Casks"
+          cp Casks/flacflow-desktop.rb "$tap/Casks/"
+          git -C "$tap" init -b main
+          git -C "$tap" add Casks
+          git -C "$tap" -c user.name=CI -c user.email=ci@example.com commit -m "test: load the desktop cask"
+          brew tap flacflow-ci/desktop "$tap"
+          cask=flacflow-ci/desktop/flacflow-desktop
+          if brew help trust >/dev/null 2>&1; then
+            brew trust --cask "$cask"
+          fi
+          mkdir "$RUNNER_TEMP/apps"
+          brew install --cask --appdir="$RUNNER_TEMP/apps" "$cask"
+          app="$RUNNER_TEMP/apps/FlacFlow.app"
+          version="$(awk -F'"' '/^  version / {print $2}' Casks/flacflow-desktop.rb)"
+          codesign --verify --deep --strict "$app"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
+          brew uninstall --cask "$cask"
+          test ! -e "$app"
