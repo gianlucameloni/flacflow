@@ -1,3 +1,4 @@
+import { PlayerSeek } from "./PlayerSeek";
 import { SimilarMusic } from "./SimilarMusic";
 import { ArrowDown, ArrowUp, ChartNoAxesCombined, Disc3, ListMusic, Pause, Play, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
 import { useState } from "react";
@@ -57,8 +58,7 @@ export function PlayerDetails({ openEq, openSpectrum }: { openEq: () => void; op
         <Button icon={p.playing ? Pause : Play} size="sm" variant="ghost" iconOnly label={t(p.playing ? "player.pause" : "player.play")} onClick={p.toggle} />
         <Button icon={SkipForward} size="sm" variant="ghost" iconOnly label={t("player.next")} onClick={p.next} disabled={!p.hasNext} />
         <span className="text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{formatDuration(time)}</span>
-        <input type="range" className="min-w-8 flex-1 accent-indigo-600" min={0} max={duration || 1} step={0.1}
-          value={Math.min(time, duration || 1)} aria-label={t("player.seek")} onChange={(e) => p.seek(Number(e.target.value))} />
+        <PlayerSeek time={time} duration={duration} onSeek={p.seek} className="min-w-8" />
         <span className="text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{formatDuration(duration)}</span>
       </div>
       {lyrics && <PlayerLyrics inline key={playItemAudioUrl(p.current)} item={p.current} time={time} duration={duration}

@@ -202,3 +202,25 @@ test("skipping a FLAC missing a pending tag keeps deletion disabled", async ({ a
   await expect(page.getByRole("radio", { name: /Elimina sorgenti/ })).toBeDisabled();
   await expect(page.getByTestId("cleanup-delete-blocked")).toContainText("tag e immagini");
 });
+
+test("album bars show each outcome while the export is still running", async ({ api, page }) => {
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const albums = ["Complete", "Encoding", "Failed", "Stopped"].map((name, i) => ({
+    name, album_id: i + 1, total: 10, done: i === 1 ? 8 : 10,
+    verified: [10, 8, 9, 9][i], written: 0, skipped: 0, error: 0,
+    verify_failed: Number(i === 2), cancelled: Number(i === 3),
+  }));
+  const run = {
+    id: 1, profile_name: "Standard", status: "running", destinations: ["flac", "mp3"],
+    totals: { total: 40, done: 38, pending: 1, running: 1, verified: 36, skipped: 0, written: 0, error: 0, verify_failed: 1, cancelled: 1 },
+    albums, current: [], by_destination: {}, eta_seconds: null,
+  };
+  await page.route("**/api/export/runs", route => route.fulfill({ json: [run] }));
+  await page.route("**/api/export/runs/1", route => route.fulfill({ json: run }));
+  await page.goto("/#/export");
+  const bars = page.getByTestId("run-albums").getByRole("progressbar");
+  await expect(bars).toHaveCount(4);
+  for (const [i, color] of ["green", "indigo", "red", "amber"].entries()) {
+    await expect(bars.nth(i).locator("div")).toHaveClass(new RegExp(`bg-${color}-`));
+  }
+});

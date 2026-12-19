@@ -20,6 +20,9 @@ test("cleanup only discards post-export edits after confirmation and offers re-e
   await expect(page.getByTestId("cleanup-albums")).toContainText("Modifiche non esportate");
   await expect(page.getByTestId("cleanup-blocked")).toHaveCount(0);
   await expect(page.getByTestId("cleanup-back")).toHaveText("Riesporta");
+  await page.evaluate(() => document.documentElement.style.setProperty("--player-h", "48px"));
+  expect(await page.getByTestId("cleanup-footer").evaluate(el => el.getBoundingClientRect().bottom <= innerHeight - 48)).toBe(true);
+  await page.evaluate(() => document.documentElement.style.removeProperty("--player-h"));
   await page.getByTestId("cleanup-run").click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Annulla" }).click();

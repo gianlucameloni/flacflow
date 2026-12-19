@@ -5,6 +5,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -385,6 +386,49 @@ def test_run_end_to_end_existing_skip_overwrite_stale(client, library, settings)
     tid = pl3["items"][0]["track_id"]
     item = next(i for i in pl3["items"] if i["track_id"] == tid and i["destination"] == "flac")
     assert FLAC(settings.export_flac / item["path"]).tags["GENRE"] == ["Jazz"]
+
+
+def test_album_finishes_both_covers_before_next_album_with_one_worker(client, settings, make_flac, monkeypatch):
+    settings.max_encoders = 1
+    for album in ("Alpha", "Beta", "Gamma"):
+        for n in range(1, 5):
+            make_flac(
+                settings.source / "Acquisti" / album / f"{n}.flac",
+                [("ARTIST", album), ("ALBUM", album), ("TRACKNUMBER", str(n)), ("TITLE", str(n))],
+                cover=jpeg_bytes(),
+            )
+    originals = hash_tree(settings.source)
+    open_ws(client)
+    prof = std_profile(client)
+    profile = client.post("/api/export-profiles", json={
+        "name": "Both covers", **{dest: {**prof[dest], "cover_jpg": True} for dest in ("flac", "mp3")},
+    }).json()
+    pl = plan(client, profile=profile)
+    first = pl["items"][0]["album_id"]
+    started = threading.Event()
+    resume = threading.Event()
+    original = runner.ExportManager._do
+
+    def pause_second(self, run_id, job, cfg):
+        if job.album_id != first and isinstance(job, runner.TrackJob):
+            started.set()
+            resume.wait(15)
+        original(self, run_id, job, cfg)
+
+    monkeypatch.setattr(runner.ExportManager, "_do", pause_second)
+    run_id = run_export(client, pl, wait=False)["id"]
+    try:
+        assert started.wait(15)
+        snap = client.get(f"/api/export/runs/{run_id}").json()
+        assert snap["status"] == "running"
+        album = next(a for a in snap["albums"] if a["album_id"] == first)
+        assert album["done"] == album["total"] == album["verified"] == 10
+        assert snap["by_kind"]["cover"]["verified"] == 2
+    finally:
+        resume.set()
+        result = wait_run(client, run_id)
+    assert result["totals"]["verified"] == result["totals"]["total"] == 30
+    assert hash_tree(settings.source) == originals
 
 
 def test_cover_jpg_option(client, library, settings):

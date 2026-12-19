@@ -1,3 +1,4 @@
+import { PlayerSeek } from "./PlayerSeek";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChartNoAxesCombined, Ellipsis, ListMusic, ListOrdered, Pause, Play, Repeat2, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -770,17 +771,7 @@ export function PlayerBar() {
           <span className="w-10 shrink-0 text-right text-xs tabular-nums text-zinc-500 dark:text-zinc-400" data-testid="player-time">
             {formatDuration(time)}
           </span>
-          <input
-            type="range"
-            className="ff-seek min-w-10 flex-1 accent-indigo-600"
-            min={0}
-            max={duration || 1}
-            step={0.1}
-            value={Math.min(time, duration || 1)}
-            aria-label={t("player.seek")}
-            data-testid="player-seek"
-            onChange={(e) => p.seek(Number(e.target.value))}
-          />
+          <PlayerSeek time={time} duration={duration} onSeek={p.seek} className="min-w-10" testId="player-seek" />
           <span className="hidden w-10 shrink-0 text-xs tabular-nums text-zinc-500 sm:block dark:text-zinc-400">{formatDuration(duration)}</span>
           <button type="button"
             className={btn} data-active={p.eqSettings.enabled && p.audioReady}
