@@ -106,7 +106,7 @@ test("nothing to review: one green line", async ({ page, api }) => {
   const [album] = await api.albums();
   await gotoAlbum(page, album!.id);
   const line = page.getByTestId("review-ok");
-  await expect(line).toContainText("Pronto per l'export");
+  await expect(line).toContainText("Tag obbligatori completi");
   await expect(page.getByTestId("review-strip")).toHaveCount(0);
 });
 
