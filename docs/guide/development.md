@@ -106,3 +106,18 @@ FlacFlow uses [Conventional Commits](https://www.conventionalcommits.org/). Afte
 | `feat: …` | Minor |
 | `BREAKING CHANGE:` in the commit body | Major |
 | `docs:`, `chore:`, `refactor:`, `test:`, `ci:` without `BREAKING CHANGE:` | No release by default |
+
+
+## Build the Apple silicon app
+
+On an Apple silicon Mac with the Command Line Tools, start with the standalone ZIP in `standalone-artifacts/flacflow-macos-arm64.zip`. Run from the repository root.
+
+```sh
+bash packaging/macos/build.sh 0.0.0
+bash packaging/macos/check.sh 0.0.0
+python3 packaging/macos/cask.py 0.0.0 > flacflow-desktop.rb
+```
+
+The version goes into both the app and its runtime before signing. Test a copy from the disk image with **Try demo**, then use disposable folders to verify persistent settings, exports, close protection, and reopening after an upgrade. Test Gatekeeper separately on a browser download.
+
+The release job publishes the versioned contents as `FlacFlow-macos-arm64.dmg` with its checksum. After both uploads succeed, review the generated `homebrew-cask-<version>` workflow artifact and commit its `flacflow-desktop.rb` under `Casks/` when updating the stable tap. Verify the digest against the published DMG. Keep the previous pin if publication failed.

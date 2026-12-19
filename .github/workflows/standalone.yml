@@ -70,6 +70,13 @@ jobs:
           python packaging/standalone/build.py
       - if: runner.os != 'Windows'
         run: python packaging/standalone/build.py
+      - name: Package and verify the macOS app
+        if: runner.os == 'macOS' && github.event_name == 'pull_request'
+        run: |
+          bash packaging/macos/build.sh 0.0.0
+          bash packaging/macos/check.sh 0.0.0
+          python packaging/macos/cask.py 0.0.0 > flacflow-desktop.rb
+          ruby -c flacflow-desktop.rb
       - name: Launch and export from the extracted archive
         run: python packaging/smoke.py standalone-artifacts/flacflow-${{ matrix.label }}.zip
       # Exercise the portable ZIP after the standalone smoke test so the extra

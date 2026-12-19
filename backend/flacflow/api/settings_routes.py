@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, StrictBool, StrictFloat, ValidationError
+from pydantic import BaseModel, Field, StrictBool, StrictFloat, ValidationError
 from sqlmodel import Session
 
 from ..core import (
@@ -24,11 +24,14 @@ from ..core import (
     providers,
     purchases,
     settings_io,
+    settings_reset,
     sources,
     tag_formats,
     tag_schema,
 )
 from ..core.export import profiles as prof
+from ..core.jobslot import JOB_SLOT
+from ..core.subsonic_devices import State
 from ..core.workspace import WorkspaceManager
 from ..i18n import LocalizedValueError, Msg, detail, error_msg, fail, validation_msg  # noqa: F401
 from ..settings import Settings
@@ -277,3 +280,48 @@ def import_settings(
     except settings_io.ImportInvalid as exc:
         raise HTTPException(422, detail(Msg("settings.invalid_document"), errors=exc.errors)) from exc
     return {"valid": True, "errors": [], **pv}
+
+
+@router.get("/busy")
+def busy(request: Request) -> dict[str, bool]:
+    return {"busy": settings_reset.busy(request.app.state)}
+
+
+class ResetRequest(BaseModel):
+    token: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirm: Literal[True]
+
+
+@router.post("/reset/preview")
+def preview_reset(request: Request, session: Session = Depends(get_session)) -> dict[str, Any]:
+    state = request.app.state
+    with state.subsonic.lock:
+        return settings_reset.plan(session, state.settings, state.subsonic)[1]
+
+
+@router.post("/reset")
+def reset(body: ResetRequest, request: Request, session: Session = Depends(get_session)) -> dict[str, str]:
+    state = request.app.state
+    devices = state.subsonic
+    with JOB_SLOT, devices.lock:
+        if settings_reset.busy(state):
+            raise fail(409, "workspace.switch_busy")
+        eq_presets.begin_write(session)
+        parsed, preview = settings_reset.plan(session, state.settings, devices)
+        if body.token != preview["token"]:
+            raise fail(409, "settings.reset_changed")
+        previous = devices.read()
+        try:
+            target = settings_reset.snapshot(state.settings, devices)
+        except Exception as exc:
+            raise fail(500, "backup.failed", error=str(exc)) from exc
+        settings_reset.apply(session, parsed)
+        if previous.enabled or previous.devices:
+            devices.save(State())
+        try:
+            session.commit()
+        except Exception:
+            if previous.enabled or previous.devices:
+                devices.save(previous)
+            raise
+        return {"backup": target.name}

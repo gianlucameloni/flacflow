@@ -638,6 +638,9 @@ export const api = {
     request<{ ok: boolean }>(`api/subsonic/devices/${encodeURIComponent(username)}`, { method: "DELETE" }),
   testDiscRegex: (disc_regex: string, names: string[]) =>
     request<RegexTestResult>("api/settings/general/test-regex", { method: "POST", ...json({ disc_regex, names }) }),
+  previewReset: () => request<ImportPreview & { token: string; devices: string[]; automatic: string[]; paths: string[] }>(
+    "api/settings/reset/preview", { method: "POST" }),
+  resetSettings: (token: string) => request<{ backup: string }>("api/settings/reset", { method: "POST", ...json({ token, confirm: true }) }),
   previewSettingsImport: (document: unknown, mode: ImportMode) =>
     request<ImportPreview>("api/settings/file/preview", { method: "POST", ...json({ document, mode }) }),
   importSettings: (document: unknown, mode: ImportMode) =>

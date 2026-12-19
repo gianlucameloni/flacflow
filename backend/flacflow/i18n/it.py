@@ -6,6 +6,7 @@ from typing import Any
 
 IT: dict[str, Any] = {
     # ---- local launcher
+    "settings.reset_changed": "Le impostazioni sono cambiate. Controlla di nuovo l’anteprima.",
     "launcher.unknown_schema": "Questa versione di FlacFlow non può aprire il database con revisione {revision} in {path}. Conserva una copia della configurazione attuale. Usa la versione che ha aperto il database per ultima o ripristina un backup compatibile precedente all’aggiornamento.",
     "launcher.snapshot_link": "Usa una cartella normale per i backup delle migrazioni al posto di un collegamento.",
     "launcher.snapshot_invalid": "SQLite non ha potuto verificare il backup.",

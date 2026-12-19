@@ -34,6 +34,8 @@ Closing the window stops the server. You can combine `--window` with `--demo --p
 
 ## Where your files go
 
+The [Mac app](../standalone.md#mac-app) stores each pair of folders separately under `~/Library/Application Support/FlacFlow/Desktop/`. The rest of this section describes the command-line launchers.
+
 On macOS the default data folder is `~/Library/Application Support/FlacFlow`. On Windows it is `%LOCALAPPDATA%\FlacFlow`. On Linux it is `$XDG_DATA_HOME/flacflow`, falling back to `~/.local/share/flacflow`. The `config` subfolder holds the database, settings and cache. Use `--config DIR` to choose another location.
 
 If you omit `--source` or `--export`, FlacFlow creates `source` or `export` in the data folder. Place purchases in `source`, or pass the same `--source` and `--export` paths each time you launch. The export profile puts FLAC and MP3 files in separate subfolders. Tag edits stay in the database until you export. The **Delete sources** cleanup action deletes the selected originals after confirmation.
