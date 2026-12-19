@@ -42,7 +42,7 @@ test("review two stores, defer, then choose one copy for rules and export", asyn
     await opener.click();
     await expect(page.getByTestId("versions-choose")).toBeDisabled();
     await expect(modal.getByRole("rowheader", { name: "ALBUM", exact: true })).toBeVisible();
-    await page.getByTestId("version-tracks").click();
+    await expect(modal.getByRole("heading", { name: "Tracks" })).toBeVisible();
     await expect(modal.getByText("Same MD5", { exact: true })).toHaveCount(6);
     await modal.getByText("Decide later").click();
     await page.getByRole("tab", { name: /^Review/ }).click();
@@ -126,11 +126,20 @@ test("workspace and review continue through pending comparisons without reusing 
     const separate = modal.getByRole("button", { name: "Keep as separate albums" });
     await expect(groups.locator("option")).toHaveCount(3);
     const next = await groups.locator("option").nth(2).getAttribute("value");
+    const columns = () => modal.locator("thead th").evaluateAll(cells => cells.map(cell => {
+      const { x, width } = cell.getBoundingClientRect();
+      return { x, width };
+    }));
+    const first = await columns();
+    expect(first).toHaveLength(3);
+    expect(first[1]!.width).toBeCloseTo(first[2]!.width, 0);
     await groups.selectOption({ index: 1 });
+    expect(await columns()).toEqual(first);
     await modal.getByRole("radio", { name: /\/Tidal\// }).check();
-    await modal.getByTestId("version-tracks").click();
+    await expect(modal.getByRole("heading", { name: "Tracks" })).toBeVisible();
     await choose.click();
     await expect(groups).toHaveValue(next!);
+    expect(await columns()).toEqual(first);
     await expect(separate).toBeEnabled();
     await expect(choose).toBeDisabled();
     await expect(modal.locator("input:checked")).toHaveCount(0);

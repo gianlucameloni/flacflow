@@ -62,7 +62,6 @@ export function VersionComparison({ albums, data, initial, continueReview = fals
   const t = useT();
   const [cursor, setCursor] = useState({ token: data.groups[initial]?.token, index: initial });
   const [picked, setPicked] = useState<{ token: string; id: number } | null>(null);
-  const [expanded, setExpanded] = useState(false);
   const [integration, setIntegration] = useState(false);
   // The refreshed groups can render before the mutation finishes. The next group
   // takes the resolved group's slot, wrapping to the first after the last.
@@ -127,16 +126,20 @@ export function VersionComparison({ albums, data, initial, continueReview = fals
         {group.reasons.map((r) => <Badge key={r} tone="info">{t(`versions.match.${r}`)}</Badge>)}
       </div>
       <div className="overflow-auto">
-        <table className="w-full text-sm tabular-nums">
+        <table className="w-full table-fixed wrap-anywhere text-sm tabular-nums" style={{ minWidth: `${12 + 16 * list.length}rem` }}>
+          <colgroup>
+            <col className="w-48" />
+            <col span={list.length} />
+          </colgroup>
           <thead><tr>
             <th className={cell} scope="col">{t("versions.include")}</th>
-            {list.map((a) => <th key={a.id} scope="col" className={`${cell} min-w-48 max-w-80`}>
+            {list.map((a) => <th key={a.id} scope="col" className={cell}>
               <label className="flex cursor-pointer items-start gap-2">
                 <input type="radio" name="workspace-version" className="mt-1" data-testid="version-select" checked={selected?.id === a.id}
                   disabled={resolution.isPending} onChange={() => setPicked({ token: group.token, id: a.id })} />
-                <span className="min-w-0 break-words">{albumTitle(a)}
+                <span className="min-w-0">{albumTitle(a)}
                   <span className="block text-xs font-normal">{[a.artist, a.year, a.provider_name].filter(Boolean).join(" · ")}</span>
-                  <span className="mt-1 block break-all text-xs font-normal text-zinc-500 dark:text-zinc-400">{a.folder_rel}</span>
+                  <span className="mt-1 block text-xs font-normal text-zinc-500 dark:text-zinc-400">{a.folder_rel}</span>
                 </span>
               </label>
             </th>)}
@@ -161,15 +164,17 @@ export function VersionComparison({ albums, data, initial, continueReview = fals
             {tags.map((tag) => {
               const values = list.map((a) => data.albums[a.id]!.tags[tag]!.join(" · "));
               return values.some(Boolean) && row(tag, (a) => (
-                <span className="break-all">{data.albums[a.id]!.tags[tag]!.join(" · ") || "—"}</span>
+                data.albums[a.id]!.tags[tag]!.join(" · ") || "—"
               ), new Set(values).size > 1);
             })}
-            <tr><td className="py-2" colSpan={list.length + 1}>
-              <Button size="sm" aria-expanded={expanded} onClick={() => setExpanded(!expanded)} data-testid="version-tracks">
-                {t(expanded ? "versions.hide" : "versions.tracks")}
-              </Button>
-            </td></tr>
-            {expanded && trackRows(list.map((a) => data.albums[a.id]!.tracks)).map(({ disc, pos, cells }, i) => {
+          </tbody>
+          <tbody>
+            <tr>
+              <th scope="rowgroup" colSpan={list.length + 1} className="px-2 pt-4 pb-2 text-left">
+                <h3 className="font-semibold">{t("versions.tracks")}</h3>
+              </th>
+            </tr>
+            {trackRows(list.map((a) => data.albums[a.id]!.tracks)).map(({ disc, pos, cells }, i) => {
               const first = cells.get(0)?.audio;
               const same = first && cells.size === list.length && [...cells.values()].every((c) => c.audio === first);
               return <tr key={i}>
