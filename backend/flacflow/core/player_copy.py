@@ -22,9 +22,11 @@ from pathlib import Path, PureWindowsPath
 from typing import Any, BinaryIO, Literal
 from uuid import uuid4
 
+from pydantic import BaseModel
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, select
 
+from ..config_lock import lock_config
 from ..db.models import PlayerCopyRecord
 from ..i18n import LocalizedValueError, Msg
 from ..settings import Settings
@@ -444,13 +446,94 @@ def _create_marker(folders: Folders) -> str | None:
     return marker
 
 
-def _publish_update(dest: Directory, tmp: str, entry: Candidate, stop: threading.Event) -> None:
+class PendingCopy(BaseModel):
+    source: str
+    target: str
+    root: dst.Ident
+    parent: dst.Ident
+    device: str | None
+    parts: tuple[str, ...]
+    original: Fingerprint
+    temporary: dst.Ident
+    baseline: str | None
+    checksum: str | None
+
+    def matches(self, folders: Folders, device: str | None) -> bool:
+        return (
+            self.source == str(folders.source) and self.target == str(folders.target)
+            and self.root == folders.target_id and self.device == device
+            and bool(self.parts) and all(
+                part and part not in {".", ".."} and Path(part).name == part
+                and not PureWindowsPath(part).drive and "\x00" not in part for part in self.parts
+            )
+        )
+
+
+def _existing(dest: Directory, name: str) -> Fingerprint | None:
+    try:
+        info = dest.info(name)
+    except FileNotFoundError:
+        return None
+    if dst.is_link_stat(info) or not stat.S_ISREG(info.st_mode):
+        raise CopyError(Msg("player_copy.unsafe"))
+    return _fingerprint(info)
+
+
+def _recover_copy(
+    folders: Folders, dest: Directory, pending: PendingCopy, key: str, stop: threading.Event,
+) -> bool:
+    """Restore a displaced track exclusively. Only discard a proven copy of source bytes."""
+    if dest.identity() != pending.parent:
+        return False
+    name = pending.parts[-1]
+    backup = f"FlacFlow previous {key}.backup"
+    tmp = f".flacflow-player-{key}.part"
+    if pending.baseline and (old := _existing(dest, backup)):
+        with _file(dest, backup, old) as previous:
+            if _digest(previous, stop).hex() != pending.baseline:
+                return False
+        current = _existing(dest, name)
+        if current is None:
+            if _existing(dest, backup) != old:
+                return False
+            move_player_backup(dest.name(backup), dest.name(name), dir_fd=dest.fd)
+        else:
+            # Publication may have finished just before the process died.
+            if current[:2] != pending.temporary:
+                return False
+            with _file(dest, name, current) as published:
+                if _digest(published, stop).hex() != pending.checksum:
+                    return False
+            if _existing(dest, backup) != old or _existing(dest, name) != current:
+                return False
+            os.unlink(dest.name(backup), dir_fd=dest.fd)
+    partial = _existing(dest, tmp)
+    if partial is None:
+        return True
+    if partial[:2] != pending.temporary or partial[2] > pending.original[2]:
+        return False
+    with (
+        _directory(folders.source_dir, pending.parts[:-1], device=folders.source_id[0],
+                   protected=folders.protected) as src,
+        _file(src, name, pending.original) as source,
+        _file(dest, tmp, partial) as unfinished,
+    ):
+        while chunk := unfinished.read(CHUNK):
+            _check(stop)
+            if chunk != source.read(len(chunk)):
+                return False
+    if _existing(dest, tmp) != partial:
+        return False
+    os.unlink(dest.name(tmp), dir_fd=dest.fd)
+    return True
+
+
+def _publish_update(dest: Directory, tmp: str, previous: str, entry: Candidate, stop: threading.Event) -> None:
     name = entry.parts[-1]
     if entry.target is None or entry.baseline is None:
         raise CopyError(Msg("player_copy.stale"))
     # Keep the original open through the POSIX move so a racing arrival cannot
     # masquerade as the old entry, even on FAT where a move can change its inode.
-    previous = f"FlacFlow previous {uuid4().hex}.backup"
     with _file(dest, name, entry.target, check_after=False) as old:
         if _digest(old, stop).hex() != entry.baseline or _fingerprint(os.fstat(old.fileno())) != entry.target:
             raise CopyError(Msg("player_copy.stale"))
@@ -521,7 +604,10 @@ def _copy_exclusively(
             raise
 
 
-def _copy(folders: Folders, entry: Candidate, protected: set[dst.Ident], stop: threading.Event) -> str:
+def _copy(
+    folders: Folders, entry: Candidate, protected: set[dst.Ident], stop: threading.Event,
+    journal: BinaryIO, key: str, marker: str | None,
+) -> str:
     _check(stop)
     source_id, target_id = folders.source_id, folders.target_id
     _same_mount(folders.source, source_id)
@@ -532,12 +618,20 @@ def _copy(folders: Folders, entry: Candidate, protected: set[dst.Ident], stop: t
         _directory(folders.source_dir, parts, device=entry.source[0], protected=folders.protected) as src,
         _directory(folders.target_dir, parts, device=device, protected=protected, create=True) as dest,
     ):
-        tmp = f".flacflow-player-{uuid4().hex}.part"
+        tmp = f".flacflow-player-{key}.part"
         dest_id = dest.identity()
         fd = dest.open(tmp, os.O_RDWR | os.O_CREAT | os.O_EXCL | FILE_FLAGS)
         with os.fdopen(fd, "w+b") as output:
             temp_id = _fingerprint(os.fstat(fd))[:2]
             try:
+                pending = PendingCopy(
+                    source=str(folders.source), target=str(folders.target), root=target_id,
+                    parent=dest_id, device=marker, parts=entry.parts, original=entry.source,
+                    temporary=temp_id, baseline=entry.baseline, checksum=entry.checksum,
+                )
+                journal.write(pending.model_dump_json().encode())
+                journal.flush()
+                os.fsync(journal.fileno())
                 with _file(src, name, entry.source) as original:
                     source_hash = _digest(original, stop, output)
                 if entry.checksum is not None and source_hash.hex() != entry.checksum:
@@ -569,7 +663,7 @@ def _copy(folders: Folders, entry: Candidate, protected: set[dst.Ident], stop: t
                         raise CopyError(Msg("player_copy.stale"))
                     try:
                         if entry.status == "update":
-                            _publish_update(dest, tmp, entry, stop)
+                            _publish_update(dest, tmp, f"FlacFlow previous {key}.backup", entry, stop)
                         else:
                             publish_new(dest.name(tmp), dest.name(name), dir_fd=dest.fd)
                     except OSError as exc:
@@ -594,6 +688,7 @@ class PlayerCopyManager:
     def __init__(self, settings: Settings, bus: EventBus, engine: Engine):
         self.settings = settings
         self.engine = engine
+        self.journals = settings.config / "player-transfers"
         self.bus = bus
         self.lock = threading.Lock()
         self.stop = threading.Event()
@@ -630,10 +725,47 @@ class PlayerCopyManager:
                 "playlists": sorted(playlists),
             }
 
+    def _recover(self, folders: Folders, device: str | None, stop: threading.Event) -> None:
+        for path in self.journals.glob("*.json"):
+            if not re.fullmatch("[a-f0-9]{32}", path.stem) or path.is_symlink():
+                continue
+            try:
+                with path.open("r+b") as journal:
+                    try:
+                        lock_config(journal)
+                    except OSError:
+                        continue  # Another preview or transfer owns this entry.
+                    pending = PendingCopy.model_validate_json(journal.read())
+                    if not pending.matches(folders, device):
+                        continue
+                    _same_mount(folders.target, folders.target_id)
+                    with _directory(
+                        folders.target_dir, pending.parts[:-1], device=folders.target_id[0],
+                        protected=folders.protected | {folders.source_id},
+                    ) as dest:
+                        if not _recover_copy(folders, dest, pending, path.stem, stop):
+                            continue
+                        # A crash can also separate publication from the database commit.
+                        name = pending.parts[-1]
+                        if (
+                            pending.checksum and device
+                            and (current := _existing(dest, name))
+                            and current[:2] == pending.temporary
+                        ):
+                            with _file(dest, name, current) as published:
+                                checksum = _digest(published, stop).hex()
+                            if checksum == pending.checksum:
+                                entry = Candidate(pending.parts, pending.original, current, "update")
+                                self._record(folders, device, entry, checksum)
+                path.unlink(missing_ok=True)
+            except (OSError, ValueError):
+                log.warning("Could not reconcile player transfer %s", path.stem)
+
     def _plan(
         self, folders: Folders, stop: threading.Event, selection: Selection | None, update: bool,
     ) -> tuple[Plan, str | None]:
         device = _device_marker(folders)
+        self._recover(folders, device, stop)
         records: dict[str, PlayerCopyRecord] = {}
         if device is not None and update:
             with Session(self.engine) as session:
@@ -694,17 +826,25 @@ class PlayerCopyManager:
                     raise CopyError(Msg("player_copy.space"))
                 self._update(phase="copying", total=len(copies))
                 protected = plan.source_dirs | folders.protected
+                if copies:
+                    self.journals.mkdir(exist_ok=True)
                 written = 0
                 for n, entry in enumerate(copies, start=1):
-                    if entry.status == "update" and _device_marker(folders) != device:
+                    if _device_marker(folders) != device:
                         raise CopyError(Msg("player_copy.stale"))
-                    checksum = _copy(folders, entry, protected, self.stop)
+                    key = uuid4().hex
+                    path = self.journals / f"{key}.json"
+                    with path.open("xb") as journal:
+                        lock_config(journal)
+                        checksum = _copy(folders, entry, protected, self.stop, journal, key, device)
+                        if device is None and n == 1:
+                            device = _create_marker(folders)
+                        if device is not None and _device_marker(folders) == device:
+                            self._record(folders, device, entry, checksum)
+                    with suppress(OSError):
+                        path.unlink(missing_ok=True)
                     written += entry.source[2]
                     self._update(done=n, bytes_copied=written)
-                    if device is None and n == 1:
-                        device = _create_marker(folders)
-                    if device is not None and _device_marker(folders) == device:
-                        self._record(folders, device, entry, checksum)
         except Cancelled:
             phase = "cancelled"
         except CopyError as exc:
