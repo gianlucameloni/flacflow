@@ -2569,7 +2569,24 @@ export interface ListeningSummary {
   unknown: number;
 }
 
+export interface Discovery {
+  albums: LibraryAlbum[];
+  featured: number | null;
+  recent: number[];
+  more: boolean;
+  sample: number[];
+  hires: number[];
+  genres: { name: string; ids: number[] }[];
+  decades: Record<string, string[]>;
+}
+
 export interface ListeningDashboard {
+  explored: number;
+  indexed: number;
+  genres: { name: string; before: number; after: number }[];
+  resume: LibraryAlbum[];
+  forgotten: LibraryAlbum[];
+  unplayed: LibraryAlbum[];
   history: ListeningEvent[];
   more: boolean;
   plays: number;

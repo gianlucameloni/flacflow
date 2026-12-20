@@ -17,6 +17,7 @@ from ..core import (
     cover_search,
     library,
     library_browse,
+    library_discovery,
     library_matches,
     library_media,
     library_playlist,
@@ -41,6 +42,13 @@ router = APIRouter(prefix="/api/library")
 
 def index_dep(request: Request) -> library.LibraryIndex:
     return request.app.state.library
+
+
+@router.get("/discovery")
+def discovery(
+    offset: int = Query(0, ge=0), session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+) -> dict:
+    return library_discovery.home(session, library.Access(settings), offset)
 
 
 @router.get("/folders")

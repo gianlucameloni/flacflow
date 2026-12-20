@@ -16,9 +16,17 @@ from ..db.models import (
     LibraryListen,
     LibraryListeningOptions,
     LibraryTrack,
+    LibraryTrackValue,
 )
 from ..db.session import begin_write
-from . import library, library_formats, library_playlist, library_shared, subsonic_catalog
+from . import (
+    library,
+    library_discovery,
+    library_formats,
+    library_playlist,
+    library_shared,
+    subsonic_catalog,
+)
 from .versions import normalized
 
 DAY_MS = 86_400_000
@@ -214,6 +222,7 @@ def dashboard(session: Session, access: library.Access, days: int, page: int) ->
     entries = library_playlist.resolve(session, access, [event.track_id for event in recent[:PAGE_SIZE]])
     result = {
         "history": [_event_view(event, entries[event.track_id].status == "available") for event in recent[:PAGE_SIZE]],
+        "explored": 0, "indexed": 0, "genres": [], "resume": [], "forgotten": [], "unplayed": [],
         "more": len(recent) > PAGE_SIZE, "plays": 0, "seconds": 0.0, "unknown": 0, "completed": 0, "trend": [],
         "hours": [], "weekdays": [], "artists": [], "albums": [], "tracks": [],
         "unfinished": [], "unfinished_albums": [], "rediscover": [], "old_favorites": [], "unheard": [],
@@ -227,6 +236,7 @@ def dashboard(session: Session, access: library.Access, days: int, page: int) ->
     artists, albums, tracks, trend, hours, weekdays = {}, {}, {}, {}, {}, {}
     latest: dict[tuple, LibraryListen] = {}
     finished: dict[int, set[tuple]] = defaultdict(set)
+    last_album: dict[int, int] = {}
     browser_albums: set[int] = set()
     for event in session.exec(retained.order_by(*date_order)).yield_per(256):
         album_id = representatives.get(event.album_id, event.album_id)
@@ -234,6 +244,7 @@ def dashboard(session: Session, access: library.Access, days: int, page: int) ->
             representatives, event.track_id, event.album_id, event.disc, event.track, event.title, event.artist,
         )
         latest.setdefault(key, event)
+        last_album.setdefault(album_id, event.played_at)
         if event.coverage is not None:
             browser_albums.add(album_id)
             if event.coverage >= COMPLETE:
@@ -257,6 +268,24 @@ def dashboard(session: Session, access: library.Access, days: int, page: int) ->
         trend=[trend[key] for key in sorted(trend)],
         hours=[hours[key] for key in sorted(hours)], weekdays=[weekdays[key] for key in sorted(weekdays)],
     )
+
+    ids = {representatives.get(i, i) for i in session.exec(select(col(LibraryAlbum.id)))}
+    result["indexed"] = len(ids)
+    result["explored"] = len(ids.intersection(albums))
+    # Count tagged plays in each half of the period, including multi-genre credits.
+    midpoint = now - days * DAY_MS // 2
+    genre = LibraryTrackValue
+    plays = func.count()
+    later = func.count().filter(col(LibraryListen.played_at) >= midpoint)
+    rows = session.exec(select(func.min(genre.value), plays, later).select_from(LibraryListen).join(
+        genre, col(genre.track_id) == col(LibraryListen.track_id)
+    ).where(genre.field == "genre", LibraryListen.played_at >= now - min(days, config.retention_days) * DAY_MS)
+        .group_by(genre.key).order_by(plays.desc(), genre.key).limit(6))
+    result["genres"] = [{"name": name, "before": total - after, "after": after} for name, total, after in rows]
+    if config.enabled:
+        old_ids = [i for i in reversed(last_album) if i in ids and last_album[i] <= now - 30 * DAY_MS]
+        result["forgotten"] = library_discovery.cards(session, access, old_ids[:DISCOVERY_SIZE])
+        result["unplayed"] = library_discovery.cards(session, access, sorted(ids.difference(last_album))[:DISCOVERY_SIZE])
 
     groups_for_tracks = library_playlist.indexed_tracks()
     hidden = [album_id for album_id, preferred in representatives.items() if album_id != preferred]
@@ -307,4 +336,6 @@ def dashboard(session: Session, access: library.Access, days: int, page: int) ->
                 offered.add(album.id)
                 if len(offered) >= DISCOVERY_SIZE:
                     break
+    if config.enabled:
+        result["resume"] = library_discovery.cards(session, access, [a["album_id"] for a in result["unfinished_albums"]])
     return result

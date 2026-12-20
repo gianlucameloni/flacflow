@@ -89,12 +89,7 @@ function ListeningDialog({ close }: { close: () => void }) {
       && <p role="status">{t("common.loading")}</p>}
     {config && !config.enabled && tab !== "privacy" && <Alert>{t("listening.off")}</Alert>}
     {tab === "overview" && stats.data && <>
-      <label className="flex items-center gap-2 text-sm">{t("listening.period")}
-        <select className="select" value={period} onChange={(e) => setPeriod(Number(e.target.value))}>
-          {[7, 30, 90, 365].map((days) => <option key={days} value={days}>{t("listening.lastDays", { n: days })}</option>)}
-        </select>
-      </label>
-      <Overview data={stats.data} />
+      <PeriodOverview data={stats.data} period={period} setPeriod={setPeriod} />
     </>}
     {tab === "recent" && stats.data && <>
       {stats.data.history.length ? <ul className="divide-y divide-zinc-500/25">
@@ -181,7 +176,7 @@ function ListeningDialog({ close }: { close: () => void }) {
   </Dialog>;
 }
 
-function Overview({ data }: { data: ListeningDashboard }) {
+function Overview({ data, period }: { data: ListeningDashboard; period: number }) {
   const t = useT();
   if (!data.plays) return <p className={muted}>{t("listening.empty")}</p>;
   const dates = new Intl.DateTimeFormat(t.lang, { month: "short", day: "numeric", timeZone: "UTC" });
@@ -198,6 +193,17 @@ function Overview({ data }: { data: ListeningDashboard }) {
       <TopTable title="listening.topAlbums" rows={data.albums} />
       <TopTable title="listening.topTracks" rows={data.tracks} />
     </div>
+    {data.indexed > 0 && <p>{t("discover.explored", { n: fmtNumber(100 * data.explored / data.indexed, 1) })}</p>}
+    <section className="card p-3">
+      <h3 className="text-sm font-semibold">{t("discover.calendar")}</h3>
+      <Calendar rows={data.trend} period={period} />
+    </section>
+    {!!data.genres?.length && <section className="card p-3">
+      <h3 className="text-sm font-semibold">{t("discover.change")}</h3>
+      {data.genres.map(row => <div key={row.name} className="flex justify-between gap-2 text-sm">
+        <span className="break-all">{row.name}</span><span className="shrink-0 tabular-nums">{row.before} → {row.after}</span>
+      </div>)}
+    </section>}
     <Bars title="listening.trend" rows={data.trend} label={(key) => dates.format(new Date(key))} />
     <div className="grid gap-3 md:grid-cols-2">
       <Bars title="listening.hours" rows={data.hours} label={(key) => `${key.padStart(2, "0")}:00`} />
@@ -270,4 +276,61 @@ function TrackRow({ track, detail, available = true, children }: {
       }} />
     {children}
   </li>;
+}
+
+
+function Calendar({ rows, period }: { rows: ListeningSummary[]; period: number }) {
+  const t = useT();
+  const [now] = useState(Date.now);
+  const counts = new Map(rows.map(row => [row.title, row.plays]));
+  const peak = Math.max(1, ...counts.values());
+  const first = new Date(now - period * 86400000);
+  return <div className="discovery-calendar">
+    {Array.from({ length: period + 1 }, (_, i) => {
+      const date = new Date(first.getTime() + i * 86400000).toISOString().slice(0, 10);
+      const n = counts.get(date) ?? 0;
+      const label = date + " · " + t("listening.plays") + " " + n;
+      return <span key={date} role="img" aria-label={label} title={label}
+        style={{ gridRowStart: i === 0 ? (first.getUTCDay() + 6) % 7 + 1 : undefined,
+          background: n ? "var(--accent)" : "currentColor", opacity: n ? 0.4 + 0.6 * n / peak : 0.09 }} />;
+    })}
+  </div>;
+}
+
+function PeriodOverview({ data, period, setPeriod }: {
+  data: ListeningDashboard; period: number; setPeriod: (period: number) => void;
+}) {
+  const t = useT();
+  return <>
+      <label className="flex items-center gap-2 text-sm">{t("listening.period")}
+        <select className="select" value={period} onChange={(e) => setPeriod(Number(e.target.value))}>
+          {[7, 30, 90, 365].map((days) => <option key={days} value={days}>{t("listening.lastDays", { n: days })}</option>)}
+        </select>
+      </label>
+      <Overview data={data} period={period} />
+  </>;
+}
+
+export function ListeningStats() {
+  const t = useT();
+  const [period, setPeriod] = useState(30);
+  const excluded = useListeningExclusion();
+  const options = useQuery({ queryKey: listeningOptionsKey, queryFn: api.libraryListeningOptions });
+  const enabled = !!options.data?.enabled && !excluded;
+  const stats = useQuery({
+    queryKey: [...listeningDataKey, period, 0],
+    queryFn: ({ signal }) => api.libraryListening(period, 0, signal), enabled,
+  });
+  const error = options.error ?? stats.error;
+  return <section className="space-y-4" data-testid="listening-stats">
+    <h2 className="text-xl font-semibold">{t("listening.overview")}</h2>
+    {error ? <Alert tone="error">{error.message}</Alert> :
+      options.isPending || (enabled && stats.isPending) ? <p role="status">{t("common.loading")}</p> :
+      enabled && stats.data ? <>
+        <p className={muted}>{t("discover.period", { n: options.data!.retention_days })}</p>
+        <PeriodOverview data={stats.data} period={period} setPeriod={setPeriod} />
+        <TrackGroup title="listening.unfinishedAlbums" tracks={stats.data.unfinished_albums}
+          detail={row => t("listening.albumProgress", { n: row.completed, total: row.total })} />
+      </> : <p>{t(excluded ? "listening.excludeBrowser" : "listening.off")}</p>}
+  </section>;
 }

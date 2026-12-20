@@ -484,7 +484,7 @@ class LibraryIndex:
                 album = albums.pop(data["key"], None)
                 changed = album is None or any(getattr(album, k) != v for k, v in data.items())
                 if album is None:
-                    album = LibraryAlbum(folder_id=folder_id, **data)
+                    album = LibraryAlbum(folder_id=folder_id, first_indexed_at=time.time_ns() // 1_000_000, **data)
                     session.add(album)
                 elif changed:
                     album.sqlmodel_update(data)
