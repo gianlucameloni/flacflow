@@ -23,6 +23,7 @@ export function NameReview({ primary, variant, position, choices, change }: {
   }
   function field(p: Proposal) {
     const pick = selection(p, choices);
+    const inactive = p.online && !pick.checked && !pick.manual;
     const label = p.tag + " " + position;
     const candidate = pick.candidate === undefined ? p.intl?.candidates.find(c => c.value === pick.value)
       : p.intl?.candidates[pick.candidate];
@@ -35,7 +36,8 @@ export function NameReview({ primary, variant, position, choices, change }: {
         <div className="flex items-center gap-2">
           {selectable(p, pick) && <input type="checkbox" aria-label={t("norm.use")+" "+label} checked={pick.checked}
             onChange={e => change({ ...choices, [p.key]: { ...pick, checked: e.target.checked } })} />}
-          <input className="input w-full min-w-0" aria-label={label} value={pick.value}
+          <input className="input w-full min-w-0" aria-label={label} value={inactive ? "" : pick.value}
+            placeholder={inactive && p.current ? t("norm.keeping", { title: p.current }) : undefined}
             onChange={e => edit(p, e.target.value, true)} />
         </div>
         <div className="flex flex-wrap gap-x-3 text-xs">
@@ -45,7 +47,7 @@ export function NameReview({ primary, variant, position, choices, change }: {
             delete next[p.key];
             change(next);
           }}>{t("norm.restore")}</button>}
-          {p.intl?.candidates.map((c, i) => <button key={i} className="link" onClick={() => edit(p, c.value, false, i)}>
+          {p.intl?.candidates.map((c, i) => c !== candidate && <button key={i} className="link" onClick={() => edit(p, c.value, false, i)}>
             {c.value} · <SourceChip c={c} />
           </button>)}
         </div>

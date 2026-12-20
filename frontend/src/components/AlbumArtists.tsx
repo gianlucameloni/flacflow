@@ -228,19 +228,26 @@ export function AlbumArtists({ editionReview, albumId, includeRules, simulatedTr
     }
   }
   const variants = allVariants.filter(({person, choices}) => aliases || choices.length || person.value && person.value !== person.name || hasNonLatin(person.name));
+  // Keep shared credits editable once across both roles.
+  const sections = editionReview ? (["ALBUMARTIST", "both", "ARTIST"] as const).map(role => ({
+    role,
+    credits: groups.filter(group => group.every(row => row.base.tag === group[0]!.base.tag)
+      ? group[0]!.base.tag === role : role === "both"),
+    extra: new Map([...offers?.get("") ?? []].filter(([, items]) => items[0]!.tag === role)),
+  })) : [{ role: "both" as const, credits: groups, extra: undefined }];
   return <fieldset disabled={disabled} data-testid="album-artists" className="mx-auto min-w-0 max-w-5xl space-y-4 wrap-anywhere">
     <div>
       <h3 className="text-xl font-semibold">{t("credits.title")}</h3>
       <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">{t("credits.help")}</p>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">{t("credits.distinct")}</h4><Badge tone="accent">{t("credits.scope")}</Badge></div>
-    {editionReview && offers?.has("") && <div className={card}>
-      <h5 className="pt-3 font-semibold">{t("norm.editionCredits")}</h5>
-      <ArtistOffers review={editionReview} groups={offers.get("")} trackNames={trackNames} />
-    </div>}
-    {!groups.length && <p>{t("credits.empty")}</p>}
-    <div className={card}>
-      {groups.map((group) => {
+    {editionReview && <p className={muted}>{t("norm.artistTags")}</p>}
+    {!groups.length && !offers?.size && <p>{t("credits.empty")}</p>}
+    {sections.map(({ role, credits, extra }) => (credits.length || extra?.size) ? <section key={role} className={card}>
+      {editionReview && <h5 className="py-3 font-semibold">{t(role === "both" ? "norm.sharedArtists"
+        : role === "ALBUMARTIST" ? "norm.albumArtists" : "norm.trackArtists")}</h5>}
+      {editionReview && !open && !!extra?.size && <ArtistOffers review={editionReview} groups={extra} trackNames={trackNames} />}
+      {credits.map((group) => {
         const first = group[0]!;
         const { key, current, base, edited } = first;
         const pending = !resolved(first);
@@ -268,7 +275,7 @@ export function AlbumArtists({ editionReview, albumId, includeRules, simulatedTr
           }} /> : !pending && current.names.length > 1 && <Names names={current.names} />}
         </div>;
       })}
-    </div>
+    </section> : null)}
     {!!allVariants.length && <div className="flex flex-wrap items-center justify-between gap-2">
       <h4 className="font-semibold">{t("credits.variants")}</h4>
       {(select || deselect) && <div className="flex gap-2">
