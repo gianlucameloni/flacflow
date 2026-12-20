@@ -50,9 +50,16 @@ final class NowPlaying: NSObject, ObservableObject {
     popover.behavior = .transient
   }
 
+  var visibilityChanged: (() -> Void)?
+
   @objc func toggleVisibility() {
-    preference.state = preference.state == .on ? .off : .on
-    defaults.set(preference.state == .off, forKey: hideKey)
+    setVisible(preference.state != .on)
+  }
+
+  func setVisible(_ visible: Bool) {
+    preference.state = visible ? .on : .off
+    defaults.set(!visible, forKey: hideKey)
+    visibilityChanged?()
     refresh()
   }
 

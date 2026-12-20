@@ -8,7 +8,7 @@ import { Activity, AudioLines, GripVertical, Maximize, Minimize, PanelRight, Mic
 import { memo, useRef, useState } from "react";
 import { MIN_PASSAGE_SECONDS } from "../audio/comparePlayback";
 import type { RepeatMode, ShuffleMode } from "../audio/playQueue";
-import type { ReplayGainMode } from "../audio/replayGain";
+import { ReplayGainSetting } from "./ReplayGainSetting";
 import { useT } from "../i18n";
 import { formatDuration } from "../lib";
 import { playItemAudioUrl, usePlayer, usePlayerClock } from "./Player";
@@ -188,13 +188,7 @@ const ListeningQueue = memo(function ListeningQueue() {
             </select>
           </label>
         </>}
-        {!song.previewKey && <label className="flex items-center gap-2">{t("player.replayGain")}
-          <select className="select" value={p.replayGain} onChange={(e) => p.setReplayGain(e.target.value as ReplayGainMode)}>
-            <option value="off">{t("player.modeOff")}</option>
-            <option value="track">{t("player.replayGainTrack")}</option>
-            <option value="album">{t("player.replayGainAlbum")}</option>
-          </select>
-        </label>}
+        {!song.previewKey && <ReplayGainSetting />}
     </div>}
     {song?.libraryId && <>
         <SharedFavoriteButton item={song} />

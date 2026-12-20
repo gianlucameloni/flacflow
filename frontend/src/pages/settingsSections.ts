@@ -49,7 +49,7 @@ export const SECTION_LABEL: Record<SectionId, MessageKey> = {
   hooks: "settingsNav.hooks",
   language: "settingsNav.language",
   appearance: "settingsNav.appearance",
-  equalizer: "eqStore.title",
+  equalizer: "settingsNav.playback",
   backup: "settingsNav.backup",
   transfer: "settingsNav.transfer",
   subsonic: "settingsNav.subsonic",

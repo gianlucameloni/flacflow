@@ -13,11 +13,11 @@ import { EqSection } from "../components/EqPresets";
 import { SettingsFilePanel } from "../components/SettingsFile";
 import { SettingsGuard } from "../components/SettingsSaveBar";
 import { SubsonicSection } from "../components/SubsonicSettings";
-import { AppearanceSection, ExperimentalSection, InfoSection, LanguageSection } from "../components/SystemSettings";
+import { useMenuBarPlayback, AppearanceSection, ExperimentalSection, InfoSection, LanguageSection } from "../components/SystemSettings";
 import { PageHeader } from "../components/ui/PageHeader";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useT } from "../i18n";
-import { FIRST, GROUPS, GROUP_LABEL, SECTIONS, SECTION_LABEL, type SectionId, type SettingsGroup, type SettingsTarget, resolveTarget, targetKey } from "./settingsSections";
+import { FIRST, GROUPS, GROUP_LABEL, SECTIONS, SECTION_LABEL, type SectionId, type SettingsTarget, resolveTarget, targetKey } from "./settingsSections";
 
 export { settingsTabOf } from "./settingsSections";
 
@@ -141,8 +141,9 @@ const keywords: Partial<Record<SectionId, import("../i18n").MessageKey>> = {
 /** Left navigation grouped by phase; on narrow screens a select at the top. */
 function SettingsNavigation({ target, onGo }: { target: SettingsTarget; onGo: (t: SettingsTarget) => void }) {
   const t = useT();
+  const menuBar = useMenuBarPlayback();
   const [filter, setFilter] = useState("");
-  useEffect(() => setFilter(""), [target.section]);
+
   const nav = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const node = nav.current;
@@ -164,15 +165,18 @@ function SettingsNavigation({ target, onGo }: { target: SettingsTarget; onGo: (t
   const groups = GROUPS.map((group) => ({
     group, sections: SECTIONS[group].filter((s) => {
       const extra = keywords[s];
-      const label = `${t(GROUP_LABEL[group])} ${t(SECTION_LABEL[s])} ${extra ? t(extra) : ""}`.toLocaleLowerCase();
+      const native = s === "appearance" && menuBar !== undefined ? t("settings.menuBarPlayback") : "";
+      const label = `${native} ${t(GROUP_LABEL[group])} ${t(SECTION_LABEL[s])} ${extra ? t(extra) : ""}`.toLocaleLowerCase();
       return terms.every((term) => label.includes(term));
     }),
   })).filter((g) => g.sections.length);
+  const selected = groups.some(group => group.sections.includes(target.section));
+  const search = <input type="search" className="input w-full shrink-0" aria-label={t("ui.searchSettings")}
+    placeholder={t("ui.searchSettings")} value={filter} onChange={event => setFilter(event.target.value)} />;
   return (
     <>
       <nav ref={nav} aria-label={t("settings.settingsSections")} className="ff-settings-nav card hidden h-fit flex-col gap-3 p-3 md:sticky md:top-[calc(var(--header-h)+1rem)] md:flex md:max-h-[calc(100dvh-var(--nav-top)-var(--player-h,0px)-1rem)]" data-testid="settings-nav">
-        <input type="search" className="input w-full shrink-0" aria-label={t("ui.searchSettings")} placeholder={t("ui.searchSettings")}
-          value={filter} onChange={(e) => setFilter(e.target.value)} />
+        {search}
         <div data-settings-list className="min-h-0 space-y-3 overflow-y-auto">
           {!groups.length && <p role="status" className="text-sm">{t("commands.empty")}</p>}
           {groups.map(({ group: g, sections }) => (
@@ -202,26 +206,31 @@ function SettingsNavigation({ target, onGo }: { target: SettingsTarget; onGo: (t
           ))}
         </div>
       </nav>
-      <select
-        className="select md:hidden"
-        aria-label={t("settings.settingsSections")}
-        data-testid="settings-nav-select"
-        value={targetKey(target)}
-        onChange={(e) => {
-          const r = resolveTarget(e.target.value);
-          if (r) onGo(r);
-        }}
-      >
-        {GROUPS.map((g: SettingsGroup) => (
-          <optgroup key={g} label={t(GROUP_LABEL[g])}>
-            {SECTIONS[g].map((s) => (
-              <option key={s} value={`${g}#${s}`}>
-                {t(SECTION_LABEL[s])}
-              </option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
+      <div className="grid min-w-0 gap-2 md:hidden">
+        {search}
+        <select
+          className="select min-w-0"
+          disabled={!groups.length}
+          aria-label={t("settings.settingsSections")}
+          data-testid="settings-nav-select"
+          value={selected ? targetKey(target) : ""}
+          onChange={(e) => {
+            const r = resolveTarget(e.target.value);
+            if (r) onGo(r);
+          }}
+        >
+          {!selected && <option value="" disabled>{t(groups.length ? "settings.settingsSections" : "commands.empty")}</option>}
+          {groups.map(({ group: g, sections }) => (
+            <optgroup key={g} label={t(GROUP_LABEL[g])}>
+              {sections.map((s) => (
+                <option key={s} value={`${g}#${s}`}>
+                  {t(SECTION_LABEL[s])}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </div>
     </>
   );
 }

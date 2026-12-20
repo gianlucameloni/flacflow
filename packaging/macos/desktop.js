@@ -20,6 +20,12 @@
   const post = data => window.webkit.messageHandlers.chrome.postMessage(data);
   const root = document.documentElement;
   if (isDemo) root.dataset.demo = 'true';
+  window.addEventListener('pageshow', () => post('readMenuBarPlayback'));
+  document.addEventListener('click', event => {
+    if (event.isTrusted && event.target instanceof HTMLInputElement && event.target.matches('[data-menu-bar-toggle]')) {
+      post({menuBarPlayback: event.target.checked});
+    }
+  }, true);
   let previous = '';
   function layout() {
     const brand = document.querySelector('.ff-brand');
