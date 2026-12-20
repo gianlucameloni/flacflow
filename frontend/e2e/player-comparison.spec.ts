@@ -47,6 +47,11 @@ test("EQ comparison keeps both loops aligned, matches levels and scores blind tr
   await expect(player).toHaveAccessibleName("Pause");
   await page.getByTestId("player-eq-open").click();
   const eq = page.getByTestId("player-eq");
+  const heading = eq.locator("[data-dialog-header] h2");
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveCSS("outline-style", "none");
+  await page.keyboard.press("Tab");
+  await expect(eq.getByRole("checkbox").first()).toBeFocused();
   await eq.getByRole("spinbutton", { name: "Preamp (dB)" }).fill("-6");
   await eq.getByRole("spinbutton", { name: "Preamp (dB)" }).press("Tab");
   await eq.getByRole("button", { name: "Close", exact: true }).click();

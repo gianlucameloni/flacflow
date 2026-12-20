@@ -66,6 +66,10 @@ export function Dialog({ open, onClose, title, subtitle, headerAside, size = "md
     if (open && !d.open) {
       const trigger = document.activeElement;
       startedOutside.current = false;
+      // WebKit can paint a keyboard outline on the first checkbox even on a mouse click.
+      const initial = d.querySelector<HTMLElement>("[data-dialog-focus], [autofocus]")
+        ?? d.querySelector<HTMLElement>("[data-dialog-header] h2");
+      if (!destructive && initial) initial.autofocus = true;
       d.showModal();
       if (destructive) {
         const sec = d.querySelector<HTMLElement>("[data-dialog-footer] button:not(.btn-danger):not(.btn-primary):not(:disabled)");
@@ -116,7 +120,7 @@ export function Dialog({ open, onClose, title, subtitle, headerAside, size = "md
       {open && (
         <>
           <div data-dialog-header className="border-b border-zinc-200 px-5 py-3 dark:border-zinc-700">
-            <h2 id={titleId} className="text-lg font-semibold">
+            <h2 id={titleId} tabIndex={-1} className="text-lg font-semibold">
               {title}
             </h2>
             {subtitle && <p className="text-sm text-zinc-500 dark:text-zinc-400">{subtitle}</p>}
