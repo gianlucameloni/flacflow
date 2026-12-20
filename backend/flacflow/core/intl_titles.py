@@ -22,7 +22,7 @@ from dataclasses import dataclass, replace
 from typing import Any, cast
 
 from ..i18n import Msg
-from . import artist_credits
+from . import artist_credits, markets
 from . import cover_search as cs_
 from . import tags as T
 from .general import IntlPreference
@@ -437,7 +437,11 @@ def _mb_release_cands(
         counts = dict.fromkeys(_MB_TRACKLIST_KINDS.values(), 0)
         preferred = {"eng", native_language}
         releases = [r for r in releases if isinstance(r, dict)]
-        releases.sort(key=lambda r: (r.get("text-representation") or {}).get("language") not in preferred)
+        codes = markets.order(album.markets, "musicbrainz")
+        releases.sort(key=lambda r: (
+            (r.get("text-representation") or {}).get("language") not in preferred,
+            markets.rank(codes, r.get("country")),
+        ))
         for candidate in releases:
             candidate_id, kind = _mb_id(candidate.get("id")), _mb_tracklist_kind(candidate)
             if not candidate_id or kind is None or candidate_id in seen:

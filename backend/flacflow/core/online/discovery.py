@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from .. import album_context, cover_search, tag_formats
+from .. import album_context, cover_search, markets, tag_formats
 from . import edition, http, itunes
 from . import identity as ident
 
@@ -26,10 +26,10 @@ def direct(
     if source == "discogs" and token and edition._NUMERIC_ID.fullmatch(rid):
         return ident.discogs_editions(album, [{"id": rid}], token, ua, direct=True)
     if source == "itunes" and enabled and itunes.ID.fullmatch(rid):
-        for country in itunes.STORES:
+        for country in itunes.stores(album):
             if preview_language:
                 # Match the language used by the edition tracklist preview.
-                record, songs = itunes._collection(rid, ua, country, itunes.STORES[country])
+                record, songs = itunes._collection(rid, ua, country, itunes.STORES.get(country))
             else:
                 record, songs = itunes.regional_tracks(rid, ua, country)
             if record and (rel := itunes._release(album, record, country, direct=True)):
@@ -70,11 +70,17 @@ def targeted(album: ident.AlbumIn, ua: str) -> list[ident.Release]:
         term = "rgid:" + ids["MUSICBRAINZ_RELEASEGROUPID"]
     else:
         term = ""
+    codes = markets.order(album.markets, "musicbrainz")
+
+    def shortlist(hits: list[dict]) -> list[dict]:
+        valid = [hit for hit in hits if isinstance(hit, dict)]
+        return sorted(valid, key=lambda hit: markets.rank(codes, hit.get("country")))[:5]
+
     if term:
-        query = http._q(query=term, limit=5, fmt="json")
+        query = http._q(query=term, limit=25 if codes else 5, fmt="json")
         result = http._mb_json(f"{http.MUSICBRAINZ_URL}/release?{query}", ua)
-        for hit in result.get("releases", []):
-            if isinstance(hit, dict) and (r := ident._mb_release(album, hit, None) or ident._mb_release(album, hit, "low")):
+        for hit in shortlist(result.get("releases", [])):
+            if r := ident._mb_release(album, hit, None) or ident._mb_release(album, hit, "low"):
                 found.append(r)
     anchor = next((t for t in album.tracks if t.isrc or t.recording_id), None)
     if not anchor:
@@ -88,8 +94,8 @@ def targeted(album: ident.AlbumIn, ua: str) -> list[ident.Release]:
             else anchor.isrc not in (recording.get("isrcs") or [])
         ):
             continue
-        for hit in (recording.get("releases") or [])[:5]:
-            if isinstance(hit, dict) and (r := ident._mb_release(album, hit, "low")):
+        for hit in shortlist(recording.get("releases") or []):
+            if r := ident._mb_release(album, hit, "low"):
                 r.info["recording_match"] = anchor.id
                 found.append(r)
     return found
@@ -151,6 +157,21 @@ def discover(
             r.info["recording_match"] = existing.info["recording_match"]
             candidates[r.ref] = r
     found = list(candidates.values())
+    if album.markets:
+        def priority(r: ident.Release) -> int:
+            codes = markets.order(album.markets, r.source)
+            return markets.rank(codes, r.info.get("store") or r.info.get("country"))
+
+        # Preferences apply within each source. Preserve the relative provider order.
+        for source in ident.SOURCE_NAMES:
+            if not markets.order(album.markets, source):
+                continue
+            positions = [i for i, r in enumerate(found) if r.source == source]
+            ordered = sorted((found[i] for i in positions), key=lambda r: (
+                r.ref not in refs and r.ref not in barcode_hits, priority(r),
+            ))
+            for i, r in zip(positions, ordered, strict=True):
+                found[i] = r
     result.errors.extend(e for e in errors if not any(prev["source"] == e["source"] for prev in result.errors))
     for r in found:
         r.date_checked = ident.has_date(album)

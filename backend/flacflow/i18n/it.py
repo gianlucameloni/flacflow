@@ -1222,6 +1222,7 @@ IT: dict[str, Any] = {
     "intl.review_label": "Cerca i titoli internazionali…",
     "intl.format_invalid": "formato non valido: deve contenere {original} e {international}",
     "intl.original_conflict": "{key} contiene già valori diversi. Correggi il tag sorgente prima di esportare con questo profilo.",
+    "intl.markets_invalid": "Scegli fino a sei mercati diversi per le edizioni.",
     "intl.duration_percent_invalid": "Inserisci una percentuale tra 0 e 100.",
     "intl.preference_invalid": "Scegli Automatico, Preferisci i titoli internazionali ufficiali o Preferisci la traslitterazione.",
     "fanart.invalid": "Chiave non valida",

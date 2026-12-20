@@ -26,7 +26,7 @@ from typing import Any
 from PIL import Image
 
 from ..i18n import LocalizedValueError, Msg
-from . import fanart
+from . import fanart, markets
 
 MUSICBRAINZ_URL = "https://musicbrainz.org/ws/2/release/"
 CAA_URL = "https://coverartarchive.org/release/"
@@ -231,17 +231,22 @@ def _allow_musicbrainz(url: str) -> bool:
     return parts.scheme == "https" and parts.netloc == "musicbrainz.org"
 
 
-def _cover_subjects(q: Query, track_count: int, ua: str) -> tuple[list[CoverSubject], list[CoverSubject]]:
+def _cover_subjects(q: Query, track_count: int, ua: str, codes: list[str] | None = None) -> tuple[list[CoverSubject], list[CoverSubject]]:
     """One throttled search finds both edition MBIDs and their associated release-group MBIDs."""
     term = q.text or " AND ".join(
         f'{field}:"{_lucene(value)}"' for field, value in (("release", q.album), ("artist", q.artist)) if value
     )
-    params = urllib.parse.urlencode({"query": term, "fmt": "json", "limit": MAX_RELEASES})
+    if codes:
+        term = markets.query(term, codes)
+    params = urllib.parse.urlencode({"query": term, "fmt": "json", "limit": 25 if codes else MAX_RELEASES})
     _throttle_musicbrainz()
     records = _get_json(MUSICBRAINZ_URL + "?" + params, ua, _allow_musicbrainz)["releases"]
     if not isinstance(records, list):
         raise CoverSearchError(Msg("cover_search.bad_response"))
     matches: dict[str, tuple[CoverSubject, dict[str, Any]]] = {}
+    if codes:
+        records = [r for r in records if isinstance(r, dict)]
+        records.sort(key=lambda r: (r.get("track-count") != track_count, markets.rank(codes, r.get("country"))))
     for rel in records[:MAX_RELEASES]:
         if not isinstance(rel, dict) or not (mbid := _mbid(rel.get("id"))) or mbid in matches:
             continue
@@ -253,6 +258,8 @@ def _cover_subjects(q: Query, track_count: int, ua: str) -> tuple[list[CoverSubj
         matches[mbid] = (release, rel.get("release-group") or {})
 
     releases = sorted((release for release, _ in matches.values()), key=lambda c: _rank(c, q, track_count))
+    if codes and not any(not any(_rank(r, q, track_count)[:2]) for r in releases):
+        return _cover_subjects(q, track_count, ua)
     groups: dict[str, CoverSubject] = {}
     for release in releases:
         group = matches[release.mbid][1]
@@ -398,10 +405,10 @@ def _fanart_covers(
     return covers, None
 
 
-def _itunes_covers(q: Query, track_count: int, ua: str) -> list[dict[str, Any]]:
+def _itunes_covers(q: Query, track_count: int, ua: str, store: str = "US") -> list[dict[str, Any]]:
     from .online.http import itunes_json
 
-    results = itunes_json(ua, term=q.plain, entity="album", limit=10)
+    results = itunes_json(ua, term=q.plain, entity="album", limit=10, country=store.lower())
     covers: list[dict[str, Any]] = []
     seen: set[int] = set()
     for r in results.get("results", [])[:10]:
@@ -419,19 +426,20 @@ def _itunes_covers(q: Query, track_count: int, ua: str) -> list[dict[str, Any]]:
             "thumb_url": art, "full_url": art.replace("100x100bb", "3000x3000bb"),
             "width": None, "height": None, "exact": False,
             "tracks_mismatch": _tracks_mismatch(tracks, track_count), "unrelated": not _related(artist, title, q),
-            "store_url": f"https://music.apple.com/us/album/{cid}?app=itunes",
+            "store_url": f"https://music.apple.com/{store.lower()}/album/{cid}?app=itunes",
         })
     return covers
 
 
 def search(
     q: Query, track_count: int, version: str, *, fanart_key: str = "", itunes: bool = False,
+    preferences: markets.Config | None = None,
 ) -> dict[str, Any]:
     """Look up editions before groups. Independent archive failures leave the other covers available."""
     ua = user_agent(version)
     errors = []
     try:
-        releases, groups = _cover_subjects(q, track_count, ua)
+        releases, groups = _cover_subjects(q, track_count, ua, markets.order(preferences or {}, "musicbrainz"))
     except Exception as exc:  # noqa: BLE001 - return a localized lookup error to the review
         msg = exc.msg if isinstance(exc, CoverSearchError) else provider_error(exc)
         errors.append({"provider": "musicbrainz", "error": msg})
@@ -480,7 +488,13 @@ def search(
             found.append(candidate)
     if itunes:
         try:
-            found.extend(_itunes_covers(q, track_count, ua))
+            seen = set()
+            for code in dict.fromkeys([*markets.order(preferences or {}, "itunes"), "US"]):
+                batch = _itunes_covers(q, track_count, ua, code)
+                found.extend(c for c in batch if c["id"] not in seen)
+                seen.update(c["id"] for c in batch)
+                if any(not c["unrelated"] and not c["tracks_mismatch"] for c in batch):
+                    break
         except Exception as exc:  # noqa: BLE001 - unrelated providers remain available
             errors.append({"provider": "itunes", "error": provider_error(exc)})
     if q.reference:

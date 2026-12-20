@@ -569,3 +569,33 @@ def test_experimental_itunes_art_survives_mb_busy_and_requires_opt_in(client, li
     assert client.put(settings, json={"itunes_covers": False}).status_code == 200
     assert client.post(url, json=body).status_code == 422
     assert probe_api(client, ("itunes", full))[0]["error"]
+
+
+def test_market_covers_separate_store_and_release_country(monkeypatch):
+    from flacflow.core.online import http
+
+    calls = []
+
+    def store(ua, **params):
+        calls.append(params["country"])
+        return {"results": [] if len(calls) == 1 else [
+            {"collectionId": 88, "collectionName": "Night", "artistName": "Yuki", "trackCount": 4,
+             "artworkUrl100": "https://is1-ssl.mzstatic.com/image/100x100bb.jpg"}]}
+
+    def releases(url, *_):
+        assert "country:IT" in parse_qs(urlsplit(url).query)["query"][0]
+        return {"releases": [
+            {"id": mbid(i), "country": country, "title": "Night", "track-count": 4, "artist-credit": [{"name": "Yuki"}]}
+            for i, country in [(1, "US"), (2, "IT")]
+        ]}
+
+    monkeypatch.setattr(cs, "_get_json", releases)
+    monkeypatch.setattr(cs, "_throttle_musicbrainz", lambda: None)
+    monkeypatch.setattr(cs, "_caa_fronts", lambda *args: [])
+    monkeypatch.setattr(http, "itunes_json", store)
+    q = cs.Query("Yuki", "Night")
+    assert cs._cover_subjects(q, 4, "", ["IT", "US"])[0][0].mbid == mbid(2)
+    result = cs.search(q, 4, "", itunes=True, preferences={"global": ["IT", "US"], "itunes": ["JP", "IT"]})
+    assert not result["errors"]
+    assert calls == ["jp", "it"]
+    assert result["candidates"][0]["store_url"].startswith("https://music.apple.com/it/")

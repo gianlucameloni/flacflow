@@ -72,7 +72,7 @@ def cover_search(
         return {**snapshot, "candidates": [], "errors": [], "query": "", "current": current, "album_tracks": len(tracks)}
     result = cs_.search(
         query, len(tracks), settings.version, fanart_key=general.fanart_key(session)[0],
-        itunes=general.itunes_covers(session),
+        itunes=general.itunes_covers(session), preferences=general.edition_markets(session),
     )
     for candidate in result["candidates"]:
         candidate["candidate_id"] = request.app.state.artwork.issue(

@@ -11,7 +11,7 @@ from sqlmodel import Session
 
 from ..i18n import LocalizedValueError, Msg
 from ..settings import Settings
-from . import fanart, intl_compose, intl_import, tag_formats, tag_schema
+from . import fanart, intl_compose, intl_import, markets, tag_formats, tag_schema
 from .export import destinations as dst
 from .export import profiles as prof
 from .online import DEFAULT_DURATION_PERCENT
@@ -143,6 +143,10 @@ def validate_duration_percent(value: object) -> float:
     return float(value)
 
 
+def edition_markets(session: Session) -> markets.Config:
+    return markets.validate(prof.get_setting(session, markets.KEY, {}))
+
+
 def duration_percent(session: Session) -> float:
     value = prof.get_setting(session, SETTING_DURATION_PERCENT, DEFAULT_DURATION_PERCENT)
     try:
@@ -250,6 +254,8 @@ def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> di
         "intl_format": get_intl_format(session),
         "intl_import_mode": intl_import.get_mode(session),
         "default_intl_format": intl_compose.DEFAULT_FORMAT,
+        "edition_markets": edition_markets(session),
+        "edition_countries": markets.COUNTRIES,
         "edition_duration_percent": duration_percent(session),
         "intl_preference": get_intl_preference(session),
         "fanart_api_key": fanart_key(session)[1],

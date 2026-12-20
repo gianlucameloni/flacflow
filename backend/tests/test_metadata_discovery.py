@@ -228,3 +228,73 @@ def test_direct_manual_link_extracts_only_product_id(monkeypatch):
         result, _ = online_fill.identify(night(), None, None, f"id:{identifier}", "", "")
         assert result.chosen.ref == MB_REF
     assert net.calls and all("private" not in url for url in net.calls)
+
+
+def test_market_search_combines_countries_and_skips_unneeded_fallback(monkeypatch):
+    queries = []
+
+    def regions(url):
+        queries.append(_q(url)["query"])
+        first = mb_night()(url)["releases"][0]
+        return {"releases": [dict(first, country="US"), dict(first, country="JP", id=ALTERNATE_ID)]}
+
+    use(monkeypatch, regions)
+    album = night()
+    album.markets = {"global": ["US"], "musicbrainz": ["JP", "US"]}
+    result = identity.find_release(album)
+    assert len(queries) == 1 and "(country:JP OR country:US)" in queries[0]
+    assert result.chosen.id == ALTERNATE_ID
+    assert identity.find_release(album, release=MB_REF).chosen.id == MB_ID
+
+
+def test_market_fallback_unrestricted_once(monkeypatch):
+    queries = []
+
+    def regions(url):
+        queries.append(_q(url)["query"])
+        return {"releases": []} if "country:" in queries[-1] else mb_night()(url)
+
+    use(monkeypatch, regions)
+    album = night()
+    album.markets = {"global": ["IT", "JP"]}
+    assert identity.find_release(album).chosen.id == MB_ID
+    assert len(queries) == 2 and "country:" not in queries[-1]
+
+
+def test_discogs_priority_before_detail_budget(monkeypatch):
+    requested = []
+
+    def answer(path, token, ua):
+        if path.startswith("/database"):
+            return {"results": [{"master_id": 1}]}
+        if path.startswith("/masters"):
+            return {"versions": [{"id": n, "country": "Japan" if n == 7 else "US"} for n in range(1, 8)]}
+        requested.append(path)
+        return {"title": "Night", "year": 2020, "artists": [{"name": "Yuki"}],
+                "tracklist": [{"title": str(n)} for n in range(4)]}
+
+    monkeypatch.setattr(identity, "_discogs_json", answer)
+    album = night()
+    album.markets = {"global": ["JP", "US"]}
+    assert identity.find_release(album, sources=["discogs"], token="test").chosen.id == "7"
+    assert requested[0] == "/releases/7" and len(requested) <= identity.MAX_EDITIONS
+
+
+def test_store_fallback_skips_regions_and_stops_on_match(monkeypatch):
+    visits = []
+
+    def answer(ua, **params):
+        visits.append(params["country"])
+        if params["country"] == "jp" and params["entity"] == "album":
+            return [{"collectionId": 87, "collectionName": "Another", "artistName": "Yuki",
+                     "trackCount": 4, "releaseDate": "2020-05-01"}]
+        if params["country"] == "it" and params["entity"] == "album":
+            return [{"collectionId": 88, "collectionName": "Night", "artistName": "Yuki",
+                     "trackCount": 4, "releaseDate": "2020-05-01"}]
+        return []
+
+    monkeypatch.setattr(itunes, "_records", answer)
+    album = night()
+    album.markets = {"global": ["XE", "JP", "XW", "IT", "US"]}
+    assert itunes.releases(album, ["Yuki"], "")[0].info["store"] == "IT"
+    assert visits == ["jp", "jp", "it", "it"]

@@ -1,3 +1,4 @@
+import { MarketEditor } from "./EditionMarkets";
 import { ManagedTags } from "./ManagedTags";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Archive, ArrowDown, ArrowRight, ArrowUp, Folder, Plus, Undo2, X } from "lucide-react";
@@ -579,6 +580,8 @@ function OnlineForm({ d }: { d: GeneralSettings }) {
   const [discogs, setDiscogs] = useState<string | null>("");
   const [fanart, setFanart] = useState<string | null>("");
   const [preference, setPreference] = useState(d.intl_preference);
+  const [markets, setMarkets] = useState(d.edition_markets);
+  const changedMarkets = JSON.stringify(markets) !== JSON.stringify(d.edition_markets);
   const [percent, setPercent] = useState(String(d.edition_duration_percent));
   const tolerance = Number(percent);
   const validPercent = percent.trim() !== "" && tolerance >= 0 && tolerance <= 100;
@@ -588,6 +591,7 @@ function OnlineForm({ d }: { d: GeneralSettings }) {
     setDiscogs("");
     setFanart("");
     setPreference(d.intl_preference);
+    setMarkets(d.edition_markets);
     setPercent(String(d.edition_duration_percent));
     check.reset();
   };
@@ -598,9 +602,10 @@ function OnlineForm({ d }: { d: GeneralSettings }) {
   useGeneralForm({
     id: "general:online",
     label: t("settingsNav.online"),
-    dirty: token !== undefined || key !== undefined || preferenceChanged || percentChanged,
+    dirty: token !== undefined || key !== undefined || preferenceChanged || percentChanged || changedMarkets,
     valid: validPercent,
     body: () => ({ discogs_token: token, fanart_api_key: key, intl_preference: preferenceChanged ? preference : undefined,
+      edition_markets: changedMarkets ? markets : undefined,
       edition_duration_percent: percentChanged ? tolerance : undefined }),
     reset,
   });
@@ -636,6 +641,7 @@ function OnlineForm({ d }: { d: GeneralSettings }) {
           </span>
         </CredentialField>
       </div>
+      {d.edition_countries && <MarketEditor settings={d} value={markets} change={setMarkets} />}
       <div className="card space-y-2 p-4" data-testid="online-status">
         <h3 className="text-base font-semibold">{t("settingsSec.otherServicesTitle")}</h3>
         <p className={hint}>{t("settingsSec.otherServicesHelp")}</p>

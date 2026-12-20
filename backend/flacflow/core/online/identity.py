@@ -17,6 +17,7 @@ from typing import Any
 
 from ...i18n import Msg
 from .. import cover_search as cs_
+from .. import markets
 from ..scripts import has_cjk, is_latin_script
 from . import DEFAULT_DURATION_PERCENT
 from .http import (
@@ -69,6 +70,7 @@ class AlbumIn:
     conflicts: set[str] = field(default_factory=set)
     aliases: list[str] = field(default_factory=list)
     duration_percent: float = DEFAULT_DURATION_PERCENT
+    markets: dict[str, list[str]] = field(default_factory=dict)
 
     def artist_names(self) -> list[str]:
         name = self.albumartist.strip() or self.artist.strip()
@@ -447,6 +449,8 @@ def _discogs_releases(album: AlbumIn, query: str | None, token: str, ua: str) ->
             break
     if not hits:
         return []
+    codes = markets.order(album.markets, "discogs")
+    hits.sort(key=lambda h: markets.rank(codes, h.get("country")))
     hit = next((h for h in hits if h.get("master_id")), hits[0])
     master_id = hit.get("master_id")
     editions: list[dict[str, Any]]
@@ -456,7 +460,14 @@ def _discogs_releases(album: AlbumIn, query: str | None, token: str, ua: str) ->
         editions = [hit, *(v for v in editions if v["id"] != hit["id"])] if hit.get("id") else editions
         editions.sort(key=lambda v: not date_matches(album.date, v.get("released") or v.get("year")))
     else:
-        editions = [hit]
+        editions = hits if codes else [hit]
+    if codes:
+        # Try different markets before spending the five-detail budget on extra pressings.
+        buckets: dict[int, list[dict[str, Any]]] = {}
+        for v in editions:
+            buckets.setdefault(markets.rank(codes, v.get("country")), []).append(v)
+        groups = [buckets[k] for k in sorted(buckets)]
+        editions = [group[0] for group in groups] + [v for group in groups for v in group[1:]]
     return discogs_editions(album, editions, token, ua)
 
 
@@ -465,6 +476,7 @@ def discogs_editions(
 ) -> list[Release]:
     out: list[Release] = []
     failures = []
+    codes = markets.order(album.markets, "discogs")
     for v in editions[:MAX_EDITIONS]:
         try:
             rec = _discogs_json(f"/releases/{v['id']}", token, ua)
@@ -498,7 +510,7 @@ def discogs_editions(
         ))
     if not out and failures:
         raise failures[0]
-    out.sort(key=_release_order)
+    out.sort(key=lambda r: (r.confidence != "full", markets.rank(codes, r.info["country"]), _release_order(r)))
     return out
 
 
@@ -568,7 +580,20 @@ def _mb_releases(album: AlbumIn, query: str | None, ua: str) -> list[Release]:
     if not parts:
         return []
     term = " AND ".join(parts)
-    data = _mb_json(f"{MUSICBRAINZ_URL}/release?{_q(query=term, fmt='json', limit=5)}", ua)
+    codes = markets.order(album.markets, "musicbrainz")
+    if codes:
+        preferred = _mb_hits(album, markets.query(term, codes), manual, ua, 25)
+        if any(r.confidence == "full" and identity_matches(album, r.title, "", False) for r in preferred):
+            return preferred
+        more = _mb_hits(album, term, manual, ua, 5)
+        combined = {r.ref: r for r in preferred + more}
+        return sorted(combined.values(), key=lambda r: r.confidence != "full")[:MAX_RELEASES]
+    return _mb_hits(album, term, manual, ua, 5)
+
+
+def _mb_hits(album: AlbumIn, term: str, manual: dict[str, str], ua: str, limit: int) -> list[Release]:
+    codes = markets.order(album.markets, "musicbrainz")
+    data = _mb_json(f"{MUSICBRAINZ_URL}/release?{_q(query=term, fmt='json', limit=limit)}", ua)
     out: list[Release] = []
     for n, r in enumerate(x for x in data.get("releases", []) if isinstance(x, dict) and x.get("id")):
         rel = _mb_release(album, r, None, best_hit=n == 0)  # the search's first hit
@@ -576,7 +601,7 @@ def _mb_releases(album: AlbumIn, query: str | None, ua: str) -> list[Release]:
             rel = _mb_release(album, r, "low")
         if rel is not None:
             out.append(rel)
-    out.sort(key=_release_order)
+    out.sort(key=lambda r: (r.confidence != "full", markets.rank(codes, r.info["country"]), _release_order(r)))
     return out[:MAX_RELEASES]
 
 
@@ -653,6 +678,9 @@ def find_release(
         for r in found:  # the same release twice (same source, same id) is listed once
             unique.setdefault(r.ref, r)
         found = list(unique.values())
+        codes = markets.order(album.markets, source)
+        if codes:
+            found.sort(key=lambda r: (r.confidence != "full", markets.rank(codes, r.info.get("store") or r.info.get("country"))))
         releases.extend(found)
         want = next((r for r in found if r.ref == release), None)
         chosen = want or (found[0] if found else None)

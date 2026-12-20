@@ -1222,6 +1222,7 @@ EN: dict[str, Any] = {
     "intl.review_label": "Look up international titles…",
     "intl.format_invalid": "invalid format: it must contain {original} and {international}",
     "intl.original_conflict": "{key} already contains different values. Resolve the source tag before exporting with this profile.",
+    "intl.markets_invalid": "Choose up to six different edition markets.",
     "intl.duration_percent_invalid": "Enter a percentage between 0 and 100.",
     "intl.preference_invalid": "Choose Automatic, Prefer official international titles or Prefer transliteration.",
     "fanart.invalid": "Invalid key",

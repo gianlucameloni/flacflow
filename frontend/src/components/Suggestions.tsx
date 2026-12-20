@@ -1,3 +1,4 @@
+import { useEditionMarkets } from "./EditionMarkets";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ImageUp, Languages, Maximize2, Search } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -57,6 +58,7 @@ function IntlLookup({ album }: { album: AlbumSummary }) {
   const rows = useMemo(() => recommendedRows(data?.fields), [data]);
   const translit = rows.filter(({ candidate }) => candidate.romanized || candidate.kind === "transliteration").length;
   const preview = rows.find((r) => r.field.tag === "ALBUM") ?? rows.find((r) => r.field.tag !== "TITLE");
+  const markets = useEditionMarkets(data?.release_candidates, data?.chosen);
   const chosen: IntlRelease | undefined = data?.release_candidates.find((r) => r.id === data.chosen);
   const noMatch = !!data && (listedFields(data.fields) ?? []).every((f) => f.candidates.length === 0);
   const sourcesAsked = titleSources(data?.sources);
@@ -113,12 +115,13 @@ function IntlLookup({ album }: { album: AlbumSummary }) {
       )}
       {data && !noMatch && (
         <div className={`space-y-2 ${busy ? "opacity-60" : ""}`}>
+          {markets.controls}
           <ReleaseSummary chosen={chosen} trackCount={tracks.data?.tracks.length ?? 0} />
           <label className="flex flex-wrap items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
             {t("suggestions.source")}
             <select className="select min-w-0 text-xs" value={data.chosen ?? ""} disabled={busy} aria-label={t("suggestions.source")} data-testid="suggestion-source" onChange={(e) => setRelease(e.target.value)}>
               {SOURCES.map((src) => {
-                const list = data.release_candidates.filter((r) => r.source === src);
+                const list = markets.list.filter((r) => r.source === src);
                 if (src === "discogs" && data.sources.discogs === "not_configured")
                   return (
                     <optgroup key={src} label={SOURCE_NAME[src]}>

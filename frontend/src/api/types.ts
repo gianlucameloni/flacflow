@@ -1798,6 +1798,8 @@ export interface GeneralSettings {
   intl_format: string;
   intl_import_mode: IntlImportMode;
   default_intl_format: string;
+  edition_markets: Partial<Record<ReleaseSource | "global", string[]>>;
+  edition_countries: Record<string, string>;
   edition_duration_percent: number;
   intl_preference: IntlPreference;
   /** Discogs token: never the value, only where it comes from */

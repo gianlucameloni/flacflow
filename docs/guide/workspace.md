@@ -376,6 +376,8 @@ Online fill, validation, international titles and cover search share a draft ove
 3. For one album, use the command palette to open online fill. To compare existing values too, choose **⋯ › Check against online databases**. Check the track list and edition before accepting a suggested replacement.
 4. Use **Guided review** to step through findings with J and K. The workspace holds the edits until you export. You can undo them from the edit history.
 
+Use *Edition preferences* during review to change the [market order](settings.md) without leaving the album. Saving keeps your selection and draft. Repeat the search to fetch new results. *Show all matching editions* reveals the other candidates already returned by that lookup.
+
 On demand, catalog searches may send album and artist names, track count, barcode, catalogue number, label, provider IDs or a recording identifier such as ISRC. Source links are parsed locally for supported identifiers. No audio is uploaded by this search. Check the match reasons, track positions and durations. A recording can appear on many releases. Edition-specific values come from the selected edition only. Check the source, year, country and catalogue number shown beside each field when available. A release artist ID belongs to `MUSICBRAINZ_ALBUMARTISTID`. It never populates the individual track artist ID.
 
 The album list shows the artist, year, tracks, format ("from ALAC") and *N unexported changes* under the album name; the

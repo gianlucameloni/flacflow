@@ -66,7 +66,7 @@ def lookup(
         }
     token, _origin = general.discogs_token(session)
     result = of.lookup(
-        _album_in(tracks, duration_percent=general.duration_percent(session)),
+        _album_in(tracks, markets=general.edition_markets(session), duration_percent=general.duration_percent(session)),
         {t.id: t.current_tags for t in tracks},  # type: ignore[misc]
         settings.version,
         tag_schema.get_schema(session),
