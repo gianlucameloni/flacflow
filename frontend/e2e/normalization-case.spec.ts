@@ -63,6 +63,8 @@ test("Latin edition spellings are previewed, preselected and applied to standard
     await expect(rows.nth(index).getByRole("textbox")).toHaveValue(title);
   }
   await rows.first().getByText("Use as international", { exact: true }).click();
+  await expect(rows.first().getByRole("textbox").first()).toHaveValue("");
+  await expect(rows.first().getByRole("textbox").first()).toHaveAttribute("placeholder", /tree,stone/);
   await expect(rows.first().getByRole("checkbox").first()).not.toBeChecked();
   await expect(rows.first().getByRole("checkbox").last()).toBeChecked();
   await rows.first().getByText("Use as primary", { exact: true }).click();
@@ -238,4 +240,69 @@ test("one shared artist variant, a primary correction and a Latin album variant 
   }
   await dialog.getByRole("button", { name: "Undo changes" }).click();
   await expect.poll(async () => (await read()).map(t => t.tags)).toEqual(before.map(t => t.tags));
+});
+
+test("album fill and track replacements stay separate after splitting and resetting a credit", async ({ api, page }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const url = "/api/albums/" + album!.id;
+  const { tracks } = await api.json<{ tracks: { id: number }[] }>("get", url + "/tracks");
+  const duo = "陣内一真, RADWIMPS";
+  const solo = "陣内一真";
+  await api.json("post", "/api/tracks/edit", { items: tracks.map((track, i) => ({
+    track_id: track.id, ops: [{ op: "remove", key: "ALBUMARTIST" }, { op: "set", key: "ALBUM", values: ["すずめの戸締まり"] },
+      { op: "set", key: "ARTIST", values: [i < 2 ? duo : solo] }],
+  })) });
+  await page.route("**/online-fill?**", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    if (new URL(route.request().url()).searchParams.has("selected_only")) {
+      const offer = { source: "itunes", release: data.chosen };
+      data.fields = [{ ...offer, tag: "ALBUMARTIST", track_ids: tracks.map(t => t.id), current: [],
+        value: "RADWIMPS & Kazuma Jinnouchi", ticked: true, name_class: "missing" }];
+      data.differs = tracks.map((track, i) => ({ ...offer, tag: "ARTIST", current: [i < 2 ? duo : solo],
+        track_ids: [track.id], severity: "info", value: i < 2 ? "Kazuma Jinnouchi & RADWIMPS" : "Kazuma Jinnouchi",
+        ticked: false, name_class: "review" }));
+      data.differs.push({ ...offer, tag: "ALBUM", track_ids: tracks.map(t => t.id), current: ["すずめの戸締まり"],
+        severity: "info", value: "Suzume (Motion Picture Soundtrack)", ticked: false, name_class: "review" });
+    }
+    await route.fulfill({ response, json: data });
+  });
+  await page.goto("/#/album/" + album!.id + "?review=normalize");
+  await page.getByTestId("norm-include-rules").uncheck();
+  await page.getByTestId("norm-next").click();
+  await page.getByTestId("norm-lookup").click();
+  await page.getByTestId("norm-candidate").first().click();
+  await page.getByTestId("norm-next").click();
+  await page.getByTestId("norm-edition-continue").click();
+  const fill = page.getByRole("checkbox", { name: /Fill ALBUMARTIST/ });
+  await expect(fill).toBeChecked();
+  const pair = page.locator(`[data-original="${duo}"]`);
+  const individual = page.locator(`[data-original="${solo}"]`);
+  const replacement = pair.getByRole("checkbox", { name: /Replace ARTIST/ });
+  await expect(replacement).toBeEnabled();
+  await pair.getByTestId("credit-edit").click();
+  await pair.getByTestId("credit-confirm").click();
+  await expect(pair.getByTestId("credit-offer")).toContainText("Your edit applies here");
+  await expect(pair.getByTestId("credit-offer").locator("input")).toHaveCount(0);
+  await expect(individual.getByRole("checkbox", { name: /Replace ARTIST/ })).toBeEnabled();
+  await page.getByTestId("credit-variant").first().fill("Kazuma Jinnouchi");
+  await expect(individual.getByTestId("credit-offer").locator("input")).toHaveCount(0);
+  await pair.getByRole("button", { name: "Reset" }).click();
+  await expect(replacement).toBeEnabled();
+  await expect(fill).toBeChecked();
+  await page.getByTestId("norm-step-2").click();
+  const albumName = page.getByTestId("name-review").filter({ hasText: "Suzume" });
+  const primary = albumName.getByRole("textbox").first();
+  await expect(primary).toHaveValue("");
+  await expect(primary).toHaveAttribute("placeholder", /すずめの戸締まり/);
+  await albumName.getByText("Use as primary", { exact: true }).click();
+  await expect(primary).toHaveValue("Suzume (Motion Picture Soundtrack)");
+  await albumName.getByText("Use as international", { exact: true }).click();
+  await expect(primary).toHaveValue("");
+  await expect(albumName.getByRole("textbox").last()).toHaveValue("Suzume (Motion Picture Soundtrack)");
+  await primary.fill("My title");
+  await albumName.getByRole("checkbox").first().uncheck();
+  await expect(primary).toHaveValue("My title");
 });

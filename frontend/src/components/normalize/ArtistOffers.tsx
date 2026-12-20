@@ -50,20 +50,23 @@ export function ArtistOffers({ review, groups, trackNames }: {
       const blocked = overridden.has(first.key);
       const ids = offers.flatMap(p => p.ids);
       return <div key={first.key} className="rounded-lg border border-current/15 p-3" data-testid="credit-offer">
-        <label className="flex flex-wrap items-center gap-2">
-          <input type="checkbox" checked={!blocked && count === offers.length} disabled={blocked}
-            ref={el => { if (el) el.indeterminate = !blocked && count > 0 && count < offers.length; }}
+        {blocked ? <div className="text-xs">
+          <p>{t("norm.creditWins")}</p>
+          <p className="mt-1 opacity-75">{SOURCE_NAME[online.source]} · {first.tag} · {first.value}</p>
+        </div> : <label className="flex flex-wrap items-center gap-2">
+          <input type="checkbox" checked={count === offers.length}
+            ref={el => { if (el) el.indeterminate = count > 0 && count < offers.length; }}
             onChange={e => toggle(offers, e.target.checked)} />
-          {t("norm.asPrimary")} · {first.tag} <strong>{first.value}</strong>
+          {t(first.replace ? "norm.replaceCredit" : "norm.fillCredit", { tag: first.tag })} <strong>{first.value}</strong>
           <span className="text-xs opacity-80">{SOURCE_NAME[online.source]} · {t("count.track", { n: ids.length })}</span>
-        </label>
-        {blocked ? <p>{t("norm.creditWins")}</p> : (online.name_class === "review" || online.name_class === "warning") &&
+        </label>}
+        {!blocked && (online.name_class === "review" || online.name_class === "warning") &&
           <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">{t("norm.checkOrder")}</p>}
         <details className="mt-1 text-xs">
-          <summary>{t(offers.length > 1 ? "norm.individual" : "norm.covered")}</summary>
+          <summary>{t(!blocked && offers.length > 1 ? "norm.individual" : "norm.covered")}</summary>
           {offers.map(p => <div key={p.key} className="my-1">
             <label>
-              {offers.length > 1 && <input type="checkbox" disabled={blocked} checked={!blocked && selection(p, choices).checked}
+              {!blocked && offers.length > 1 && <input type="checkbox" checked={selection(p, choices).checked}
                 onChange={e => toggle([p], e.target.checked)} />}
               {p.current || "—"} · {p.ids.map(id => trackNames.get(id)).join(", ")}
             </label>
