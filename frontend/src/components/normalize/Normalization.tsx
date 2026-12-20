@@ -26,6 +26,7 @@ import { RuleBaseline } from "./RuleBaseline";
 import { lookup as tagValues } from "../../grid/tags";
 import { MatrixReview, ruleImpact } from "./MatrixReview";
 import { type Choices, compile, propose, selection, withNameEditors } from "./decisions";
+import { selectedCredits } from "./ArtistOffers";
 import { useSectionUndo } from "./useSectionUndo";
 import { guideStages } from "./stages";
 import "./normalize.css";
@@ -148,7 +149,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   const [revision, setRevision] = useState<string>();
   const [refresh, setRefresh] = useState(0);
   const root = useRef<HTMLDivElement>(null);
-  const { step, reference, credits, choices } = draft;
+  const { step, reference, choices } = draft;
   const remote = reference !== "none";
   const required = ctx.schema.required.filter(key => ctx.online_fillable?.includes(key));
   const localFields = requiredOnlineTags(data, required);
@@ -170,7 +171,18 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   const active = album?.chosen === reference ? album : undefined;
   // An explicitly edited credit owns its occurrence, including splits and international variants.
   const allProposals = withNameEditors(ctx, data.tracks, propose(ctx, data.tracks, active, lang), lang);
-  const overridden = new Set(allProposals.filter(p => p.scope === "artist" &&
+  // A single edit can span existing credits and matching names supplied by the edition.
+  // Keep only the occurrences that still exist when a fill or release changes.
+  const availableCredits = (edits: CreditEdit[], fills: CreditEdit[]) => {
+    const supplied = new Set(fills.flatMap(c => c.track_ids.map(id => JSON.stringify([c.tag, id, c.original]))));
+    return edits.flatMap(c => {
+      const track_ids = c.track_ids.filter(id => tagValues(ctx.tags[id] ?? {}, c.tag)?.[c.index] === c.original ||
+        supplied.has(JSON.stringify([c.tag, id, c.original])));
+      return track_ids.length ? [{ ...c, track_ids }] : [];
+    });
+  };
+  const credits = availableCredits(draft.credits, selectedCredits(allProposals, choices));
+  const overridden = new Set(allProposals.filter(p => p.scope === "artist" && p.replace &&
     credits.some(c => c.tag === p.tag && c.track_ids.some(id => p.ids.includes(id)))).map(p => p.key));
   const proposals = allProposals.filter(p => !overridden.has(p.key));
   const section = useSectionUndo(step, draft, allProposals, update);
@@ -329,7 +341,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
         ? {
             cover: undefined,
             reviewNames: prev.credits.some((c) => c.variant_sources?.some(Boolean)),
-            credits: defaults(prev.credits.map((c) =>
+            credits: defaults(availableCredits(prev.credits, []).map((c) =>
               c.variant_sources?.some(Boolean)
                 ? {
                     ...c,
@@ -357,7 +369,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
         intact(id) || (!!ctx.tags[id] && ctx.changed_fields?.[id]?.includes(tag) === false)
       );
     });
-    const retained = credits.filter((c) => !c.variant_sources?.some(Boolean) && c.track_ids.every(intact));
+    const retained = availableCredits(draft.credits, []).filter((c) => !c.variant_sources?.some(Boolean) && c.track_ids.every(intact));
     const next = restore({ ...ctx, draft: null });
     setDraft({ ...next, choices: Object.fromEntries(fields), credits: retained });
     setSelected(next.reference);
@@ -663,7 +675,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                       <AlbumArtists includeRules={includeRules} simulatedTracks={data.tracks}
                         albumId={id}
                         editionReview={{ offers: allProposals.filter(p => p.scope === "artist"), overridden,
-                          choices, change: section.changeChoices }}
+                          choices, change: next => section.changeChoices(next, availableCredits(credits, selectedCredits(allProposals, next))) }}
                         edits={credits}
                         onChange={section.changeCredits}
                         onEditingChange={setEditing}

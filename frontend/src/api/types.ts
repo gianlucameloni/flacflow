@@ -932,6 +932,7 @@ export interface EditionEvidence {
 }
 
 export interface OnlineFillField {
+  credits?: import("./artistCredits").AlbumCredit[];
   name_class?: "style" | "missing" | "review" | "warning";
   alignment?: string;
   proposal_id?: string;

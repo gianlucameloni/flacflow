@@ -29,14 +29,14 @@ export function useSectionUndo(step: number, draft: Content, proposals: Proposal
     typing.current = text;
   }
 
-  function changeChoices(next: Choices) {
+  function changeChoices(next: Choices, retained?: CreditEdit[]) {
     const before = new Map<string, PickValue | undefined>();
     for (const key of new Set([...Object.keys(choices), ...Object.keys(next)])) {
       if (choices[key] !== next[key]) before.set(key, choices[key]);
     }
     if (!before.size) return;
-    remember({ before });
-    update({ choices: next });
+    remember({ before, ...(retained && { credits, reviewNames }) });
+    update({ choices: next, ...(retained && { credits: retained }) });
   }
 
   function changeCredits(next: CreditEdit[]) {

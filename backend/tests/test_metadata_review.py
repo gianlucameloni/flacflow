@@ -586,3 +586,62 @@ def test_selected_names_preview_apply_export_undo(client, night_album, settings,
     assert file["TITLE"] == ["Sing the Sorrow"] and "TITLE_INTL" not in file
     assert client.post("/api/workspace/undo").is_success
     assert tags_of(client, tid) == before
+
+
+def test_split_missing_edition_credits_in_one_review(client, night_album, settings, monkeypatch):
+    from test_export import plan, run_export
+    from test_export_opus_aac_playlists import put_profile
+    from test_intl_titles import STD, flac_of
+
+    ids = list(english(client, night_album).values())
+    tid = ids[0]
+    edit(client, tid, [{"op": "remove", "key": "ARTIST"},
+                       {"op": "set", "key": "TRACKNUMBER", "values": ["1"]},
+                       {"op": "set", "key": "TITLE", "values": ["Suzume"]}])
+    profile = put_profile(client, flac={"template": STD})
+    route = mb_night()
+    names = ["RADWIMPS", "Kazuma Jinnouchi"]
+
+    def catalog(path):
+        data = route(path)
+        if data and "release-group" in data:
+            credit = [{"name": names[0], "joinphrase": " & "}, {"name": names[1]}]
+            data["artist-credit"] = credit
+            data["media"] = [{"position": 1, "tracks": [{"position": 1, "title": "Suzume", "artist-credit": credit}]}]
+        return data
+
+    use(monkeypatch, catalog)
+    base = f"/api/albums/{night_album}"
+    url = base + "/metadata-review"
+    state = client.get(base + "/normalization").json(raw=True)
+    data = client.get(base + "/online-fill", params={
+        "release": MB_REF, "selected_only": True, "mode": "validate",
+    }).json(raw=True)
+    fields = [f for f in data["fields"] if f["tag"] in ("ALBUMARTIST", "ARTIST")]
+    assert {f["tag"] for f in fields} == {"ALBUMARTIST", "ARTIST"}, fields
+    edits = []
+    for field in fields:
+        row, = field["credits"]
+        assert row["parts"] == [names[0], " & ", names[1]]
+        edits.append(dict(tag=field["tag"], track_ids=field["track_ids"], original=field["value"],
+                          index=0, names=names, joins=[" & "], international=["", "陣内一真"]))
+    body = {"revision": state["review_revision"], "matrix": True, "draft_version": state["version"],
+            "release": MB_REF, "save_identity": True, "edits": fields, "credit_edits": edits}
+    before = [tags_of(client, i) for i in ids]
+    assert client.post(url + "/preview", json={**body, "edits": []}).status_code == 409
+    preview = client.post(url + "/preview", json=body)
+    assert preview.is_success, preview.text
+    assert [tags_of(client, i) for i in ids] == before
+    assert client.post(url + "/apply", json=body).is_success
+    for i in ids:
+        tags = {k.upper(): v for k, v in tags_of(client, i).items()}
+        assert tags["ALBUMARTISTS"] == names
+        assert tags["ALBUMARTIST_INTL"] == ["RADWIMPS & 陣内一真"]
+        assert tags["ARTIST"] == ([" & ".join(names)] if i == tid else ["Yuki"])
+    assert tags_of(client, tid)["ARTISTS"] == names
+    export = plan(client, ("flac",), [night_album], profile=profile)
+    assert export["ok"], export
+    assert run_export(client, export)["totals"]["error"] == 0
+    assert flac_of(settings.export_flac, "Suzume.flac")["ARTIST"] == ["RADWIMPS & Kazuma Jinnouchi (陣内一真)"]
+    assert client.post("/api/workspace/undo").is_success
+    assert [tags_of(client, i) for i in ids] == before

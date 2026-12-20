@@ -9,7 +9,7 @@ import { lookup } from "../grid/tags";
 import { useT } from "../i18n";
 import { type Layout, type Occurrence, compose, confirmLayout, distinctCredits, divide, occurrences, people, resolved, setVariant, splitOn, updateCredits } from "./albumCreditDraft";
 import { chipText } from "./intlShared";
-import { ArtistOffers, groupArtistOffers, type EditionReview } from "./normalize/ArtistOffers";
+import { selectedCredits, ArtistOffers, groupArtistOffers, type EditionReview } from "./normalize/ArtistOffers";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -211,7 +211,8 @@ export function AlbumArtists({ editionReview, albumId, includeRules, simulatedTr
   if (!query.data) return <Spinner />;
   const trackNames = new Map((simulatedTracks ?? tracks.data?.tracks)?.map((track) => [track.id, [track.disc, lookup(track.tags, "TRACKNUMBER")?.[0], lookup(track.tags, "TITLE")?.[0] || track.filename].filter(Boolean).join(" · ")]));
   const label = (row: Occurrence) => row.base.tag + " · " + (trackNames.get(row.track) ?? row.track);
-  const rows = occurrences(query.data.credits, edits);
+  const fills = editionReview ? selectedCredits(editionReview.offers, editionReview.choices) : [];
+  const rows = occurrences([...query.data.credits, ...fills], edits);
   const groups = distinctCredits(rows);
   const offers = editionReview && groupArtistOffers(editionReview, groups);
   const review = artistVariants(rows, suggestions);

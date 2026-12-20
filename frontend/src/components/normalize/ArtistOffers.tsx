@@ -10,6 +10,11 @@ export interface EditionReview {
   change: (next: Choices) => void;
 }
 
+export function selectedCredits(offers: Proposal[], choices: Choices) {
+  return offers.flatMap(p => !p.replace && p.online?.credits && selection(p, choices).checked
+    ? p.online.credits : []);
+}
+
 // Keep the provider's original track sets and proofs, even when a single control covers many offers.
 export function groupArtistOffers(review: EditionReview, credits: Occurrence[][]) {
   const owners = new Map<string, string>();

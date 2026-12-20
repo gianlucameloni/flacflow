@@ -260,7 +260,10 @@ test("album fill and track replacements stay separate after splitting and resett
     if (new URL(route.request().url()).searchParams.has("selected_only")) {
       const offer = { source: "itunes", release: data.chosen };
       data.fields = [{ ...offer, tag: "ALBUMARTIST", track_ids: tracks.map(t => t.id), current: [],
-        value: "RADWIMPS & Kazuma Jinnouchi", ticked: true, name_class: "missing" }];
+        value: "RADWIMPS & Kazuma Jinnouchi", ticked: true, name_class: "missing",
+        credits: [{ tag: "ALBUMARTIST", track_ids: tracks.map(t => t.id), original: "RADWIMPS & Kazuma Jinnouchi",
+          index: 0, names: ["RADWIMPS & Kazuma Jinnouchi"], joins: [], international: [""], plural: [],
+          parts: ["RADWIMPS", " & ", "Kazuma Jinnouchi"], separators: [], confirmed: false }] }];
       data.differs = tracks.map((track, i) => ({ ...offer, tag: "ARTIST", current: [i < 2 ? duo : solo],
         track_ids: [track.id], severity: "info", value: i < 2 ? "Kazuma Jinnouchi & RADWIMPS" : "Kazuma Jinnouchi",
         ticked: false, name_class: "review" }));
@@ -278,6 +281,20 @@ test("album fill and track replacements stay separate after splitting and resett
   await page.getByTestId("norm-edition-continue").click();
   const fill = page.getByRole("checkbox", { name: /Fill ALBUMARTIST/ });
   await expect(fill).toBeChecked();
+  const albumCredit = page.locator('[data-original="RADWIMPS & Kazuma Jinnouchi"]');
+  await albumCredit.getByTestId("credit-edit").click();
+  await albumCredit.getByTestId("credit-confirm").click();
+  await expect(albumCredit.getByRole("button", { name: "Reset" })).toBeVisible();
+  await fill.uncheck();
+  await expect(albumCredit).toHaveCount(0);
+  await page.getByTestId("norm-section-undo").click();
+  await expect(fill).toBeChecked();
+  await page.getByTestId("norm-save").click();
+  const dialog = page.getByTestId("normalization");
+  await expect(dialog).toContainText("Draft saved");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByTestId("normalize-album").click();
+  await expect(albumCredit.getByRole("button", { name: "Reset" })).toBeVisible();
   const pair = page.locator(`[data-original="${duo}"]`);
   const individual = page.locator(`[data-original="${solo}"]`);
   const replacement = pair.getByRole("checkbox", { name: /Replace ARTIST/ });
