@@ -546,3 +546,44 @@ test("album identity is provisional until explicitly saved without edits", async
   await expect(page.getByTestId("review-panel")).toBeHidden();
   expect(writes).toEqual([{ revision: "revision-2", release: "musicbrainz:22", save_identity: true, edits: [], intl_edits: [] }]);
 });
+
+test("edition markets persist and can be edited without losing the review", async ({ api, page }) => {
+  const url = "/api/settings/general";
+  const { edition_markets } = await api.json<{ edition_markets: object }>("get", url);
+  try {
+    await page.goto("/#/settings?tab=albums&section=online");
+    const global = page.getByTestId("markets-global");
+    for (const code of ["JP", "US", "IT"]) await global.getByRole("combobox").selectOption(code);
+    await global.getByRole("button", { name: "Sposta prima US" }).click();
+    await page.getByText("Eccezioni per servizio").click();
+    const discogs = page.getByTestId("markets-discogs");
+    await discogs.getByRole("checkbox").uncheck();
+    await discogs.getByRole("button", { name: "Rimuovi US" }).click();
+    await page.getByTestId("unsaved-save").click();
+    await expect(page.getByTestId("unsaved-bar")).toHaveCount(0);
+    await page.reload();
+    await expect(discogs.getByRole("checkbox")).not.toBeChecked();
+    const { album: a, ids } = await album(api);
+    const body = canned(ids);
+    await mockLookup(page, () => ({ ...body, release_candidates: [
+      { ...body.release_candidates[0], country: "US" },
+      { ...body.release_candidates[1], country: "JP", confidence: "full" },
+    ] }), { gets: [], posts: [] });
+    await page.goto(`/#/album/${a.id}?review=online_fill`);
+    const panel = page.getByTestId("online-fill-review");
+    await panel.getByRole("button", { name: "Mostra tutte le edizioni trovate" }).click();
+    await expect(panel.getByTestId("of-release-select").locator("option")).toHaveCount(2);
+    const check = panel.getByTestId("of-row").filter({ hasText: "GENRE" }).getByTestId("of-check");
+    await check.check();
+    await panel.getByRole("button", { name: "Preferenze edizioni" }).click();
+    await global.getByRole("button", { name: "Sposta prima JP" }).click();
+    await panel.getByRole("button", { name: "Salva", exact: true }).click();
+    await expect(panel.getByText(/Preferenze salvate/)).toBeVisible();
+    await expect(check).toBeChecked();
+    await expect(panel.getByTestId("of-release-select")).toHaveValue("musicbrainz:11");
+    expect((await api.json<{ edition_markets: object }>("get",url)).edition_markets)
+      .toEqual({ global: ["JP","US","IT"], discogs: ["JP","IT"] });
+  } finally {
+    await api.json("put", url, { edition_markets });
+  }
+});

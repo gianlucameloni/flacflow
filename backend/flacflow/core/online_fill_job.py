@@ -205,7 +205,7 @@ class OnlineFillJob:
             if album is None:
                 return None
             snapshot = metadata_review.snapshot(s, album, tracks)
-            album_in = _album_in(tracks, duration_percent=general.duration_percent(s))
+            album_in = _album_in(tracks, markets=general.edition_markets(s), duration_percent=general.duration_percent(s))
             tags_by_track = {t.id: t.current_tags for t in tracks}  # type: ignore[misc]
             schema = tag_schema.get_schema(s)
             precision = tag_formats.get_date_precision(s)

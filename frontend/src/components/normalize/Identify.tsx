@@ -1,3 +1,4 @@
+import { useEditionMarkets } from "../EditionMarkets";
 import { Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AlbumTracks, IntlRelease, OnlineFill, TrackView } from "../../api/types";
@@ -324,7 +325,7 @@ export function Identify({ album, result, busy, selected, select, search, requir
   const explicit = useRef(false);
   const automatic = useRef(false);
   const local = selected === "none";
-  const options = result?.release_candidates ?? [];
+  const { controls: marketControls, list: options } = useEditionMarkets(result?.release_candidates, selected || result?.chosen);
   const matched = options.find((r) => r.id === selected);
   const missing = !result && !busy && selected === "none" ? missingOnlineTags(album, required) : [];
   const a = album.album;
@@ -435,6 +436,7 @@ export function Identify({ album, result, busy, selected, select, search, requir
           {!!options.length && <Button onClick={() => open("workspace")}>{t("norm.compare")}</Button>}
           {options.length > 1 && <Button onClick={() => open("online")}>{t("norm.compareTwo")}</Button>}
         </fieldset>
+        {marketControls}
         <ManualSearch busy={busy} search={lookup} />
         {result?.asked?.length ? (
           <small>

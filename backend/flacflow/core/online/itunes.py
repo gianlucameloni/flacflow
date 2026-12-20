@@ -6,6 +6,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from .. import markets
 from ..intl_compose import same
 from . import http
 from . import identity as ident
@@ -44,6 +45,9 @@ def _release(
         conf = "low"
     if artist_match and tracks == len(album.tracks) and ident.date_matches(album.date, date):
         conf = "full"
+    # An unrelated album with the same date and count must not end the store fallback.
+    if conf == "full" and markets.order(album.markets, "itunes") and not ident.identity_matches(album, title, "", False):
+        conf = "low"
     if not title or conf is None:
         return None
     if not barcode and not artist_match and not any(same(artist, name) for name in album.artist_names()):
@@ -54,10 +58,29 @@ def _release(
     )
 
 
+def stores(album: ident.AlbumIn) -> list[str]:
+    return list(dict.fromkeys([*markets.order(album.markets, "itunes"), *STORES]))
+
+
 def releases(
     album: ident.AlbumIn, names: list[str], ua: str, *, failures: list[Exception] | None = None,
 ) -> list[ident.Release]:
     """Look up editions in the artist's catalog and fall back to an album search."""
+    if markets.order(album.markets, "itunes"):
+        combined: dict[str, ident.Release] = {}
+        for code in stores(album):
+            batch = _search(album, names, ua, {code: STORES.get(code)}, failures)
+            for item in batch:
+                if item.id not in combined or combined[item.id].confidence != "full":
+                    combined[item.id] = item
+            if any(r.confidence == "full" for r in batch):
+                break
+        return sorted(combined.values(), key=lambda r: r.confidence != "full")[:ident.MAX_RELEASES]
+    return _search(album, names, ua, STORES, failures)
+
+
+def _search(album: ident.AlbumIn, names: list[str], ua: str, regions: dict[str, str | None],
+            failures: list[Exception] | None) -> list[ident.Release]:
     found: dict[str, ident.Release] = {}
     seen_artists: set[str] = set()
 
@@ -73,19 +96,19 @@ def releases(
     def add(release: ident.Release) -> None:
         store = release.info["store"]
         variants = found.setdefault(release.id, release).info.setdefault("representations", [])
-        variant = {"store": store, "lang": STORES[store] or "en_us", "title": release.title,
+        variant = {"store": store, "lang": regions[store] or "en_us", "title": release.title,
                    "artist": release.artist, "date": release.date}
         if variant not in variants:
             variants.append(variant)
 
     for name in list(dict.fromkeys(names))[:MAX_ARTISTS]:
-        hits = records(term=name, entity="musicArtist", limit=5, country="us")
+        hits = records(term=name, entity="musicArtist", limit=5, country=next(iter(regions)).lower())
         for hit in hits:
             artist_id = _positive_id(hit.get("artistId"))
             if not artist_id or artist_id in seen_artists or not same(ident._clean(hit.get("artistName")), name):
                 continue
             seen_artists.add(artist_id)
-            for store, lang in STORES.items():
+            for store, lang in regions.items():
                 for record in records(lookup=True, id=artist_id, entity="album", limit=200, country=store.lower(), lang=lang):
                     if release := _release(album, record, store, artist_match=True):
                         add(release)
@@ -94,7 +117,7 @@ def releases(
         if len(seen_artists) >= MAX_ARTISTS or any(r.confidence == "full" for r in found.values()):
             break
     if names and album.album.strip() and not any(r.confidence == "full" for r in found.values()):
-        for store, lang in STORES.items():
+        for store, lang in regions.items():
             hits = records(term=f"{names[0]} {album.album}", entity="album", limit=10, country=store.lower(), lang=lang)
             for record in hits:
                 artist = ident._clean(record.get("collectionArtistName") or record.get("artistName"))
@@ -136,15 +159,18 @@ def verify_tracklists(
 
 
 def barcode_releases(album: ident.AlbumIn, barcode: str, ua: str) -> list[ident.Release]:
-    hits = _records(ua, lookup=True, upc=barcode, entity="album", country="us")
-    found = [release for r in hits if (release := _release(album, r, "US", barcode=barcode))]
-    return found[:ident.MAX_RELEASES]
+    for code in dict.fromkeys([*markets.order(album.markets, "itunes"), "US"]):
+        hits = _records(ua, lookup=True, upc=barcode, entity="album", country=code.lower())
+        found = [release for r in hits if (release := _release(album, r, code, barcode=barcode))]
+        if found:
+            return found[:ident.MAX_RELEASES]
+    return []
 
 
 def _collection(
     release_id: str, ua: str, country: str, lang: str | None,
 ) -> tuple[dict[str, Any], list[ident.RemoteTrack]]:
-    if not ID.fullmatch(release_id) or country not in STORES:
+    if not ID.fullmatch(release_id) or country not in markets.COUNTRIES or country in ("XE", "XW"):
         return {}, []
     hits = _records(ua, lookup=True, id=release_id, entity="song", limit=200, country=country.lower(), lang=lang)
     album = {}
@@ -171,8 +197,10 @@ def regional_tracks(release_id: str, ua: str, country: str) -> tuple[dict[str, A
 
 
 def tracks(release_id: str, ua: str, store: str = "") -> list[ident.RemoteTrack]:
-    for country in sorted(STORES, key=lambda country: country != store):
-        _, found = _collection(release_id, ua, country, STORES[country])
+    for country in dict.fromkeys([store, *STORES]):
+        if not country:
+            continue
+        _, found = _collection(release_id, ua, country, STORES.get(country))
         if found:
             return found
     return []

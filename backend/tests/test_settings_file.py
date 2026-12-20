@@ -436,3 +436,21 @@ def test_audio_limit_at_startup(settings: Settings):
         result = client.put(url, json={"max_encoders": 8}).json()
         assert result["encoders_managed"] and result["active_encoders"] == 4
         assert result["max_encoders"] == 6
+
+
+def test_market_settings_round_trip(client: TestClient):
+    url = "/api/settings/general"
+    key = "edition_markets"
+    assert client.get(url).json()[key] == {}
+    for bad in ({"invalid": []}, {"global": ["US", "US"]}, {"itunes": ["XX"]}, {"global": ["JP"] * 7}):
+        assert client.put(url, json={key: bad}).status_code in (400, 422)
+    config = {"global": ["US", "JP"], "discogs": ["IT"], "itunes": []}
+    assert client.put(url, json={key: config}).json()[key] == config
+    document = client.get("/api/settings/file").json()
+    assert document["general"][key] == config
+    assert client.put(url, json={key: {}}).json()[key] == {}
+    payload = {"document": document, "mode": "merge"}
+    assert client.post("/api/settings/file/import", json=payload).status_code == 200
+    assert client.get(url).json()[key] == config
+    document["general"][key] = {"global": ["XX"]}
+    assert not client.post("/api/settings/file/preview", json=payload).json()["valid"]

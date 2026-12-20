@@ -1,3 +1,4 @@
+import { useEditionMarkets } from "./EditionMarkets";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ImageUp, Search, ZoomIn } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
@@ -34,6 +35,7 @@ const bigger = (a: Real, b: Real) => a.width * a.height - b.width * b.height || 
 export function CoverReview({ albumId, onClose, release, setParts, includeRules, folderCover }: ReviewBodyProps & { includeRules?: boolean; folderCover?: FolderCover }) {
   const t = useT();
   const qc = useQueryClient();
+  const markets = useEditionMarkets([], null, true);
   const [previous, setPrevious] = useState(release);
   const [submitted, setSubmitted] = useState("");
   const [text, setText] = useState<string | null>(null);
@@ -246,6 +248,7 @@ export function CoverReview({ albumId, onClose, release, setParts, includeRules,
             <Spinner /> {t("coverSearch.searching")}
           </p>
         )}
+        {markets.controls}
         <ProviderIssues testId="cover-search-errors" partial={!!data?.candidates.length} busy={busy}
           retry={()=>void q.refetch()} errors={[q.error]} issues={data?.errors.map(e=>({source:e.provider,error:e.error}))}/>
         {data && !busy && !q.error && !data.errors.length && data.candidates.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("coverSearch.empty")}</p>}

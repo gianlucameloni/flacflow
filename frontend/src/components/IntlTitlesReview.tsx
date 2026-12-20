@@ -1,3 +1,4 @@
+import { useEditionMarkets } from "./EditionMarkets";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { type FormEvent, Fragment, useId, useMemo, useState } from "react";
@@ -157,6 +158,7 @@ export function IntlTitlesReview({ albumId, onClose, release, choose: setRelease
     setIncludeArtistEdits(false);
   };
 
+  const markets = useEditionMarkets(data?.release_candidates, data?.chosen);
   const chosen = data?.release_candidates.find((candidate) => candidate.id === data.chosen);
   const noMatch = !!data && fields.every((field) => field.candidates.length === 0);
   const albumFields = visibleFields.filter((field) => field.tag !== "TITLE");
@@ -332,6 +334,7 @@ export function IntlTitlesReview({ albumId, onClose, release, choose: setRelease
               {action}
             </div>
             <div id={`${id}-release-controls`} hidden={!showReleaseControls} className="mt-3 space-y-2 border-t border-zinc-300 pt-3 dark:border-zinc-700">
+              {markets.controls}
               {!!data?.release_candidates.length && (
                 <select
                   className="select w-full text-sm"
@@ -341,7 +344,7 @@ export function IntlTitlesReview({ albumId, onClose, release, choose: setRelease
                   disabled={saving}
                   onChange={(event) => setRelease(event.target.value)}
                 >
-                  {data.release_candidates.map((candidate) => <option key={candidate.id} value={candidate.id}>{releaseLabel(candidate, true)}</option>)}
+                  {markets.list.map((candidate) => <option key={candidate.id} value={candidate.id}>{releaseLabel(candidate, true)}</option>)}
                 </select>
               )}
               <form className="flex flex-wrap gap-2" onSubmit={submitSearch}>

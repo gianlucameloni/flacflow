@@ -1,3 +1,4 @@
+import { useEditionMarkets } from "./EditionMarkets";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CloudDownload, Columns2, Search } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
@@ -130,7 +131,8 @@ export function OnlineFillReview({ albumId, onClose, release, field, mode, choos
     setSubmittedQ(query);
   };
 
-  const candidates = [...new Map(data?.release_candidates.map((r) => [r.id, r]) ?? []).values()];
+  const { controls: marketControls, list: candidates } = useEditionMarkets(
+    [...new Map(data?.release_candidates.map((r) => [r.id, r]) ?? []).values()], data?.chosen);
   const chosen: IntlRelease | undefined = candidates.find((r) => r.id === data?.chosen);
   const sourcesAsked = (data?.asked ?? []).join(", ");
 
@@ -172,6 +174,7 @@ export function OnlineFillReview({ albumId, onClose, release, field, mode, choos
       <div className="flex-1 space-y-4">
         <p className="text-sm text-zinc-600 dark:text-zinc-300">{t(editionMode ? "edition.reviewFields" : "onlineFill.help")}</p>
 
+        {!editionMode && marketControls}
         {q.isLoading && (
           <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400" role="status" data-testid="of-loading">
             <Spinner /> {t("onlineFill.loading")}

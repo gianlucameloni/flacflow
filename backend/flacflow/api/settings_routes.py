@@ -21,6 +21,7 @@ from ..core import (
     history,
     intl_compose,
     intl_import,
+    markets,
     providers,
     purchases,
     settings_io,
@@ -58,6 +59,7 @@ class GeneralIn(BaseModel):
     detect_margin: float | None = None
     intl_format: str | None = None
     intl_import_mode: str | None = None
+    edition_markets: dict[str, list[str]] | None = None
     edition_duration_percent: StrictFloat | None = None
     intl_preference: str | None = None
     album_fields: list[str] | None = None
@@ -134,6 +136,8 @@ def put_general(
         new_dsd = None if body.dsd_rate is None else general.validate_dsd_rate(body.dsd_rate)
         new_intl = None if body.intl_format is None else intl_compose.validate_format(body.intl_format)
         new_intl_import = None if body.intl_import_mode is None else intl_import.validate_mode(body.intl_import_mode)
+        if body.edition_markets is not None:
+            markets.validate(body.edition_markets)
         percent = body.edition_duration_percent
         if percent is not None:
             general.validate_duration_percent(percent)
@@ -182,6 +186,8 @@ def put_general(
         prof.set_setting(session, general.SETTING_FANART_KEY, new_fanart)
     if new_token is not None:
         prof.set_setting(session, general.SETTING_DISCOGS_TOKEN, new_token)
+    if body.edition_markets is not None:
+        prof.set_setting(session, markets.KEY, body.edition_markets)
     if percent is not None:
         prof.set_setting(session, general.SETTING_DURATION_PERCENT, percent)
     if body.itunes_metadata is not None:

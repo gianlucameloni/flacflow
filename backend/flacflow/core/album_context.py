@@ -51,7 +51,8 @@ def product_ref(value: str) -> str | None:
     return None
 
 
-def album_in(tracks: list[Track], *, duration_percent: float = DEFAULT_DURATION_PERCENT) -> AlbumIn:
+def album_in(tracks: list[Track], *, markets: dict[str, list[str]] | None = None,
+             duration_percent: float = DEFAULT_DURATION_PERCENT) -> AlbumIn:
     def values(t: Track, key: str, original: bool = False) -> list[str]:
         tags = t.original_tags if original else t.current_tags
         return [v.strip() for v in T.get_values(tags, key) if v.strip()]
@@ -69,6 +70,7 @@ def album_in(tracks: list[Track], *, duration_percent: float = DEFAULT_DURATION_
         return (tag_formats.canonical(key, vals[0]) or "") if len(vals) == 1 else ""
 
     album = AlbumIn(
+        markets=markets or {},
         duration_percent=duration_percent,
         artist=first("ARTIST") or first("ALBUMARTIST"),
         albumartist=first("ALBUMARTIST") or first("ARTIST"),

@@ -21,6 +21,12 @@ takes effect, with a link to that place. Filter the sidebar by group or section 
 - Also under *Checks and analysis*: the minimum cover side for the cover warning (default 500 px, `0` turns the check off) and *Analyse automatically after loading* (see [Quality checks](quality.md)).
 - In *Online services*, choose how to rank international suggestions. For 春の歌, an official edition might say “Spring Song” while a romanized edition might say “Haru no Uta”. Automatic uses the default ranking. A preference changes which available candidate comes first. You can still pick another name or enter your own. You can add a Discogs personal token for [metadata](workspace.md#international-titles) and a [personal fanart.tv key](https://fanart.tv/get-an-api-key/) for [album covers](quality.md#find-a-better-cover). Both are optional.
 
+  Under **Edition priority**, add up to six markets. Drag them or use the arrows to set the order. For example, with US → JP → IT each provider can show a different first compatible market. A saved choice or an exact identifier still takes precedence. Leave the global list empty to keep the existing search behaviour.
+
+  In **Provider overrides**, clear **Use global order** to set a different order for one provider. An empty override leaves that provider on its default. These settings apply to everyone on the installation and travel with a settings export.
+
+  MusicBrainz searches the preferred markets together and can widen the search if none match. Discogs prioritises versions before fetching up to five tracklists. Cover Art Archive follows MusicBrainz. Experimental iTunes uses national stores, skipping Worldwide and Europe. Each extra store may require more requests. This setting leaves language preferences, fanart.tv, LRCLIB and direct Bandcamp links unchanged.
+
   On desktop or in a container, paste the personal key into the fanart.tv field. *Test* checks it against a known public album without saving it. *Save* stores it in the local database. To delete it, choose *Remove* and then *Save*. Neither credential appears in the settings JSON, even if you include secrets. Protect your database backups.
 
   A nonempty `FLACFLOW_FANART_API_KEY` or `FLACFLOW_DISCOGS_TOKEN` overrides the corresponding field. The supplied Compose files pass both variables through. If a field says *from environment*, change or unset that variable and restart the app or recreate the container. Removing an override restores any previously saved value.
