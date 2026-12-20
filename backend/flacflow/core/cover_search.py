@@ -231,7 +231,7 @@ def _allow_musicbrainz(url: str) -> bool:
     return parts.scheme == "https" and parts.netloc == "musicbrainz.org"
 
 
-def _cover_subjects(q: Query, track_count: int, ua: str, codes: list[str] | None = None) -> tuple[list[CoverSubject], list[CoverSubject]]:
+def _cover_subjects(q: Query, track_count: int, ua: str, codes: list[str] | None = None, *, strict: bool = False) -> tuple[list[CoverSubject], list[CoverSubject]]:
     """One throttled search finds both edition MBIDs and their associated release-group MBIDs."""
     term = q.text or " AND ".join(
         f'{field}:"{_lucene(value)}"' for field, value in (("release", q.album), ("artist", q.artist)) if value
@@ -246,6 +246,8 @@ def _cover_subjects(q: Query, track_count: int, ua: str, codes: list[str] | None
     matches: dict[str, tuple[CoverSubject, dict[str, Any]]] = {}
     if codes:
         records = [r for r in records if isinstance(r, dict)]
+        if strict:
+            records = [r for r in records if markets.rank(codes, r.get("country")) < len(codes)]
         records.sort(key=lambda r: (r.get("track-count") != track_count, markets.rank(codes, r.get("country"))))
     for rel in records[:MAX_RELEASES]:
         if not isinstance(rel, dict) or not (mbid := _mbid(rel.get("id"))) or mbid in matches:
@@ -258,7 +260,7 @@ def _cover_subjects(q: Query, track_count: int, ua: str, codes: list[str] | None
         matches[mbid] = (release, rel.get("release-group") or {})
 
     releases = sorted((release for release, _ in matches.values()), key=lambda c: _rank(c, q, track_count))
-    if codes and not any(not any(_rank(r, q, track_count)[:2]) for r in releases):
+    if codes and not strict and not any(not any(_rank(r, q, track_count)[:2]) for r in releases):
         return _cover_subjects(q, track_count, ua)
     groups: dict[str, CoverSubject] = {}
     for release in releases:
@@ -439,7 +441,8 @@ def search(
     ua = user_agent(version)
     errors = []
     try:
-        releases, groups = _cover_subjects(q, track_count, ua, markets.order(preferences or {}, "musicbrainz"))
+        releases, groups = _cover_subjects(q, track_count, ua, markets.order(preferences or {}, "musicbrainz"),
+                                           strict=markets.strict(preferences or {}, "musicbrainz"))
     except Exception as exc:  # noqa: BLE001 - return a localized lookup error to the review
         msg = exc.msg if isinstance(exc, CoverSearchError) else provider_error(exc)
         errors.append({"provider": "musicbrainz", "error": msg})
@@ -489,7 +492,7 @@ def search(
     if itunes:
         try:
             seen = set()
-            for code in dict.fromkeys([*markets.order(preferences or {}, "itunes"), "US"]):
+            for code in markets.stores(preferences or {}, "US"):
                 batch = _itunes_covers(q, track_count, ua, code)
                 found.extend(c for c in batch if c["id"] not in seen)
                 seen.update(c["id"] for c in batch)

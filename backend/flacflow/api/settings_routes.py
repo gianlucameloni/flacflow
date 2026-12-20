@@ -59,7 +59,7 @@ class GeneralIn(BaseModel):
     detect_margin: float | None = None
     intl_format: str | None = None
     intl_import_mode: str | None = None
-    edition_markets: dict[str, list[str]] | None = None
+    edition_markets: dict[str, list[str] | StrictBool] | None = None
     edition_duration_percent: StrictFloat | None = None
     intl_preference: str | None = None
     album_fields: list[str] | None = None

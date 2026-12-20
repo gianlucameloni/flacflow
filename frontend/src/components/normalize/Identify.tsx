@@ -325,7 +325,7 @@ export function Identify({ album, result, busy, selected, select, search, requir
   const explicit = useRef(false);
   const automatic = useRef(false);
   const local = selected === "none";
-  const { controls: marketControls, list: options } = useEditionMarkets(result?.release_candidates, selected || result?.chosen);
+  const { controls: marketControls, list: options } = useEditionMarkets(result?.release_candidates, selected);
   const matched = options.find((r) => r.id === selected);
   const missing = !result && !busy && selected === "none" ? missingOnlineTags(album, required) : [];
   const a = album.album;
@@ -340,8 +340,8 @@ export function Identify({ album, result, busy, selected, select, search, requir
     automatic.current = false;
     if (explicit.current || selected !== "") return;
     const candidate = automaticReference(result, count);
-    if (candidate) select(candidate);
-  }, [busy, count, result, select, selected]);
+    if (candidate && options.some(r => r.id === candidate)) select(candidate);
+  }, [busy, count, result, select, selected, options]);
 
   const choose = (ref: string) => {
     explicit.current = true;

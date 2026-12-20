@@ -70,7 +70,7 @@ class AlbumIn:
     conflicts: set[str] = field(default_factory=set)
     aliases: list[str] = field(default_factory=list)
     duration_percent: float = DEFAULT_DURATION_PERCENT
-    markets: dict[str, list[str]] = field(default_factory=dict)
+    markets: markets.Config = field(default_factory=dict)
 
     def artist_names(self) -> list[str]:
         name = self.albumartist.strip() or self.artist.strip()
@@ -477,6 +477,8 @@ def discogs_editions(
     out: list[Release] = []
     failures = []
     codes = markets.order(album.markets, "discogs")
+    if not direct and markets.strict(album.markets, "discogs"):
+        editions = [v for v in editions if not v.get("country") or markets.allowed(album.markets, "discogs", v["country"])]
     for v in editions[:MAX_EDITIONS]:
         try:
             rec = _discogs_json(f"/releases/{v['id']}", token, ua)
@@ -493,6 +495,8 @@ def discogs_editions(
         if conf is None:
             continue
         country = _clean(v.get("country") or rec.get("country"))
+        if not direct and not markets.allowed(album.markets, "discogs", country):
+            continue
         labels = [x for x in rec.get("labels", []) if isinstance(x, dict)]
         barcode = next(
             (_clean(x.get("value")) for x in rec.get("identifiers", [])
@@ -558,9 +562,13 @@ def mb_barcode_releases(album: AlbumIn, barcode: str, ua: str) -> list[Release]:
     elif len(barcode) == 13 and barcode.startswith("0"):
         variants.append(barcode[1:])
     for value in variants:
-        data = _mb_json(f"{MUSICBRAINZ_URL}/release?{_q(query=f'barcode:{value}', fmt='json', limit=5)}", ua)
+        term = f"barcode:{value}"
+        if markets.strict(album.markets, "musicbrainz"):
+            term = markets.query(term, markets.order(album.markets, "musicbrainz"))
+        data = _mb_json(f"{MUSICBRAINZ_URL}/release?{_q(query=term, fmt='json', limit=5)}", ua)
         out = [_mb_release(album, r, "full" if r.get("track-count") == len(album.tracks) else "low")
-               for r in data.get("releases", []) if isinstance(r, dict) and r.get("barcode") in variants]
+               for r in data.get("releases", []) if isinstance(r, dict) and r.get("barcode") in variants
+               and markets.allowed(album.markets, "musicbrainz", r.get("country"))]
         if out:
             break
     return sorted((r for r in out if r is not None), key=_release_order)
@@ -583,7 +591,7 @@ def _mb_releases(album: AlbumIn, query: str | None, ua: str) -> list[Release]:
     codes = markets.order(album.markets, "musicbrainz")
     if codes:
         preferred = _mb_hits(album, markets.query(term, codes), manual, ua, 25)
-        if any(r.confidence == "full" and identity_matches(album, r.title, "", False) for r in preferred):
+        if markets.strict(album.markets, "musicbrainz") or any(r.confidence == "full" and identity_matches(album, r.title, "", False) for r in preferred):
             return preferred
         more = _mb_hits(album, term, manual, ua, 5)
         combined = {r.ref: r for r in preferred + more}
@@ -596,6 +604,8 @@ def _mb_hits(album: AlbumIn, term: str, manual: dict[str, str], ua: str, limit: 
     data = _mb_json(f"{MUSICBRAINZ_URL}/release?{_q(query=term, fmt='json', limit=limit)}", ua)
     out: list[Release] = []
     for n, r in enumerate(x for x in data.get("releases", []) if isinstance(x, dict) and x.get("id")):
+        if not markets.allowed(album.markets, "musicbrainz", r.get("country")):
+            continue
         rel = _mb_release(album, r, None, best_hit=n == 0)  # the search's first hit
         if not rel and (manual or album.declared_tracks):
             rel = _mb_release(album, r, "low")
@@ -676,7 +686,8 @@ def find_release(
                 found = [*raw, *found]
         unique: dict[str, Release] = {}
         for r in found:  # the same release twice (same source, same id) is listed once
-            unique.setdefault(r.ref, r)
+            if markets.allowed(album.markets, source, r.info.get("store") or r.info.get("country")):
+                unique.setdefault(r.ref, r)
         found = list(unique.values())
         codes = markets.order(album.markets, source)
         if codes:
@@ -705,7 +716,7 @@ def find_release(
             errors.append({"source": "itunes", "error": cs_.provider_error(failures[0])})
         if verify_itunes_tracks:
             def read_tracks(r: Release) -> list[RemoteTrack] | None:
-                return attempt("itunes", lambda: store.tracks(r.id, ua, r.info["store"]))
+                return attempt("itunes", lambda: store.album_tracks(album, r.id, ua, r.info["store"]))
 
             store.verify_tracklists(album, found, known_names, read_tracks, release)
         pick("itunes", found)
