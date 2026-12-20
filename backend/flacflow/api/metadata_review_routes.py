@@ -76,6 +76,7 @@ def _changes(
     mine = {t.id: t for t in input_base.tracks if t.id is not None}
     ops: dict[int, list[overlay.TagOp]] = {}
     seen: set[tuple[int, str]] = set()
+    filled_credits: set[tuple[int, str]] = set()
     for e in body.edits:
         if e.tag in ("ALBUM", "TITLE", "ARTIST") and online_fill.in_schema(e.tag, schema):
             tag, value = e.tag, e.value
@@ -97,6 +98,8 @@ def _changes(
             if not e.replace and not online_fill.blank(t.current_tags, tag):
                 raise fail(409, "edition.preview_changed")
             if tag in T.INTL_ARTIST_BASES:
+                if not e.replace:
+                    filled_credits.add((tid, tag))
                 artist_ops = album_credits.edition_ops(t.current_tags, tag, value)
                 if artist_ops is None or len(T.get_values(t.current_tags, tag)) > 1:
                     raise fail(409, "artist_credit.changed")
@@ -128,7 +131,9 @@ def _changes(
                         body.revision, proposal, credit.tag, tid, credit.original, credit.names[index],
                         credit.international[index], body.release,
                     )
-    for tid, edits in album_credits.edit_ops(projected, body.credit_edits, seen).items():
+    # A verified fill supplies the missing original. edit_ops still checks its exact
+    # value and index on the projected track. Replacements remain exclusive.
+    for tid, edits in album_credits.edit_ops(projected, body.credit_edits, seen - filled_credits).items():
         ops.setdefault(tid, []).extend(edits)
     return guided.changes(input_base, ops)
 

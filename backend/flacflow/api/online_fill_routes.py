@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
-from ..core import general, guided, overlay, tag_formats, tag_schema
+from ..core import album_credits, general, guided, overlay, tag_formats, tag_schema
 from ..core import metadata_review as review
 from ..core import online_fill as of
 from ..core import tags as T
@@ -90,6 +90,20 @@ def lookup(
                                      review={"identities": delta})
             snapshot = review.snapshot(session, album, _tracks(session, album_id))
     request.app.state.review_offers.remember(snapshot["review_revision"], result)
+    if selected_only and mode == "validate":
+        # Use the same boundary hints as reopening the wizard after a fill.
+        by_id = {t.id: t for t in tracks}
+        for field in result["fields"]:
+            tag = field["tag"]
+            if tag not in T.INTL_ARTIST_BASES or not field.get("name_class"):
+                continue
+            projected = []
+            for tid in field["track_ids"]:
+                track = by_id[tid]
+                ops = album_credits.edition_ops(track.current_tags, tag, field["value"])
+                if ops and of.blank(track.current_tags, tag):
+                    projected.append(track.model_copy(update={"current_tags": overlay.apply_ops(track.current_tags, ops)}))
+            field["credits"] = [c for c in album_credits.review(album_id, projected) if c["tag"] == tag]
     return {**result, **snapshot}
 
 
