@@ -4850,6 +4850,7 @@ export const it = {
   "be.intl.export_running": "Export in corso: attendi la fine prima di salvare i titoli internazionali",
   "be.intl.finding": "Titoli nella scrittura originale",
   "be.intl.format_invalid": "formato non valido: deve contenere {original} e {international}",
+  "be.intl.markets_invalid": "Scegli fino a sei mercati diversi per le edizioni.",
   "be.intl.note_duration": "Durate diverse. Traccia locale {local} s, edizione {remote} s. Verifica il titolo prima di selezionarlo.",
   "be.intl.note_version": "Probabile altra versione (inglese o strumentale): non è la stessa registrazione",
   "be.intl.original_conflict": "{key} contiene già valori diversi. Correggi il tag sorgente prima di esportare con questo profilo.",
