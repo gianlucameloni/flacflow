@@ -1,17 +1,18 @@
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+type RepeatSource = EventTarget & Pick<HTMLAudioElement, "currentTime" | "duration" | "ended" | "paused" | "seeking" | "playbackRate">;
 type RepeatRange = { start: number | null; end: number | null; active: boolean };
 
 export type RepeatError = "not-ready" | "too-short";
 const EMPTY_RANGE: RepeatRange = { start: null, end: null, active: false };
 const MIN_REPEAT_MS = 500;
 
-function position(audio: HTMLAudioElement | null): number | null {
+function position(audio: RepeatSource | null): number | null {
   if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return null;
   return Math.round(audio.currentTime * 1000) / 1000;
 }
 
-export function useAbRepeat(audio: RefObject<HTMLAudioElement | null>) {
+export function useAbRepeat(audio: RefObject<RepeatSource | null>) {
   const [range, setRange] = useState<RepeatRange>(EMPTY_RANGE);
   const current = useRef<RepeatRange>(EMPTY_RANGE);
   const update = useCallback((next: RepeatRange) => {

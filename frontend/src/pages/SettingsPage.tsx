@@ -133,6 +133,7 @@ const keywords: Partial<Record<SectionId, import("../i18n").MessageKey>> = {
   media: "settingsSearch.media",
   hooks: "settingsSearch.hooks",
   appearance: "settingsSearch.appearance",
+  equalizer: "settingsSearch.equalizer",
   transfer: "settingsSearch.transfer",
   experimental: "settingsSearch.experimental",
 };

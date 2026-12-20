@@ -1,3 +1,4 @@
+import { eligible, Gapless } from "../audio/gapless";
 import { PlayerSeek } from "./PlayerSeek";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChartNoAxesCombined, Ellipsis, ListMusic, ListOrdered, Pause, Play, Repeat2, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
@@ -100,6 +101,8 @@ interface PlayerState {
   setShuffle: (mode: ShuffleMode) => void;
   repeatMode: RepeatMode;
   setRepeatMode: (mode: RepeatMode) => void;
+  gapless: boolean;
+  setGapless: (enabled: boolean) => void;
   replayGain: ReplayGainMode;
   setReplayGain: (mode: ReplayGainMode) => void;
   hasLibraryQueue: boolean;
@@ -158,8 +161,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     elements.current = [audio.current, standby.current];
   }
   const { eqSettings, setEqSettings, listenMode, setListenMode, volume, setVolume, sampleRate,
-    audioReady, audioUnavailable, resumeAudio, setPlaybackGain, monitorOutput } = usePlayerEqualizer(audio);
-  const { controls: repeat, beforeSeek, restartAtEnd } = useAbRepeat(audio);
+    audioReady, audioUnavailable, resumeAudio, bufferOutput, setPlaybackGain, monitorOutput } = usePlayerEqualizer(audio);
+  const [gapless, setGapless] = usePersistentState("flacflow.player.gapless", true);
+  const buffered = useRef<Gapless | null>(null);
+  const transport = useMemo(() => ({ get current() { return buffered.current ?? audio.current; } }), []);
+  const { controls: repeat, beforeSeek, restartAtEnd } = useAbRepeat(transport);
   const { clear: clearRepeat } = repeat;
   const [stored] = useState(readLibraryPlayback);
   const restored = useRef(false);
@@ -175,8 +181,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [shuffle, storeShuffle] = usePersistentState<ShuffleMode>("flacflow.player.shuffle", "off");
   const [repeatMode, setRepeatMode] = usePersistentState<RepeatMode>("flacflow.player.repeat", "off");
   const [replayGain, setReplayGain] = usePersistentState<ReplayGainMode>("flacflow.player.replaygain", "off");
-  const prefs = useRef({ shuffle, repeatMode, replayGain });
-  prefs.current = { shuffle, repeatMode, replayGain };
+  const prefs = useRef({ shuffle, repeatMode, replayGain, gapless });
+  prefs.current = { shuffle, repeatMode, replayGain, gapless };
   const position = useRef(0);
   const startAt = useRef<number | null>(null);
   const wantPlay = useRef(false);
@@ -208,10 +214,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const appliedReplayGain = useMemo(() => resolveReplayGain(gainTags, replayGain), [gainTags, replayGain]);
   const replayGainPeak = replayGainTrackPeak(gainTags);
   useEffect(() => {
-    setPlaybackGain(appliedReplayGain.level);
+    if (buffered.current) buffered.current.setGain(appliedReplayGain.level);
+    else setPlaybackGain(appliedReplayGain.level);
   }, [setPlaybackGain, appliedReplayGain]);
 
   const setQueue = useCallback((next: PlayQueue) => {
+    const stream = buffered.current;
+    if (stream) {
+      const current = queueRef.current;
+      const after = (q: PlayQueue) => q.entries[q.entries.findIndex(row => row.key === q.active) + 1]?.key;
+      if (current.active !== next.active || after(current) !== after(next)) stream.cancelNext();
+    }
     queueRef.current = next;
     updateQueue(next);
   }, []);
@@ -239,12 +252,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     interruptComparison();
     wantPlay.current = false;
     window.clearTimeout(errorTimer.current);
-    audio.current?.pause();
+    transport.current?.pause();
     persistPosition();
-  }, [interruptComparison, persistPosition]);
+  }, [interruptComparison, persistPosition, transport]);
 
   const resume = useCallback(() => {
     interruptComparison();
+    if (buffered.current) {
+      wantPlay.current = true;
+      void buffered.current.play();
+      return;
+    }
     const a = audio.current;
     if (!a?.getAttribute("src")) return;
     window.clearTimeout(errorTimer.current);
@@ -269,7 +287,27 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     };
   }, [pause, resume]);
 
-  const load = useCallback((entry: QueueEntry, at = 0, autoplay = true) => {
+  const seek = useCallback((sec: number) => {
+    const a = transport.current;
+    if (!a || (!(a instanceof Gapless) && !a.getAttribute("src")) || !Number.isFinite(sec)) return;
+    const at = Math.max(0, Number.isFinite(a.duration) ? Math.min(sec, a.duration) : sec);
+    listening.suspend();
+    beforeSeek(at);
+    if (!(a instanceof Gapless) && a.readyState < 1) startAt.current = at;
+    else a.currentTime = at;
+    position.current = at;
+    setClock((c) => ({ ...c, time: at }));
+    persistPosition();
+  }, [beforeSeek, listening, persistPosition, transport]);
+
+  const discardBuffer = useCallback(() => {
+    const old = buffered.current;
+    buffered.current = null;
+    old?.dispose();
+  }, []);
+  useEffect(() => discardBuffer, [discardBuffer]);
+
+  const load = useCallback(function load(entry: QueueEntry, at = 0, autoplay = true, native = false) {
     interruptComparison();
     let a = audio.current;
     if (!a) return;
@@ -278,11 +316,71 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     listening.finish();
     const q = { ...queueRef.current, active: entry.key };
     const src = playItemAudioUrl(item);
+    discardBuffer();
     const preloaded = standby.current;
     const time = Math.max(0, item.duration ? Math.min(at, item.duration) : at);
     clearRepeat();
     wantPlay.current = false;
     setPlaying(false);
+    const index = q.entries.findIndex(row => row.key === entry.key);
+    const next = q.entries[index + 1];
+    if (!native && prefs.current.gapless && !audioUnavailable && next && eligible(entry, 48000) && eligible(next, 48000)) {
+      clearMedia(a);
+      clearMedia(preloaded);
+      const stream = new Gapless(entry, time, bufferOutput);
+      buffered.current = stream;
+      startAt.current = null;
+      position.current = time;
+      setQueue(q);
+      setListenMode("normal");
+      setClock({ time, duration: item.duration });
+      saveLibrary(q, time);
+      setPlaybackGain(1, false);
+      const tags = qc.getQueryData<Tags>(replayGainKey(item.libraryId!));
+      stream.setGain(resolveReplayGain(tags, prefs.current.replayGain).level);
+      const update = () => {
+        position.current = stream.currentTime;
+        setClock({ time: position.current, duration: stream.duration });
+        listening.sample(stream, stream.entry.item);
+        if (Math.abs((library.current?.time ?? 0) - position.current) >= 2) persistPosition();
+      };
+      stream.addEventListener("timeupdate", update);
+      stream.addEventListener("seeking", listening.suspend);
+      stream.addEventListener("playing", () => {
+        setPlaying(true);
+        if (heard.current !== stream.entry.key && recordLibraryListening(stream.entry.item)) heard.current = stream.entry.key;
+        update();
+      });
+      stream.addEventListener("pause", () => {
+        if (buffered.current !== stream) return;
+        update();
+        listening.suspend();
+        setPlaying(false);
+      });
+      stream.addEventListener("error", () => {
+        if (buffered.current === stream) load(stream.entry, stream.currentTime, wantPlay.current, true);
+      });
+      stream.addEventListener("ended", () => {
+        if (buffered.current !== stream) return;
+        listening.sample(stream, stream.entry.item, true);
+        if (restartAtEnd()) { resume(); return; }
+        listening.finish();
+        const live = queueRef.current;
+        const i = live.entries.findIndex(row => row.key === live.active);
+        const mode = prefs.current.repeatMode;
+        const target = mode === "one" ? live.entries[i] : live.entries[i + 1] ?? (mode === "all" ? live.entries[0] : undefined);
+        if (target && stream.advance(target)) {
+          const advanced = { ...live, active: target.key };
+          setQueue(advanced);
+          clearRepeat();
+          setListenMode("normal");
+          saveLibrary(advanced, stream.currentTime);
+        } else if (target) load(target);
+        else { wantPlay.current = false; setPlaying(false); seek(0); }
+      });
+      if (autoplay) resume();
+      return;
+    }
     if (preloaded?.getAttribute("src") === src && !preloaded.error) {
       audio.current = preloaded;
       standby.current = a;
@@ -307,7 +405,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (!reused) a.src = src;
     if (ready) a.currentTime = Math.min(time, duration || time);
     if (autoplay) resume();
-  }, [clearRepeat, interruptComparison, listening, qc, resume, saveLibrary, setListenMode, setPlaybackGain, setQueue]);
+  }, [audioUnavailable, bufferOutput, clearRepeat, discardBuffer, interruptComparison, listening,
+    persistPosition, qc, restartAtEnd, resume, saveLibrary, seek, setListenMode, setPlaybackGain, setQueue]);
 
   const close = useCallback(() => {
     interruptComparison();
@@ -320,6 +419,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
     wantPlay.current = false;
     window.clearTimeout(errorTimer.current);
+    discardBuffer();
     clearMedia(audio.current);
     clearMedia(standby.current);
     clearRepeat();
@@ -329,25 +429,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     startAt.current = null;
     position.current = 0;
     setClock({ time: 0, duration: 0 });
-  }, [clearRepeat, interruptComparison, listening, setListenMode, setQueue]);
-
-  const seek = useCallback((sec: number) => {
-    const a = audio.current;
-    if (!a?.getAttribute("src") || !Number.isFinite(sec)) return;
-    const at = Math.max(0, Number.isFinite(a.duration) ? Math.min(sec, a.duration) : sec);
-    listening.suspend();
-    beforeSeek(at);
-    if (a.readyState < 1) startAt.current = at;
-    else a.currentTime = at;
-    position.current = at;
-    setClock((c) => ({ ...c, time: at }));
-    persistPosition();
-  }, [beforeSeek, listening, persistPosition]);
+  }, [clearRepeat, discardBuffer, interruptComparison, listening, setListenMode, setQueue]);
 
   const toggle = useCallback(() => {
-    if (audio.current?.paused) resume();
+    if (transport.current?.paused) resume();
     else pause();
-  }, [pause, resume]);
+  }, [pause, resume, transport]);
 
   const replace = useCallback((items: PlayItem[], index: number, at?: number) => {
     const entries = queueEntries(items);
@@ -362,7 +449,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, [load, persistPosition, setQueue, ws.data?.id]);
 
   const play = useCallback((item: PlayItem, items?: PlayItem[], at?: number) => {
-    if (audio.current?.getAttribute("src") === playItemAudioUrl(item)) {
+    if ((buffered.current?.entry.item.audioUrl ?? audio.current?.getAttribute("src")) === playItemAudioUrl(item)) {
       if (at === undefined) toggle();
       else if (items) {
         const index = items.findIndex((other) => playItemAudioUrl(other) === playItemAudioUrl(item));
@@ -452,28 +539,28 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const cleanups = elements.current.map((a) => {
       let audible = false;
-      const stillActive = (key: number) => a === audio.current && queueRef.current.active === key;
+      const stillActive = (key: number) => !buffered.current && a === audio.current && queueRef.current.active === key;
       const item = () => {
         const q = queueRef.current;
         return q.entries.find((entry) => entry.key === q.active)?.item;
       };
       const interrupt = () => {
         audible = false;
-        if (audio.current === a) listening.suspend();
+        if (!buffered.current && audio.current === a) listening.suspend();
       };
       const restart = () => {
-        if (audio.current !== a || a.paused || a.seeking || a.readyState < 3) return;
+        if (buffered.current || audio.current !== a || a.paused || a.seeking || a.readyState < 3) return;
         audible = true;
         listening.sample(a, item());
       };
       const on = {
         play: () => {
-          if (a !== audio.current || a.paused) return;
+          if (buffered.current || a !== audio.current || a.paused) return;
           heard.current = null;
           setPlaying(true);
         },
         playing: () => {
-          if (a !== audio.current || a.paused) return;
+          if (buffered.current || a !== audio.current || a.paused) return;
           restart();
           if (heard.current !== queueRef.current.active && recordLibraryListening(item())) heard.current = queueRef.current.active;
         },
@@ -482,21 +569,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         seeked: restart,
         ratechange: () => { interrupt(); restart(); },
         pause: () => {
-          if (audio.current !== a || !a.paused) return;
+          if (buffered.current || audio.current !== a || !a.paused) return;
           if (audible) listening.sample(a, item(), true);
           interrupt();
           setPlaying(false);
           persistPosition();
         },
         timeupdate: () => {
-          if (a !== audio.current || startAt.current !== null || !a.getAttribute("src")) return;
+          if (buffered.current || a !== audio.current || startAt.current !== null || !a.getAttribute("src")) return;
           if (audible && !a.paused) listening.sample(a, item());
           position.current = a.currentTime;
           setClock((c) => ({ ...c, time: a.currentTime }));
           if (Math.abs((library.current?.time ?? 0) - a.currentTime) >= 2) persistPosition();
         },
         loadedmetadata: () => {
-          if (a !== audio.current) return;
+          if (buffered.current || a !== audio.current) return;
           if (startAt.current !== null) {
             a.currentTime = Number.isFinite(a.duration) ? Math.min(startAt.current, a.duration) : startAt.current;
             startAt.current = null;
@@ -505,7 +592,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           setClock((c) => ({ time: a.currentTime, duration: Number.isFinite(a.duration) && a.duration > 0 ? a.duration : c.duration }));
         },
         ended: () => {
-          if (a !== audio.current) return;
+          if (buffered.current || a !== audio.current) return;
           if (audible) listening.sample(a, item(), true);
           if (restartAtEnd()) { resume(); return; }
           listening.finish();
@@ -519,7 +606,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         },
         error: () => {
           interrupt();
-          if (a !== audio.current || !a.getAttribute("src") || !wantPlay.current) return;
+          if (buffered.current || a !== audio.current || !a.getAttribute("src") || !wantPlay.current) return;
           const q = queueRef.current;
           const index = q.entries.findIndex((entry) => entry.key === q.active);
           const item = q.entries[index]?.item;
@@ -579,6 +666,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     && clock.duration > 0 && clock.duration - clock.time <= 15 && following?.key !== queue.active;
   const preloadItem = preload ? following?.item : undefined;
   useEffect(() => {
+    const stream = buffered.current;
+    if (stream && gapless && following && preloadItem && eligible(following, sampleRate ?? 48000)) {
+      const gain = replayGain === "off" ? Promise.resolve(1) : qc.fetchQuery(replayGainQuery(preloadItem.libraryId!))
+        .then(tags => resolveReplayGain(tags, replayGain).level).catch(() => 1);
+      void stream.prepare(following, gain);
+      return () => stream.cancelNext();
+    }
     const a = standby.current;
     if (!a) return;
     if (!preloadItem) { clearMedia(a); return; }
@@ -588,7 +682,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       a.src = url;
     }
     if (preloadItem.libraryId && replayGain !== "off") void qc.prefetchQuery(replayGainQuery(preloadItem.libraryId));
-  }, [preloadItem, replayGain, qc]);
+  }, [following, preloadItem, gapless, sampleRate, replayGain, qc, queue.active]);
 
   const previewUrl = current?.previewKey ? current.audioUrl : undefined;
   useEffect(() => () => {
@@ -620,7 +714,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [hasTrack, toggle]);
 
-  const now = useCallback(() => startAt.current ?? audio.current?.currentTime ?? 0, []);
+  const now = useCallback(() => startAt.current ?? transport.current?.currentTime ?? 0, [transport]);
   const playbackRate = audio.current?.playbackRate ?? 1;
   const hasPrev = !!previous;
   const hasNext = !!following;
@@ -629,12 +723,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     () => ({ prepareAudio: resumeAudio, holdForComparison, repeat, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
       eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate, monitorOutput, appliedReplayGain, replayGainPeak,
       audioReady, audioUnavailable, volume, setVolume, queue, playNow, playNext, append, playEntry, moveEntry, removeEntry,
-      shuffle, setShuffle, repeatMode, setRepeatMode, replayGain, setReplayGain, hasLibraryQueue, restoreLibraryQueue,
+      shuffle, setShuffle, repeatMode, setRepeatMode, gapless, setGapless, replayGain, setReplayGain, hasLibraryQueue, restoreLibraryQueue,
       detailsOpen, openDetails, closeDetails }),
     [resumeAudio, holdForComparison, repeat, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
       eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate, monitorOutput, appliedReplayGain, replayGainPeak,
       audioReady, audioUnavailable, volume, setVolume, queue, playNow, playNext, append, playEntry, moveEntry, removeEntry,
-      shuffle, setShuffle, repeatMode, setRepeatMode, replayGain, setReplayGain, hasLibraryQueue, restoreLibraryQueue,
+      shuffle, setShuffle, repeatMode, setRepeatMode, gapless, setGapless, replayGain, setReplayGain, hasLibraryQueue, restoreLibraryQueue,
       detailsOpen, openDetails, closeDetails],
   );
   return (

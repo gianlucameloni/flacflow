@@ -83,10 +83,20 @@ export function usePlayerEqualizer(audio: RefObject<HTMLAudioElement | null>) {
     if (ctx) void ctx.close().catch(() => undefined);
   }, []);
 
+  const bufferOutput = useCallback(async () => {
+    resumeAudio();
+    const ctx = context.current;
+    if (!ctx) throw new Error();
+    if (ctx.state !== "running") await ctx.resume();
+    const live = graph.current;
+    if (!live || ctx.state !== "running") throw new Error();
+    return { context: ctx, connect: live.connect };
+  }, [resumeAudio]);
+
   const monitorOutput = useCallback((channels: number) => graph.current?.monitorOutput(channels), []);
   const sampleRate = audio.current && attached.current.has(audio.current) ? context.current?.sampleRate ?? null : null;
   return {
     eqSettings, setEqSettings, listenMode, setListenMode, volume, setVolume,
-    sampleRate, audioReady: sampleRate !== null, audioUnavailable, resumeAudio, setPlaybackGain, monitorOutput,
+    sampleRate, audioReady: sampleRate !== null, audioUnavailable, resumeAudio, bufferOutput, setPlaybackGain, monitorOutput,
   };
 }
