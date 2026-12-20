@@ -14,7 +14,7 @@ app="$stage/FlacFlow.app"
 c="$app/Contents"
 r="$c/Resources"
 mkdir -p "$c/MacOS" "$r" FlacFlow.iconset
-swiftc -target arm64-apple-macosx15.0 "$src/main.swift" "$src/Startup.swift" -o "$c/MacOS/FlacFlow"
+swiftc -target arm64-apple-macosx15.0 "$src/main.swift" "$src/Startup.swift" "$src/NowPlaying.swift" -o "$c/MacOS/FlacFlow"
 sips -s format png -z 1024 1024 "$src/../../docs/assets/flacflow.svg" --out logo.png
 swift "$src/icon.swift"
 cp "$src/desktop.js" "$r/"

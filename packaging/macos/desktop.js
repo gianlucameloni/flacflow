@@ -33,7 +33,19 @@
   }
   const resize = new ResizeObserver(layout);
   let current;
-  function refresh() {
+  let playback;
+  function syncPlayback() {
+    const value = document.querySelector('.ff-player-bar')?.dataset.nowPlaying || '';
+    if (value !== playback) {
+      playback = value;
+      post({nowPlaying: value});
+    }
+  }
+  window.addEventListener('pagehide', () => post({nowPlaying: ''}));
+  window.addEventListener('pageshow', () => { playback = undefined; syncPlayback(); });
+  function refresh(records) {
+    syncPlayback();
+    if (records?.every(r => r.attributeName === "data-now-playing")) return;
     const brand = document.querySelector('.ff-brand');
     if (brand !== current) {
       resize.disconnect();
@@ -47,7 +59,7 @@
     }
     layout();
   }
-  new MutationObserver(refresh).observe(root,{childList:true,subtree:true,attributes:true,attributeFilter:['data-theme','data-fullscreen']});
+  new MutationObserver(refresh).observe(root,{childList:true,subtree:true,attributes:true,attributeFilter:['data-theme','data-fullscreen','data-now-playing']});
   window.addEventListener('resize',layout);
   refresh();
   document.addEventListener('mousedown', e => {
