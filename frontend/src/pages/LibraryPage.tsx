@@ -73,6 +73,7 @@ declare module "@tanstack/react-router" {
   interface HistoryState {
     libraryOrigin?: { query: LibraryQuery; filtered: boolean };
     libraryFind?: string;
+    libraryDiscography?: string;
   }
 }
 
@@ -96,12 +97,18 @@ export function LibraryPage() {
   const [savedName, setSavedName] = useState("");
   const [selected, setSelected] = useState<number[]>(restore?.selected ?? []);
   useEffect(() => {
-    if (restore) saveView(restore.view);
+    if (entry.libraryDiscography) {
+      const value = entry.libraryDiscography;
+      saveView({ ...defaultView, artist: { field: "main_artist", key: value, value } });
+      setSelected([]);
+      setSavedName("");
+      void navigate({ to: "/library", replace: true, state: {} });
+    } else if (restore && restore.key === entry.key) saveView(restore.view);
     else if (entry.libraryFind) {
       saveView({ ...defaultView, text: entry.libraryFind });
       void navigate({ to: "/library", replace: true, state: {} });
     }
-  }, [restore, entry.libraryFind, navigate, saveView]);
+  }, [restore, entry.key, entry.libraryDiscography, entry.libraryFind, navigate, saveView]);
   const [search, setSearch] = useState(view.text.trim());
   const { mode, text, filters, columns, offset } = view;
   useEffect(() => {

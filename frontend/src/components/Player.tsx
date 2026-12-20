@@ -94,7 +94,7 @@ interface PlayerState {
   playNext: (items: PlayItem[]) => void;
   append: (items: PlayItem[]) => void;
   playEntry: (key: number) => void;
-  moveEntry: (key: number, offset: -1 | 1) => void;
+  moveEntry: (key: number, offset: number) => void;
   removeEntry: (key: number) => void;
   shuffle: ShuffleMode;
   setShuffle: (mode: ShuffleMode) => void;
@@ -411,7 +411,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (entry) load(entry);
   }, [load, toggle]);
 
-  const moveEntry = useCallback((key: number, offset: -1 | 1) => {
+  const moveEntry = useCallback((key: number, offset: number) => {
     setQueue(moveQueueEntry(queueRef.current, key, offset));
     persistPosition();
   }, [persistPosition, setQueue]);

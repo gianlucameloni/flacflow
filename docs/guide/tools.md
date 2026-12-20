@@ -126,7 +126,9 @@ folders stay separate. Matching tags do not establish that the masters sound ali
 
 Open *Now playing* in Library or click the title in the player bar. Use *Play next*
 to put a track after the current one and *Add to queue* to put it at the end.
-Move or remove individual entries, including repeated plays of the same track.
+Drag a queue entry by its handle or use its arrow buttons. Each copy of a repeated track moves independently.
+Choose *Lyrics*, *EQ* or *Audio* beside the queue. Drag an EQ point or use the arrow keys to change its frequency and gain. The curve includes the preamp. Open *EQ presets and controls* for exact values.
+Hide the panel for a larger cover. In full screen, move the pointer or press Tab to reveal the controls.
 Shuffle by album to keep discs and tracks together.
 
 The browser remembers your Library queue and position. Playback resumes paused

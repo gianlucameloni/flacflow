@@ -1,3 +1,4 @@
+import { EqCurve } from "./EqCurve";
 import { EqFiles } from "./EqFiles";
 import { Plus, X } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
@@ -52,7 +53,8 @@ function EqNumber({ label, value, limits, step, onChange, disabled }: {
   );
 }
 
-export function PlayerEqualizer({ sampleRate, settings, onChange, volume, onVolume, available, onClose, editing = false, initialName = "" }: {
+export function PlayerEqualizer({ sampleRate, onAdvanced, settings, onChange, volume, onVolume, available, onClose, editing = false, initialName = "" }: {
+  onAdvanced?: () => void;
   sampleRate?: number | null;
   editing?: boolean;
   initialName?: string;
@@ -104,11 +106,7 @@ export function PlayerEqualizer({ sampleRate, settings, onChange, volume, onVolu
     const preset = { name: presetName, bands: settings.bands, preampDb: settings.preampDb };
     store.save(existing ? presets.map((p) => p === existing ? preset : p) : [...presets, preset], { onSuccess: () => toast(t("eqStore.saved")) });
   };
-  return (
-    <Dialog
-      open busy={store.pending} onClose={onClose} title={t("player.eqTitle")} size="lg" testId="player-eq"
-      footer={<Button disabled={store.pending} onClick={onClose}>{t("common.close")}</Button>}
-    >
+  const controls = <>
       <div className="flex flex-wrap items-end gap-x-5 gap-y-3">
         {!editing && <label className="flex items-center gap-2 pb-1.5 text-sm font-medium">
           <input type="checkbox" checked={settings.enabled} disabled={!available}
@@ -127,6 +125,17 @@ export function PlayerEqualizer({ sampleRate, settings, onChange, volume, onVolu
       </div>
       {!available && <p role="status" className="text-sm text-zinc-500 dark:text-zinc-400">{t("player.eqUnavailable")}</p>}
       <p className="text-sm text-zinc-600 dark:text-zinc-300">{t("player.eqHeadroom")}</p>
+      <EqCurve settings={settings} rate={sampleRate} change={replaceBand} />
+    </>;
+  if (onAdvanced) return <div className="space-y-4">{controls}
+    <Button onClick={onAdvanced} aria-haspopup="dialog">{t("player.advanced")}</Button>
+  </div>;
+  return (
+    <Dialog
+      open busy={store.pending} onClose={onClose} title={t("player.eqTitle")} size="lg" testId="player-eq"
+      footer={<Button disabled={store.pending} onClick={onClose}>{t("common.close")}</Button>}
+    >
+      {controls}
       <ol className="space-y-2">
         {settings.bands.map((b, index) => (
           <li key={index} data-testid="eq-band"

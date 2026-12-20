@@ -1,3 +1,4 @@
+import { passageLufs } from "./loudness";
 import { apiHeaders } from "../api/client";
 import { gainFromDb, renderEqualizer, type EqSettings } from "./equalizer";
 import { audioWork, readBoundedAudio } from "./spectrumSource";
@@ -14,7 +15,8 @@ type Pair<T> = [T, T];
 type Window = { start: number; length: number; rate: number };
 type EncodedAudio = (window: Window, signal: AbortSignal) => Promise<Response>;
 type ComparisonSource = { eq: EqSettings } | { encoded: EncodedAudio };
-export type ComparisonAudio = { matched: boolean; codec?: string; loop: ReturnType<typeof createLoop> };
+export type MatchMode = "lufs" | "rms" | "off";
+export type ComparisonAudio = { matched: boolean; mode: MatchMode; codec?: string; loop: ReturnType<typeof createLoop> };
 
 export function passageLimit(channels: number, rate: number, eq: boolean) {
   const maxFrames = PCM_LIMIT / (Math.max(1, Math.min(8, channels || 8)) * 4);
@@ -31,7 +33,7 @@ async function decodeWindow(response: Response, rate: number) {
 }
 
 export function loadComparison(
-  context: AudioContext, url: string, start: number, length: number, volume: number, source: ComparisonSource, signal: AbortSignal,
+  context: AudioContext, url: string, start: number, length: number, volume: number, source: ComparisonSource, signal: AbortSignal, requested: MatchMode = "rms",
 ) {
   return audioWork(signal, async (): Promise<ComparisonAudio> => {
     const rate = context.sampleRate;
@@ -57,13 +59,19 @@ export function loadComparison(
     if (frames < Math.floor((MIN_PASSAGE_SECONDS - 0.01) * rate)) throw new Error();
     const buffers: Pair<AudioBuffer> = [original, other];
     const stats = buffers.map((buffer) => measurePassage(buffer, first, frames)) as Pair<ReturnType<typeof measurePassage>>;
-    const matched = stats.every(({ rms }) => rms >= 0.0001);
-    const target = Math.min(stats[0].rms, stats[1].rms);
-    const levels = stats.map(({ rms }) => matched ? target / rms : 1) as Pair<number>;
+    const mode = requested === "lufs" && buffers.some(b => b.numberOfChannels > 2) ? "rms" : requested;
+    const db = buffers.map((buffer, i) => {
+      if (mode === "lufs") return passageLufs(buffer, first, frames);
+      const rms = stats[i]!.rms;
+      return mode === "rms" && rms >= 0.0001 ? 20 * Math.log10(rms) : null;
+    });
+    const matched = db.every(level => level !== null);
+    const delta = matched ? db[0]! - db[1]! : 0;
+    const levels = [gainFromDb(Math.min(0, -delta)), gainFromDb(Math.min(0, delta))] as const;
     const highest = Math.max(stats[0].peak * levels[0], stats[1].peak * levels[1]);
     const headroom = highest > 0 ? Math.min(1, gainFromDb(-1) / highest) : 1;
     return {
-      matched, codec,
+      matched, codec, mode,
       loop: createLoop(context, buffers, first / rate, frames / rate, [levels[0] * headroom * volume, levels[1] * headroom * volume]),
     };
   });

@@ -1,6 +1,6 @@
 import { expect, listFiles, test } from "./fixtures";
 
-test("EQ comparison keeps both loops aligned, matches levels and scores blind trials", async ({ api, page }) => {
+test("EQ comparison keeps both loops aligned, matches levels and scores blind trials", async ({ api, page, browserName }) => {
   await page.addInitScript(() => {
     localStorage.setItem("flacflow.lang", "en");
     const play = HTMLMediaElement.prototype.play;
@@ -50,7 +50,7 @@ test("EQ comparison keeps both loops aligned, matches levels and scores blind tr
   const heading = eq.locator("[data-dialog-header] h2");
   await expect(heading).toBeFocused();
   await expect(heading).toHaveCSS("outline-style", "none");
-  await page.keyboard.press("Tab");
+  await page.keyboard.press(browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab");
   await expect(eq.getByRole("checkbox").first()).toBeFocused();
   await eq.getByRole("spinbutton", { name: "Preamp (dB)" }).fill("-6");
   await eq.getByRole("spinbutton", { name: "Preamp (dB)" }).press("Tab");
@@ -64,7 +64,7 @@ test("EQ comparison keeps both loops aligned, matches levels and scores blind tr
   await compare.getByRole("button", { name: "Prepare passage" }).click();
   expect(new URL((await source).url()).searchParams.get("window_start")).toBe("0.000000");
   await expect(compare.getByRole("button", { name: "Pause loop" })).toBeVisible();
-  await expect(compare).toContainText("Passage levels matched by RMS.");
+  await expect(compare).toContainText("Passage loudness matched in LUFS.");
   await expect(player).toHaveAttribute("aria-label", "Play");
   const snapshot = () => page.evaluate(() => {
     const { starts, stops } = (window as unknown as {
@@ -81,6 +81,9 @@ test("EQ comparison keeps both loops aligned, matches levels and scores blind tr
   await compare.getByRole("button", { name: "B · Equalized" }).click();
   await expect.poll(async () => (await snapshot()).starts.map(({ level }) => Math.round(level * 100))).toEqual([0, 100]);
   await compare.getByRole("button", { name: "Start ABX (10 trials)" }).click();
+  const mode = compare.getByLabel("Level matching");
+  await expect(mode).toHaveValue("lufs");
+  await expect(mode).toBeDisabled();
   await expect(compare.getByRole("spinbutton", { name: "Start (seconds)" })).toBeDisabled();
   for (let trial = 0; trial < 10; trial++) {
     await expect(compare.getByRole("status")).toHaveText(`Trial ${trial + 1} of 10`);
@@ -93,11 +96,17 @@ test("EQ comparison keeps both loops aligned, matches levels and scores blind tr
   }
   await expect(compare.getByRole("status")).toHaveText("Score 10 out of 10");
   expect((await snapshot()).starts).toHaveLength(2);
+  for (const [value, message] of [["rms", "Passage levels matched by RMS."], ["off", "Original level difference."]] as const) {
+    await mode.selectOption(value);
+    await compare.getByRole("button", { name: "Prepare passage" }).click();
+    await expect(compare).toContainText(message);
+    expect((await snapshot()).starts.at(-2)!.level).toBeCloseTo(value === "off" ? 1 : 10 ** (-6 / 20));
+  }
   await compare.getByRole("button", { name: "Close", exact: true }).click();
   await expect(compare).toHaveCount(0);
   await expect(page.getByTestId("player-details")).toBeVisible();
   await expect(player).toHaveAttribute("aria-label", "Pause");
-  expect((await snapshot()).stops).toBe(2);
+  expect((await snapshot()).stops).toBe(6);
 });
 
 test("export compares a bounded encoder preview and cancels an in-flight passage", async ({ api, page, state }) => {
