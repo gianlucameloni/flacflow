@@ -569,7 +569,7 @@ switching on the EQ. Saving a preset leaves your audio files untouched.
 
 ### Comparing by ear
 
-Select the track title in the player bar and choose *Compare EQ*. Set the start and length of a passage, then choose *Prepare passage*. A plays the original and B applies the current EQ bands and preamp. The two versions loop at the same position, so you can switch at any point in the passage. FlacFlow matches their RMS levels and leaves headroom for peaks. The comparison uses the player’s volume setting and pauses regular playback until you close it.
+Select the track title in the player bar and choose *Compare EQ*. Set the start and length of a passage, then choose *Prepare passage*. A plays the original and B applies the current EQ bands and preamp. The two versions loop at the same position, so you can switch at any point in the passage. For mono and stereo, *Level matching* defaults to integrated loudness (LUFS). FlacFlow measures the passage and attenuates the louder version. Choose *RMS* to match average signal levels or *Off* to hear the original difference. Multichannel audio defaults to RMS. All modes leave headroom for sample peaks. Very quiet passages may be too quiet to match. End an ABX test before changing modes, then prepare the passage again. The comparison uses the player’s volume setting and pauses regular playback until you close it.
 
 Choose *Start ABX* for ten blind trials. Listen to A and B, then switch to X and identify which one it matches. FlacFlow independently chooses A or B for X in each trial and shows your score after the tenth answer. Passages are between half a second and ten seconds long. High sample rates and multichannel audio can shorten the maximum to fit the memory limit.
 

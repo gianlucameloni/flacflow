@@ -110,8 +110,16 @@ export function createLiveEqualizer(context: AudioContext) {
         return analyser;
       });
       const waveform = new Float32Array(16384);
+      const channelBins = new Uint8Array(8192);
       volume.connect(splitter);
       return {
+        spectrum(bins: Uint8Array<ArrayBuffer>) {
+          meters[0]!.getByteFrequencyData(bins);
+          for (let channel = 1; channel < meters.length; channel++) {
+            meters[channel]!.getByteFrequencyData(channelBins);
+            for (let i = 0; i < bins.length; i++) bins[i] = Math.max(bins[i]!, channelBins[i]!);
+          }
+        },
         peak() {
           let peak = 0;
           for (const meter of meters) {

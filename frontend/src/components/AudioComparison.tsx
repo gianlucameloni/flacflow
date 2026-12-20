@@ -1,7 +1,7 @@
 import { Pause, Play } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import {
-  ABX_TRIALS, type ComparisonAudio, drawTrials, loadComparison, MAX_PASSAGE_SECONDS,
+  ABX_TRIALS, type ComparisonAudio, type MatchMode, drawTrials, loadComparison, MAX_PASSAGE_SECONDS,
   MIN_PASSAGE_SECONDS, passageLimit, type Reference,
 } from "../audio/comparePlayback";
 import { fmtNumber, useT } from "../i18n";
@@ -28,6 +28,7 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
   const t = useT();
   const { sampleRate, holdForComparison, volume } = usePlayer();
   const eq = "eq" in source;
+  const [mode, setMode] = useState<MatchMode>(eq && channels <= 2 ? "lufs" : "rms");
   const [rate, setRate] = useState(sampleRate ?? 48_000);
   const maxLength = Math.min(tenth(duration), passageLimit(channels, rate, eq));
   const [length, setLength] = useState(String(Math.min(maxLength, 6)));
@@ -37,7 +38,7 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
   const [selected, setSelected] = useState<Side>("A");
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [info, setInfo] = useState<Pick<ComparisonAudio, "matched" | "codec"> | null>(null);
+  const [info, setInfo] = useState<Pick<ComparisonAudio, "matched" | "codec" | "mode"> | null>(null);
   const [error, setError] = useState("");
   const [test, setTest] = useState<Test | null>(null);
   const [heardX, setHeardX] = useState(false);
@@ -119,10 +120,10 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
         return;
       }
       await context.resume();
-      const audio = await loadComparison(context, url, Number(start), Number(length), volume, source, controller.signal);
+      const audio = await loadComparison(context, url, Number(start), Number(length), volume, source, controller.signal, mode);
       if (controller.signal.aborted) return;
       prepared.current = audio;
-      setInfo({ matched: audio.matched, codec: audio.codec });
+      setInfo({ mode: audio.mode, matched: audio.matched, codec: audio.codec });
       audio.loop.start(0);
       setPlaying(true);
     } catch (reason) {
@@ -187,6 +188,14 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
           <input type="number" className="input w-32" min={MIN_PASSAGE_SECONDS} max={MAX_PASSAGE_SECONDS} step="any"
             value={length} disabled={!!runningTest} onChange={(e) => { clearPassage(); setLength(e.target.value); }} />
         </label>
+        {eq && <label className="grid gap-1 text-sm">{t("comparison.matchMode")}
+          <select className="select" value={mode} disabled={!!runningTest || loading}
+            onChange={e => { clearPassage(); setMode(e.target.value as MatchMode); }}>
+            <option value="lufs" disabled={channels > 2}>{t("comparison.unitLufs")}</option>
+            <option value="rms">{t("comparison.unitRms")}</option>
+            <option value="off">{t("player.modeOff")}</option>
+          </select>
+        </label>}
         {loading ? <Button onClick={() => { clearPassage(); releasePlayer(); }}>{t("comparison.cancel")}</Button>
           : <Button type="submit" variant={info ? "secondary" : "primary"} disabled={!valid || !!runningTest || !!info}>{t("comparison.prepare")}</Button>}
       </div>
@@ -203,7 +212,7 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
         </Button>
         {runningTest && <Button className={referenceStyle} aria-pressed={selected === "X"} onClick={() => select("X")}>X</Button>}
       </div>
-      <p className="text-xs text-zinc-600 dark:text-zinc-400">{t(info.matched ? "comparison.matched" : "comparison.unmatched")}</p>
+      <p className="text-xs text-zinc-600 dark:text-zinc-400">{t(info.mode === "off" ? "comparison.raw" : !info.matched ? "comparison.unmatched" : info.mode === "lufs" ? "comparison.lufs" : "comparison.matched")}</p>
       <div className="space-y-2 border-t border-zinc-200 pt-3 dark:border-zinc-700">
         {runningTest ? <>
           <p role="status" className="text-sm">{t("comparison.trial", { trial: test.answered + 1, total: ABX_TRIALS })}</p>

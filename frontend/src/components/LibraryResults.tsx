@@ -132,7 +132,7 @@ export function LibraryTrackResults({ tracks, columns, open, selected, toggle }:
         {columns.map((col) => <th scope="col" key={col} className={cell}>{t(trackColumns[col])}</th>)}
       </tr></thead>
       <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
-        {tracks.map((tr) => <tr key={tr.id} data-testid="library-track">
+        {tracks.map((tr) => <tr key={tr.id} data-testid="library-track" aria-current={player.current?.libraryId === tr.id ? "true" : undefined} className="aria-current:bg-(--surface-selected)">
           <td className={cell}><SelectRow id={tr.id} title={tr.title} selected={selected} toggle={toggle} /></td>
           <td className={`${cell} min-w-44`}>
             <div className="flex items-start gap-2">

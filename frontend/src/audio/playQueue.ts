@@ -114,15 +114,16 @@ export function insertQueue(queue: PlayQueue, items: QueueEntry[], next: boolean
   };
 }
 
-export function moveQueueEntry(queue: PlayQueue, key: number, offset: -1 | 1): PlayQueue {
+export function moveQueueEntry(queue: PlayQueue, key: number, offset: number): PlayQueue {
   const entries = [...queue.entries];
   const from = entries.findIndex((entry) => entry.key === key);
   const to = from + offset;
   if (from < 0 || !entries[to]) return queue;
-  [entries[from], entries[to]] = [entries[to]!, entries[from]!];
+  const anchor = entries[to]!.key;
+  entries.splice(to, 0, ...entries.splice(from, 1));
   const original = queue.original?.filter((item) => item !== key);
   if (original) {
-    const neighbor = original.indexOf(entries[from]!.key);
+    const neighbor = original.indexOf(anchor);
     original.splice(neighbor + (offset > 0 ? 1 : 0), 0, key);
   }
   return { ...queue, entries, original };

@@ -65,6 +65,18 @@ test("queue and playlists survive reload with the current Library track paused",
     await queue.nth(1).getByRole("button", { name: `Move ${title} down` }).click();
     await queue.nth(2).getByRole("button", { name: `Remove ${title}` }).click();
     await expect(queue).toHaveCount(6);
+    await queue.nth(1).locator("[draggable=true]").dragTo(queue.nth(4));
+    await expect(queue.nth(4)).toContainText(title);
+    await expect(queue.first()).toHaveAttribute("aria-current", "true");
+    await player.getByRole("button", { name: "Equalizer", exact: true }).click();
+    await player.locator("select:visible").first().selectOption("rock");
+    const point = player.locator("figure button").first();
+    await point.press("ArrowUp");
+    await expect(point).toHaveAccessibleName(/4.5 dB/);
+    await player.getByRole("button", { name: "Queue", exact: true }).click();
+    await player.getByRole("button", { name: "Hide panel" }).click();
+    await expect(queue.first()).toBeHidden();
+    await player.getByRole("button", { name: "Show panel" }).click();
     await player.getByRole("button", { name: "Close", exact: true }).click();
     const seek = bar.getByTestId("player-seek");
     await seek.fill("1.2");
