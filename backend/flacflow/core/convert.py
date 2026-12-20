@@ -321,7 +321,14 @@ def read_source_tags(p: Probe) -> tuple[T.Tags, list[Picture]]:
                 tags, pics = _id3_to_tags(f.tags)
     except Exception:  # noqa: BLE001 - damaged tag block: the audio is still convertible
         tags, pics = {}, []
-    if not tags:
+    if ext == ".wav" and tags:
+        # ffprobe also reports ID3 frames under its own aliases. Only fill known
+        # container fields, keeping the complete ID3 value list on conflicts.
+        info = _info_tags({k: v for k, v in (p.tags or {}).items() if k.lower() in _INFO_KEYS})
+        for key, values in info.items():
+            if not any(tags.get(key, [])):
+                tags[key] = values
+    elif not tags:
         tags = _info_tags(p.tags or {})  # RIFF INFO fallback (WAV), container tags (DFF)
     return _finish(tags), pics
 
