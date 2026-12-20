@@ -338,3 +338,45 @@ export function compile(rows: Proposal[], choices: Choices) {
   }
   return out;
 }
+
+// Give the wizard an editable primary name and an optional translation even offline.
+// Never flatten multi-value fields or change the track set of a provider offer.
+export function withNameEditors(ctx: AlbumContext, tracks: TrackView[], proposals: Proposal[], intl?: IntlTitles) {
+  const result = [...proposals];
+  const schema = new Set([...ctx.schema.required, ...ctx.schema.recommended]);
+  for (const tag of ["ALBUM", "TITLE"] as const) {
+    if (!schema.has(tag)) continue;
+    const variant = tag + "_INTL";
+    const scope = tag === "ALBUM" ? "album" : "track";
+    const covered = new Set(result.filter(p => p.tag === tag).flatMap(p => p.ids));
+    const translated = new Set(result.filter(p => p.tag === variant).flatMap(p => p.ids));
+    const ambiguous = new Set(intl?.fields.filter(f => f.tag === tag && f.ambiguous).flatMap(f => f.track_ids));
+    const groups = new Map<string, number[]>();
+    for (const { id } of tracks) {
+      const tags = ctx.tags[id] ?? {};
+      const current = lookup(tags, tag) ?? [];
+      if (current.length !== 1 || !current[0]?.trim()) continue;
+      const existing = lookup(tags, variant) ?? [];
+      const key = tag === "TITLE" ? String(id) : JSON.stringify([current, existing, covered.has(id),
+        translated.has(id), ambiguous.has(id)]);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(id);
+    }
+    for (const ids of groups.values()) {
+      const id = ids[0]!;
+      const tags = ctx.tags[id]!;
+      const current = lookup(tags, tag)![0]!;
+      const existing = lookup(tags, variant) ?? [];
+      if (!covered.has(id)) result.push({
+        key: idOf(tag, ids, true), tag, ids, current, value: current, scope, selected: false,
+        required: ctx.schema.required.includes(tag), replace: true,
+      });
+      if (!translated.has(id) && !ambiguous.has(id) && existing.length <= 1) result.push({
+        key: idOf(variant, ids), tag: variant, ids, current: existing[0] ?? "", value: existing[0] ?? "",
+        scope, selected: false, required: false, original: current,
+        intl: { tag, intl_tag: variant, track_ids: ids, current, existing: existing[0] ?? null, candidates: [], recommended: null },
+      });
+    }
+  }
+  return result.filter(p => p.tag !== "ALBUM" || p.ids.length || !result.some(r => r.tag === "ALBUM" && r.ids.length));
+}

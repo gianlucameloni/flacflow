@@ -4,6 +4,7 @@ import { tMsg, useT } from "../../i18n";
 import { lookup } from "../../grid/tags";
 import { MatchReasons, SourceChip, SOURCE_NAME } from "../intlShared";
 import { Button } from "../ui/Button";
+import { NameReview } from "./NameReview";
 import { numberOf } from "./MatrixReview";
 import { optionalOffers, plainDate, selectable, selection, sourceOf, type Choices, type PickValue, type Proposal } from "./decisions";
 
@@ -33,18 +34,40 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
   const t = useT();
   const [pending, setPending] = useState(false);
   const [editing, setEditing] = useState<string>();
-  const artist = scope === "artist";
+
   const album = scope !== "track";
-  const set = (p: Proposal, next: PickValue) => setChoices({ ...choices, [p.key]: next });
   const fields = proposals.filter((p) => p.scope === scope);
-  const rows = fields.filter((p) => {
-    if (!pending || editing === p.key) return true;
+  const variants = new Map(fields.filter(p => p.intl).map(p => [p.intl!.tag + ":" + p.ids.join(","), p]));
+  const pairs = new Map(fields.filter(p => !p.intl).map(p => [p.key, variants.get(p.tag + ":" + p.ids.join(","))]));
+  const paired = new Set(pairs.values());
+  const pendingField = (p: Proposal) => {
     const pick = selection(p, choices);
-    return !pick.checked && (p.conflict || (p.ids.length > 0 && (!p.current || p.current !== pick.value)));
+    return !pick.checked && (p.conflict || (p.ids.length > 0 && p.current !== pick.value) ||
+      (!p.current && !p.intl));
+  };
+  const rows = fields.filter((p) => {
+    if (paired.has(p)) return false;
+    const variant = pairs.get(p.key);
+    return !pending || editing === p.key || pendingField(p) || (variant && pendingField(variant));
   });
   const optional = optionalOffers(fields, choices);
   const eligible = fields.filter(p => selectable(p, selection(p, choices)));
-  const check = (offers: Proposal[], checked = true) => setChoices({
+  // If both suggestions are identical, bulk selection keeps the original and uses the translation.
+  function change(next: Choices) {
+    for (const p of fields) {
+      const variant = pairs.get(p.key);
+      if (!variant) continue;
+      const base = selection(p, next);
+      const alt = selection(variant, next);
+      if (!base.checked || !alt.checked || base.value.trim() !== alt.value.trim()) continue;
+      if (base.manual || (next[p.key] !== choices[p.key] && next[variant.key] === choices[variant.key])) {
+        next[variant.key] = { ...alt, checked: false };
+      } else next[p.key] = { ...base, checked: false };
+    }
+    setChoices(next);
+  }
+  const set = (p: Proposal, next: PickValue) => change({ ...choices, [p.key]: next });
+  const check = (offers: Proposal[], checked = true) => change({
     ...choices,
     ...Object.fromEntries(offers.map(p => [p.key, { ...selection(p, choices), checked }])),
   });
@@ -54,11 +77,11 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
-        <h3 className="mr-auto">{artist ? t("norm.editionCredits") : album ? t("norm.shared") : t("norm.tracks")}</h3>
+        <h3 className="mr-auto">{album ? t("norm.shared") : t("norm.tracks")}</h3>
         <label>
           <input type="checkbox" checked={pending} onChange={(e) => setPending(e.target.checked)} /> {t("norm.pending")}
         </label>
-        {!artist && !!eligible.length && <>
+        {!!eligible.length && <>
           <Button size="sm" data-testid="norm-select-all" disabled={eligible.every(p => selection(p, choices).checked)}
             onClick={() => check(eligible)}>{t("norm.selectAll")}</Button>
           <Button size="sm" data-testid="norm-deselect-all" disabled={!eligible.some(p => selection(p, choices).checked)}
@@ -89,7 +112,7 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
       {(!!rows.length || (!album && !pending)) && (
         <div className="norm-table">
           <table>
-            <thead>
+            <thead className={rows.every(p => p.tag === "TITLE" || p.tag === "ALBUM") ? "sr-only" : undefined}>
               <tr>
                 <th>{t("norm.use")}</th>
                 <th>{album ? t("norm.field") : "# / " + t("norm.field")}</th>
@@ -117,6 +140,15 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
                     : p.intl?.candidates[pick.candidate];
                 const present = p.present ?? p.online?.current;
                 const pos = p.ids.map((id) => positions.get(id)).join(", ");
+                if (p.ids.length && (p.tag === "TITLE" || p.tag === "ALBUM")) {
+                  return <tr key={p.key} onFocus={() => setEditing(p.key)}
+                    onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setEditing(undefined); }}>
+                    <td colSpan={5} style={{ maxWidth: "none" }}>
+                      <NameReview primary={p} variant={pairs.get(p.key)} choices={choices} change={change}
+                        position={album && p.ids.length === tracks.length ? t("count.track", { n: tracks.length }) : pos} />
+                    </td>
+                  </tr>;
+                }
                 const label = p.tag + " " + pos;
                 const editable = p.ids.length > 0;
                 const update = (v: string, manual: boolean, candidate?: number) =>
@@ -155,7 +187,7 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
                       )}
                     </td>
                     <td>
-                      {(!album || artist) && <small>{pos}</small>}
+                      {!album && <small>{pos}</small>}
                       <strong>{p.tag}</strong>
                       {p.online?.name_class && <small className={p.online.name_class === "warning" ? "text-amber-800 dark:text-amber-300" : ""}>
                         {p.online.name_class === "warning"
@@ -188,7 +220,6 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
                             aria-label={label}
                             className="input w-full min-w-40"
                             value={pick.value}
-                            readOnly={artist}
                             onChange={(e) => update(e.target.value, true)}
                             onBlur={() => {
                               if (!pick.manual || p.tag !== "DATE" || precision !== "year") return;
