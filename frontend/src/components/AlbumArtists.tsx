@@ -9,12 +9,14 @@ import { lookup } from "../grid/tags";
 import { useT } from "../i18n";
 import { type Layout, type Occurrence, compose, confirmLayout, distinctCredits, divide, occurrences, people, resolved, setVariant, splitOn, updateCredits } from "./albumCreditDraft";
 import { chipText } from "./intlShared";
+import { ArtistOffers, groupArtistOffers, type EditionReview } from "./normalize/ArtistOffers";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Spinner } from "./ui/Spinner";
 
 interface Props {
+  editionReview?: EditionReview;
   includeRules?: boolean;
   simulatedTracks?: TrackView[];
   edition?: string;
@@ -188,7 +190,7 @@ export function useAlbumCredits(albumId: number, includeRules = false, enabled =
   });
 }
 
-export function AlbumArtists({ albumId, includeRules, simulatedTracks, edition, edits, onChange, onContext, onEditingChange, suggestions, disabled }: Props) {
+export function AlbumArtists({ editionReview, albumId, includeRules, simulatedTracks, edition, edits, onChange, onContext, onEditingChange, suggestions, disabled }: Props) {
   const t = useT();
   const query = useAlbumCredits(albumId, includeRules);
   const tracks = useQuery({ queryKey: ["album-tracks", albumId], queryFn: () => api.albumTracks(albumId), staleTime: Infinity });
@@ -211,10 +213,20 @@ export function AlbumArtists({ albumId, includeRules, simulatedTracks, edition, 
   const label = (row: Occurrence) => row.base.tag + " · " + (trackNames.get(row.track) ?? row.track);
   const rows = occurrences(query.data.credits, edits);
   const groups = distinctCredits(rows);
+  const offers = editionReview && groupArtistOffers(editionReview, groups);
   const review = artistVariants(rows, suggestions);
   const { allVariants, available } = review;
   const select = edition && editionVariants(rows, review, edition, "select");
   const deselect = edition && editionVariants(rows, review, edition, "deselect");
+  const editions = new Map<string, Set<string>>();
+  for (const offer of editionReview?.offers ?? []) {
+    if (!offer.current || offer.current === offer.value) continue;
+    for (const id of offer.ids) {
+      const key = JSON.stringify([offer.tag, id, offer.current]);
+      if (!editions.has(key)) editions.set(key, new Set());
+      editions.get(key)!.add(offer.value);
+    }
+  }
   const variants = allVariants.filter(({person, choices}) => aliases || choices.length || person.value && person.value !== person.name || hasNonLatin(person.name));
   return <fieldset disabled={disabled} data-testid="album-artists" className="mx-auto min-w-0 max-w-5xl space-y-4 wrap-anywhere">
     <div>
@@ -222,6 +234,10 @@ export function AlbumArtists({ albumId, includeRules, simulatedTracks, edition, 
       <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">{t("credits.help")}</p>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">{t("credits.distinct")}</h4><Badge tone="accent">{t("credits.scope")}</Badge></div>
+    {editionReview && offers?.has("") && <div className={card}>
+      <h5 className="pt-3 font-semibold">{t("norm.editionCredits")}</h5>
+      <ArtistOffers review={editionReview} groups={offers.get("")} trackNames={trackNames} />
+    </div>}
     {!groups.length && <p>{t("credits.empty")}</p>}
     <div className={card}>
       {groups.map((group) => {
@@ -236,12 +252,13 @@ export function AlbumArtists({ albumId, includeRules, simulatedTracks, edition, 
               {(base.source_text || base.original) !== compose(current) && <p className={muted}>{t("credits.before")} · {base.source_text || base.original}</p>}
               <p className={muted}>{tags.join(" · ")} · {t("count.track", { n: new Set(group.map((row) => row.track)).size })}</p>
             </div>
-            <Badge tone={pending ? "warn" : "ok"}>{t(pending ? "credits.pending" : "credits.resolved")}</Badge>
+            <Badge tone={pending ? "warn" : "ok"}>{t(pending ? "credits.pending" : editionReview ? "norm.namesConfirmed" : "credits.resolved")}</Badge>
             {edited && <Button size="sm" variant="ghost" disabled={!!open} onClick={() => onChange(updateCredits(rows, new Map(group.map((row) => [row.key, null]))))}>{t("credits.reset")}</Button>}
             <Button size="sm" data-testid="credit-edit" disabled={!!open} onClick={(event) => { opener.current = event.currentTarget; editing(key); }}>
               {t(pending ? "credits.review" : "credits.edit")}
             </Button>
           </div>
+          {editionReview && !open && <ArtistOffers review={editionReview} groups={offers?.get(key)} trackNames={trackNames} />}
           {base.plural.length > 0 && (base.plural_conflict || edited && current.names.join("\0") !== base.plural.join("\0")) && !current.replace_plural && <Alert tone="warn">{t("credits.pluralConflict")} · {base.plural.join(" / ")}</Alert>}
           {base.whole_alternate && <p className={muted}>{t("credits.before")} · {base.whole_alternate}</p>}
           {base.ambiguous && <Alert tone="warn">{t("metadata.loss.ambiguous_credit")}</Alert>}
@@ -265,6 +282,11 @@ export function AlbumArtists({ albumId, includeRules, simulatedTracks, edition, 
     {variants.length > 0 && <>
       <div className={card}>
         {variants.map(({ person, choices, source }) => {
+          // A whole collaboration is never a translation of one of its members.
+          const single = person.ambiguous ? [] : person.positions.flatMap(({ row }) =>
+            row.current.names.length === 1 && row.base.original === person.name
+              ? [...(editions.get(JSON.stringify([row.base.tag, row.track, person.name])) ?? [])] : []
+          ).filter(value => !choices.some(c => c.value === value));
           const updated = person.positions.some(({ row, index }) => row.edited && (row.base.international[row.base.names.indexOf(row.current.names[index]!)] ?? "") !== person.value);
           return <div key={person.key} className="grid items-center gap-2 py-3 text-sm sm:grid-cols-[1fr_2fr_1fr]">
             <div>{person.name}{person.ambiguous && <small className="block">{label(person.positions[0]!.row)}</small>}</div>
@@ -273,6 +295,9 @@ export function AlbumArtists({ albumId, includeRules, simulatedTracks, edition, 
                 placeholder={t("credits.fallback")} onChange={(event) => onChange(setVariant(rows, person, event.target.value))} />
               {person.value && person.positions.some(({ row, index }) => !row.current.international[index]) &&
                 <button type="button" disabled={!!open} className="link text-xs" onClick={() => onChange(setVariant(rows, person, person.value))}>{t("credits.reuse")}</button>}
+              {[...new Set(single)].map(value =>
+                <button key={value} type="button" className="link text-xs" disabled={!!open}
+                  onClick={() => onChange(setVariant(rows, person, value))}>{t("norm.asIntl")} · {value}</button>)}
               {choices.map((candidate) => <button key={candidate.value} type="button" className="link text-xs" disabled={!!open}
                 onClick={() => onChange(setVariant(rows, person, candidate.value, (row) =>
                   available(row, person.name).find((item) => item.value === candidate.value && item.source === candidate.source)?.proposal_id))}>{candidate.value} · {chipText(candidate)}{candidate.confidence === "low" && ` · ${t("intlReview.low")}`}</button>)}

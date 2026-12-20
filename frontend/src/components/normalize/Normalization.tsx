@@ -25,7 +25,7 @@ import { LocalConfirmation, ProviderIssues } from "./ReviewAlerts";
 import { RuleBaseline } from "./RuleBaseline";
 import { lookup as tagValues } from "../../grid/tags";
 import { MatrixReview, ruleImpact } from "./MatrixReview";
-import { type Choices, compile, propose, selection } from "./decisions";
+import { type Choices, compile, propose, selection, withNameEditors } from "./decisions";
 import { useSectionUndo } from "./useSectionUndo";
 import { guideStages } from "./stages";
 import "./normalize.css";
@@ -169,7 +169,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   const lang = names.data?.chosen === reference ? names.data : undefined;
   const active = album?.chosen === reference ? album : undefined;
   // An explicitly edited credit owns its occurrence, including splits and international variants.
-  const allProposals = propose(ctx, data.tracks, active, lang);
+  const allProposals = withNameEditors(ctx, data.tracks, propose(ctx, data.tracks, active, lang), lang);
   const overridden = new Set(allProposals.filter(p => p.scope === "artist" &&
     credits.some(c => c.tag === p.tag && c.track_ids.some(id => p.ids.includes(id)))).map(p => p.key));
   const proposals = allProposals.filter(p => !overridden.has(p.key));
@@ -660,12 +660,10 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                   )}
                   {step === 1 && (
                     <>
-                      {proposals.some(p => p.scope === "artist") && <fieldset disabled={editing || locked}>
-                        <FieldReview scope="artist" tracks={data.tracks} proposals={proposals}
-                          choices={choices} setChoices={section.changeChoices} precision={ctx.precision} />
-                      </fieldset>}
                       <AlbumArtists includeRules={includeRules} simulatedTracks={data.tracks}
                         albumId={id}
+                        editionReview={{ offers: allProposals.filter(p => p.scope === "artist"), overridden,
+                          choices, change: section.changeChoices }}
                         edits={credits}
                         onChange={section.changeCredits}
                         onEditingChange={setEditing}

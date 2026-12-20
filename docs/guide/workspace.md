@@ -307,7 +307,9 @@ You can navigate the six review steps in either direction. Returning to preparat
 5. **Cover** keeps the existing artwork unless you select another. Start a search to prepare full images. A saved choice can expire. Prepare it again or keep the current cover.
 6. **Summary** opens on Workspace. Compare shared fields, inspect individual tracks and switch between destination previews. The preview shows what each export profile would write. Switching views does not edit the profile or the draft.
 
-After choosing an edition, review its standard tags in *Artists* (`ARTIST`, `ALBUMARTIST`), *Album* (`ALBUM`) and *Tracks* (`TITLE`). Accepting `River Song` for `RiverSong` changes `TITLE` and leaves `TITLE_INTL` empty. International variants have separate controls.
+In *Artists*, review each distinct credit once. Open *Review* to separate names, even when all names use Latin letters. Check the affected tracks before confirming. FlacFlow keeps the order of each collaboration. For example, entering `Kazuma Jinnouchi` for `陣内一真` applies to both `陣内一真, RADWIMPS` and `RADWIMPS, 陣内一真` in their respective order. A confirmed split or a manual variant takes priority over an edition suggestion. Reset the credit to reconsider that suggestion.
+
+In *Album* and *Tracks*, choose *Use as primary* to correct the Workspace name. Accepting `River Song` for `RiverSong` changes `TITLE` and does not create `TITLE_INTL`. Choose *Use as international* to keep the current primary name and store the edition spelling separately. You can also type either name yourself. Check *Summary* to see which name each export destination uses.
 
 Use the checkbox beside a group to select or clear all its proposals. The count shows how many are selected. Group controls include rows hidden by the filter and skip values you typed. Undo reverses a group action in one step.
 
