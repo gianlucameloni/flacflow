@@ -33,7 +33,9 @@ function SelectPage({ ids, selected, toggle }: Selection & { ids: number[] }) {
 const muted = "text-xs text-zinc-500 dark:text-zinc-400";
 const cell = "px-3 py-2 align-top";
 
-export function LibraryAlbumResults({ albums, grid, open, selected, toggle }: Selection & {
+export function LibraryAlbumResults({ albums, grid, open, selected, toggle, size, play }: Selection & {
+  size: number;
+  play: (album: LibraryAlbumResult) => void;
   albums: LibraryAlbumResult[];
   grid: boolean;
   open: (album: LibraryAlbumResult) => void;
@@ -45,19 +47,23 @@ export function LibraryAlbumResults({ albums, grid, open, selected, toggle }: Se
     <label className="flex items-center gap-2 text-sm"><SelectPage ids={ids} selected={selected} toggle={toggle} />
       {t("library.selectPage")}
     </label>
-    <div className="grid gap-4 sm:gap-6 [grid-template-columns:repeat(auto-fill,minmax(min(100%,10rem),1fr))]">
+    <div className="library-sleeves grid gap-4 sm:gap-5" style={{ gridTemplateColumns: `repeat(auto-fill,minmax(min(100%,${size}px),1fr))` }}>
       {albums.map((a) => <article key={a.id} className="group/album relative min-w-0">
         <div className="absolute right-2 top-2 z-10 rounded-(--radius-control) bg-white/95 p-1.5 leading-none shadow-2xs dark:bg-zinc-900/95 [@media(hover:hover)]:opacity-0 group-hover/album:opacity-100 group-focus-within/album:opacity-100 has-checked:opacity-100">
           <SelectRow id={a.id} title={a.title} selected={selected} toggle={toggle} />
         </div>
+        {a.available && <button type="button" className="library-play" onClick={() => play(a)}
+          aria-label={t("library.playTrack", { title: a.title })} title={t("library.play")}>
+          <Play size={16} fill="currentColor" aria-hidden />
+        </button>}
         <button type="button" data-testid="library-album" onClick={() => open(a)}
           className="group flex w-full flex-col gap-1 rounded-lg text-left text-sm focus-visible:outline-2 focus-visible:outline-indigo-500" title={a.folder}>
           <LibraryCover album={a} />
           <strong className="mt-1 line-clamp-2 w-full break-words group-hover:underline">{a.title}</strong>
           <span className="w-full line-clamp-2 wrap-anywhere" title={a.artist}>{a.artist}</span>
           {(a.edition || a.provider) && <span className={`line-clamp-2 w-full break-words ${muted}`}>{[a.edition, a.provider].filter(Boolean).join(" · ")}</span>}
-          <span className={`line-clamp-2 w-full break-words ${muted}`}>{a.variants?.length ? a.variants.map(v => v.codec).join(" / ") : a.formats.join(" · ")}</span>
-          <span className={muted}>{t("library.matchCount", { n: a.matched_tracks, total: a.track_count })}</span>
+          <span className={`line-clamp-2 w-full break-words ${muted}`}>{a.year && `${a.year} · `}{a.variants?.length ? a.variants.map(v => v.codec).join(" / ") : a.formats.join(" · ")}</span>
+          <span className={muted}>{a.matched_tracks === a.track_count ? t("count.track", { n: a.track_count }) : t("library.matchCount", { n: a.matched_tracks, total: a.track_count })}</span>
           {!a.available && <Badge tone="warn">{t("library.offline")}</Badge>}
         </button>
       </article>)}
@@ -78,6 +84,7 @@ export function LibraryAlbumResults({ albums, grid, open, selected, toggle }: Se
           <td className={cell}><SelectRow id={a.id} title={a.title} selected={selected} toggle={toggle} /></td>
           <td className={cell}>
             <button type="button" className="link text-left font-semibold" data-testid="library-album" onClick={() => open(a)}>{a.title}</button>
+            {a.year && <div className={muted}>{a.year}</div>}
             {!a.available && <div><Badge tone="warn">{t("library.offline")}</Badge></div>}
           </td>
           <td className={cell}>{a.artist}</td>

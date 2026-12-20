@@ -160,22 +160,29 @@ def albums(session: Session, access: Access, query: Page) -> dict[str, Any]:
         .group_by(col(LibraryTrack.album_id)).cte("matched_albums")
     )
     count_query = select(func.count()).select_from(matches)
+    # Resolve years from the full album, even when the search matches just one track.
+    year = (select(func.min(LibraryTrackValue.key)).select_from(LibraryTrack)
+            .join(LibraryTrackValue).where(LibraryTrack.album_id == LibraryAlbum.id, LibraryTrackValue.field == "year")
+            .correlate(LibraryAlbum).scalar_subquery().label("album_year"))
+    discography = any(d.partition(":")[0] in get_args(ArtistRole) or d.partition(":")[0] in ROLE_FIELDS
+                      for d in query.drill)
+    order = (year.asc().nulls_last(), *_ALBUM_ORDER) if discography else _ALBUM_ORDER
     rows = session.exec(
-        select(LibraryAlbum, LibraryFolder, matches.c.matched_tracks, count_query.scalar_subquery()).join(LibraryFolder)
+        select(LibraryAlbum, LibraryFolder, matches.c.matched_tracks, count_query.scalar_subquery(), year).join(LibraryFolder)
         .join(matches, matches.c.album_id == col(LibraryAlbum.id))
-        .order_by(*_ALBUM_ORDER).offset(query.offset).limit(query.limit)
+        .order_by(*order).offset(query.offset).limit(query.limit)
     ).all()
     total = rows[0][3] if rows else (session.exec(count_query).one() if query.offset else 0)
-    ids = [album.id for album, _, _, _ in rows]
+    ids = [row[0].id for row in rows]
     roots: dict[int | None, Path | None] = {}
     available = set()
     for track, album, folder in session.exec(_track_rows().where(*conditions, col(LibraryAlbum.id).in_(ids))):
         if album.id not in available and _available(access, roots, folder, track):
             available.add(album.id)
     return {"items": [
-        {**album_view(album, folder, album.id in available), "matched_tracks": count,
+        {**album_view(album, folder, album.id in available), "matched_tracks": count, "year": album_year,
          "variants": [{"id": v.id, "codec": v.codec} for v in groups.get(album.id, [])]}
-        for album, folder, count, _ in rows
+        for album, folder, count, _, album_year in rows
     ], "total": total}
 
 
