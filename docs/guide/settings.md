@@ -159,11 +159,11 @@ Each backup is a pair of files with the same date:
 - `flacflow-backup-AAAAMMGG-HHMMSS.db`: a consistent copy of the SQLite database, made with SQLite's backup API, so it is correct even while the app is running;
 - `flacflow-backup-AAAAMMGG-HHMMSS.json`: the settings in the same format as Import / export.
 
-Files are written under a temporary name and renamed at the end: a listed backup is always complete.
+FlacFlow writes each file under a temporary name and renames it when ready. If only one file remains, you can still download it.
 
 - Schedule: on by default, every day at 03:30 in the container's time zone (the `TZ` variable). Time, activation and number of copies are changed in the section.
   The backup does not use the job slot and does not slow down exports or analyses; two backups cannot run together (a second manual request gets `409`).
-- Retention: the last N copies (default 7, minimum 1; *Restore default* resets it). After each backup the extra ones are deleted.
+- Retention: the last N copies (default 7, minimum 1; *Restore default* resets it). Only complete pairs count toward the limit. After each backup, FlacFlow deletes older pairs and keeps any standalone files.
 - Secrets: the JSON contains no secrets, except with the *Include secrets in the backup* checkbox (off by default). Notification tokens and media server secrets
   are stored in the database, so the database copy always contains them: protect the `backups` folder as you protect the database.
 - Errors: a failed backup is written to the log, shown in the section (last result) and notified with the event *Backup failed*.

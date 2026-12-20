@@ -6,8 +6,8 @@ A backup is a pair of files in ``<config>/backups``, sharing a timestamp:
   sqlite3 backup API (safe while the app runs, WAL included);
 - ``flacflow-backup-YYYYMMDD-HHMMSS.json``: the settings export (secrets only on request).
 
-Both are written under a temporary name and renamed, so a listed backup is always complete. Only the
-last N pairs are kept. The backup does not use the job slot; a lock keeps it from running twice at
+Each file is written under a temporary name and renamed. Retention keeps the last N complete pairs
+and leaves standalone files available for recovery. The backup does not use the job slot; a lock keeps it from running twice at
 once. It runs daily at a configurable time (container time zone) and on demand.
 """
 
@@ -149,37 +149,50 @@ def backups_dir(settings: Settings) -> Path:
     return settings.config / "backups"
 
 
+def _timestamp(name: str) -> datetime | None:
+    match = NAME_RE.fullmatch(name)
+    if match:
+        with contextlib.suppress(ValueError):
+            return datetime.strptime(match[1], "%Y%m%d-%H%M%S")
+    return None
+
+
+def _backup_part(path: Path) -> tuple[str, datetime] | None:
+    kind = next((k for k, ext in KINDS.items() if path.suffix == ext), None)
+    if kind and (created := _timestamp(path.stem)):
+        return kind, created
+    return None
+
+
 def list_backups(settings: Settings) -> list[dict[str, Any]]:
-    """Complete backups (newest first); ``files`` lists the parts that exist with their sizes."""
+    """Include standalone parts for manual recovery, newest first."""
     d = backups_dir(settings)
     found: dict[str, dict[str, Any]] = {}
     if d.is_dir():
         for p in d.iterdir():
-            m = NAME_RE.match(p.stem)
-            kind = next((k for k, ext in KINDS.items() if p.suffix == ext), None)
-            if not m or kind is None or not p.is_file():
+            part = _backup_part(p)
+            if not part or p.is_symlink() or not p.is_file():
                 continue
-            e = found.setdefault(p.stem, {"name": p.stem, "files": {}, "size": 0})
+            kind, created = part
+            e = found.setdefault(p.stem, {
+                "name": p.stem, "created": created.isoformat(), "files": {}, "size": 0,
+            })
             size = p.stat().st_size
             e["files"][kind] = size
             e["size"] += size
-    out = list(found.values())
-    for e in out:
-        ts = datetime.strptime(NAME_RE.match(e["name"])[1], "%Y%m%d-%H%M%S")  # type: ignore[index]
-        e["created"] = ts.isoformat()
-    return sorted(out, key=lambda e: e["name"], reverse=True)
+    return sorted(found.values(), key=lambda e: e["name"], reverse=True)
 
 
 def resolve_file(settings: Settings, name: str, kind: str) -> Path | None:
     """The path of one backup part, only for a well-formed name (no traversal) that exists."""
-    if kind not in KINDS or not NAME_RE.fullmatch(name):
+    if kind not in KINDS or _timestamp(name) is None:
         return None
     p = backups_dir(settings) / (name + KINDS[kind])
     return p if p.is_file() and not p.is_symlink() else None
 
 
 def delete_backup(settings: Settings, name: str) -> bool:
-    if not NAME_RE.fullmatch(name):
+    if _timestamp(name) is None:
         return False
     found = False
     for ext in KINDS.values():
@@ -192,7 +205,8 @@ def delete_backup(settings: Settings, name: str) -> bool:
 
 def prune(settings: Settings, keep: int) -> list[str]:
     removed = []
-    for e in list_backups(settings)[max(1, keep):]:
+    pairs = [e for e in list_backups(settings) if e["files"].keys() == KINDS.keys()]
+    for e in pairs[max(1, keep):]:
         delete_backup(settings, e["name"])
         removed.append(e["name"])
     return removed
@@ -298,8 +312,10 @@ class BackupManager:
         d = backups_dir(self.settings)
         d.mkdir(parents=True, exist_ok=True)
         for stale in d.glob(".*.tmp"):  # leftovers of an interrupted run
-            with contextlib.suppress(OSError):
-                stale.unlink()
+            part = Path(stale.stem.removeprefix("."))
+            if _backup_part(part) and not stale.is_symlink() and stale.is_file():
+                with contextlib.suppress(OSError):
+                    stale.unlink()
         with Session(self.engine) as s:
             cfg = get_config(s)
             doc = settings_io.export_document(s, self.settings, cfg["backup_include_secrets"])

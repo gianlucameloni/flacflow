@@ -604,7 +604,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           setClock((c) => ({ time: a.currentTime, duration: Number.isFinite(a.duration) && a.duration > 0 ? a.duration : c.duration }));
         },
         ended: () => {
-          if (buffered.current || a !== audio.current) return;
+          // WebKit can emit ended when a paused seek reaches the last sample.
+          if (buffered.current || a !== audio.current || !wantPlay.current) return;
           if (audible) listening.sample(a, item(), true);
           if (restartAtEnd()) { resume(); return; }
           listening.finish();
