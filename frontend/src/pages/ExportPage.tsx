@@ -136,7 +136,7 @@ function ErrorGroups({
         return (
           <div key={albumId} className="space-y-2 rounded-md border border-red-300 bg-red-50 p-3 text-sm dark:border-red-800 dark:bg-red-950/30" data-testid="error-album">
             <div className="flex flex-wrap items-center gap-2">
-              <strong>{gs[0]?.albumName}</strong>
+              <strong className="wrap-anywhere">{gs[0]?.albumName}</strong>
               <span className="ml-auto flex flex-wrap items-center gap-2">
                 {!onlyCorrupt && (
                   <Link to="/album/$albumId" params={{ albumId: String(albumId) }} className="btn btn-sm" data-testid="open-album">
@@ -1120,7 +1120,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
       >
         {/* the summary and the start button, side by side: nothing else to press */}
         <div className="flex flex-wrap items-center gap-3 rounded-md border border-zinc-200 border-s-4 border-s-indigo-500 p-3 dark:border-zinc-700 dark:border-s-indigo-400" data-testid="export-summary">
-          <div className="min-w-0 flex-1 space-y-0.5 text-sm">
+          <div className="min-w-0 flex-[1_1_16rem] space-y-0.5 text-sm">
             {!request ? (
               <span className="text-zinc-500 dark:text-zinc-400">{t("export.noPreviewChoose")}</span>
             ) : currentPreview?.status === "failed" ? (

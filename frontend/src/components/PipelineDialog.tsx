@@ -76,36 +76,42 @@ export function PipelineDialog({ request, title, onClose, onApplied }: Props) {
       }
       size="full"
       testId="pipeline-dialog"
-      className="!max-w-[min(96vw,72rem)] [overflow-wrap:anywhere] [&_[data-dialog-footer]]:flex-wrap max-sm:[&_[data-dialog-body]]:px-3 max-sm:[&_[data-dialog-footer]]:px-3"
+      className="!max-w-[min(96vw,72rem)] wrap-anywhere @container
+        [&>[data-dialog-header]]:shrink-0 [&>[data-dialog-header]]:max-h-[25dvh] [&>[data-dialog-header]]:overflow-auto
+        [&>[data-dialog-footer]]:max-h-[40dvh] [&>[data-dialog-footer]]:overflow-auto
+        max-sm:[&>[data-dialog-header]]:p-2 max-sm:[&>[data-dialog-body]]:px-3 max-sm:[&>[data-dialog-footer]]:p-2"
       busy={apply.isPending}
       footer={
         <>
-          {data && data.changed_tracks > 0 && (
-            <div className="mr-auto min-w-0 text-xs sm:flex-1" data-testid="pipeline-total">
-              <strong>
-                {t("pipeDiff.total")} · {t("count.track", { n: data.changed_tracks })}
-                {tags > 0 && " · " + t("pipeDiff.tags", { n: tags })}
-                {pictures > 0 && " · " + t("pipeDiff.images", { n: pictures })}
-                {profiles > 0 && " · " + t("pipeDiff.profiles", { n: profiles })}
-              </strong>
-              <p className="text-zinc-600 dark:text-zinc-400">{t("pipeDiff.hint")}</p>
-            </div>
-          )}
-          <Link
-            to="/settings"
-            search={{ tab: "albums", section: "rules" }}
-            className="link mr-auto self-center text-sm"
-            disabled={apply.isPending}
-            onClick={onClose}
-            data-testid="pipeline-edit-rules"
-          >
-            {t("settingsSec.editRules")}
-          </Link>
-          <Button onClick={onClose} disabled={apply.isPending}>
+          <div className="contents @max-[20em]:block @max-[20em]:w-full @max-[20em]:max-h-[18dvh] @max-[20em]:overflow-auto">
+            {data && data.changed_tracks > 0 && (
+              <div className="mr-auto min-w-0 text-xs sm:flex-1" data-testid="pipeline-total">
+                <strong>
+                  {t("pipeDiff.total")} · {t("count.track", { n: data.changed_tracks })}
+                  {tags > 0 && " · " + t("pipeDiff.tags", { n: tags })}
+                  {pictures > 0 && " · " + t("pipeDiff.images", { n: pictures })}
+                  {profiles > 0 && " · " + t("pipeDiff.profiles", { n: profiles })}
+                </strong>
+                <p className="text-zinc-600 dark:text-zinc-400">{t("pipeDiff.hint")}</p>
+              </div>
+            )}
+            <Link
+              to="/settings"
+              search={{ tab: "albums", section: "rules" }}
+              className="link mr-auto self-center text-sm"
+              disabled={apply.isPending}
+              onClick={onClose}
+              data-testid="pipeline-edit-rules"
+            >
+              {t("settingsSec.editRules")}
+            </Link>
+          </div>
+          <Button className="@max-[20em]:px-1" onClick={onClose} disabled={apply.isPending}>
             {t("common.cancel")}
           </Button>
           <Button
             variant="primary"
+            className="@max-[20em]:px-1"
             disabled={
               !data ||
               data.changed_tracks === 0 ||

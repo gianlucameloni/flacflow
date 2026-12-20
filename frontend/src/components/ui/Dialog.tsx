@@ -119,7 +119,7 @@ export function Dialog({ open, onClose, title, subtitle, headerAside, size = "md
     >
       {open && (
         <>
-          <div data-dialog-header className="border-b border-zinc-200 px-5 py-3 dark:border-zinc-700">
+          <div data-dialog-header className="wrap-anywhere border-b border-zinc-200 px-5 py-3 dark:border-zinc-700">
             <h2 id={titleId} tabIndex={-1} className="text-lg font-semibold">
               {title}
             </h2>

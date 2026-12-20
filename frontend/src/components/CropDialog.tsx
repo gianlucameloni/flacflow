@@ -50,9 +50,7 @@ export function CropDialog({
   const ready = useDecodedPictures([pic.hash])(pic.hash);
   const w = pic.width;
   const h = pic.height;
-  const scale = VIEW / Math.max(w, h, 1);
-  const view = { w: Math.max(1, Math.round(w * scale)), h: Math.max(1, Math.round(h * scale)) };
-  const k = view.w / w; // CSS px per image px
+  const previewWidth = VIEW * w / Math.max(w, h, 1);
   const [sel, setSel] = useState<Sel>(() => centredSquare(w, h));
   const [out, setOut] = useState("");
   const drag = useRef<{ dx: number; dy: number } | null>(null);
@@ -69,12 +67,20 @@ export function CropDialog({
     move(cx - s / 2, cy - s / 2, s); // grows and shrinks around its centre
   };
 
+  // The dialog can be narrower than VIEW. Keep pointer coordinates in source pixels.
+  const point = (e: PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.parentElement!.getBoundingClientRect();
+    return { x: (e.clientX - rect.left) * w / rect.width, y: (e.clientY - rect.top) * h / rect.height };
+  };
   const onDown = (e: PointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { dx: e.clientX / k - sel.x, dy: e.clientY / k - sel.y };
+    const { x, y } = point(e);
+    drag.current = { dx: x - sel.x, dy: y - sel.y };
   };
   const onMove = (e: PointerEvent<HTMLDivElement>) => {
-    if (drag.current) move(e.clientX / k - drag.current.dx, e.clientY / k - drag.current.dy);
+    if (!drag.current) return;
+    const { x, y } = point(e);
+    move(x - drag.current.dx, y - drag.current.dy);
   };
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = Math.max(1, Math.round(maxSide / (e.shiftKey ? 10 : 100)));
@@ -134,7 +140,7 @@ export function CropDialog({
       <div className="space-y-3">
         <p className="text-sm text-zinc-600 dark:text-zinc-300">{t("crop.help")}</p>
         <div className="flex justify-center">
-          <div className="relative select-none overflow-hidden rounded bg-zinc-200 dark:bg-zinc-800" style={{ width: view.w, height: view.h }}>
+          <div className="relative select-none overflow-hidden rounded bg-zinc-200 dark:bg-zinc-800" style={{ width: previewWidth, aspectRatio: w / h }}>
             <img src={ready?.data} alt="" draggable={false} className="block h-full w-full" />
             <div
               role="group"
@@ -143,10 +149,10 @@ export function CropDialog({
               data-testid="crop-selection"
               className="absolute cursor-move touch-none shadow-[0_0_0_9999px_rgba(0,0,0,0.5)] border-2 border-white outline outline-1 outline-indigo-600 focus-visible:outline-2 focus-visible:outline-indigo-400"
               style={{
-                left: sel.x * k,
-                top: sel.y * k,
-                width: sel.size * k,
-                height: sel.size * k,
+                left: `${100 * sel.x / w}%`,
+                top: `${100 * sel.y / h}%`,
+                width: `${100 * sel.size / w}%`,
+                height: `${100 * sel.size / h}%`,
               }}
               onPointerDown={onDown}
               onPointerMove={onMove}

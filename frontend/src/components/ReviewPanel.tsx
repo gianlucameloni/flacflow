@@ -41,8 +41,16 @@ function AlbumDraft({ albumId, kind, onClose, release: initialRelease, field, mo
   const qc = useQueryClient();
   const album = useQuery({ queryKey: ["album-tracks", albumId], queryFn: () => api.albumTracks(albumId), staleTime: Infinity });
   const runs = useQuery({ queryKey: ["export-runs"], queryFn: api.exportRuns, refetchInterval: 1500 });
-  const [filter, setFilter] = useState<ReviewFilter>(kind === "artists" ? "artists" : kind === "cover" ? "art" : kind === "intl_titles" ? "international" : mode === "validate" ? "conflicts" : "missing");
+  const target: ReviewFilter = kind === "artists" ? "artists" : kind === "cover" ? "art" : kind === "intl_titles" ? "international" : mode === "validate" ? "conflicts" : "missing";
+  const [previousTarget, setPreviousTarget] = useState(target);
+  const [filter, setFilter] = useState<ReviewFilter>(target);
   const [loaded, setLoaded] = useState<ReviewKind[]>([kind]);
+  // A second link to this album should switch tabs without unmounting the draft.
+  if (previousTarget !== target) {
+    setPreviousTarget(target);
+    setFilter(target);
+    if (!loaded.includes(kind)) setLoaded([...loaded, kind]);
+  }
   const [parts, setParts] = useState<Parts>({});
   const [release, setRelease] = useState(initialRelease ?? "");
   const [changed, setChanged] = useState(false);
