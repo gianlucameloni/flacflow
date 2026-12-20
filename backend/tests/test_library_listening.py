@@ -139,3 +139,64 @@ def test_subsonic_reports_counts_with_unknown_time_and_respects_exclusions(clien
     assert result["plays"] == 3 and result["unknown"] == 3 and result["seconds"] == 0
     assert all(row["seconds"] is None and row["coverage"] is None for row in result["history"])
     assert result["unfinished"] == []
+
+
+def test_discovery_arrivals_and_listening(client, settings, make_flac, monkeypatch):
+    from conftest import hash_tree
+    from test_library import refresh
+
+    from flacflow.db.models import LibraryAlbum
+
+    root = settings.export_flac / "Music"
+    tagged(make_flac, root / "old/01.flac", GENRE="Folk")
+    folder = add(client, root)
+    with Session(client.app.state.engine) as session:
+        old = session.exec(select(LibraryAlbum)).one()
+        assert old.first_indexed_at
+        old.first_indexed_at = None
+        session.add(old)
+        session.commit()
+    tagged(make_flac, root / "new/01.flac", album="New", GENRE="Folk", DATE="1998")
+    before = hash_tree(root)
+    refresh(client, folder)
+    home = client.get("/api/library/discovery").json()
+    assert len(home["recent"]) == 1
+    assert home["decades"] == {"1990": ["1998"], "2010": ["2018"]}
+    assert len(home["genres"][0]["ids"]) == 2
+    refresh(client, folder)
+    again = client.get("/api/library/discovery").json()
+    assert again["recent"] == home["recent"] and again["featured"] == home["featured"]
+    assert client.get(HISTORY).json()["unplayed"] == []
+    config = enable(client)
+    report(client, indexed(client)[0]["id"], config)
+    data = client.get(HISTORY).json()
+    assert data["explored"] == 1 and data["indexed"] == 2
+    assert data["genres"] == [{"name": "Folk", "before": 0, "after": 1}]
+    assert len(data["resume"]) == len(data["unplayed"]) == 1
+    assert data["resume"][0]["id"] != data["unplayed"][0]["id"]
+    future = library_listening.now_ms() + 31 * library_listening.DAY_MS
+    monkeypatch.setattr(library_listening, "now_ms", lambda: future)
+    assert client.get(HISTORY).json()["forgotten"] == data["resume"]
+    assert hash_tree(root) == before
+
+
+def test_discovery_pages_and_lossless_resolution(client, settings, make_flac):
+    from flacflow.db.models import LibraryTrack
+
+    root = settings.export_flac / "Library"
+    for i in range(13):
+        tagged(make_flac, root / str(i) / "01.flac", album=f"Album {i}")
+    add(client, root)
+    with Session(client.app.state.engine) as session:
+        tracks = session.exec(select(LibraryTrack)).all()
+        tracks[0].format = "FLAC 44.1 kHz/24 bit"
+        tracks[1].format = "AAC"
+        tracks[1].sample_rate = 96000
+        expected = tracks[0].album_id
+        session.commit()
+    home = client.get("/api/library/discovery").json()
+    assert home["hires"] == [expected]
+    assert home["more"] and len(home["recent"]) == 12
+    page = client.get("/api/library/discovery?offset=12").json()
+    assert not page["more"] and len(page["recent"]) == 1
+    assert not set(home["recent"]).intersection(page["recent"])

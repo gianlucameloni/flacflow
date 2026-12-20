@@ -1,3 +1,4 @@
+import { DiscoverySettings } from "./DiscoverySettings";
 import { useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { type KeyboardEvent, useEffect, useState } from "react";
@@ -187,6 +188,7 @@ export function AppearanceSection() {
         </div>
         <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("settings.themeHint")}</p>
       </div>
+      <DiscoverySettings />
     </SectionShell>
   );
 }

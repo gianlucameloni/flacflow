@@ -4,7 +4,7 @@ import type {
   UsbPreview, LibraryFolder, LibraryScan, LibraryAlbum, LibraryTrack, LibraryMatches, LibraryTrackAvailability,
   LibraryAlbumResult, LibraryAlbumTrack, LibraryMetadata, LibraryTrackResult, LibraryFacet, LibraryFacetValue, LibraryQueueQuery,
   LibraryArtistRole, LibraryDirectory, LibraryGroup, LibraryTagField,
-  ListeningDashboard, ListeningOptions, ListeningReport,
+  Discovery, ListeningDashboard, ListeningOptions, ListeningReport,
   SharedCollections, SharedFavoriteStatus, SharedPlaylist, SharedPlaylistDetail,
   PurchaseComparison, PurchaseChoice,
   WorkspaceVersions,
@@ -261,6 +261,8 @@ export const api = {
       method: "POST", ...json({ workspace_id, album_ids, token }),
     }),
   closeWorkspace: (discard = false, id?: number) => request<void>(`api/workspace${discard ? "?discard=true" : ""}`, { method: "DELETE", headers: id ? { "X-FlacFlow-Workspace": String(id) } : {} }),
+  libraryDiscovery: (offset: number, signal: AbortSignal) =>
+    request<Discovery>(`api/library/discovery?offset=${offset}`, { signal }),
   libraryFolders: () => request<LibraryFolder[]>("api/library/folders"),
   libraryScan: () => request<LibraryScan>("api/library/scan"),
   libraryAdd: (path: string) => request<LibraryScan>("api/library/folders", { method: "POST", body: JSON.stringify({ path }) }),

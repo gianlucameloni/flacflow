@@ -95,3 +95,46 @@ html[data-theme=console] .library-group h2 {font-family:monospace;color:var(--mo
   .library-search.card {gap:4px;padding:5px}
   .library-sleeves {gap:12px;grid-template-columns:repeat(2,minmax(0,1fr)) !important}
 }
+
+.discovery {display:grid;grid-template-columns:minmax(0,1fr);gap:26px;padding-bottom:24px}
+.discovery-hero.card {
+  position:relative;isolation:isolate;overflow:hidden;
+  display:grid;align-items:center;grid-template-columns:clamp(150px,18vw,260px) minmax(0,1fr);
+  gap:clamp(20px,3vw,54px);padding:clamp(20px,3vw,42px);
+  background-image:linear-gradient(112deg,color-mix(in srgb,var(--accent) 18%,transparent),transparent);
+  overflow-wrap:anywhere;
+}
+.discovery-halo {
+  position:absolute;inset:-15%;width:130%;height:130%;max-width:none;
+  object-fit:cover;filter:blur(44px) saturate(1.6);opacity:.16;z-index:-1;
+}
+.discovery-cover {box-shadow:0 12px 30px #0003;border-radius:var(--radius-cover)}
+.discovery-label {font-size:11px;text-transform:uppercase;letter-spacing:.14em;font-weight:700}
+.discovery-hero h2 {margin:8px 0;font-size:clamp(1.7rem,3vw,3rem);line-height:1.08;letter-spacing:-.03em;font-weight:700}
+.discovery-row {
+  display:grid;grid-auto-flow:column;grid-auto-columns:clamp(146px,14vw,208px);
+  overflow-x:auto;gap:16px;padding:6px;scroll-snap-type:x proximity;
+}
+.discovery-tile {min-width:0;scroll-snap-align:start;scroll-margin:6px;font-size:14px}
+.discovery-tile .btn {margin-top:8px}
+.discovery-genres {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr));gap:10px}
+.discovery-genres button.card {display:flex;align-items:center;gap:12px;padding:10px;text-align:left;overflow-wrap:anywhere}
+.discovery-genres button.card:hover,.discovery-cover:hover {outline:2px solid var(--accent)}
+.discovery-mosaic {display:grid;flex:none;width:64px;grid-template-columns:1fr 1fr;gap:2px}
+.discovery-mosaic > :only-child {grid-column:span 2}
+.discovery-calendar {display:grid;grid-template-rows:repeat(7,11px);grid-auto-flow:column;grid-auto-columns:11px;gap:3px;margin-top:12px;overflow:auto}
+.discovery-calendar span {border-radius:2px}
+html[data-theme=vetro] .discovery-halo {opacity:.27}
+html[data-theme=vetro] .discovery-cover {box-shadow:0 14px 32px #0006,0 0 0 1px #fff3}
+html[data-theme=console] .discovery-label {font-family:monospace;color:var(--modified)}
+html[data-theme=console] .discovery-hero {box-shadow:inset 4px 0 var(--accent)}
+html[data-theme=archivio] .discovery h2 {font-family:Georgia,serif}
+html[data-theme=archivio] .discovery-cover {position:relative;margin-right:12%}
+html[data-theme=archivio] .discovery-cover::before {
+  content:"";position:absolute;inset:2% -15% 2% auto;aspect-ratio:1;border-radius:50%;z-index:-1;
+  background:repeating-radial-gradient(#181818 0 2px,#343434 3px);
+}
+@media(max-width:680px) {
+  .discovery-hero.card {grid-template-columns:minmax(0,1fr);gap:18px;padding:18px}
+  .discovery-cover {width:min(54%,180px)}
+}

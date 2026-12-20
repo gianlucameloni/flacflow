@@ -485,6 +485,7 @@ class LibraryAlbum(SQLModel, table=True):
     search_text: str
     track_count: int
     formats: list[str] = Field(sa_column=Column(JSON, nullable=False))
+    first_indexed_at: int | None = Field(default=None, sa_type=BigInteger, index=True)
     sample_path: str
     sample_signature: str
     cover_path: str | None = None

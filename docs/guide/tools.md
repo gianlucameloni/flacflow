@@ -11,6 +11,23 @@ and pick an export or reference folder. If you have a FLAC collection and a
 smaller copy for your phone, start with the FLAC folder. Indexing both gives
 you a separate result for each copy.
 
+Open *Library home* for the album of the day. Play it, add it to the queue,
+or choose *Surprise me* to play a random album. Pick a genre or decade to
+browse matching albums. *Recently added* uses the first scan date. Albums
+indexed before FlacFlow started recording that date stay out of this list.
+Refreshing a folder keeps the date. Removing the folder and adding it again
+creates new entries.
+
+In *Settings → Appearance*, choose whether the Library opens on Home or
+goes straight to browsing. Move sections up or down and hide any you don't
+use. These choices and your local favorites belong to this device.
+
+*Continue listening* shows your current Library track and position. With
+shared history enabled, it also offers the first unfinished track of each
+partly played album. *Rediscover* looks for albums last played at least 30
+days ago. *Still to explore* lists albums without a play in the retained
+history. Excluding this browser hides these shared suggestions.
+
 Choose *Artists* to see an artist’s albums by year. In the cover grid, use the
 slider next to search to resize the covers. Your browser remembers the size.
 Play an album from its cover or open it to inspect individual tracks.
@@ -169,6 +186,9 @@ local storage.
 
 *Listening statistics* ranks artists, albums and tracks by plays over the
 selected period and shows measured minutes and listening patterns in UTC.
+The calendar shows plays by day. The percentage counts distinct indexed
+albums played in the period. Genre counts compare its two halves. A track
+with several genres counts toward each. Only retained plays are available.
 Equivalent format copies group together when the index identifies the same
 edition. Repeated plays still count separately. *Rediscover* offers tracks with
 no retained plays, tracks last played more than 30 days ago, and unfinished

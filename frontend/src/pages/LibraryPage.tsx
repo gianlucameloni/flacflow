@@ -1,6 +1,6 @@
 import "./library.css";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Disc3, Folder, Headphones, Music2, Tags, Users, FolderPlus, LayoutGrid, Library, Play, RefreshCw, Search, Table2, X } from "lucide-react";
+import { ChartNoAxesCombined, House, Disc3, Folder, Headphones, Music2, Tags, Users, FolderPlus, LayoutGrid, Library, Play, RefreshCw, Search, Table2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type {
@@ -9,7 +9,9 @@ import type {
 } from "../api/types";
 import { ExportFolderPicker } from "../components/ExportFolderPicker";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { LibraryListening } from "../components/LibraryListening";
+import { LibraryHome } from "../components/LibraryHome";
+import { useDiscoverySettings } from "../components/DiscoverySettings";
+import { LibraryListening, ListeningStats } from "../components/LibraryListening";
 import { LibraryInspection } from "../components/LibraryInspection";
 import { LibraryStats, type Metric } from "../components/LibraryStats";
 import { creditLabels } from "../components/LibraryNavigation";
@@ -78,7 +80,7 @@ declare module "@tanstack/react-router" {
 }
 
 // Selection and scroll belong to this particular results entry, not to saved views.
-let lastResults: { key?: string; scroll: number; selected: number[]; view: BrowseView } | undefined;
+let lastResults: { rows: Record<string, number>; home: boolean; key?: string; scroll: number; selected: number[]; view: BrowseView } | undefined;
 
 export function LibraryPage() {
   const t = useT();
@@ -89,6 +91,12 @@ export function LibraryPage() {
   const entry = useRouterState({ select: s => s.location.state });
   const [restore] = useState(() => lastResults?.key === entry.key ? lastResults : undefined);
   const player = usePlayer();
+  const [prefs] = useDiscoverySettings();
+  const [panel, setPanel] = useState<"home" | "stats" | "browse">(() =>
+    (restore?.home ?? (prefs.start && !entry.libraryFind && !entry.libraryDiscography)) ? "home" : "browse");
+  const rows = useRef<Record<string, number>>(restore?.rows ?? {});
+  const home = panel === "home";
+  const browsing = panel === "browse";
   const [size, setSize] = usePersistentState("flacflow.library.coverSize", 180);
   const [view, saveView] = usePersistentState("flacflow.library.browse", defaultView);
   const [saved, setSaved] = usePersistentState<SavedView[]>("flacflow.library.savedViews", []);
@@ -97,6 +105,7 @@ export function LibraryPage() {
   const [savedName, setSavedName] = useState("");
   const [selected, setSelected] = useState<number[]>(restore?.selected ?? []);
   useEffect(() => {
+    if (entry.libraryDiscography || entry.libraryFind) setPanel("browse");
     if (entry.libraryDiscography) {
       const value = entry.libraryDiscography;
       saveView({ ...defaultView, artist: { field: "main_artist", key: value, value } });
@@ -116,9 +125,18 @@ export function LibraryPage() {
     return () => clearTimeout(timer);
   }, [text]);
   function update(patch: Partial<BrowseView>, reset = false) {
+    setPanel("browse");
     saveView({ ...view, ...patch, ...(reset ? { offset: 0 } : {}) });
     setSavedName("");
     if (reset) setSelected([]);
+  }
+  function startBrowse(filters: FilterValues, text = "") {
+    saveView({ ...defaultView, text, filters, columns, layout: view.layout });
+    setSearch(text.trim());
+    setSavedName("");
+    setSelected([]);
+    setPanel("browse");
+    window.scrollTo(0, 0);
   }
   function toggle(ids: number[], checked: boolean) {
     setSelected((prev) => checked ? [...new Set([...prev, ...ids])] : prev.filter((id) => !ids.includes(id)));
@@ -151,9 +169,9 @@ export function LibraryPage() {
   };
   const filtered = !!view.metric || !!search || !!query.directory || !!query.drill?.length || Object.values(filters).some((values) => values.length > 0);
   function openAlbum(album: LibraryAlbum, track?: number) {
-    lastResults = { key: entry.key, scroll: window.scrollY, selected, view };
+    lastResults = { rows: rows.current, home, key: entry.key, scroll: window.scrollY, selected, view };
     void navigate({ to: "/library/album/$albumId", params: { albumId: String(album.id) },
-      search: { track }, state: { libraryOrigin: { query, filtered } } });
+      search: { track }, state: { libraryOrigin: home ? { query: {}, filtered: false } : { query, filtered } } });
   }
   const queryPage = () => {
     const params = libraryParams(query);
@@ -164,20 +182,20 @@ export function LibraryPage() {
   const albums = useQuery({
     queryKey: ["library", "albums", query, offset],
     queryFn: ({ signal }) => api.libraryAlbums(queryPage(), signal),
-    enabled: roots.length > 0 && mode === "albums",
+    enabled: browsing && roots.length > 0 && mode === "albums",
   });
   const tracks = useQuery({
     queryKey: ["library", "tracks", query, offset],
     queryFn: ({ signal }) => api.libraryTracks(queryPage(), signal),
-    enabled: roots.length > 0 && mode === "tracks",
+    enabled: browsing && roots.length > 0 && mode === "tracks",
   });
   const facets = useQuery({
-    queryKey: ["library", "facets"], queryFn: ({ signal }) => api.libraryFacets(signal), enabled: roots.length > 0,
+    queryKey: ["library", "facets"], queryFn: ({ signal }) => api.libraryFacets(signal), enabled: browsing && roots.length > 0,
   });
-  const results = mode === "albums" ? albums : mode === "tracks" ? tracks : undefined;
+  const results = !browsing ? undefined : mode === "albums" ? albums : mode === "tracks" ? tracks : undefined;
   const restored = useRef(false);
   useEffect(() => {
-    if (!restore || restored.current || !results?.data || search !== restore.view.text.trim()) return;
+    if (!restore || restore.home || restored.current || !results?.data || search !== restore.view.text.trim()) return;
     const frame = requestAnimationFrame(() => {
       window.scrollTo(0, restore.scroll);
       restored.current = true;
@@ -190,10 +208,12 @@ export function LibraryPage() {
   }, [total, offset, view, saveView]);
   const playback = useMutation({
     meta: { inline: true },
-    mutationFn: ({ params }: { params: LibraryQueueQuery; action: "playNow" | "playNext" | "append" }) => api.libraryQueue(params),
-    onSuccess: ({ items }, { action }) => {
+    mutationFn: ({ params }: { params: LibraryQueueQuery; track?: number; action: "playNow" | "playNext" | "append" }) => api.libraryQueue(params),
+    onSuccess: ({ items }, { action, track }) => {
       const queue = items.map((item) => libraryPlayTrack(item, item.album));
-      if (queue.length) player[action](queue);
+      const resume = queue.find(item => item.libraryId === track);
+      if (resume) player.play(resume, queue, 0);
+      else if (queue.length) player[action](queue);
     },
   });
   function play(scope: LibraryQueueQuery["scope"], action: "playNow" | "playNext" | "append" = "playNow") {
@@ -240,14 +260,18 @@ export function LibraryPage() {
         <aside className="library-rail card" aria-label={t("nav.library")}>
           <div className="library-group">
             <h2>{t("library.explore")}</h2>
+            <Button icon={House} size="sm" variant="ghost" aria-pressed={home}
+              onClick={() => { setPanel("home"); window.scrollTo(0, 0); }}>{t("discover.home")}</Button>
           {(Object.keys(modes) as BrowseView["mode"][]).map((value) => <Button key={value} icon={modeIcons[value]} size="sm"
-            variant="ghost" aria-pressed={mode === value}
+            variant="ghost" aria-pressed={browsing && mode === value}
             onClick={() => update({ mode: value }, true)}>{t(modes[value])}</Button>)}
           </div>
           <div className="library-group">
             <h2>{t("library.music")}</h2>
             <Button icon={Headphones} size="sm" onClick={player.openDetails}>{t("player.nowPlaying")}</Button>
             <LibraryListening />
+            <Button icon={ChartNoAxesCombined} size="sm" aria-pressed={panel === "stats"}
+              onClick={() => { setPanel("stats"); window.scrollTo(0, 0); }}>{t("listening.overview")}</Button>
             <SharedLibraryCollections shortcuts />
           </div>
           <div className="library-group">
@@ -280,10 +304,10 @@ export function LibraryPage() {
       <div className="library-search card">
         <label className="relative min-w-0 flex-1">
           <Search size={16} aria-hidden className="absolute top-1/2 left-3 -translate-y-1/2 text-zinc-400" />
-          <input type="search" className="input w-full !pl-9" data-testid="library-search" value={text} maxLength={300}
-            aria-label={t("library.search")} placeholder={t("library.search")} onChange={(e) => update({ text: e.target.value }, true)} />
+          <input type="search" className="input w-full !pl-9" data-testid="library-search" value={browsing ? text : ""} maxLength={300}
+            aria-label={t("library.search")} placeholder={t("library.search")} onChange={(e) => browsing ? update({ text: e.target.value }, true) : startBrowse({}, e.target.value)} />
         </label>
-          {mode === "albums" && <>
+          {browsing && mode === "albums" && <>
             <Button icon={LayoutGrid} size="sm" iconOnly label={t("library.grid")} aria-pressed={view.layout === "grid"}
               onClick={() => update({ layout: "grid" })} />
             <Button icon={Table2} size="sm" iconOnly label={t("library.table")} aria-pressed={view.layout === "table"}
@@ -292,6 +316,12 @@ export function LibraryPage() {
               aria-label={t("library.coverSize")} title={t("library.coverSize")} value={size} onChange={e => setSize(e.target.valueAsNumber)} />}
           </>}
       </div>
+      {panel === "stats" ? <ListeningStats /> : home ? <LibraryHome rows={rows} open={openAlbum} scroll={restore?.home ? restore.scroll : undefined}
+        browse={startBrowse}
+        play={(album, append, track) => {
+          player.prepareAudio();
+          playback.mutate({ params: { scope: "albums", album_ids: [album.id] }, track, action: append ? "append" : "playNow" });
+        }} /> : <>
       <div className="flex flex-wrap items-center gap-2 empty:hidden">
         {((facets.data?.facets.format.length ?? 0) > 1 || view.preferred) && <label className="flex flex-wrap items-center gap-2 text-sm">
           <span className="whitespace-nowrap">{t("library.copies")}</span>
@@ -397,6 +427,7 @@ export function LibraryPage() {
         <Button disabled={!offset} onClick={() => { saveView({ ...view, offset: offset - LIMIT }); window.scrollTo(0, 0); }}>{t("tools.previousPage")}</Button>
         <Button disabled={offset + LIMIT >= total} onClick={() => { saveView({ ...view, offset: offset + LIMIT }); window.scrollTo(0, 0); }}>{t("tools.nextPage")}</Button>
       </div>}
+      </>}
         </div>
       </div>
     </>}
