@@ -49,12 +49,15 @@ interface Props {
   playback: Playback;
   time: number;
   duration: number;
+  openEq: () => void;
   onClose: () => void;
 }
 
-export function PlayerSpectrumDialog({ item, url, playback, time, duration, onClose }: Props) {
+export function PlayerSpectrumDialog({ item, url, playback, time, duration, openEq, onClose }: Props) {
   const t = useT();
-  const { audioReady, audioUnavailable, eqSettings, sampleRate, seek, now, setListenMode, listenMode, playing, toggle } = playback;
+  const { audioReady, audioUnavailable, eqSettings, seek, now, setListenMode, listenMode, playing, toggle } = playback;
+  // A restored queue has no live audio context until the first Play.
+  const sampleRate = playback.sampleRate ?? (item.sampleRate && item.sampleRate >= 8000 && item.sampleRate <= 192000 ? item.sampleRate : 48000);
   const trackDuration = duration > 0 ? duration : item.duration;
   const [request, setRequest] = useState<SpectrumRequest>({});
   const [loaded, setLoaded] = useState<{ request: SpectrumRequest; source: SpectrumSource } | null>(null);
@@ -68,7 +71,6 @@ export function PlayerSpectrumDialog({ item, url, playback, time, duration, onCl
 
   useEffect(() => () => setListenMode("normal"), [setListenMode]);
   useEffect(() => {
-    if (!sampleRate) return;
     const ctl = new AbortController();
     setLoadError(null);
     setAnalysisError(false);
@@ -97,7 +99,7 @@ export function PlayerSpectrumDialog({ item, url, playback, time, duration, onCl
   }, [source, eqSettings, request]);
 
   useEffect(() => {
-    if (!result?.windowed || pending || loadError || analysisError || !sampleRate) return;
+    if (!result?.windowed || pending || loadError || analysisError) return;
     const outside = !coversTime(result, time);
     const lead = Math.min(4, (result.end - result.start) / 4);
     const nearEnd = time >= result.end - lead && result.end < trackDuration - WINDOW_EDGE_TOLERANCE;
@@ -136,7 +138,7 @@ export function PlayerSpectrumDialog({ item, url, playback, time, duration, onCl
   };
   const seekTo = (at: number) => {
     seek(at);
-    if (!result?.windowed || !sampleRate) return;
+    if (!result?.windowed) return;
     const range = pending && !error && request.at !== undefined
       ? spectrumWindow(request.at, trackDuration, sampleRate, item.channels)
       : result;
@@ -148,7 +150,7 @@ export function PlayerSpectrumDialog({ item, url, playback, time, duration, onCl
       open
       onClose={onClose}
       size="lg"
-      title={t("spectrum.compare")}
+      title={t(eqSettings.enabled ? "spectrum.compare" : "workspace.spectrogram")}
       subtitle={item.title}
       testId="player-spectrum-dialog"
       footer={<Button onClick={onClose}>{t("common.close")}</Button>}
@@ -174,9 +176,10 @@ export function PlayerSpectrumDialog({ item, url, playback, time, duration, onCl
             {NAMES[mode]}
           </Button>
         ))}
-        {audioReady && !eqSettings.enabled && (
+        {!audioUnavailable && !eqSettings.enabled && <>
           <span role="status" className="text-xs text-zinc-500 dark:text-zinc-400">{t("spectrum.eqBypassed")}</span>
-        )}
+          <button type="button" className="text-xs underline underline-offset-2" aria-haspopup="dialog" onClick={openEq}>{t("player.enableEq")}</button>
+        </>}
         {active === "difference" && <span className="text-xs text-zinc-500 dark:text-zinc-400">{t("spectrum.differenceMonitor")}</span>}
       </div>
       {error ? (
@@ -206,7 +209,7 @@ export function PlayerSpectrumDialog({ item, url, playback, time, duration, onCl
             )}
           </div>
           <div ref={plot} className="space-y-2" data-testid="spectrum-plots">
-            {PANELS.map((pane, i) => (
+            {PANELS.slice(0, eqSettings.enabled ? PANELS.length : 1).map((pane, i) => (
               <SpectrumPlot key={pane} pane={pane} levels={result.planes[i]!} spectra={result} eqEnabled={eqSettings.enabled} seek={seekTo} />
             ))}
             <div className="ml-14 flex justify-between text-xs tabular-nums text-zinc-600 dark:text-zinc-300" data-testid="spectrum-time-axis">
@@ -252,8 +255,7 @@ function SpectrumPlot({ pane, levels, spectra, eqEnabled, seek }: {
   const silent = useMemo(() => levels.every((x) => x <= LOW_DB), [levels]);
   const name = NAMES[pane];
   const method = pane === "original" ? t("spectrum.methodOriginal")
-    : !eqEnabled ? t("spectrum.eqBypassed")
-      : pane === "difference" ? t("spectrum.methodDifference") : t("spectrum.methodEqualized");
+    : pane === "difference" ? t("spectrum.methodDifference") : t("spectrum.methodEqualized");
   const rows: [string, string][] = [
     [t("spectrum.signal"), method],
     [t("spectrum.time"), t("spectrum.dspTime", { from: fmtNumber(start, 3), to: fmtNumber(end, 3), frames: fmtNumber(frames) })],
@@ -293,7 +295,7 @@ function SpectrumPlot({ pane, levels, spectra, eqEnabled, seek }: {
         </div>
         <button
           type="button"
-          className="relative h-[clamp(4.5rem,calc(29dvh_-_8rem),10rem)] cursor-crosshair overflow-hidden rounded-sm bg-[#0a0f1d] focus-visible:ring-2 focus-visible:ring-indigo-500"
+          className={`relative ${eqEnabled ? "h-[clamp(4.5rem,calc(29dvh_-_8rem),10rem)]" : "h-[clamp(10rem,50dvh,30rem)]"} cursor-crosshair overflow-hidden rounded-sm bg-[#0a0f1d] focus-visible:ring-2 focus-visible:ring-indigo-500`}
           aria-label={t("spectrum.seekPlot", { name })}
           onClick={seekPlot}
           data-testid="spectrum-plot"

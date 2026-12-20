@@ -24,6 +24,7 @@ export function PlayerDetails({ openEq, openSpectrum }: { openEq: () => void; op
   const t = useT();
   const p = usePlayer();
   const { time, duration } = usePlayerClock();
+  const eqPanel = useRef<HTMLDivElement>(null);
   const [panel, setPanel] = useState("queue");
   const [compact, setCompact] = useState(false);
   const [visual, setVisual] = useState(false);
@@ -82,9 +83,16 @@ export function PlayerDetails({ openEq, openSpectrum }: { openEq: () => void; op
           </div>
           <div className="flex flex-wrap items-center justify-center gap-1">
             {libraryActive && <PlayerFavoriteButton item={song} />}
-            <Button icon={ChartNoAxesCombined} size="sm" aria-haspopup="dialog" onClick={openSpectrum}>{t("spectrum.compare")}</Button>
+            <Button icon={ChartNoAxesCombined} size="sm" aria-haspopup="dialog" onClick={openSpectrum}>{t(p.eqSettings.enabled ? "spectrum.compare" : "workspace.spectrogram")}</Button>
             {!song.previewKey && duration >= MIN_PASSAGE_SECONDS && !p.audioUnavailable &&
-              <Button size="sm" aria-haspopup="dialog" onClick={() => setComparisonUrl(url)}>{t("comparison.eq")}</Button>}
+              <>
+                <Button size="sm" disabled={!p.eqSettings.enabled} aria-haspopup="dialog" onClick={() => setComparisonUrl(url)}>{t("comparison.eq")}</Button>
+                {!p.eqSettings.enabled && <button type="button" className="text-xs underline underline-offset-2" onClick={() => {
+                  setCompact(false);
+                  setPanel("eq");
+                  requestAnimationFrame(() => eqPanel.current?.querySelector("input")?.focus());
+                }}>{t("player.enableEq")}</button>}
+              </>}
           </div>
         </div>
       </section>}
@@ -94,7 +102,7 @@ export function PlayerDetails({ openEq, openSpectrum }: { openEq: () => void; op
             aria-label={id === "signal" ? t("signal.title") : id === "eq" ? t("player.eqTitle") : t(key)}
             onClick={() => setPanel(id)}><Icon size={16} aria-hidden />{t(key)}</button>)}
         </div>}
-        <div className="np-content">
+        <div className="np-content" ref={eqPanel}>
           {song && panel === "lyrics" && <PlayerLyrics inline key={url} item={song} time={time} duration={duration}
             onSeek={p.seek} onClose={() => setPanel("queue")} />}
           {song && panel === "signal" && <PlayerSignalPath key={url} item={song} />}

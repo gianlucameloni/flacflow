@@ -31,7 +31,7 @@ test("listen to MP3 and the lossless plan before committing any output", async (
   await expect(page.getByTestId("player-lyrics")).toContainText("Preview line");
   await page.keyboard.press("Escape");
   await page.getByTestId("player-spectrum-open").click();
-  await expect(page.getByTestId("spectrum-plot")).toHaveCount(3);
+  await expect(page.getByTestId("spectrum-plot")).toHaveCount(1);
   await page.getByTestId("spectrum-details").first().hover();
   await page.mouse.move(0,0);
   await page.keyboard.press("Escape");

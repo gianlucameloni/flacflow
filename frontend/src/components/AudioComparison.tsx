@@ -176,20 +176,20 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
     setTest({ ...test, answered: test.answered + 1, correct: test.correct + Number(test.trials[test.answered] === guess) });
   }
 
-  return <Dialog open title={t(eq ? "comparison.eq" : "comparison.export")} subtitle={title} testId="audio-comparison"
+  return <Dialog open className={eq ? "max-w-2xl!" : ""} title={t(eq ? "comparison.eq" : "comparison.export")} subtitle={title} testId="audio-comparison"
     onClose={close} footer={<Button onClick={close}>{t("common.close")}</Button>}>
     <form className="space-y-2" onSubmit={(event) => void prepare(event)}>
-      <div className="flex flex-wrap items-end gap-2">
+      <div className={eq ? "grid items-end gap-2 sm:grid-cols-[1fr_1fr_auto_auto]" : "flex flex-wrap items-end gap-2"}>
         <label className="grid gap-1 text-sm">{t("comparison.start")}
-          <input type="number" className="input w-32" min={0} step="any" value={start} disabled={!!runningTest}
+          <input type="number" className={eq ? "input min-w-0" : "input w-32"} min={0} step="any" value={start} disabled={!!runningTest}
             onChange={(e) => { clearPassage(); setStart(e.target.value); }} />
         </label>
         <label className="grid gap-1 text-sm">{t("comparison.length")}
-          <input type="number" className="input w-32" min={MIN_PASSAGE_SECONDS} max={MAX_PASSAGE_SECONDS} step="any"
+          <input type="number" className={eq ? "input min-w-0" : "input w-32"} min={MIN_PASSAGE_SECONDS} max={MAX_PASSAGE_SECONDS} step="any"
             value={length} disabled={!!runningTest} onChange={(e) => { clearPassage(); setLength(e.target.value); }} />
         </label>
         {eq && <label className="grid gap-1 text-sm">{t("comparison.matchMode")}
-          <select className="select" value={mode} disabled={!!runningTest || loading}
+          <select className="select h-[34px] py-0" value={mode} disabled={!!runningTest || loading}
             onChange={e => { clearPassage(); setMode(e.target.value as MatchMode); }}>
             <option value="lufs" disabled={channels > 2}>{t("comparison.unitLufs")}</option>
             <option value="rms">{t("comparison.unitRms")}</option>

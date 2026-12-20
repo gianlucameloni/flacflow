@@ -56,8 +56,20 @@ test("EQ comparison keeps both loops aligned, matches levels and scores blind tr
   await eq.getByRole("spinbutton", { name: "Preamp (dB)" }).press("Tab");
   await eq.getByRole("button", { name: "Close", exact: true }).click();
   await page.getByTestId("player-title").click();
-  await page.getByRole("button", { name: "Compare EQ", exact: true }).click();
+  const details = page.getByTestId("player-details");
+  const compareButton = details.getByRole("button", { name: "Compare EQ", exact: true });
+  await expect(compareButton).toBeDisabled();
+  await details.getByRole("button", { name: "Enable EQ", exact: true }).click();
+  const enabled = details.getByLabel("Enable equalizer");
+  await expect(enabled).not.toBeChecked();
+  await enabled.check();
+  await compareButton.click();
   const compare = page.getByTestId("audio-comparison");
+  await expect(compare).toBeVisible();
+  const controls = await compare.locator("form input, form select, form button").evaluateAll(items =>
+    items.map(item => [item.getBoundingClientRect().top, item.getBoundingClientRect().height]));
+  expect(controls).toHaveLength(4);
+  for (const control of controls) expect(control).toEqual(controls[0]);
   await compare.getByRole("spinbutton", { name: "Length (seconds)" }).fill("1.2");
   await compare.getByRole("spinbutton", { name: "Start (seconds)" }).fill("1.1");
   const source = page.waitForRequest((request) => request.url().includes("window_length=2.300000"));

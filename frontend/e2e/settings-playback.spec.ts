@@ -48,7 +48,10 @@ test("playback choices persist locally and clearing the saved queue keeps the li
     await page.goto("/#/settings?tab=system&section=equalizer");
     const remember = page.getByLabel("Remember the Library queue and position");
     await expect(remember).toBeChecked();
-    await page.getByRole("combobox", { name: "ReplayGain", exact: true }).selectOption("album");
+    const replayGain = page.getByRole("combobox", { name: "ReplayGain", exact: true });
+    await replayGain.selectOption("album");
+    expect(await replayGain.evaluate(element => element.clientWidth)).toBeLessThan(180);
+    expect(await replayGain.evaluate(element => element.parentElement!.clientHeight)).toBeLessThan(40);
     await remember.uncheck();
     await expect(page.getByTestId("player-bar")).toBeVisible();
     await page.reload();
