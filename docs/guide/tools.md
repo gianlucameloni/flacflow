@@ -11,6 +11,10 @@ and pick an export or reference folder. If you have a FLAC collection and a
 smaller copy for your phone, start with the FLAC folder. Indexing both gives
 you a separate result for each copy.
 
+Choose *Artists* to see an artist’s albums by year. In the cover grid, use the
+slider next to search to resize the covers. Your browser remembers the size.
+Play an album from its cover or open it to inspect individual tracks.
+
 Search for a track, guest, album or edition. You can use names in the original script
 or their international forms if both are in the files. Refresh an older index once to
 pick up the additional tags.

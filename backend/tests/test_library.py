@@ -513,3 +513,13 @@ def test_text_search_counts_out_of_range_pages_and_literal_wildcards(client, set
             result = client.get(f"/api/library/{endpoint}", params=params).json()
             assert result["total"] == 3 and len(result["items"]) == length
         assert client.get(f"/api/library/{endpoint}", params={"q": "%_missing"}).json()["total"] == 0
+
+
+def test_discography_orders_by_year_before_pagination(client, settings, make_flac):
+    root = settings.export_flac / "Discography"
+    for title, year in (("Alpha", "2018"), ("Bravo", "2007-03-04"), ("Charlie", "")):
+        tagged(make_flac, root / title / "01.flac", album=title, DATE=year)
+    add(client, root)
+    assert [a["title"] for a in index(client)["items"]] == ["Alpha", "Bravo", "Charlie"]
+    items = [index(client, drill=["main_artist:künstler"], limit=1, offset=i)["items"][0] for i in range(3)]
+    assert [(a["title"], a["year"]) for a in items] == [("Bravo", "2007"), ("Alpha", "2018"), ("Charlie", None)]

@@ -22,7 +22,15 @@ test("index, search and play without a workspace, then match a new purchase and 
     await page.getByRole("button", { name: "Check indexed files" }).click();
     await expect(page.getByRole("dialog")).toContainText("Files checked · 6");
     await page.keyboard.press("Escape");
+    const scale = page.getByRole("slider", { name: "Cover size" });
+    await scale.press("ArrowRight");
+    await expect(scale).toHaveValue("190");
+    await card.hover();
+    await page.locator(".library-play").click();
+    await expect(page.getByTestId("player-bar")).toContainText("Night Signals");
+    await page.getByTestId("player-close").click();
     await page.reload();
+    await expect(scale).toHaveValue("190");
     await expect(card).toHaveCount(1);
     const search = page.getByTestId("library-search");
     await search.fill("Not an artist");

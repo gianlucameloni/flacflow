@@ -2481,6 +2481,7 @@ export interface LibraryMetadata {
   extras: { path: string; size: number }[];
 }
 export interface LibraryAlbumResult extends LibraryAlbum {
+  year: string | null;
   matched_tracks: number;
 }
 export interface LibraryTrackResult extends LibraryTrack {

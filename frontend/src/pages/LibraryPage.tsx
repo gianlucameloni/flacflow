@@ -1,5 +1,6 @@
+import "./library.css";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FolderPlus, LayoutGrid, Library, Play, RefreshCw, Search, Table2, X } from "lucide-react";
+import { Disc3, Folder, Headphones, Music2, Tags, Users, FolderPlus, LayoutGrid, Library, Play, RefreshCw, Search, Table2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type {
@@ -31,6 +32,7 @@ import { fmtDateTime, useT } from "../i18n";
 const LIMIT = 36;
 const muted = "text-sm text-zinc-500 dark:text-zinc-400";
 
+const modeIcons = { albums: Disc3, tracks: Music2, artists: Users, tags: Tags, folders: Folder };
 const modes = {
   albums: "library.albums", tracks: "library.tracks", artists: "library.artists", tags: "library.tags", folders: "library.folders",
 } as const;
@@ -86,6 +88,7 @@ export function LibraryPage() {
   const entry = useRouterState({ select: s => s.location.state });
   const [restore] = useState(() => lastResults?.key === entry.key ? lastResults : undefined);
   const player = usePlayer();
+  const [size, setSize] = usePersistentState("flacflow.library.coverSize", 180);
   const [view, saveView] = usePersistentState("flacflow.library.browse", defaultView);
   const [saved, setSaved] = usePersistentState<SavedView[]>("flacflow.library.savedViews", []);
   const [saveName, setSaveName] = useState<string>();
@@ -207,7 +210,7 @@ export function LibraryPage() {
   const add = <Button icon={FolderPlus} disabled={busy} variant="primary" data-testid="library-add"
     onClick={() => setPicker(true)}>{t("library.add")}</Button>;
   return <div className="space-y-3">
-    <PageHeader title={t("nav.library")} subtitle={t("library.intro")} actions={<><LibraryListening /><SharedLibraryCollections />{roots.length > 0 && <><Button size="sm" onClick={player.openDetails}>{t("player.nowPlaying")}</Button><LibraryInspection />{add}</>}</>} />
+    <PageHeader title={t("nav.library")} subtitle={t("library.intro")} actions={<>{roots.length ? <><LibraryInspection />{add}</> : <><LibraryListening /><SharedLibraryCollections /></>}</>} />
     {error && !remove && <Alert tone="error">{error.message}</Alert>}
     {folders.isPending && <p role="status">{t("common.loading")}</p>}
     {state && running && <Alert data-testid="library-scanning">
@@ -226,11 +229,29 @@ export function LibraryPage() {
       {add}
     </div>}
     {roots.length > 0 && <>
+      <div className="library-shell">
+        <aside className="library-rail card" aria-label={t("nav.library")}>
+          <div className="library-group">
+            <h2>{t("library.explore")}</h2>
+          {(Object.keys(modes) as BrowseView["mode"][]).map((value) => <Button key={value} icon={modeIcons[value]} size="sm"
+            variant="ghost" aria-pressed={mode === value}
+            onClick={() => update({ mode: value }, true)}>{t(modes[value])}</Button>)}
+          </div>
+          <div className="library-group">
+            <h2>{t("library.music")}</h2>
+            <Button icon={Headphones} size="sm" onClick={player.openDetails}>{t("player.nowPlaying")}</Button>
+            <LibraryListening />
+            <SharedLibraryCollections shortcuts />
+          </div>
+          <div className="library-group">
       <LibraryStats active={view.metric} choose={(metric) => {
         if (!metric) return update({ metric: undefined }, true);
         setSearch("");
         update({ ...defaultView, mode: "tracks", columns, artist: undefined, tagTrail: [], directories: [], metric }, true);
       }} />
+          </div>
+        </aside>
+        <div className="min-w-0 space-y-3">
       <details className="px-1 py-1" data-testid="library-roots">
         <summary className="cursor-pointer text-sm font-medium">
           {t("library.roots", { n: roots.length })} · {t("count.album", { n: roots.reduce((n, r) => n + r.albums, 0) })} · {t("count.track", { n: roots.reduce((n, r) => n + r.tracks, 0) })}
@@ -249,12 +270,22 @@ export function LibraryPage() {
           </li>)}
         </ul>
       </details>
-      <div className="flex flex-wrap items-center gap-3">
-        <label className="relative min-w-56 flex-1">
+      <div className="library-search card">
+        <label className="relative min-w-0 flex-1">
           <Search size={16} aria-hidden className="absolute top-1/2 left-3 -translate-y-1/2 text-zinc-400" />
           <input type="search" className="input w-full !pl-9" data-testid="library-search" value={text} maxLength={300}
             aria-label={t("library.search")} placeholder={t("library.search")} onChange={(e) => update({ text: e.target.value }, true)} />
         </label>
+          {mode === "albums" && <>
+            <Button icon={LayoutGrid} size="sm" iconOnly label={t("library.grid")} aria-pressed={view.layout === "grid"}
+              onClick={() => update({ layout: "grid" })} />
+            <Button icon={Table2} size="sm" iconOnly label={t("library.table")} aria-pressed={view.layout === "table"}
+              onClick={() => update({ layout: "table" })} />
+            {view.layout === "grid" && <input type="range" className="library-scale" min={140} max={280} step={10}
+              aria-label={t("library.coverSize")} title={t("library.coverSize")} value={size} onChange={e => setSize(e.target.valueAsNumber)} />}
+          </>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 empty:hidden">
         {((facets.data?.facets.format.length ?? 0) > 1 || view.preferred) && <label className="flex flex-wrap items-center gap-2 text-sm">
           <span className="whitespace-nowrap">{t("library.copies")}</span>
           <select className="select" value={view.preferred ?? ""} onChange={(e) => update({ preferred: e.target.value }, true)}>
@@ -273,15 +304,6 @@ export function LibraryPage() {
       {(facets.data?.legacy_tracks ?? 0) > 0 && <Alert>{t("library.refreshMetadata")}</Alert>}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          {(Object.keys(modes) as BrowseView["mode"][]).map((value) => <Button key={value} size="sm"
-            variant={mode === value ? "primary" : "secondary"} aria-pressed={mode === value}
-            onClick={() => update({ mode: value }, true)}>{t(modes[value])}</Button>)}
-          {mode === "albums" && <>
-            <Button icon={LayoutGrid} size="sm" iconOnly label={t("library.grid")} aria-pressed={view.layout === "grid"}
-              onClick={() => update({ layout: "grid" })} />
-            <Button icon={Table2} size="sm" iconOnly label={t("library.table")} aria-pressed={view.layout === "table"}
-              onClick={() => update({ layout: "table" })} />
-          </>}
           {mode === "tracks" && <details className="rounded border border-zinc-200 px-2 py-1 text-sm dark:border-zinc-700">
             <summary className="cursor-pointer">{t("library.columns")}</summary>
             {Object.entries(trackColumns).map(([key, label]) => {
@@ -346,7 +368,7 @@ export function LibraryPage() {
           <span className="text-sm">{t("library.selected", { n: selected.length })}</span>
           <Button size="sm" variant="ghost" onClick={() => setSelected([])}>{t("library.clearSelection")}</Button>
         </>}
-        <Button size="sm" icon={Play} disabled={playback.isPending || search !== text.trim()}
+        <Button variant="primary" size="sm" icon={Play} disabled={playback.isPending || search !== text.trim()}
           onClick={() => play("matches")}>{t(selected.length ? filtered && mode === "albums" ? "library.playSelectedMatches" : "library.playSelected" : "library.playResults")}</Button>
         <Button size="sm" disabled={playback.isPending || search !== text.trim()} onClick={() => play("matches", "playNext")}>{t("player.playNext")}</Button>
         <Button size="sm" disabled={playback.isPending || search !== text.trim()} onClick={() => play("matches", "append")}>{t("player.appendQueue")}</Button>
@@ -356,13 +378,20 @@ export function LibraryPage() {
       {!!results && (playback.data?.unavailable ?? 0) > 0 && <p role="status" className={muted}>
         {t("library.playSkipped", { n: playback.data?.unavailable ?? 0 })}
       </p>}
-      {mode === "albums" && <LibraryAlbumResults albums={albums.data?.items ?? []} grid={view.layout === "grid"}
+      {mode === "albums" && view.artist && <h2 className="library-artist">{view.artist.value}</h2>}
+      {mode === "albums" && <LibraryAlbumResults size={size}
+        play={album => {
+          player.prepareAudio();
+          playback.mutate({ params: { ...query, album_ids: [album.id], scope: "albums" }, action: "playNow" });
+        }} albums={albums.data?.items ?? []} grid={view.layout === "grid"}
         open={openAlbum} selected={selected} toggle={toggle} />}
       {mode === "tracks" && <LibraryTrackResults tracks={tracks.data?.items ?? []} columns={columns} open={openAlbum} selected={selected} toggle={toggle} />}
       {total !== undefined && total > LIMIT && <div className="flex justify-center gap-2">
         <Button disabled={!offset} onClick={() => { saveView({ ...view, offset: offset - LIMIT }); window.scrollTo(0, 0); }}>{t("tools.previousPage")}</Button>
         <Button disabled={offset + LIMIT >= total} onClick={() => { saveView({ ...view, offset: offset + LIMIT }); window.scrollTo(0, 0); }}>{t("tools.nextPage")}</Button>
       </div>}
+        </div>
+      </div>
     </>}
     {smart && <Dialog open title={t("smart.title")} onClose={() => setSmart(false)}
       footer={<Button onClick={() => setSmart(false)}>{t("common.close")}</Button>}>
