@@ -48,7 +48,7 @@ test("Undo follows a delayed edit and a new edit follows a delayed Redo", async 
   await expect(cells.first()).toContainText("Prima");
   await expect(cells.nth(1)).toHaveText(original);
 
-  const redo = await holdRequest(page, /\/api\/workspace\/redo$/);
+  const redo = await holdRequest(page, /\/api\/workspace\/redo\b/);
   await page.keyboard.press("Control+y");
   await redo.received;
   const saved = page.waitForResponse(/\/api\/tracks\/edit$/);

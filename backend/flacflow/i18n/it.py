@@ -940,6 +940,7 @@ IT: dict[str, Any] = {
     "history.timeline_changed": "La cronologia delle modifiche è cambiata. Scegli uno stato dalla cronologia aggiornata.",
     "history.changed": "La cronologia è cambiata. La modifica selezionata non può più essere annullata.",
     "history.nothing_undo": "Niente da annullare",
+    "history.redo_changed": "La cronologia è cambiata. Controlla quale modifica vuoi ripetere.",
     "history.nothing_redo": "Niente da ripristinare",
     "cover.none": "Nessuna copertina",
     "picture.not_found": "Immagine non trovata",

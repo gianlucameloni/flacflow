@@ -1,6 +1,6 @@
 import { SettingsLink } from "./SettingsLink";
 import { AlertTriangle, AudioLines, ChevronDown, Languages, List, Pause, Play, Plus, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { TrackRow } from "../api/types";
@@ -129,8 +129,19 @@ function FieldRow({
   const mixed = field.counts.size > 1;
   const multiline = isMultilineTag(field.key);
   const current = mixed ? "" : multiline ? (field.uniform ?? []).join("\n") : [...field.counts.keys()][0] ?? "";
-  const [text, setText] = useState(current);
-  const [touched, setTouched] = useState(false);
+  const [draft, setDraft] = useState<{ text: string; initial: TrackRow[] } | null>(null);
+  const cancelBlur = useRef(false);
+  const change = (text: string) => setDraft(prev => ({ text, initial: prev?.initial ?? selected }));
+  const keyDown = (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      cancelBlur.current = true;
+      e.currentTarget.blur();
+    } else if (e.key === "Enter" && (!multiline || e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      e.currentTarget.blur();
+    }
+  };
   const [menu, setMenu] = useState<Anchor | null>(null);
   const [list, setList] = useState<Anchor | null>(null);
   const complex = multiline ? field.uniform !== null && field.uniform.length > 1 : field.uniform !== null && needsListEditor(field.uniform);
@@ -138,11 +149,12 @@ function FieldRow({
   const qc = useQueryClient();
   const review = useReview(intl?.albumId ?? selected[0]?.album_id ?? 0);
 
-  const setAll = (values: string[]) =>
+  const setAll = (values: string[], initial = selected) =>
     void actions
       .edit(
-        ids.map((id) => ({
-          track_id: id,
+        initial.map(track => ({
+          track_id: track.id,
+          expected_tags: { [field.key]: lookup(track.tags, field.key) ?? [] },
           ops: [values.length ? { op: "set" as const, key: field.key, values } : { op: "remove" as const, key: field.key }],
         })),
         values.length ? { code: "label.op_set", params: { key: field.key } } : { code: "label.op_remove", params: { key: field.key } },
@@ -152,10 +164,13 @@ function FieldRow({
       });
 
   const commit = () => {
-    if (!touched || complex) return;
-    setTouched(false);
+    const cancelled = cancelBlur.current;
+    cancelBlur.current = false;
+    setDraft(null);
+    if (cancelled || !draft || complex) return;
+    const { text, initial } = draft;
     if (!mixed && text === current) return;
-    setAll(multiline ? (text.trim() ? [text.trim()] : []) : parseValues(text));
+    setAll(multiline ? (text.trim() ? [text.trim()] : []) : parseValues(text), initial);
   };
 
   return (
@@ -207,48 +222,28 @@ function FieldRow({
             rows={4}
             spellCheck={false}
             className="input min-w-0 flex-1 resize-y font-mono text-xs"
-            value={text}
+            value={draft?.text ?? current}
             readOnly={complex}
             title={complex ? t("workspace.valueContainingUse") : undefined}
             placeholder={mixed ? t("workspace.differentValues") : ""}
             aria-label={field.key}
             data-testid={`textarea-${field.key.toUpperCase()}`}
-            onChange={(e) => {
-              setText(e.target.value);
-              setTouched(true);
-            }}
+            onChange={(e) => change(e.target.value)}
             onBlur={commit}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) (e.target as HTMLTextAreaElement).blur();
-              if (e.key === "Escape") {
-                setText(current);
-                setTouched(false);
-                (e.target as HTMLTextAreaElement).blur();
-              }
-            }}
+            onKeyDown={keyDown}
           />
         ) : (
         <input
           ref={inputRef}
           className={`input min-w-0 flex-1 ${(empty && isRequiredTag(field.key)) || flagged ? "!border-amber-400 !bg-amber-50 dark:!border-amber-700 dark:!bg-amber-950/30" : ""}`}
-          value={text}
+          value={draft?.text ?? current}
           readOnly={complex}
           title={complex ? t("workspace.valueContainingUse") : undefined}
           placeholder={mixed ? t("workspace.differentValues") : empty && isRequiredTag(field.key) ? t("status.requiredPlaceholder") : ""}
           aria-label={field.key}
-          onChange={(e) => {
-            setText(e.target.value);
-            setTouched(true);
-          }}
+          onChange={(e) => change(e.target.value)}
           onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-            if (e.key === "Escape") {
-              setText(current);
-              setTouched(false);
-              (e.target as HTMLInputElement).blur();
-            }
-          }}
+          onKeyDown={keyDown}
         />
         )}
         {mixed && !multiline && (
@@ -262,7 +257,7 @@ function FieldRow({
           />
         )}
       </div>
-      {field.key.toUpperCase() === "GENRE" && !touched && <GenreSuggestions selected={selected} actions={actions} />}
+      {field.key.toUpperCase() === "GENRE" && !draft && <GenreSuggestions selected={selected} actions={actions} />}
       {intl && intl.values.length > 0 && (
         <div className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300" data-testid="intl-stored">
           <span className="min-w-0 truncate">{t("intlReview.sideValue", { value: intl.values.join(" / ") })}</span>
@@ -425,7 +420,8 @@ export function SelectionPanel({
       .flatMap((a) => a.findings.filter((f) => f.key.startsWith("tag_missing:") && !f.dismissed).map((f) => f.key.slice("tag_missing:".length))),
   );
   const ids = target.map((t) => t.id);
-  const sigOf = (fs: Field[]) => fs.map((f) => `${f.key}=${[...f.counts].map(([v, n]) => `${v}\u0001${n}`).join("\u0002")}`).join("\u0003");
+  // Reset drafts only when the target tracks change, not when a sibling tag refreshes.
+  const selectionKey = ids.join(",");
   const options = [...new Set([...COMMON_KEYS, ...knownKeys])];
   const row = (f: Field) => (
     <FieldRow
@@ -500,7 +496,7 @@ export function SelectionPanel({
           {t("panel.albumTitle", { n: tracks.length })}
         </div>
         <button type="button" className="link text-sm" data-testid="panel-artists" onClick={() => albumReview("artists")}>{t("credits.menu")}</button>
-        <div className="space-y-3" key={sigOf(albumFields)} data-testid="album-fields">
+        <div className="space-y-3" key={selectionKey} data-testid="album-fields">
           {albumFields.map(row)}
         </div>
         <div className="space-y-2 border-t border-zinc-200 pt-3 dark:border-zinc-700">
@@ -522,13 +518,13 @@ export function SelectionPanel({
     <div className="card space-y-4 p-4" data-testid="side-panel">
       <div className="text-sm font-medium">{t("workspace.tracksSelectedN", { n: selected.length })}</div>
       {albumView && <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("panel.trackFields")}</div>}
-      <div className="space-y-3" key={sigOf(trackFields)}>
+      <div className="space-y-3" key={selectionKey}>
         {trackFields.map(row)}
       </div>
       {albumView && albumFields.length > 0 && (
         <details className="space-y-3 border-t border-zinc-200 pt-3 dark:border-zinc-700" open={sharedOpen} onToggle={(e) => setSharedOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="shared-fields">
           <summary className="cursor-pointer text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("panel.albumFieldsShared", { n: albumFields.length })}</summary>
-          <div className="space-y-3 pt-2" key={sigOf(albumFields)}>
+          <div className="space-y-3 pt-2" key={selectionKey}>
             {albumFields.map(row)}
           </div>
         </details>

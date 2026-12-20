@@ -391,8 +391,10 @@ def undo(session: Session, ws: Workspace, expected_revision: str | None = None) 
 
 
 @locked
-def redo(session: Session, ws: Workspace) -> Changeset | None:
+def redo(session: Session, ws: Workspace, expected_revision: str | None = None) -> Changeset | None:
     cs = _changeset_at(session, ws, ws.undo_cursor + 1)
+    if expected_revision is not None and (cs is None or revision(cs) != expected_revision):
+        raise OverlayError(Msg("history.redo_changed"))
     if cs is None:
         return None
     _apply(session, ws, cs, "after")

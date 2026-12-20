@@ -357,7 +357,10 @@ export const api = {
       return request<HistoryResult>(`api/workspace/undo${query}`, { method: "POST" });
     });
   },
-  redo: () => enqueueHistory("navigate", () => request<HistoryResult>("api/workspace/redo", { method: "POST" })),
+  redo: (revision?: string | null) => enqueueHistory("navigate", () => {
+    const query = revision ? `?expected_revision=${encodeURIComponent(revision)}` : "";
+    return request<HistoryResult>(`api/workspace/redo${query}`, { method: "POST" });
+  }),
   editTimeline: () => request<EditTimelineState>("api/workspace/timeline"),
   timelineDetails: (entry: TimelineEntry, offset: number) =>
     request<{ total: number; items: TimelineTrackDiff[] }>(

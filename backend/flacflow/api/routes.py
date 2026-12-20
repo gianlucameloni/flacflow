@@ -250,7 +250,7 @@ def _ws_view(session: Session, ws: Workspace | None, manager: WorkspaceManager) 
     album_count = len(set(session.exec(select(Track.album_id).where(Track.workspace_id == ws.id)).all()))
     undo_head = next((c for c in hist if c.seq == ws.undo_cursor), None)
     unexported = overlay.unexported_changes(session, ws) if ws.status == "loaded" else {}
-    redo_label = next((c.label for c in hist if c.seq == ws.undo_cursor + 1), None)
+    redo_head = next((c for c in hist if c.seq == ws.undo_cursor + 1), None)
     return {
         "status": ws.status,
         "id": ws.id,
@@ -268,10 +268,11 @@ def _ws_view(session: Session, ws: Workspace | None, manager: WorkspaceManager) 
         "loaded_at": ws.loaded_at.isoformat() if ws.loaded_at else None,
         "progress": manager.progress.as_dict() if ws.status == "loading" else None,
         "can_undo": overlay.can_undo(ws),
-        "can_redo": overlay.can_redo(session, ws),
+        "can_redo": redo_head is not None,
         "undo_label": undo_head.label if undo_head else None,
         "undo_revision": overlay.revision(undo_head) if undo_head else None,
-        "redo_label": redo_label,
+        "redo_label": redo_head.label if redo_head else None,
+        "redo_revision": overlay.revision(redo_head) if redo_head else None,
         # edits no successful export carries (DESIGN 14.1): closing would discard them
         "unexported_changes": {"tracks": sum(unexported.values()), "albums": len(unexported)},
     }
@@ -809,12 +810,16 @@ def undo(
 
 @router.post("/workspace/redo")
 def redo(
+    expected_revision: str | None = None,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
     bus: EventBus = Depends(get_bus),
     manager: WorkspaceManager = Depends(get_manager),
 ) -> dict[str, Any]:
-    cs = overlay.redo(session, ws)
+    try:
+        cs = overlay.redo(session, ws, expected_revision)
+    except overlay.OverlayError as exc:
+        raise HTTPException(409, detail(exc)) from exc
     if cs is None:
         raise fail(409, "history.nothing_redo")
     return _history_result(cs, session, ws, bus, manager)

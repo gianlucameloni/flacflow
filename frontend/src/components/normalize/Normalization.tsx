@@ -1,3 +1,4 @@
+import { useReviewExit } from "../../hooks/useReviewExit";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Undo2 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
@@ -138,7 +139,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
       ctx.review_revision !== ctx.draft.revision &&
       (!ctx.decision_revision || ctx.decision_revision !== ctx.draft.decision_revision),
   );
-  const [modal, setModal] = useState<"prepare" | "baseline" | "local" | "change" | "close" | "apply" | "restart" | null>(null);
+  const [prompt, setModal] = useState<"prepare" | "baseline" | "local" | "change" | "close" | "apply" | "restart" | null>(null);
   const [search, setSearch] = useState<string>();
   // "none" uses local metadata. An empty selection is an online search awaiting a release.
   const [selected, setSelected] = useState(draft.reference);
@@ -187,6 +188,11 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   const proposals = allProposals.filter(p => !overridden.has(p.key));
   const section = useSectionUndo(step, draft, allProposals, update);
   const cover = parts.cover?.cover ?? draft.cover;
+  const needsConfirmation = !invalid && !revision &&
+    (dirty || editing || cover?.candidate_id !== draft.cover?.candidate_id || selected !== reference);
+  const exit = useReviewExit(needsConfirmation, "normalize", close);
+  const modal = exit.pending ? "close" : prompt;
+  const cancelModal = () => exit.pending ? exit.stay() : setModal(null);
   const coverExpired = !!cover && cover.candidate_id === expired;
   const state = {
     ...draft,
@@ -263,7 +269,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
         setSelected(ctx.saved_release ?? "none");
         return;
       }
-      if (action !== "save") close();
+      if (action !== "save") exit.leave();
       else setDraft(state);
     },
   });
@@ -421,20 +427,12 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   };
   const dismiss = () => {
     if (locked) return;
-    if (modal) {
-      setModal(null);
-      return;
-    }
+    if (modal) return cancelModal();
     const back = root.current?.querySelector<HTMLButtonElement>(
       '[data-testid="edition-cancel"], [data-testid="cover-compare-back"]',
     );
     if (back) return back.click();
-    if (
-      !invalid &&
-      !revision &&
-      (dirty || editing || cover?.candidate_id !== draft.cover?.candidate_id || selected !== reference)
-    )
-      setModal("close");
+    if (needsConfirmation) setModal("close");
     else close();
   };
   const error = save.error ?? apply.error ?? undo.error;
@@ -783,7 +781,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
         }} />}
       <Dialog
         open={!!modal && modal !== "local" && modal !== "prepare"}
-        onClose={() => setModal(null)}
+        onClose={cancelModal}
         busy={locked}
         size={modal === "apply" ? "lg" : "md"}
         testId="norm-confirm"
@@ -798,10 +796,10 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
         )}
         footer={
           <>
-            <Button onClick={() => setModal(null)}>{t("norm.back")}</Button>
+            <Button onClick={cancelModal} disabled={locked}>{t("norm.back")}</Button>
             {modal === "close" ? (
               <>
-                <Button disabled={locked} onClick={() => (saved ? save.mutate("discard") : close())}>
+                <Button disabled={locked} onClick={() => (saved ? save.mutate("discard") : exit.leave())}>
                   {t("norm.discard")}
                 </Button>
                 <Button disabled={saveDisabled} variant="primary" onClick={() => save.mutate("exit")}>

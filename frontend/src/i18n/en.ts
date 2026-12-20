@@ -4799,6 +4799,7 @@ export const en: Record<MessageKey, Message> = {
   "be.history.nothing_redo": "Nothing to redo",
   "be.history.nothing_undo": "Nothing to undo",
   "be.history.pruned_overwritten": "overwritten by a later export",
+  "be.history.redo_changed": "History has changed. Check which edit you want to redo.",
   "be.history.restructure": "Apply structure and tags: {template}",
   "be.history.retention_invalid": "invalid history retention: give the days (0 = no limit, maximum {max})",
   "be.history.run_not_found": "Run not found in the history",

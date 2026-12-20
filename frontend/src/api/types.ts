@@ -119,6 +119,7 @@ export interface WorkspaceInfo {
   undo_label?: MsgText;
   undo_revision?: string | null;
   redo_label?: MsgText;
+  redo_revision?: string | null;
 }
 
 export interface IntlImportPreview {

@@ -940,6 +940,7 @@ EN: dict[str, Any] = {
     "history.timeline_changed": "Edit history has changed. Choose a state from the updated timeline.",
     "history.changed": "History has changed. The selected edit can no longer be undone.",
     "history.nothing_undo": "Nothing to undo",
+    "history.redo_changed": "History has changed. Check which edit you want to redo.",
     "history.nothing_redo": "Nothing to redo",
     "cover.none": "No cover",
     "picture.not_found": "Image not found",

@@ -1,3 +1,4 @@
+import { useReviewExit } from "../hooks/useReviewExit";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { api } from "../api/client";
@@ -54,7 +55,7 @@ function AlbumDraft({ albumId, kind, onClose, release: initialRelease, field, mo
   const [parts, setParts] = useState<Parts>({});
   const [release, setRelease] = useState(initialRelease ?? "");
   const [changed, setChanged] = useState(false);
-  const [confirm, setConfirm] = useState<"apply" | "identity" | "discard" | null>(null);
+  const [prompt, setConfirm] = useState<"apply" | "identity" | "discard" | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const [creditEdits, setCreditEdits] = useState<CreditEdit[]>([]);
   const [editing, setEditing] = useState(false);
@@ -81,6 +82,9 @@ function AlbumDraft({ albumId, kind, onClose, release: initialRelease, field, mo
   const mismatch = !!(reference && names.length && intl?.chosen && intl.chosen !== reference);
   const reviewFirst = !!(hidden || creditEdits.length || edits.some((edit) => edit.replace) || intl?.replacements || cover);
   const dirty = editing || !!creditEdits.length || values.some((part) => part.edited);
+  const exit = useReviewExit(dirty, "metadata", onClose);
+  const confirm = exit.pending ? "discard" : prompt;
+  const cancelConfirm = () => exit.pending ? exit.stay() : setConfirm(null);
   const unavailable = values.some((p) => p.unavailable_release) ||
     (!!explicit && !values.some((p) => p.chosen === explicit) && !values.some((p) => p.busy));
   const nested = values.some((p) => p.nested);
@@ -109,7 +113,7 @@ function AlbumDraft({ albumId, kind, onClose, release: initialRelease, field, mo
   };
   const close = () => {
     if (save.isPending) return;
-    if (confirm) return setConfirm(null);
+    if (confirm) return cancelConfirm();
     const back = root.current?.querySelector<HTMLButtonElement>('[data-testid="edition-cancel"], [data-testid="cover-compare-back"]');
     if (back) return back.click();
     if (revision && dirty) setConfirm("discard");
@@ -172,11 +176,11 @@ function AlbumDraft({ albumId, kind, onClose, release: initialRelease, field, mo
           </div>;
         })}
       </div>
-      <Dialog open={!!confirm} onClose={() => setConfirm(null)} busy={save.isPending} destructive title={t(confirm === "discard" ? "metadata.discard" : confirm === "identity" ? "metadata.save" : "metadata.preview")}
+      <Dialog open={!!confirm} onClose={cancelConfirm} busy={save.isPending} destructive title={t(confirm === "discard" ? "metadata.discard" : confirm === "identity" ? "metadata.save" : "metadata.preview")}
         testId="review-confirmation" footer={<>
-          <Button onClick={() => setConfirm(null)} disabled={save.isPending}>{t("metadata.back")}</Button>
+          <Button onClick={cancelConfirm} disabled={save.isPending}>{t("metadata.back")}</Button>
           <Button variant="primary" data-testid="review-confirm" disabled={confirm !== "discard" && (blocked || (confirm === "apply" && mismatch))}
-            onClick={() => confirm === "discard" ? onClose() : submit(confirm === "identity")}>{t("metadata.confirm")}</Button>
+            onClick={() => confirm === "discard" ? exit.leave() : submit(confirm === "identity")}>{t("metadata.confirm")}</Button>
         </>}>
         {confirm === "identity" ? <p>{t("metadata.savedOnly")} {reference}</p> : confirm === "apply" && <>
           <p>{t("metadata.undo")}</p>

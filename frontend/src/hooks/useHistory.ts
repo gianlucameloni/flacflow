@@ -28,7 +28,7 @@ subscribeHistory(() => {
 async function navigate(qc: QueryClient, action: "undo" | "redo", revision?: string | null, undoneText?: string) {
   if (pendingHistory() === "navigate") return;
   try {
-    const res = await (action === "undo" ? api.undo(revision) : api.redo());
+    const res = await (action === "undo" ? api.undo(revision) : api.redo(revision));
     if (!res) return; // the preceding queued write failed or produced no changeset
     applyHistoryResult(qc, res);
     const label = res.changeset ? tMsg(res.changeset.label) : translate("workspace.lastChange");
@@ -70,9 +70,9 @@ export function useHistory() {
   return {
     workspace: w,
     canUndo: pending === "edit" || (pending === null && !!w?.can_undo),
-    canRedo: pending === null && !!w?.can_redo,
+    canRedo: pending === null && !!w?.can_redo && !!w.redo_revision,
     undo: () => void navigate(qc, "undo", w?.undo_revision),
-    redo: () => void navigate(qc, "redo"),
+    redo: () => void navigate(qc, "redo", w?.redo_revision),
   };
 }
 
