@@ -118,7 +118,8 @@ export function AlbumPage({ albumId, trackId, focusTag, review, release, field, 
     } catch { /* use workspace order */ }
   }
   const reviewKind = isReviewKind(review) ? review : null;
-  const closeReview = () => void navigate({ to: "/album/$albumId", params: { albumId: String(albumId) }, search: focusTag ? { focus: focusTag } : {}, replace: true });
+  // The editor already handled save or discard before calling closeReview.
+  const closeReview = () => void navigate({ ignoreBlocker: true, to: "/album/$albumId", params: { albumId: String(albumId) }, search: focusTag ? { focus: focusTag } : {}, replace: true });
 
   return (
     <div className="space-y-4">

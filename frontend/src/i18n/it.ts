@@ -4799,6 +4799,7 @@ export const it = {
   "be.history.nothing_redo": "Niente da ripristinare",
   "be.history.nothing_undo": "Niente da annullare",
   "be.history.pruned_overwritten": "sovrascritto da un export successivo",
+  "be.history.redo_changed": "La cronologia è cambiata. Controlla quale modifica vuoi ripetere.",
   "be.history.restructure": "Applica struttura e tag: {template}",
   "be.history.retention_invalid": "conservazione dello storico non valida: indica i giorni (0 = senza limite, massimo {max})",
   "be.history.run_not_found": "Esecuzione non trovata nello storico",

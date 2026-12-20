@@ -777,3 +777,22 @@ def test_stale_field_blocks_whole_batch_but_allows_independent_edits(ws):
     assert edit(ws, [{"track_id": second["id"], "expected_tags": {"X-OTHER": []},
                       "ops": [{"op": "set", "key": "X-OTHER", "values": ["New"]}]}]).is_success
     assert tags_by_id(ws)[second["id"]]["COMMENT"] == ["Other tab"]
+
+
+def test_redo_checks_the_offered_revision_even_when_the_sequence_is_reused(ws):
+    track_id = night(ws)[0]["id"]
+
+    def offer(key, value):
+        op = {"op": "set", "key": key, "values": [value]}
+        assert edit(ws, [{"track_id": track_id, "ops": [op]}]).status_code == 200
+        assert ws.post("/api/workspace/undo").status_code == 200
+        return ws.get("/api/workspace").json()["redo_revision"]
+
+    stale = offer("TITLE", "Title A")
+    current = offer("DATE", "1998")
+    before = tags_by_id(ws)
+    assert ws.post("/api/workspace/redo", params={"expected_revision": stale}).status_code == 409
+    assert tags_by_id(ws) == before
+    assert ws.post("/api/workspace/redo", params={"expected_revision": current}).status_code == 200
+    assert tags_by_id(ws)[track_id]["DATE"] == ["1998"]
+    assert ws.get("/api/workspace").json()["redo_revision"] is None
