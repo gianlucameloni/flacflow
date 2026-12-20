@@ -394,3 +394,105 @@ def test_direct_copy_fallback_does_not_replace_existing_files(client, settings, 
     assert (player / track.name).read_bytes() == original
     assert not list(player.glob("*flacflow-player-*.part"))
     assert not list(player.glob("FlacFlow previous *.backup"))
+
+
+def test_recover_displaced_track_on_next_preview(client, settings, make_flac, monkeypatch):
+    track = make_flac(settings.export_flac / "Track.flac")
+    folders = _folders(settings)
+    _start(client, folders, _preview(client, folders))
+    assert _result(client)["phase"] == "done"
+    dest = settings.export_mp3 / track.name
+    original = dest.read_bytes()
+    make_flac(track, tags=[("TITLE", "After")])
+    watched = {**folders, "update": True}
+    move = player_copy.move_player_backup
+
+    def interrupt(*args, **kwargs):
+        move(*args, **kwargs)
+        raise OSError("stopped after backup rename")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(player_copy, "move_player_backup", interrupt)
+        _start(client, watched, _preview(client, watched))
+        assert _result(client)["phase"] == "error"
+    assert not dest.exists()
+    backup, = dest.parent.glob("FlacFlow previous *.backup")
+    marker = dest.parent / player_copy.DEVICE_MARKER
+    identity = marker.read_bytes()
+    marker.write_bytes(b"0" * 32)
+    assert _preview(client, watched)["counts"]["missing"] == 1
+    assert not dest.exists()
+    marker.write_bytes(identity)
+    dest.write_bytes(b"other arrival")
+    _preview(client, watched)
+    assert dest.read_bytes() == b"other arrival"
+    assert backup.read_bytes() == original
+    dest.unlink()
+    backup.write_bytes(b"externally changed")
+    _preview(client, watched)
+    assert not dest.exists()
+    backup.write_bytes(original)
+    plan = _preview(client, watched)
+    assert plan["counts"]["update"] == 1
+    assert dest.read_bytes() == original
+    assert not backup.exists()
+    _start(client, watched, plan)
+    assert _result(client)["phase"] == "done"
+    assert dest.read_bytes() == track.read_bytes()
+
+
+def test_recover_only_recorded_inactive_partial(client, settings, make_flac):
+    source = make_flac(settings.export_flac / "Album" / "Track.flac")
+    target = settings.export_mp3
+    album = target / "Album"
+    album.mkdir()
+    key = "a" * 32
+    partial = album / f".flacflow-player-{key}.part"
+    other = album / (".flacflow-player-" + "b" * 32 + ".part")
+    prefix = source.read_bytes()[:64]
+    partial.write_bytes(prefix)
+    other.write_bytes(prefix)
+    journal = settings.config / "player-transfers" / f"{key}.json"
+    journal.parent.mkdir(exist_ok=True)
+    fingerprint = player_copy._fingerprint
+    pending = player_copy.PendingCopy(
+        source=str(settings.export_flac), target=str(target), root=fingerprint(target.stat())[:2],
+        parent=fingerprint(album.stat())[:2], device=None, parts=("Album", source.name),
+        original=fingerprint(source.stat()), temporary=fingerprint(partial.stat())[:2],
+        baseline=None, checksum=None,
+    )
+    folders = _folders(settings)
+    with journal.open("xb") as active:
+        player_copy.lock_config(active)
+        active.write(pending.model_dump_json().encode())
+        active.flush()
+        _preview(client, folders)
+        assert partial.exists()
+    partial.write_bytes(b"changed")
+    _preview(client, folders)
+    assert partial.read_bytes() == b"changed"
+    partial.write_bytes(prefix)
+    _preview(client, folders)
+    assert not partial.exists()
+    assert not journal.exists()
+    assert other.read_bytes() == prefix
+
+
+def test_recover_published_update_before_history_commit(client, settings, make_flac, monkeypatch):
+    track = make_flac(settings.export_flac / "Track.flac")
+    folders = {**_folders(settings), "update": True}
+    _start(client, folders, _preview(client, folders))
+    assert _result(client)["phase"] == "done"
+    make_flac(track, tags=[("TITLE", "After")])
+
+    def interrupted(*args):
+        raise OSError("history commit interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(player_copy.PlayerCopyManager, "_record", interrupted)
+        _start(client, folders, _preview(client, folders))
+        assert _result(client)["phase"] == "error"
+    assert (settings.export_mp3 / track.name).read_bytes() == track.read_bytes()
+    assert _preview(client, folders)["counts"]["present"] == 1
+    make_flac(track, tags=[("TITLE", "Another update")])
+    assert _preview(client, folders)["counts"]["update"] == 1

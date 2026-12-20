@@ -13,6 +13,7 @@ import webbrowser
 from itertools import combinations
 from pathlib import Path
 
+from .config_lock import lock_config
 from .i18n import Msg, render
 
 HOST = "127.0.0.1"
@@ -96,19 +97,6 @@ def local_settings(args: argparse.Namespace, base: Path, static: Path):
     return LocalSettings(source=source, export_flac=export / "flac", export_mp3=export / "mp3",
                          config=config, static_dir=static, allowed_hosts=HOST, extra_export=extra, local_roots=optional,
                          version=os.getenv("FLACFLOW_VERSION", "0.0.0-dev"))
-
-
-def lock_config(lock) -> None:
-    """Hold the OS lock until the caller closes the file, including after a crash."""
-    if os.name == "nt":
-        import msvcrt
-
-        lock.seek(0)
-        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-    else:
-        import fcntl
-
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 def window_helper() -> Path:
