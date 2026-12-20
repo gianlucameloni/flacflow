@@ -116,6 +116,8 @@ test("unsaved changes in one section: leaving asks first", async ({ page, api })
   await expect(input).toHaveValue(String(general.cover_min_side));
   await input.fill("1234");
   await expect(page.getByTestId("unsaved-bar")).toBeVisible();
+  const search = page.getByRole("searchbox");
+  await search.fill("MusicBrainz");
   // the nav goes through the leave guard
   await page.getByTestId("settings-nav-albums-recognition").click();
   await expect(page.getByTestId("leave-discard")).toBeVisible();
@@ -123,6 +125,8 @@ test("unsaved changes in one section: leaving asks first", async ({ page, api })
   await page.getByTestId("leave-discard").click();
   await expect(content(page)).toHaveAttribute("data-section", "albums#recognition");
   await expect(page.getByTestId("unsaved-bar")).toHaveCount(0);
+  await expect(search).toHaveValue("MusicBrainz");
+  await search.clear();
   await page.getByTestId("settings-nav-albums-checks").click();
   await expect(page.getByTestId("cover-min-side")).toHaveValue(String(general.cover_min_side));
   // a partial save: only this section's keys are sent and the rest is untouched

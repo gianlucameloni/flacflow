@@ -1,0 +1,89 @@
+import fs from "node:fs";
+import path from "node:path";
+import { expect, test } from "./fixtures";
+import type { LibraryScan } from "../src/api/types";
+
+test.use({ locale: "en-US" });
+
+test("keep matching settings until cleared, including the narrow menu", async ({ page }) => {
+  await page.goto("/#/settings?tab=system&section=appearance");
+  const field = page.getByRole("searchbox");
+  const nav = page.getByTestId("settings-nav");
+  const options = nav.getByRole("button");
+  await nav.waitFor();
+  const total = await options.count();
+  await field.fill("MusicBrainz");
+  await expect(options).toHaveCount(2);
+  await page.getByTestId("settings-nav-albums-online").click();
+  await expect(page.getByTestId("section-online")).toBeVisible();
+  await expect(field).toHaveValue("MusicBrainz");
+  await expect(options).toHaveCount(2);
+  await page.getByTestId("settings-nav-albums-recognition").press("Enter");
+  await expect(page.getByTestId("section-recognition")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const select = page.getByTestId("settings-nav-select");
+  await expect(field).toHaveValue("MusicBrainz");
+  await expect(select.locator("optgroup option")).toHaveCount(2);
+  await select.selectOption("albums#online");
+  await expect(field).toHaveValue("MusicBrainz");
+  await field.fill("no-such-setting");
+  await expect(select).toBeDisabled();
+  await field.fill("gapless");
+  await select.selectOption("system#equalizer");
+  await expect(page.getByTestId("section-equalizer")).toBeVisible();
+  await expect(field).toHaveValue("gapless");
+  await field.fill("");
+  await expect(select.locator("option")).toHaveCount(total);
+});
+
+test("playback choices persist locally and clearing the saved queue keeps the live queue", async ({ page, api, state }) => {
+  const root = path.join(state.exportFlac, "Queue prefs");
+  fs.cpSync(path.join(state.source, "Acquisti/2026-12 OTOTOY/Night Signals"), root, { recursive: true });
+  const scan = await api.json<LibraryScan>("post", "/api/library/folders", { path: root });
+  try {
+    await expect.poll(async () => (await api.json<LibraryScan>("get", "/api/library/scan")).status).toBe("done");
+    await page.goto("/#/library");
+    await page.getByTestId("library-album").click();
+    await page.getByTestId("library-detail").getByRole("button", { name: "Add to queue", exact: true }).click();
+    await page.goto("/#/settings?tab=system&section=equalizer");
+    const remember = page.getByLabel("Remember the Library queue and position");
+    await expect(remember).toBeChecked();
+    await page.getByRole("combobox", { name: "ReplayGain", exact: true }).selectOption("album");
+    await remember.uncheck();
+    await expect(page.getByTestId("player-bar")).toBeVisible();
+    await page.reload();
+    await expect(remember).not.toBeChecked();
+    await expect(page.getByRole("combobox", { name: "ReplayGain", exact: true })).toHaveValue("album");
+    await expect(page.getByTestId("player-bar")).toHaveCount(0);
+    await page.getByTestId("settings-nav-system-appearance").click();
+    await expect(page.getByTestId("section-appearance")).toBeVisible();
+    await expect(page.locator("[data-menu-bar-toggle]")).toHaveCount(0);
+  } finally {
+    await api.json("delete", `/api/library/folders/${scan.folder_id}`);
+  }
+});
+
+test("the desktop bridge keeps the menu bar preference in sync", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "webkit", { value: { messageHandlers: { chrome: {
+      postMessage(value: { menuBarPlayback?: boolean } | string) {
+        if (value === "readMenuBarPlayback") document.documentElement.dataset.menuBarPlayback = "on";
+        if (typeof value === "object" && typeof value.menuBarPlayback === "boolean") {
+          document.documentElement.dataset.menuBarPlayback = value.menuBarPlayback ? "on" : "off";
+        }
+      },
+    } } } });
+  });
+  const chrome = fs.readFileSync(path.resolve(import.meta.dirname, "../../packaging/macos/desktop.js"), "utf8");
+  await page.addInitScript({ content: `document.addEventListener("DOMContentLoaded", () => {
+    const isDemo = false;
+    ${chrome}
+  });` });
+  await page.goto("/#/settings?tab=system&section=appearance");
+  const control = page.getByLabel("Show Now Playing in the menu bar");
+  await expect(control).toBeChecked();
+  await control.uncheck();
+  await expect(page.locator("html")).toHaveAttribute("data-menu-bar-playback", "off");
+  await page.evaluate(() => { document.documentElement.dataset.menuBarPlayback = "on"; });
+  await expect(control).toBeChecked();
+});

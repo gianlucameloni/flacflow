@@ -133,7 +133,21 @@ function ThemePreview({ id }: { id: ThemeId }) {
 }
 
 /** System › Aspetto: the interface theme (this browser only, applied at once). */
+export function useMenuBarPlayback() {
+  const root = document.documentElement;
+  const [value, setValue] = useState(root.dataset.menuBarPlayback);
+  useEffect(() => {
+    const sync = () => setValue(root.dataset.menuBarPlayback);
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { attributes: true, attributeFilter: ["data-menu-bar-playback"] });
+    sync();
+    return () => observer.disconnect();
+  }, [root]);
+  return value;
+}
+
 export function AppearanceSection() {
+  const menuBar = useMenuBarPlayback();
   const t = useT();
   const [theme, setTheme] = useTheme();
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -188,6 +202,10 @@ export function AppearanceSection() {
         </div>
         <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("settings.themeHint")}</p>
       </div>
+      {menuBar !== undefined && <label className="card flex items-center gap-2 p-4 text-sm">
+        <input type="checkbox" data-menu-bar-toggle="" checked={menuBar === "on"} readOnly />
+        {t("settings.menuBarPlayback")}
+      </label>}
       <DiscoverySettings />
     </SectionShell>
   );

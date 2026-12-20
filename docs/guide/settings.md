@@ -4,7 +4,7 @@ How the settings are organised, the interface language, import and export of the
 
 ## How Settings is organised
 
-Use **Search settings** above the sidebar to filter sections by name or keyword. For example, type **Discogs** to find **Online services**. The search stays visible as you scroll through the list.
+Use **Search settings** above the sidebar or the menu on smaller screens to filter sections by name or keyword. For example, type **Discogs** to find **Online services**. You can open several results in turn. Clear the search to see all sections again.
 
 Settings follows the order of the workflow. A navigation list on the left groups the sections by phase (on a narrow screen it
 is a menu at the top of the page). Every section opens with one sentence about what it is for and one line about where it
@@ -49,10 +49,10 @@ Notifications, media servers and the command after export show an empty state th
 
 **System**
 
-- *EQ presets* lets you edit the player’s saved presets without opening an album.
+- *Playback* groups gapless playback, ReplayGain, the saved Library queue and EQ presets.
 
 - *Language*: the interface language (see below).
-- *Appearance*: the interface theme (*Default*, *Archive*, *Console* or *Glass*); applies immediately, only to that browser.
+- *Appearance*: the interface theme (*Default*, *Archive*, *Console* or *Glass*); applies immediately, only to that browser. On Mac, you can also show or hide Now Playing in the menu bar here or in the FlacFlow menu.
 - *Backup*: scheduled and manual backup of the configuration (see [Configuration backup](#configuration-backup)).
 - *Import/export*: a single JSON file (see below).
 - [Subsonic server](tools.md#listen-with-a-subsonic-client) lets players browse and stream indexed exports.
@@ -112,9 +112,13 @@ of what will be added / replaced / removed and then applies it in a single trans
   open workspace assigned to a deleted provider are left without a provider. The confirmation says what is taken away, from
   the preview of that file (for example *This will delete: 3 providers, 2 export profiles*).
 
-## EQ presets
+## Playback
 
-In *Settings › System › EQ presets*, choose *Create preset* or click a name to edit
+Each device remembers your choices for gapless playback, ReplayGain and the Library queue. Turn off *Remember the Library queue and position* to clear the saved queue. The current queue keeps playing until you close or reload FlacFlow.
+
+### EQ presets
+
+In *Settings › System › Playback*, choose *Create preset* or click a name to edit
 it. Anyone who uses this installation can see the saved presets. If you have older
 presets in your browser, choose *Copy to settings* to share them. A preset with a
 name already in use stays in the browser.

@@ -39,3 +39,21 @@ let purchase = try JSONDecoder().decode(Playback.self, from: Data(local.utf8))
 precondition(purchase.path == "/album/12")
 precondition(purchase.artwork(origin)?.absoluteString == "http://127.0.0.1:4567/api/albums/12/cover?size=320")
 print("Playback routes passed")
+
+MainActor.assumeIsolated {
+  let suite = UUID().uuidString
+  let defaults = UserDefaults(suiteName: suite)!
+  defer { defaults.removePersistentDomain(forName: suite) }
+  let playback = NowPlaying(defaults: defaults) { _ in }
+  var updates = 0
+  playback.visibilityChanged = { updates += 1 }
+  precondition(playback.preference.state == .on)
+  playback.setVisible(false)
+  precondition(playback.preference.state == .off && updates == 1)
+  let reopened = NowPlaying(defaults: defaults) { _ in }
+  precondition(reopened.preference.state == .off)
+  playback.toggleVisibility()
+  precondition(playback.preference.state == .on && updates == 2)
+  precondition(!defaults.bool(forKey: "hideNowPlaying"))
+  print("Menu bar preference checks passed")
+}

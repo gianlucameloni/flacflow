@@ -101,6 +101,8 @@ interface PlayerState {
   setShuffle: (mode: ShuffleMode) => void;
   repeatMode: RepeatMode;
   setRepeatMode: (mode: RepeatMode) => void;
+  rememberQueue: boolean;
+  setRememberQueue: (enabled: boolean) => void;
   gapless: boolean;
   setGapless: (enabled: boolean) => void;
   replayGain: ReplayGainMode;
@@ -167,7 +169,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const transport = useMemo(() => ({ get current() { return buffered.current ?? audio.current; } }), []);
   const { controls: repeat, beforeSeek, restartAtEnd } = useAbRepeat(transport);
   const { clear: clearRepeat } = repeat;
-  const [stored] = useState(readLibraryPlayback);
+  const [rememberQueue, remember] = usePersistentState("flacflow.player.rememberQueue", true);
+  const shouldRemember = useRef(rememberQueue);
+  const [stored] = useState(() => rememberQueue ? readLibraryPlayback() : null);
   const restored = useRef(false);
   const library = useRef(stored);
   const [hasLibraryQueue, setHasLibraryQueue] = useState(!!stored);
@@ -234,8 +238,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (!active?.item.libraryId) return;
     library.current = { version: 1, queue: next, time };
     setHasLibraryQueue(true);
-    storeLibraryPlayback(next, time);
+    if (shouldRemember.current) storeLibraryPlayback(next, time);
   }, []);
+
+  const setRememberQueue = useCallback((enabled: boolean) => {
+    shouldRemember.current = enabled;
+    remember(enabled);
+    const saved = library.current;
+    if (enabled && saved) storeLibraryPlayback(saved.queue, saved.time);
+    else storeLibraryPlayback(EMPTY_QUEUE, 0);
+  }, [remember]);
 
   const persistPosition = useCallback(() => {
     const q = queueRef.current;
@@ -723,12 +735,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     () => ({ prepareAudio: resumeAudio, holdForComparison, repeat, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
       eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate, monitorOutput, appliedReplayGain, replayGainPeak,
       audioReady, audioUnavailable, volume, setVolume, queue, playNow, playNext, append, playEntry, moveEntry, removeEntry,
-      shuffle, setShuffle, repeatMode, setRepeatMode, gapless, setGapless, replayGain, setReplayGain, hasLibraryQueue, restoreLibraryQueue,
+      shuffle, setShuffle, repeatMode, setRepeatMode, rememberQueue, setRememberQueue, gapless, setGapless, replayGain, setReplayGain, hasLibraryQueue, restoreLibraryQueue,
       detailsOpen, openDetails, closeDetails }),
     [resumeAudio, holdForComparison, repeat, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
       eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate, monitorOutput, appliedReplayGain, replayGainPeak,
       audioReady, audioUnavailable, volume, setVolume, queue, playNow, playNext, append, playEntry, moveEntry, removeEntry,
-      shuffle, setShuffle, repeatMode, setRepeatMode, gapless, setGapless, replayGain, setReplayGain, hasLibraryQueue, restoreLibraryQueue,
+      shuffle, setShuffle, repeatMode, setRepeatMode, rememberQueue, setRememberQueue, gapless, setGapless, replayGain, setReplayGain, hasLibraryQueue, restoreLibraryQueue,
       detailsOpen, openDetails, closeDetails],
   );
   return (

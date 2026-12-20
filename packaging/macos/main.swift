@@ -281,6 +281,7 @@ extension Launcher: WKScriptMessageHandler {
     let source = try! String(
       contentsOf: Bundle.main.url(forResource: "desktop", withExtension: "js")!, encoding: .utf8)
     let script = "const isDemo = " + (library == nil ? "true" : "false") + ";\n" + source
+    playback.visibilityChanged = { [weak self] in self?.syncMenuPreference() }
     controller.add(self, contentWorld: .defaultClient, name: "chrome")
     controller.addUserScript(
       WKUserScript(
@@ -300,13 +301,23 @@ extension Launcher: WKScriptMessageHandler {
     }
     lights.autoresizingMask = [.minYMargin, .maxXMargin]
   }
+  private func syncMenuPreference() {
+    web.callAsyncJavaScript(
+      "document.documentElement.dataset.menuBarPlayback = visible",
+      arguments: ["visible": playback.preference.state == .on ? "on" : "off"], in: nil, in: .defaultClient)
+  }
+
   func userContentController(
     _ handler: WKUserContentController, didReceive message: WKScriptMessage
   ) {
     guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url,
       url.host == "127.0.0.1", url.port == origin?.port
     else { return }
-    if let value = (message.body as? [String: String])?["nowPlaying"], let origin {
+    if message.body as? String == "readMenuBarPlayback" {
+      syncMenuPreference()
+    } else if let visible = (message.body as? [String: Bool])?["menuBarPlayback"] {
+      playback.setVisible(visible)
+    } else if let value = (message.body as? [String: String])?["nowPlaying"], let origin {
       playback.update(value, origin: origin)
     } else if let position = message.body as? [String: NSNumber], let x = position["x"],
       let y = position["y"]

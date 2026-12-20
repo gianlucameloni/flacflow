@@ -1,3 +1,4 @@
+import { ReplayGainSetting } from "./ReplayGainSetting";
 import { usePlayer } from "./Player";
 import { EqFiles } from "./EqFiles";
 import { useState } from "react";
@@ -20,11 +21,19 @@ export function EqSection() {
     setName(preset?.name ?? "");
     setDraft(preset ? { enabled: false, bands: preset.bands, preampDb: preset.preampDb } : DEFAULT_EQ);
   };
-  return <SectionShell testId="section-equalizer" title={t("eqStore.title")} intro={t("eqStore.intro")} effect={t("eqStore.effect")}>
+  return <SectionShell testId="section-equalizer" title={t("settingsNav.playback")} intro={t("player.deviceSettings")} effect={t("eqStore.effect")}>
     <div className="card space-y-3 p-4">
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={player.gapless}
         onChange={event => player.setGapless(event.target.checked)} />{t("player.gapless")}</label>
       <p className="text-sm opacity-80">{t("player.gaplessHelp")}</p>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={player.rememberQueue}
+        onChange={event => player.setRememberQueue(event.target.checked)} />{t("player.rememberQueue")}</label>
+      <p className="text-sm opacity-80">{t("player.queueHelp")}</p>
+      <div className="text-sm"><ReplayGainSetting /></div>
+    </div>
+    <div className="card space-y-3 p-4">
+      <h3 className="font-semibold">{t("eqStore.title")}</h3>
+      <p className="text-sm opacity-80">{t("eqStore.intro")}</p>
       <BrowserPresets store={store} />
       {store.error && <Alert tone="error">{store.error.message}</Alert>}
       <Button onClick={() => edit()} disabled={store.busy}>{t("eqStore.new")}</Button>

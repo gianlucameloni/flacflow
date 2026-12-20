@@ -159,7 +159,7 @@ tags during playback.
 *Gapless playback* is on by default for consecutive mono or stereo FLAC
 tracks in a Library queue. It schedules the next track at the end of the
 current one. Pauses recorded in the music stay intact. Change this setting
-in *Now playing* or *Settings → EQ presets* on each device.
+in *Now playing* or *Settings → Playback* on each device.
 
 The player prepares one track ahead during the last 15 seconds. Each FLAC
 must fit within 48 MiB on disk and 96 MiB of decoded audio. The player
