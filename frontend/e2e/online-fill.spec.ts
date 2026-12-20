@@ -587,3 +587,37 @@ test("edition markets persist and can be edited without losing the review", asyn
     await api.json("put", url, { edition_markets });
   }
 });
+
+test("Suzume editions follow global priority and strict mode excludes unlisted countries", async ({ api, page }) => {
+  const url = "/api/settings/general";
+  const { edition_markets } = await api.json<{ edition_markets: object }>("get", url);
+  try {
+    await api.json("put", url, { edition_markets: { global: ["US", "XW", "IT"] } });
+    const { album: a, ids } = await album(api);
+    const body = canned(ids);
+    await mockLookup(page, () => ({ ...body, chosen: "itunes:44", release_candidates: [
+      { ...release("musicbrainz", "11", "low", 29), country: "JP" },
+      { ...release("musicbrainz", "22", "low", 29), country: "IT" },
+      { ...release("discogs", "33", "low", 29), country: "Worldwide" },
+      { ...release("itunes", "44", "low", 29), store: "US" },
+      release("discogs", "55", "low", 29),
+    ] }), { gets: [], posts: [] });
+    await page.goto(`/#/album/${a.id}?review=online_fill`);
+    const panel = page.getByTestId("online-fill-review");
+    const options = panel.getByTestId("of-release-select").locator("option");
+    const preferred = ["itunes:44", "discogs:33", "musicbrainz:22"];
+    const values = () => options.evaluateAll(els => els.map(el => el.getAttribute("value")));
+    await expect.poll(values).toEqual(preferred);
+    await panel.getByRole("button", { name: "Mostra tutte le edizioni trovate" }).click();
+    await expect(options).toHaveCount(5);
+    await panel.getByRole("button", { name: "Preferenze edizioni" }).click();
+    await panel.getByTestId("markets-strict").check();
+    await panel.getByRole("button", { name: "Salva", exact: true }).click();
+    await expect.poll(values).toEqual(preferred);
+    await expect(panel.getByRole("button", { name: "Mostra tutte le edizioni trovate" })).toHaveCount(0);
+    await page.reload();
+    await expect.poll(values).toEqual(preferred);
+  } finally {
+    await api.json("put", url, { edition_markets });
+  }
+});

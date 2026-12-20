@@ -59,14 +59,14 @@ def _release(
 
 
 def stores(album: ident.AlbumIn) -> list[str]:
-    return list(dict.fromkeys([*markets.order(album.markets, "itunes"), *STORES]))
+    return markets.stores(album.markets, *STORES)
 
 
 def releases(
     album: ident.AlbumIn, names: list[str], ua: str, *, failures: list[Exception] | None = None,
 ) -> list[ident.Release]:
     """Look up editions in the artist's catalog and fall back to an album search."""
-    if markets.order(album.markets, "itunes"):
+    if markets.strict(album.markets, "itunes") or markets.order(album.markets, "itunes"):
         combined: dict[str, ident.Release] = {}
         for code in stores(album):
             batch = _search(album, names, ua, {code: STORES.get(code)}, failures)
@@ -159,7 +159,7 @@ def verify_tracklists(
 
 
 def barcode_releases(album: ident.AlbumIn, barcode: str, ua: str) -> list[ident.Release]:
-    for code in dict.fromkeys([*markets.order(album.markets, "itunes"), "US"]):
+    for code in markets.stores(album.markets, "US"):
         hits = _records(ua, lookup=True, upc=barcode, entity="album", country=code.lower())
         found = [release for r in hits if (release := _release(album, r, code, barcode=barcode))]
         if found:
@@ -194,6 +194,17 @@ def _collection(
 
 def regional_tracks(release_id: str, ua: str, country: str) -> tuple[dict[str, Any], list[ident.RemoteTrack]]:
     return _collection(release_id, ua, country.upper(), "ja_jp" if country.upper() == "JP" else None)
+
+
+def album_tracks(album: ident.AlbumIn, release_id: str, ua: str, store: str) -> list[ident.RemoteTrack]:
+    if not markets.strict(album.markets, "itunes"):
+        return tracks(release_id, ua, store)
+    codes = stores(album)
+    for country in sorted(codes, key=lambda code: code != store):
+        _, found = _collection(release_id, ua, country, STORES.get(country))
+        if found:
+            return found
+    return []
 
 
 def tracks(release_id: str, ua: str, store: str = "") -> list[ident.RemoteTrack]:

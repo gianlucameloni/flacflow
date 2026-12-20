@@ -24,11 +24,12 @@ COUNTRIES = {
 }
 NAMES = {name.casefold(): code for code, name in COUNTRIES.items()}
 NAMES.update({"usa": "US", "united states": "US", "united kingdom": "GB", "world": "XW"})
-Config = dict[str, list[str]]
+Config = dict[str, list[str] | bool]
 
 
 def validate(value: object) -> Config:
     if isinstance(value, dict) and all(
+        isinstance(items, bool) if key == "strict" else
         key in ("global", *PROVIDERS) and isinstance(items, list) and len(items) <= 6
         and all(isinstance(item, str) and item in COUNTRIES for item in items)
         and len(set(items)) == len(items) for key, items in value.items()
@@ -37,8 +38,27 @@ def validate(value: object) -> Config:
     raise LocalizedValueError(Msg("intl.markets_invalid"))
 
 
-def order(config: Config, provider: str) -> list[str]:
+def configured(config: Config, provider: str) -> list[str]:
     codes = config.get(provider, config.get("global", []))
+    return codes if isinstance(codes, list) else []
+
+
+def strict(config: Config, provider: str) -> bool:
+    return bool(config.get("strict") and configured(config, provider))
+
+
+def allowed(config: Config, provider: str, country: Any) -> bool:
+    codes = order(config, provider)
+    return not strict(config, provider) or rank(codes, country) < len(codes)
+
+
+def stores(config: Config, *fallback: str) -> list[str]:
+    codes = order(config, "itunes")
+    return codes if strict(config, "itunes") else list(dict.fromkeys([*codes, *fallback]))
+
+
+def order(config: Config, provider: str) -> list[str]:
+    codes = configured(config, provider)
     return [c for c in codes if provider != "itunes" or c not in ("XW", "XE")]
 
 

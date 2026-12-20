@@ -166,7 +166,7 @@ def _itunes_cands(
     *, selected_only: bool = False,
 ) -> list[Cand]:
     market = rel.info.get("store", "US")
-    tracks = rel.tracklist if rel.tracklist is not None else store.tracks(rel.id, ua, market)
+    tracks = rel.tracklist if rel.tracklist is not None else store.album_tracks(album, rel.id, ua, market)
     paired = _title_pairs(album, tracks)
     local = {t.id: t.title for t in album.tracks}
     names = [album.albumartist or album.artist]
@@ -195,6 +195,8 @@ def _itunes_cands(
     if selected_only or not any(t.store_track_id for t in paired.values()):
         return out
     other = "JP" if market == "US" else "US"
+    if not markets.allowed(album.markets, "itunes", other):
+        return out
     try:
         record, remote = store.regional_tracks(rel.id, ua, other)
     except Exception as exc:  # noqa: BLE001 - a regional failure preserves the first market
@@ -438,6 +440,7 @@ def _mb_release_cands(
         preferred = {"eng", native_language}
         releases = [r for r in releases if isinstance(r, dict)]
         codes = markets.order(album.markets, "musicbrainz")
+        releases = [r for r in releases if markets.allowed(album.markets, "musicbrainz", r.get("country"))]
         releases.sort(key=lambda r: (
             (r.get("text-representation") or {}).get("language") not in preferred,
             markets.rank(codes, r.get("country")),

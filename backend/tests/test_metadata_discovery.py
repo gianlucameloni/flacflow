@@ -298,3 +298,48 @@ def test_store_fallback_skips_regions_and_stops_on_match(monkeypatch):
     album.markets = {"global": ["XE", "JP", "XW", "IT", "US"]}
     assert itunes.releases(album, ["Yuki"], "")[0].info["store"] == "IT"
     assert visits == ["jp", "jp", "it", "it"]
+
+
+def test_strict_markets_skip_unlisted_and_unknown_editions(monkeypatch):
+    queries = []
+
+    def regions(url):
+        queries.append(_q(url)["query"])
+        first = mb_night()(url)["releases"][0]
+        return {"releases": [first, dict(first, country="JP", id=ALTERNATE_ID)]}
+
+    use(monkeypatch, regions)
+    album = night()
+    album.markets = {"global": ["US", "XW", "IT"], "strict": True}
+    assert not identity.find_release(album).releases
+    assert len(queries) == 1 and "(country:US OR country:XW OR country:IT)" in queries[0]
+    album.markets["musicbrainz"] = ["JP"]
+    assert identity.find_release(album).chosen.id == ALTERNATE_ID
+
+    requested = []
+
+    def answer(path, token, ua):
+        if path.startswith("/database"):
+            return {"results": [{"master_id": 1}]}
+        if path.startswith("/masters"):
+            return {"versions": [{"id": 1, "country": "Japan"}, {"id": 2, "country": "Worldwide"}]}
+        requested.append(path)
+        return {"title": "Night", "year": 2020, "artists": [{"name": "Yuki"}],
+                "tracklist": [{"title": str(n)} for n in range(4)]}
+
+    monkeypatch.setattr(identity, "_discogs_json", answer)
+    assert identity.find_release(album, sources=["discogs"], token="test").chosen.id == "2"
+    assert requested == ["/releases/2"]
+    visits = []
+
+    def empty(ua, **params):
+        visits.append(params["country"])
+        return []
+
+    monkeypatch.setattr(itunes, "_records", empty)
+    assert not itunes.releases(album, ["Yuki"], "")
+    assert set(visits) == {"us", "it"}
+    album.markets["itunes"] = ["XW"]
+    assert not itunes.stores(album)
+    album.markets["itunes"] = []
+    assert itunes.stores(album) == list(itunes.STORES)

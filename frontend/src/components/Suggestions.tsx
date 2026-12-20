@@ -120,7 +120,9 @@ function IntlLookup({ album }: { album: AlbumSummary }) {
           <label className="flex flex-wrap items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
             {t("suggestions.source")}
             <select className="select min-w-0 text-xs" value={data.chosen ?? ""} disabled={busy} aria-label={t("suggestions.source")} data-testid="suggestion-source" onChange={(e) => setRelease(e.target.value)}>
-              {SOURCES.map((src) => {
+              {markets.prioritized ? markets.list.map(r =>
+                <option key={r.id} value={r.id}>{releaseLabel(r, true)}</option>
+              ) : SOURCES.map((src) => {
                 const list = markets.list.filter((r) => r.source === src);
                 if (src === "discogs" && data.sources.discogs === "not_configured")
                   return (

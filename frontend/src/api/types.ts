@@ -1799,7 +1799,7 @@ export interface GeneralSettings {
   intl_format: string;
   intl_import_mode: IntlImportMode;
   default_intl_format: string;
-  edition_markets: Partial<Record<ReleaseSource | "global", string[]>>;
+  edition_markets: Partial<Record<ReleaseSource | "global", string[]>> & { strict?: boolean };
   edition_countries: Record<string, string>;
   edition_duration_percent: number;
   intl_preference: IntlPreference;

@@ -442,9 +442,9 @@ def test_market_settings_round_trip(client: TestClient):
     url = "/api/settings/general"
     key = "edition_markets"
     assert client.get(url).json()[key] == {}
-    for bad in ({"invalid": []}, {"global": ["US", "US"]}, {"itunes": ["XX"]}, {"global": ["JP"] * 7}):
+    for bad in ({"strict": ["JP"]}, {"invalid": []}, {"global": ["US", "US"]}, {"itunes": ["XX"]}, {"global": ["JP"] * 7}):
         assert client.put(url, json={key: bad}).status_code in (400, 422)
-    config = {"global": ["US", "JP"], "discogs": ["IT"], "itunes": []}
+    config = {"global": ["US", "JP"], "discogs": ["IT"], "itunes": [], "strict": True}
     assert client.put(url, json={key: config}).json()[key] == config
     document = client.get("/api/settings/file").json()
     assert document["general"][key] == config

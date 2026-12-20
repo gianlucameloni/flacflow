@@ -77,6 +77,12 @@ export function MarketEditor({ settings, value, change }: {
   return <section className="card space-y-3 p-4 text-sm">
     <h3 className="font-semibold">{t("markets.title")}</h3>
     <p>{t("markets.help")}</p>
+    <label className="flex items-center gap-2">
+      <input type="checkbox" data-testid="markets-strict" checked={!!value.strict}
+        onChange={event => change({ ...value, strict: event.target.checked })} />
+      {t("markets.strict")}
+    </label>
+    <p className="text-xs opacity-80">{t("markets.strictHelp")}</p>
     {row("global")}
     <details className="space-y-3" open={sources.some(s => value[s] !== undefined)}>
       <summary className="cursor-pointer">{t("markets.providers")}</summary>
@@ -100,31 +106,45 @@ export function useEditionMarkets(items: IntlRelease[] = [], selected?: string |
     },
   });
   const config = data?.edition_markets ?? {};
-  const visible = new Set<IntlRelease>();
   const summary: string[] = [];
+  const ranks = new Map<IntlRelease, number>();
+  const preferred = new Set<IntlRelease>();
+  const excluded = new Set<IntlRelease>();
+  const aliases: Record<string, string> = { USA: "US", "UNITED STATES": "US", "UNITED KINGDOM": "GB", WORLD: "XW" };
   for (const source of sources) {
     if (covers && source === "discogs") continue;
     const codes = order(config, source);
     const group = items.filter(r => r.source === source);
-    const matches = (r: IntlRelease, code: string) => (r.store || r.country || "").split(/[,/&]/)
-      .some(part => [code, data?.edition_countries[code]].includes(part.trim()));
-    const first = codes.find(code => group.some(r => matches(r, code) && r.tracklist_matches !== false &&
+    const configured = (config[source] ?? config.global ?? []).length > 0;
+    for (const r of group) {
+      const places = (r.store || r.country || "").split(/[,/&]/).map(s => s.trim().toUpperCase());
+      const rank = codes.findIndex(code => places.some(place =>
+        (aliases[place] ?? place) === code || data?.edition_countries[code]?.toUpperCase() === place));
+      if (rank >= 0) ranks.set(r, rank);
+      else if (config.strict && configured) excluded.add(r);
+    }
+    const first = codes.findIndex((_, i) => group.some(r => ranks.get(r) === i && r.tracklist_matches !== false &&
       (r.confidence === "full" || r.reasons?.includes("ambiguous_edition") && !r.reasons.some(reason => reason.endsWith("_conflict")))));
     for (const r of group) {
-      if (!first || matches(r, first) || r.id === selected || r.reasons?.includes("barcode_match")) visible.add(r);
+      if (!configured || config.strict || (first < 0 ? ranks.has(r) : ranks.get(r) === first) ||
+          r.id === selected || r.reasons?.includes("barcode_match")) preferred.add(r);
     }
     if (codes.length && (group.length || !items.length)) {
-      const fallback = group.find(r => r.confidence === "full");
-      const used = first ?? fallback?.store ?? fallback?.country;
-      summary.push(names[source] + " · " + codes.join(" → ") + (used ? " (" + used + ")" : ""));
+      summary.push(names[source] + " · " + codes.join(" → "));
     }
   }
+  // Keep the original match order for editions with the same market priority.
+  const allowed = items.filter(r => !excluded.has(r))
+    .sort((a, b) => (ranks.get(a) ?? Infinity) - (ranks.get(b) ?? Infinity));
+  const visible = ranks.size ? allowed.filter(r => preferred.has(r)) : allowed;
   const controls = data?.edition_countries && <div className="space-y-2 text-xs">
     <div className="flex flex-wrap items-center gap-2">
+      {config.strict && <strong>{t("markets.strict")}</strong>}
       {summary.join("  ·  ")}
-      {visible.size < items.length && <Button size="sm" onClick={() => setAll(!all)}>{t(all ? "markets.preferred" : "markets.all")}</Button>}
+      {visible.length < allowed.length && <Button size="sm" onClick={() => setAll(!all)}>{t(all ? "markets.preferred" : "markets.all")}</Button>}
       {!draft && <Button size="sm" variant="ghost" onClick={() => { save.reset(); setDraft(config); }}>{t("markets.edit")}</Button>}
     </div>
+    {!!items.length && !allowed.length && <p role="status">{t("markets.empty")}</p>}
     {draft && <fieldset disabled={save.isPending} className="min-w-0 space-y-2">
       <MarketEditor settings={data} value={draft} change={setDraft}/>
       {save.error && <p role="alert">{save.error.message}</p>}
@@ -133,5 +153,5 @@ export function useEditionMarkets(items: IntlRelease[] = [], selected?: string |
     </fieldset>}
     {save.isSuccess && <p role="status">{t("markets.saved")}</p>}
   </div>;
-  return { controls, list: all ? items : items.filter(r => visible.has(r)) };
+  return { controls, list: all ? allowed : visible, prioritized: ranks.size > 0 };
 }

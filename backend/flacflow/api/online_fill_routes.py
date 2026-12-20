@@ -124,7 +124,8 @@ def edition_evidence(
         tracks = guided.review(session, ws, album, tracks, True).tracks
     token, _origin = general.discogs_token(session)
     return edition.evidence(release, settings.version, token, itunes=general.itunes_metadata(session), storefront=store,
-                            album=_album_in(tracks, duration_percent=general.duration_percent(session)))
+                            album=_album_in(tracks, markets=general.edition_markets(session),
+                                            duration_percent=general.duration_percent(session)))
 
 
 class Edit(BaseModel):

@@ -73,10 +73,12 @@ def targeted(album: ident.AlbumIn, ua: str) -> list[ident.Release]:
     codes = markets.order(album.markets, "musicbrainz")
 
     def shortlist(hits: list[dict]) -> list[dict]:
-        valid = [hit for hit in hits if isinstance(hit, dict)]
+        valid = [hit for hit in hits if isinstance(hit, dict) and markets.allowed(album.markets, "musicbrainz", hit.get("country"))]
         return sorted(valid, key=lambda hit: markets.rank(codes, hit.get("country")))[:5]
 
     if term:
+        if markets.strict(album.markets, "musicbrainz"):
+            term = markets.query(term, codes)
         query = http._q(query=term, limit=25 if codes else 5, fmt="json")
         result = http._mb_json(f"{http.MUSICBRAINZ_URL}/release?{query}", ua)
         for hit in shortlist(result.get("releases", [])):
@@ -156,7 +158,8 @@ def discover(
         if existing.info.get("recording_match") and existing is not r:
             r.info["recording_match"] = existing.info["recording_match"]
             candidates[r.ref] = r
-    found = list(candidates.values())
+    found = [r for r in candidates.values()
+             if markets.allowed(album.markets, r.source, r.info.get("store") or r.info.get("country"))]
     if album.markets:
         def priority(r: ident.Release) -> int:
             codes = markets.order(album.markets, r.source)
@@ -191,7 +194,7 @@ def discover(
                         r.raw["detail"] = detail
                         r.tracklist = edition.mb_tracks(detail)
                 elif r.tracklist is None:
-                    r.tracklist = itunes.tracks(r.id, ua, r.info.get("store", ""))
+                    r.tracklist = itunes.album_tracks(album, r.id, ua, r.info.get("store", ""))
             except Exception as exc:
                 if not any(e["source"] == source for e in result.errors):
                     result.errors.append({"source": source, "error": cover_search.provider_error(exc)})

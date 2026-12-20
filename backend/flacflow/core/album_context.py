@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from ..db.models import Track
 from . import tag_formats
 from . import tags as T
+from .markets import Config as MarketConfig
 from .online import DEFAULT_DURATION_PERCENT
 from .online.identity import AlbumIn, TrackIn
 
@@ -51,7 +52,7 @@ def product_ref(value: str) -> str | None:
     return None
 
 
-def album_in(tracks: list[Track], *, markets: dict[str, list[str]] | None = None,
+def album_in(tracks: list[Track], *, markets: MarketConfig | None = None,
              duration_percent: float = DEFAULT_DURATION_PERCENT) -> AlbumIn:
     def values(t: Track, key: str, original: bool = False) -> list[str]:
         tags = t.original_tags if original else t.current_tags
