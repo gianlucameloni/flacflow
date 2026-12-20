@@ -135,7 +135,7 @@ export function DiffView({
             <h3 className="mr-auto font-semibold">{a.album_name}</h3>
             {providers ? (
               <label className="flex min-w-0 max-w-full items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-300">
-                {t("common.provider")}
+                <span className="shrink-0">{t("common.provider")}</span>
                 <select
                   disabled={providers.disabled}
                   className="select min-w-0 !py-0.5 text-xs"

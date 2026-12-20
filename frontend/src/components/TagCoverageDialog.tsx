@@ -15,7 +15,7 @@ import { Spinner } from "./ui/Spinner";
 function CoverageBar({ row, total, label }: { row: TagCoverageRow; total: number; label: string }) {
   const pct = (n: number) => (total > 0 ? (n / total) * 100 : 0);
   return (
-    <div role="img" aria-label={label} className="flex h-2.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-700">
+    <div role="img" aria-label={label} className="flex h-2.5 w-full items-stretch overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-700">
       <div className="bg-emerald-500" style={{ width: `${pct(row.complete)}%` }} />
       <div className="bg-amber-500" style={{ width: `${pct(row.partial)}%` }} />
       <div className="bg-red-500" style={{ width: `${pct(row.missing)}%` }} />
@@ -71,31 +71,31 @@ export function TagCoverageDialog({ open, onClose, onPick }: { open: boolean; on
         </p>
       )}
       {rows.length > 0 && (
-        <ul className="divide-y divide-zinc-100 dark:divide-zinc-800" data-testid="coverage-rows">
+        <ul className="@container divide-y divide-zinc-100 dark:divide-zinc-800" data-testid="coverage-rows">
           {rows.map((r) => {
             const todo = r.partial + r.missing;
             const counts = { complete: r.complete, partial: r.partial, missing: r.missing };
             return (
-              <li key={r.tag} className="flex items-center gap-2">
+              <li key={r.tag} className="flex flex-col items-end gap-2 py-2 @[48rem]:flex-row @[48rem]:items-center @[48rem]:py-0">
                 <button
                   type="button"
                   disabled={todo === 0}
                   onClick={() => onPick(r.tag)}
                   data-testid="coverage-row"
                   data-tag={r.tag}
-                  className="grid min-w-0 flex-1 grid-cols-[minmax(7rem,10rem)_6.5rem_1fr_auto] items-center gap-3 px-2 py-2 text-left enabled:hover:bg-zinc-50 enabled:dark:hover:bg-zinc-800/50"
+                  className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 py-2 text-left @[48rem]:flex-1 @[48rem]:grid-cols-[minmax(7rem,10rem)_6.5rem_1fr_auto] @[48rem]:gap-3 enabled:hover:bg-zinc-50 enabled:dark:hover:bg-zinc-800/50"
                 >
                   <span className="truncate font-mono text-sm font-medium">{r.tag}</span>
                   <span>
                     <Badge tone={r.level === "required" ? "accent" : "neutral"}>{t(r.level === "required" ? "coverage.required" : "coverage.recommended")}</Badge>
                   </span>
-                  <span className="min-w-0 space-y-1">
+                  <span className="col-span-full min-w-0 space-y-1 @[48rem]:col-span-1">
                     <CoverageBar row={r} total={total} label={t("coverage.barLabel", { tag: r.tag, total, ...counts })} />
                     <span className="block text-xs text-zinc-500 dark:text-zinc-400" data-testid="coverage-counts">
                       {t("coverage.counts", counts)}
                     </span>
                   </span>
-                  <span className="inline-flex min-w-28 items-center justify-end gap-1 text-sm text-indigo-600 dark:text-indigo-400">
+                  <span className="col-span-full inline-flex min-w-28 @[48rem]:col-span-1 items-center justify-end gap-1 text-sm text-indigo-600 dark:text-indigo-400">
                     {todo === 0 ? (
                       <span className="text-zinc-500 dark:text-zinc-400">{t("coverage.allGood")}</span>
                     ) : (
