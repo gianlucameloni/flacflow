@@ -26,15 +26,15 @@ test("the spectrum subtracts samples before taking a magnitude", () => {
 });
 
 async function openPlayer(page: Page, api: Api, {
-  requestWindow = false, workspace = "Acquisti/HDtracks", playbackRate = 1,
+  requestWindow = false, workspace = "Acquisti/HDtracks", playbackRate = 1, loop = true,
 } = {}) {
-  await page.addInitScript((rate) => {
+  await page.addInitScript(({ rate, loop }) => {
     localStorage.setItem("flacflow.lang", "en");
     const gains: GainNode[] = [];
     Object.assign(window, { spectrumGains: gains });
     const nativePlay = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = function () {
-      this.loop = true;
+      this.loop = loop;
       this.playbackRate = rate;
       return nativePlay.call(this);
     };
@@ -45,7 +45,7 @@ async function openPlayer(page: Page, api: Api, {
         return node;
       }
     };
-  }, playbackRate);
+  }, { rate: playbackRate, loop });
   await api.openWorkspace(workspace);
   const [album] = await api.albums();
   if (requestWindow) {
@@ -175,7 +175,7 @@ test("the audio window advances during playback and follows a paused seek", asyn
       "aevalsrc=0.1*sin(2*PI*if(lt(t\\,24)\\,440\\,1760)*t):sample_rate=96000:duration=160",
       "-ac", "2", "-metadata", "TITLE=Long spectrum", path.join(fixture, "01 - Long spectrum.flac"),
     ]);
-    await openPlayer(page, api, { workspace, playbackRate: 3 });
+    await openPlayer(page, api, { workspace, playbackRate: 3, loop: false });
     await page.getByTestId("player-toggle").click();
     await enableRockEq(page);
     await page.getByTestId("player-spectrum-open").click();

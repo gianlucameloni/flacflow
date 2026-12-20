@@ -167,6 +167,49 @@ def test_retention_prunes_after_backup(client: TestClient, settings: Settings) -
     assert len(list((settings.config / "backups").iterdir())) == 4
 
 
+@pytest.mark.parametrize("suffix", [".json", ".db"])
+def test_partial_backup_does_not_replace_complete_pair(client, settings, suffix):
+    client.put("/api/backup/settings", json={"backup_keep": 2}, headers=H)
+    manager = mgr(client)
+    stamp(manager, 0)
+    first = manager.run()["name"]
+    folder = bk.backups_dir(settings)
+    single = folder / ("flacflow-backup-20260102-033000" + suffix)
+    single.write_bytes(b"partial")
+    stamp(manager, 2)
+    assert manager.run()["pruned"] == []
+    assert all((folder / (first + ext)).exists() for ext in bk.KINDS.values())
+    stamp(manager, 3)
+    assert manager.run()["pruned"] == [first]
+    assert single.read_bytes() == b"partial"
+
+
+def test_cleanup_only_removes_backup_temps(client, settings):
+    folder = bk.backups_dir(settings)
+    folder.mkdir(exist_ok=True)
+    keep = [folder / name for name in (
+        ".notes.tmp", ".flacflow-backup-20260102-033000.txt.tmp", ".flacflow-backup-20260230-033000.db.tmp",
+    )]
+    stale = [folder / f".flacflow-backup-20260102-033000{ext}.tmp" for ext in bk.KINDS.values()]
+    for path in keep + stale:
+        path.write_bytes(b"test")
+    mgr(client).run()
+    assert all(path.read_bytes() == b"test" for path in keep)
+    assert not any(path.exists() for path in stale)
+
+
+def test_invalid_backup_timestamp_does_not_break_listing_or_run(client, settings):
+    folder = bk.backups_dir(settings)
+    folder.mkdir(exist_ok=True)
+    bad = folder / "flacflow-backup-20260230-121212.json"
+    bad.write_text("{}")
+    assert client.get("/api/backup").json()["backups"] == []
+    result = client.post("/api/backup/run", headers=H)
+    assert result.status_code == 200
+    assert len(result.json()["backups"]) == 1
+    assert bad.read_text() == "{}"
+
+
 def test_keep_min_and_validation(client: TestClient) -> None:
     for bad in ({"backup_keep": 0}, {"backup_time": "25:00"}, {"backup_keep": 100000}):
         assert client.put("/api/backup/settings", json=bad, headers=H).status_code == 400
