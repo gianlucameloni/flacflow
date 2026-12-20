@@ -97,6 +97,32 @@ class Directory:
         return stats.f_bavail * stats.f_frsize
 
 
+def _mac_filesystem(directory: Directory) -> str:
+    """Identify the opened mount without probing it with a write."""
+    if sys.platform != "darwin" or directory.fd is None:
+        return ""
+    import ctypes
+
+    # Darwin sys/mount.h, struct statfs64. Keep the two mount paths and
+    # reserved words in the output buffer even though we only need the type.
+    class StatFS64(ctypes.Structure):
+        _fields_ = [
+            ("sizes", ctypes.c_uint32 * 2),
+            ("counts", ctypes.c_uint64 * 5),
+            ("fsid", ctypes.c_int32 * 2),
+            ("attributes", ctypes.c_uint32 * 4),
+            ("fstypename", ctypes.c_char * 16),
+            ("paths", ctypes.c_char * 2048),
+            ("reserved", ctypes.c_uint32 * 8),
+        ]
+
+    info = StatFS64()
+    fstatfs = getattr(ctypes.CDLL(None), "fstatfs64", None)
+    if fstatfs is None or fstatfs(directory.fd, ctypes.byref(info)) != 0:
+        return ""
+    return info.fstypename.decode("ascii", errors="replace")
+
+
 @contextmanager
 def _directory(
     start: Directory, parts: tuple[str, ...], *, device: int | None = None,
@@ -155,6 +181,7 @@ class Folders:
     protected: set[dst.Ident]
     source_id: dst.Ident
     target_id: dst.Ident
+    filesystem: str
 
 
 @contextmanager
@@ -178,7 +205,7 @@ def _folders(settings: Settings, source_raw: str, target_raw: str) -> Iterator[F
         if not os.access(target, os.W_OK | os.X_OK):
             raise CopyError(Msg("path.not_writable"))
         protected = {identity for _, _, identity in guard.entries if identity is not None}
-        yield Folders(source, target, source_dir, target_dir, protected, source_id, target_id)
+        yield Folders(source, target, source_dir, target_dir, protected, source_id, target_id, _mac_filesystem(target_dir))
 
 
 @dataclass(frozen=True)
@@ -208,6 +235,18 @@ class Plan:
     token: str
     free: int
     ignored: int
+    direct: bool
+
+    @property
+    def required_bytes(self) -> int:
+        written = peak = 0
+        for entry in self.copies:
+            size = entry.source[2]
+            written += size
+            # macOS exFAT needs the staged file until its final copy verifies.
+            extra = size if self.direct and entry.status == "missing" else 0
+            peak = max(peak, written + extra)
+        return peak
 
     @property
     def copies(self) -> list[Candidate]:
@@ -221,6 +260,7 @@ class Plan:
         return {
             "token": self.token,
             "free": self.free,
+            "required_bytes": self.required_bytes,
             "ignored_playlist_entries": self.ignored,
             "bytes": sum(entry.source[2] for entry in self.copies),
             "counts": {key: len(rows) for key, rows in groups.items()},
@@ -410,7 +450,8 @@ def _make_plan(
         [(entry.parts, entry.source, entry.target, entry.status, entry.baseline, entry.checksum) for entry in entries],
     )
     token = hashlib.sha256(json.dumps(state, ensure_ascii=True).encode()).hexdigest()
-    return Plan(entries, source_dirs, token, folders.target_dir.free(), ignored)
+    direct = folders.filesystem == "exfat"
+    return Plan(entries, source_dirs, token, folders.target_dir.free(), ignored, direct)
 
 
 def _same_mount(path: Path, expected: dst.Ident) -> None:
@@ -604,6 +645,35 @@ def _copy_exclusively(
             raise
 
 
+def _open_stage(dest: Directory, tmp: str, filesystem: str) -> int:
+    """Record a stable inode even on macOS FAT, where an empty file has a provisional one."""
+    fd = dest.open(tmp, os.O_RDWR | os.O_CREAT | os.O_EXCL | FILE_FLAGS)
+    if filesystem != "msdos":
+        return fd
+
+    # Allocate the first cluster and close the last handle before journaling.
+    # Prove we reopened our own file before writing any audio to it.
+    marker = os.urandom(16)
+    with os.fdopen(fd, "wb", buffering=0) as seed:
+        try:
+            if seed.write(marker) != len(marker):
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        except OSError:
+            if _fingerprint(dest.info(tmp))[:2] == _fingerprint(os.fstat(fd))[:2]:
+                os.unlink(dest.name(tmp), dir_fd=dest.fd)
+            raise
+    fd = dest.open(tmp, os.O_RDWR | FILE_FLAGS | os.O_NONBLOCK)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size != len(marker) or os.read(fd, len(marker)) != marker:
+            raise CopyError(Msg("player_copy.stale"))
+        os.lseek(fd, 0, os.SEEK_SET)
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def _copy(
     folders: Folders, entry: Candidate, protected: set[dst.Ident], stop: threading.Event,
     journal: BinaryIO, key: str, marker: str | None,
@@ -620,7 +690,7 @@ def _copy(
     ):
         tmp = f".flacflow-player-{key}.part"
         dest_id = dest.identity()
-        fd = dest.open(tmp, os.O_RDWR | os.O_CREAT | os.O_EXCL | FILE_FLAGS)
+        fd = _open_stage(dest, tmp, folders.filesystem)
         with os.fdopen(fd, "w+b") as output:
             temp_id = _fingerprint(os.fstat(fd))[:2]
             try:
@@ -634,6 +704,8 @@ def _copy(
                 os.fsync(journal.fileno())
                 with _file(src, name, entry.source) as original:
                     source_hash = _digest(original, stop, output)
+                if folders.filesystem == "msdos" and output.tell() < 16:
+                    output.truncate()  # A short file can be smaller than the FAT marker.
                 if entry.checksum is not None and source_hash.hex() != entry.checksum:
                     raise CopyError(Msg("player_copy.stale"))
                 output.flush()
@@ -822,7 +894,9 @@ class PlayerCopyManager:
                 if token != plan.token:
                     raise CopyError(Msg("player_copy.stale"))
                 copies = plan.copies
-                if sum(entry.source[2] for entry in copies) > plan.free:
+                if plan.required_bytes > plan.free:
+                    if plan.direct:
+                        raise CopyError(Msg("player_copy.direct_space"))
                     raise CopyError(Msg("player_copy.space"))
                 self._update(phase="copying", total=len(copies))
                 protected = plan.source_dirs | folders.protected
@@ -850,7 +924,12 @@ class PlayerCopyManager:
         except CopyError as exc:
             phase, error = "error", exc.msg
         except OSError as exc:
-            msg = "player_copy.stale" if exc.errno in (errno.ENOENT, errno.EEXIST) else "player_copy.io"
+            if exc.errno == errno.ENOSPC:
+                msg = "player_copy.space"
+            elif exc.errno in (errno.ENOENT, errno.EEXIST):
+                msg = "player_copy.stale"
+            else:
+                msg = "player_copy.io"
             phase, error = "error", Msg(msg)
         except Exception:
             log.exception("Player copy failed")

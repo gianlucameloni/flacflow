@@ -9,6 +9,7 @@ export function fmtNumber(n: number, digits = 0): string {
 
 /** Human size in decimal units ("1,2 GB" / "1.2 GB"). */
 export function fmtSize(n: number): string {
+  if (n === 0) return "0 B";
   if (n >= 1e9) return `${fmtNumber(n / 1e9, 1)} GB`;
   if (n >= 1e6) return `${fmtNumber(n / 1e6, 1)} MB`;
   return `${fmtNumber(Math.max(1, Math.round(n / 1e3)))} kB`;

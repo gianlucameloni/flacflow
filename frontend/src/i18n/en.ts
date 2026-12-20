@@ -2678,6 +2678,7 @@ export const en: Record<MessageKey, Message> = {
   "tools.playerCopyPresent": "{n} same size, skipped",
   "tools.playerCopyConflict": { one: "{n} conflict, skipped", other: "{n} conflicts, skipped" },
   "tools.playerCopyMore": "And {n} more",
+  "tools.playerCopyRequired": "Including the temporary copy, this transfer needs at least {size} of free space.",
   "tools.playerCopySpace": "{copy} to copy · {free} free on the player",
   "tools.playerCopyConfirm": "Copy to the selected player folder?",
   "tools.playerCopyConfirmBody": "Only missing audio files will be copied to {target}. Existing files will be kept.",

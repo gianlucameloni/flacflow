@@ -23,11 +23,24 @@ test("copy to a player keeps subpaths and leaves existing files alone", async ({
   await picker.getByRole("button", { name: state.exportPhone, exact: true }).click();
   await picker.getByRole("button", { name: "Choose this folder" }).click();
 
-  await page.getByRole("button", { name: "Preview transfer" }).click();
+  const check = page.getByRole("button", { name: "Preview transfer" });
   const preview = page.getByTestId("player-copy-preview");
+  const copy = preview.getByRole("button", { name: "Copy 1 missing file" });
+  // Simulate a destination where the staged and final files must coexist.
+  await page.route("**/api/player-copy/preview", async route => {
+    const response = await route.fetch();
+    const plan = await response.json();
+    await route.fulfill({ response, json: { ...plan, free: plan.bytes, required_bytes: plan.bytes * 2 } });
+  }, { times: 1 });
+  await check.click();
+  await expect(preview).toContainText("temporary copy");
+  await expect(copy).toBeDisabled();
+
+  await check.click();
+  await expect(copy).toBeEnabled();
   await expect(preview.getByTestId("player-copy-missing")).toContainText("1 missing");
   await expect(preview.getByTestId("player-copy-conflict")).toContainText("1 conflict, skipped");
-  await preview.getByRole("button", { name: "Copy 1 missing file" }).click();
+  await copy.click();
   const confirm = page.getByRole("dialog", { name: "Copy to the selected player folder?" });
   await expect(confirm).toContainText(state.exportPhone);
   await confirm.getByRole("button", { name: "Copy 1 missing file" }).click();
@@ -35,6 +48,9 @@ test("copy to a player keeps subpaths and leaves existing files alone", async ({
   expect(await fs.readFile(path.join(state.exportPhone, "Artist", "Album", "Track.flac")))
     .toEqual(await fs.readFile(path.join(nested, "Track.flac")));
   expect(await fs.readFile(path.join(state.exportPhone, "Conflict.flac"), "utf8")).toBe("keep this file");
+  await check.click();
+  await expect(preview).toContainText("0 B to copy");
+  await expect(preview.getByRole("button", { name: "Copy 0 missing files" })).toBeDisabled();
 });
 
 test("Italian copy to player requires choosing both folders", async ({ page }) => {

@@ -1943,6 +1943,7 @@ export interface PlayerCopyPreview {
   samples: Record<PlayerCopyCategory, string[]>;
   bytes: number;
   free: number;
+  required_bytes?: number;
   ignored_playlist_entries: number;
 }
 

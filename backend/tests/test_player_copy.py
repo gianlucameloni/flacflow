@@ -496,3 +496,90 @@ def test_recover_published_update_before_history_commit(client, settings, make_f
     assert _preview(client, folders)["counts"]["present"] == 1
     make_flac(track, tags=[("TITLE", "Another update")])
     assert _preview(client, folders)["counts"]["update"] == 1
+
+
+def test_exfat_checks_peak_space_in_copy_order(client, settings, monkeypatch):
+    source = settings.export_flac
+    target = settings.export_mp3
+    folders = _folders(settings)
+    for name, size in (("1.flac", 20), ("2.flac", 50), ("3.flac", 10)):
+        (source / name).write_bytes(b"x" * size)
+    monkeypatch.setattr(player_copy.Directory, "free", lambda self: 119)
+    monkeypatch.setattr(player_copy, "_mac_filesystem", lambda directory: "")
+    assert _preview(client, folders)["required_bytes"] == 80
+    monkeypatch.setattr(player_copy, "_mac_filesystem", lambda directory: "exfat")
+    preview = _preview(client, folders)
+    assert preview["bytes"] == 80
+    assert preview["required_bytes"] == 120  # 20 already copied, then two copies of 50
+    _start(client, folders, preview)
+    assert _result(client)["error"]["code"] == "player_copy.direct_space"
+    assert not list(target.iterdir())
+    monkeypatch.setattr(player_copy.Directory, "free", lambda self: 120)
+    _start(client, folders, _preview(client, folders))
+    assert _result(client)["phase"] == "done"
+    assert _preview(client, folders)["required_bytes"] == 0
+
+
+@pytest.mark.parametrize("failure, code", [(errno.ENOSPC, "player_copy.space"), (errno.EACCES, "player_copy.io")])
+def test_write_error_after_preview(client, settings, make_flac, monkeypatch, failure, code):
+    track = make_flac(settings.export_flac / "Track.flac")
+    folders = _folders(settings)
+    digest = player_copy._digest
+
+    def fail_write(source, stop, output=None):
+        if output is not None:
+            output.write(b"partial")
+            raise OSError(failure, os.strerror(failure))
+        return digest(source, stop, output)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(player_copy, "_digest", fail_write)
+        _start(client, folders, _preview(client, folders))
+        assert _result(client)["error"]["code"] == code
+    assert not list(settings.export_mp3.iterdir())
+    _start(client, folders, _preview(client, folders))
+    assert _result(client)["phase"] == "done"
+    assert (settings.export_mp3 / track.name).read_bytes() == track.read_bytes()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="macOS FAT uses POSIX directory descriptors")
+def test_fat_stage_rejects_replacement_before_reopen(client, settings, make_flac, monkeypatch):
+    make_flac(settings.export_flac / "Track.flac")
+    folders = _folders(settings)
+    monkeypatch.setattr(player_copy, "_mac_filesystem", lambda directory: "msdos")
+    real_open = player_copy.Directory.open
+
+    def replace_before_open(directory, part, flags, mode=0o666):
+        if part.endswith(".part") and not flags & os.O_CREAT:
+            path = directory.path / part
+            path.unlink()
+            path.write_bytes(b"other file bytes")
+        return real_open(directory, part, flags, mode)
+
+    monkeypatch.setattr(player_copy.Directory, "open", replace_before_open)
+    _start(client, folders, _preview(client, folders))
+    assert _result(client)["error"]["code"] == "player_copy.stale"
+    foreign, = settings.export_mp3.iterdir()
+    assert foreign.read_bytes() == b"other file bytes"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="macOS FAT uses POSIX directory descriptors")
+def test_fat_stage_records_reopened_identity_and_preserves_short_files(client, settings, monkeypatch):
+    track = settings.export_flac / "Track.flac"
+    track.write_bytes(b"short")
+    folders = _folders(settings)
+    monkeypatch.setattr(player_copy, "_mac_filesystem", lambda directory: "msdos")
+    digest = player_copy._digest
+
+    def check_stage(source, stop, output=None):
+        if output is not None:
+            journal, = (settings.config / "player-transfers").glob("*.json")
+            pending = player_copy.PendingCopy.model_validate_json(journal.read_bytes())
+            assert os.fstat(output.fileno()).st_size > 0
+            assert pending.temporary == player_copy._fingerprint(os.fstat(output.fileno()))[:2]
+        return digest(source, stop, output)
+
+    monkeypatch.setattr(player_copy, "_digest", check_stage)
+    _start(client, folders, _preview(client, folders))
+    assert _result(client)["phase"] == "done"
+    assert (settings.export_mp3 / track.name).read_bytes() == b"short"
