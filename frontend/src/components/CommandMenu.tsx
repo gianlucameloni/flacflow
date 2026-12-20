@@ -106,6 +106,7 @@ export function CommandMenu({ path, toClean, onShortcuts, workbenchCommands, wor
         footer={<Button onClick={() => setOpen(false)}>{t("common.close")}</Button>}
       >
         <input
+          data-dialog-focus
           autoFocus
           className="input w-full"
           role="combobox"

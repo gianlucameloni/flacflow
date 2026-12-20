@@ -72,3 +72,16 @@ test("next step and manual actions are centered in separate columns", async ({ p
     expect(Math.abs(header!.x + header!.width / 2 - link!.x - link!.width / 2)).toBeLessThan(1);
   }
 });
+
+test("returning from an album restores the visible row in the workspace", async ({ api, page }) => {
+  await api.openWorkspace("Acquisti");
+  await page.setViewportSize({ width: 1250, height: 420 });
+  await page.goto("/#/");
+  const row = page.locator("tr[data-album-id]").nth(2);
+  await row.evaluate(el => el.scrollIntoView({ block: "center" }));
+  const top = await row.evaluate(el => el.getBoundingClientRect().top);
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await row.getByTestId("workspace-manual-row").click();
+  await page.getByTestId("album-header").locator("nav").first().getByRole("link").click();
+  await expect.poll(() => row.evaluate((el, expected) => Math.abs(el.getBoundingClientRect().top - expected), top)).toBeLessThan(2);
+});

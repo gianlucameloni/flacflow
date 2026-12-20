@@ -127,6 +127,10 @@ body {
   outline: 2px solid var(--color-indigo-500);
   outline-offset: 2px;
 }
+/* The heading announces the dialog without highlighting a control before Tab. */
+[data-dialog-header] h2[tabindex="-1"]:focus {
+  outline: none;
+}
 [role="menuitem"]:focus-visible {
   outline-offset: -2px;
 }

@@ -1,3 +1,4 @@
+import { useWorkspacePosition } from "./workspacePosition";
 import { albumsByArtist } from "../albumOrder";
 import { AppendSource } from "../components/AppendSource";
 import { RemoveAlbums } from "../components/RemoveAlbums";
@@ -161,6 +162,7 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
   const providers = useProviders();
   const [request, setRequest] = useState<PipelineRequest | null>(null);
   const coverage = useQuery({ queryKey: ["tag-coverage"], queryFn: api.tagCoverage, enabled: wsLoaded && !!missing });
+  useWorkspacePosition(workspaceId, missing, !!albums.data && (!missing || !!coverage.data));
   const player = usePlayer();
   const listen = useMutation({
     mutationFn: (id: number) => api.albumTracks(id),

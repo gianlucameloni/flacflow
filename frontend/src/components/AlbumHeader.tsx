@@ -1,3 +1,4 @@
+import { workspaceFilter } from "../pages/workspacePosition";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
@@ -47,7 +48,7 @@ export function AlbumHeader({
     <div className="space-y-3" data-testid="album-header">
       <div className="flex flex-wrap items-center gap-3">
         <nav aria-label={t("common.path")} className="flex min-w-0 flex-wrap items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
-          <Link to="/" className="link">
+          <Link to="/" search={{ missing: workspaceFilter(album.id) }} className="link">
             {t("common.workspace")}
           </Link>
           <ChevronRight size={12} aria-hidden />
