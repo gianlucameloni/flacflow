@@ -1,3 +1,4 @@
+import { usePlayer } from "./Player";
 import { EqFiles } from "./EqFiles";
 import { useState } from "react";
 import { useEqPresets, type SavedPreset } from "../hooks/useEqPresets";
@@ -11,6 +12,7 @@ import { Button } from "./ui/Button";
 
 export function EqSection() {
   const t = useT();
+  const player = usePlayer();
   const store = useEqPresets();
   const [draft, setDraft] = useState<EqSettings | null>(null);
   const [name, setName] = useState("");
@@ -20,6 +22,9 @@ export function EqSection() {
   };
   return <SectionShell testId="section-equalizer" title={t("eqStore.title")} intro={t("eqStore.intro")} effect={t("eqStore.effect")}>
     <div className="card space-y-3 p-4">
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={player.gapless}
+        onChange={event => player.setGapless(event.target.checked)} />{t("player.gapless")}</label>
+      <p className="text-sm opacity-80">{t("player.gaplessHelp")}</p>
       <BrowserPresets store={store} />
       {store.error && <Alert tone="error">{store.error.message}</Alert>}
       <Button onClick={() => edit()} disabled={store.busy}>{t("eqStore.new")}</Button>

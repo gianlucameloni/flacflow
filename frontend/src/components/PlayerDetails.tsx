@@ -176,6 +176,10 @@ const ListeningQueue = memo(function ListeningQueue() {
               <option value="albums">{t("player.shuffleAlbums")}</option>
             </select>
           </label>
+          <label className="flex items-center gap-2" title={t("player.gaplessHelp")}>
+            <input type="checkbox" checked={p.gapless} onChange={event => p.setGapless(event.target.checked)} />
+            {t("player.gapless")}
+          </label>
           <label className="flex items-center gap-2">{t("player.repeatMode")}
             <select className="select" value={p.repeatMode} onChange={(e) => p.setRepeatMode(e.target.value as RepeatMode)}>
               <option value="off">{t("player.modeOff")}</option>

@@ -93,7 +93,7 @@ export function createListeningRecorder(policy: () => ListeningOptions | undefin
   }
 
   return {
-    sample(audio: HTMLAudioElement, item?: PlayItem, final = false) {
+    sample(audio: Pick<HTMLAudioElement, "currentTime" | "duration" | "seeking" | "playbackRate">, item?: PlayItem, final = false) {
       const generation = activeGeneration();
       if (generation === undefined || !isLibraryPlayItem(item) || item.previewKey || item.sourceTrackId !== undefined) {
         visit = undefined;

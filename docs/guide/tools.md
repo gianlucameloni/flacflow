@@ -154,8 +154,18 @@ return to your Library queue. Open the lyrics, EQ and spectrum controls from
 *Now playing*. Media keys work in browsers that support Media Session.
 
 ReplayGain is off by default. Choose track or album gain to use existing loudness
-tags during playback. The player preloads the next track when possible. The gap
-between tracks still depends on the browser and codec.
+tags during playback.
+
+*Gapless playback* is on by default for consecutive mono or stereo FLAC
+tracks in a Library queue. It schedules the next track at the end of the
+current one. Pauses recorded in the music stay intact. Change this setting
+in *Now playing* or *Settings → EQ presets* on each device.
+
+The player prepares one track ahead during the last 15 seconds. Each FLAC
+must fit within 48 MiB on disk and 96 MiB of decoded audio. The player
+uses standard playback for larger files, other formats and browsers that
+cannot decode the FLAC in time. You may hear a pause in those cases.
+Workspace playback and export previews use standard playback.
 
 ### Playlists and favorites
 

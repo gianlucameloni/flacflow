@@ -134,6 +134,10 @@ export function createLiveEqualizer(context: AudioContext) {
         },
       };
     },
+    connect(node: AudioNode) {
+      node.connect(dry);
+      node.connect(chain.input);
+    },
     attach(audio: HTMLMediaElement) {
       const source = context.createMediaElementSource(audio);
       source.connect(dry);
