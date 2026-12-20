@@ -7,7 +7,7 @@ cd standalone-artifacts
 shasum -a 256 -c FlacFlow-macos-arm64.dmg.sha256
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-swiftc "$src/tests/main.swift" "$src/Startup.swift" -o "$work/folder-tests"
+swiftc "$src/tests/main.swift" "$src/Startup.swift" "$src/NowPlaying.swift" -o "$work/folder-tests"
 "$work/folder-tests"
 mkdir "$work/volume" "$work/Test 音楽"
 hdiutil attach -nobrowse -readonly -mountpoint "$work/volume" FlacFlow-macos-arm64.dmg

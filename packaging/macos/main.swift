@@ -4,6 +4,22 @@ import WebKit
 final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate,
   WKUIDelegate
 {
+  lazy var playback = NowPlaying { [weak self] action in
+    guard let self else { return }
+    switch action {
+    case .show(let path):
+      NSApp.activate()
+      self.window.deminiaturize(nil)
+      self.window.makeKeyAndOrderFront(nil)
+      if let path {
+        self.web.callAsyncJavaScript("location.hash = path", arguments: ["path": path], in: nil, in: .defaultClient)
+      }
+    case .control(let command):
+      self.web.callAsyncJavaScript(
+        "document.querySelector('[data-testid=player-' + command + ']')?.click()",
+        arguments: ["command": command.rawValue], in: nil, in: .defaultClient)
+    }
+  }
   let backend = Process()
   let pipe = Pipe()
   var buffer = Data()
@@ -43,6 +59,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     let bar = NSMenu()
     let menu = NSMenu()
     bar.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = menu
+    menu.addItem(playback.preference)
+    menu.addItem(.separator())
     menu.addItem(
       withTitle: tr("Quit FlacFlow", "Esci da FlacFlow"),
       action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -288,7 +306,9 @@ extension Launcher: WKScriptMessageHandler {
     guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url,
       url.host == "127.0.0.1", url.port == origin?.port
     else { return }
-    if let position = message.body as? [String: NSNumber], let x = position["x"],
+    if let value = (message.body as? [String: String])?["nowPlaying"], let origin {
+      playback.update(value, origin: origin)
+    } else if let position = message.body as? [String: NSNumber], let x = position["x"],
       let y = position["y"]
     {
       lights.setFrameOrigin(NSPoint(x: x.doubleValue, y: web.bounds.height - y.doubleValue - 7))

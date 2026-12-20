@@ -733,6 +733,12 @@ export function PlayerBar() {
       role="region"
       aria-label={t("player.bar")}
       data-testid="player-bar"
+      data-now-playing={JSON.stringify({
+        title: p.current.title, artist: p.current.artist, album: p.current.album,
+        albumId: p.current.albumId, library: !!p.current.libraryId, cover: !!p.current.coverUrl,
+        format: p.current.format, playing: p.playing, time: Math.floor(time), duration,
+        previous: p.hasPrev || time > 3, next: p.hasNext,
+      })}
       className="ff-player-bar fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white/95 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/95"
       style={{ height: PLAYER_H }}
     >

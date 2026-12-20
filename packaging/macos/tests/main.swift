@@ -28,3 +28,14 @@ precondition(!Library(source: src, output: output, reference: base).usable)
 precondition(
   !Library(source: src, output: output, reference: base.appending(path: "missing")).usable)
 print("Folder checks passed")
+
+let sample = #"{ "title":"Test", "album":"Demo", "albumId":12, "playing":true, "library":true, "cover":true, "previous":false, "next":true, "time":5, "duration":42 }"#
+let origin = URL(string: "http://127.0.0.1:4567")!
+let song = try JSONDecoder().decode(Playback.self, from: Data(sample.utf8))
+precondition(song.path == "/library/album/12")
+precondition(song.artwork(origin)?.absoluteString == "http://127.0.0.1:4567/api/library/albums/12/cover")
+let local = sample.replacingOccurrences(of: #""library":true"#, with: #""library":false"#)
+let purchase = try JSONDecoder().decode(Playback.self, from: Data(local.utf8))
+precondition(purchase.path == "/album/12")
+precondition(purchase.artwork(origin)?.absoluteString == "http://127.0.0.1:4567/api/albums/12/cover?size=320")
+print("Playback routes passed")
