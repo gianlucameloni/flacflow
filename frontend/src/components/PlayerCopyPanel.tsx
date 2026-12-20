@@ -50,7 +50,8 @@ export function PlayerCopyPanel() {
   const cancel = useMutation({ mutationFn: api.playerCopyCancel });
   const running = playerCopyRunning(job.data);
   const pending = running || check.isPending || start.isPending;
-  const enough = !!plan && plan.bytes <= plan.free;
+  const required = plan?.required_bytes ?? plan?.bytes ?? 0;
+  const enough = !!plan && required <= plan.free;
   const updates = plan?.counts.update ?? 0;
   const missing = plan?.counts.missing ?? 0;
   const copies = missing + updates;
@@ -144,7 +145,9 @@ export function PlayerCopyPanel() {
           {plan.ignored_playlist_entries > 0 && (
             <Alert tone="warn">{t("tools.playerSelectionIgnored", { n: plan.ignored_playlist_entries })}</Alert>
           )}
-          {!enough && <Alert tone="warn">{t("be.player_copy.space")}</Alert>}
+          {required > plan.bytes ? (
+            <Alert tone={enough ? "info" : "warn"}>{t("tools.playerCopyRequired", { size: fmtSize(required) })}</Alert>
+          ) : !enough && <Alert tone="warn">{t("be.player_copy.space")}</Alert>}
           <Button variant="primary" disabled={pending || !enough || copies === 0} onClick={() => setConfirmation(true)}>
             {action}
           </Button>

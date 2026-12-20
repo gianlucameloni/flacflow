@@ -2678,6 +2678,7 @@ export const it = {
   "tools.playerCopyPresent": "{n} della stessa dimensione, ignorati",
   "tools.playerCopyConflict": { one: "{n} conflitto, ignorato", other: "{n} conflitti, ignorati" },
   "tools.playerCopyMore": "E altri {n}",
+  "tools.playerCopyRequired": "Con la copia temporanea servono almeno {size} liberi.",
   "tools.playerCopySpace": "{copy} da copiare · {free} liberi sul lettore",
   "tools.playerCopyConfirm": "Copiare nella cartella del lettore selezionata?",
   "tools.playerCopyConfirmBody": "I file audio mancanti saranno copiati in {target}. I file esistenti saranno conservati.",
