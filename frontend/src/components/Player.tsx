@@ -893,7 +893,7 @@ export function PlayerBar() {
             <SlidersHorizontal size={16} />
           </button>
           <button type="button" className={btn} onClick={(e) => { prepareDialog(e.currentTarget); setRepeatOpen(false); setSpectrumOpen(true); }}
-            aria-label={t("spectrum.compare")} title={t("spectrum.compare")} aria-haspopup="dialog" data-testid="player-spectrum-open">
+            aria-label={t(p.eqSettings.enabled ? "spectrum.compare" : "workspace.spectrogram")} title={t(p.eqSettings.enabled ? "spectrum.compare" : "workspace.spectrogram")} aria-haspopup="dialog" data-testid="player-spectrum-open">
             <ChartNoAxesCombined size={16} />
           </button>
           <button type="button" ref={repeatButton}
@@ -931,8 +931,8 @@ export function PlayerBar() {
           available={!p.audioUnavailable} onClose={() => setEqOpen(false)} />
       )}
       {spectrumOpen && (
-        <PlayerSpectrumDialog key={playItemAudioUrl(p.current)} url={playItemAudioUrl(p.current)}
-          item={p.current} playback={p} time={time} duration={duration} onClose={() => setSpectrumOpen(false)} />
+        <PlayerSpectrumDialog key={`spectrum:${playItemAudioUrl(p.current)}`} url={playItemAudioUrl(p.current)}
+          openEq={() => setEqOpen(true)} item={p.current} playback={p} time={time} duration={duration} onClose={() => setSpectrumOpen(false)} />
       )}
     </div>
   );

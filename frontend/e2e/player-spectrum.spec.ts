@@ -122,22 +122,21 @@ test("compare and audition the signals with EQ on, then bypass and restore the s
   await expect(preset).toHaveValue("rock");
   await closeEq.click();
   await openSpectrum.click();
-  await expect(dialog.getByTestId("spectrum-plot")).toHaveCount(3);
+  await expect(dialog.getByTestId("spectrum-plot")).toHaveCount(1);
   await expect(dialog.getByRole("status")).toContainText("Equalizer off");
   await expect(original).toHaveAttribute("aria-pressed", "true");
   await expect(equalized).toBeDisabled();
   await expect(difference).toBeDisabled();
   await expect.poll(mix).toEqual([100, 0]);
-  const bypassed = await canvases();
-  expect(bypassed.slice(0, 2)).toEqual([plots[0], plots[0]]);
-  await expect(dialog.getByTestId("spectrum-difference")).toContainText("Below the display range");
+  expect(await canvases()).toEqual([plots[0]]);
 
-  await closeSpectrum.click();
-  await openEq.click();
+  await dialog.getByRole("button", { name: "Enable EQ", exact: true }).click();
+  await expect(enabled).not.toBeChecked();
   await expect(preset).toHaveValue("rock");
   await enabled.check();
+  await expect(enabled).toBeChecked();
+  await expect(dialog.getByTestId("spectrum-plot")).toHaveCount(3);
   await closeEq.click();
-  await openSpectrum.click();
   await expect(equalized).toBeEnabled();
   await expect(difference).toBeEnabled();
   await expect(equalized).toHaveAttribute("aria-pressed", "true");
@@ -151,7 +150,7 @@ test("large tracks use a bounded audio window and the legacy plot exposes its ow
   await page.getByTestId("player-spectrum-open").click();
   const dialog = page.getByTestId("player-spectrum-dialog");
   expect((await window).headers()["content-type"]).toBe("audio/wav");
-  await expect(dialog.getByTestId("spectrum-plot")).toHaveCount(3);
+  await expect(dialog.getByTestId("spectrum-plot")).toHaveCount(1);
   await expect(dialog.getByText(/Audio window/)).toBeVisible();
   await expect(dialog.getByTestId("spectrum-refresh")).toBeVisible();
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
@@ -224,5 +223,30 @@ test("the audio window advances during playback and follows a paused seek", asyn
   } finally {
     await api.closeWorkspace();
     fs.rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
+test("a restored Library track shows its spectrum before the first Play", async ({ api, page, state }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  const root = path.join(state.exportFlac, "Paused spectrum");
+  fs.mkdirSync(root);
+  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "sine=duration=133:sample_rate=44100",
+    "-metadata", "album=Probe", path.join(root, "probe.mp3")]);
+  const scan = await api.json<{ folder_id: number }>("post", "/api/library/folders", { path: root });
+  try {
+    await expect.poll(async () => (await api.json<{ status: string }>("get", "/api/library/scan")).status).toBe("done");
+    await page.goto("/#/library");
+    await page.getByTestId("library-album").click();
+    await page.getByTestId("library-detail").getByRole("button", { name: "Add to queue", exact: true }).click();
+    await expect(page.getByTestId("player-title")).toContainText("probe");
+    await page.reload();
+    await page.getByTestId("player-title").click();
+    await page.getByTestId("player-details").getByRole("button", { name: "Spectrogram", exact: true }).click();
+    const dialog = page.getByTestId("player-spectrum-dialog");
+    await expect(dialog.getByTestId("spectrum-plot")).toHaveCount(1);
+    await expect(dialog.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+    await expect(dialog).toContainText("0:00 / 2:13");
+  } finally {
+    await api.json("delete", `/api/library/folders/${scan.folder_id}`);
   }
 });

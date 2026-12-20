@@ -49,6 +49,10 @@ test("Library home uses local albums and preserves navigation and privacy", asyn
     await expect(home.getByText("Recently added")).toHaveCount(0);
     await page.getByRole("button", { name: "Listening statistics", exact: true }).click();
     await expect(page.getByTestId("listening-stats")).toContainText("Shared listening history is off.");
+    await page.getByRole("button", { name: "Enable listening history…" }).click();
+    await expect(page.getByLabel("Save listening history on this server")).not.toBeChecked();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("listening-stats")).toBeVisible();
   } finally {
     await api.json("delete", `/api/library/folders/${scan.folder_id}`);
   }

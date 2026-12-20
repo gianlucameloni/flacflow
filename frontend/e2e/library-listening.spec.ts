@@ -25,9 +25,12 @@ test("shared history measures actual browser playback, excludes seeks and respec
     const panel = page.getByRole("dialog", { name: "Listening history", exact: true });
     await open.click();
     await expect(panel.getByText("Shared listening history is off.")).toBeVisible();
-    await panel.getByRole("navigation").getByRole("button", { name: "Listening privacy", exact: true }).click();
+    await panel.getByRole("button", { name: "Enable listening history…" }).press("Enter");
+    await expect(panel.getByLabel("Save listening history on this server")).not.toBeChecked();
     await panel.getByLabel("Save listening history on this server").click();
     await expect(panel.getByLabel("Save listening history on this server")).toBeChecked();
+    await panel.getByRole("navigation").getByRole("button", { name: "Listening statistics", exact: true }).click();
+    await expect(panel.getByRole("button", { name: "Enable listening history…" })).toHaveCount(0);
     await panel.getByRole("button", { name: "Close", exact: true }).click();
 
     await page.getByTestId("library-album").click();

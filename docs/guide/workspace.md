@@ -573,21 +573,22 @@ switching on the EQ. Saving a preset leaves your audio files untouched.
 
 ### Comparing by ear
 
-Select the track title in the player bar and choose *Compare EQ*. Set the start and length of a passage, then choose *Prepare passage*. A plays the original and B applies the current EQ bands and preamp. The two versions loop at the same position, so you can switch at any point in the passage. For mono and stereo, *Level matching* defaults to integrated loudness (LUFS). FlacFlow measures the passage and attenuates the louder version. Choose *RMS* to match average signal levels or *Off* to hear the original difference. Multichannel audio defaults to RMS. All modes leave headroom for sample peaks. Very quiet passages may be too quiet to match. End an ABX test before changing modes, then prepare the passage again. The comparison uses the player’s volume setting and pauses regular playback until you close it.
+Select the track title in the player bar. If EQ is off, choose *Enable EQ* and turn on the equalizer. Then choose *Compare EQ*. Set the start and length of a passage, then choose *Prepare passage*. A plays the original and B applies the current EQ bands and preamp. The two versions loop at the same position, so you can switch at any point in the passage. For mono and stereo, *Level matching* defaults to integrated loudness (LUFS). FlacFlow measures the passage and attenuates the louder version. Choose *RMS* to match average signal levels or *Off* to hear the original difference. Multichannel audio defaults to RMS. All modes leave headroom for sample peaks. Very quiet passages may be too quiet to match. End an ABX test before changing modes, then prepare the passage again. The comparison uses the player’s volume setting and pauses regular playback until you close it.
 
 Choose *Start ABX* for ten blind trials. Listen to A and B, then switch to X and identify which one it matches. FlacFlow independently chooses A or B for X in each trial and shows your score after the tenth answer. Passages are between half a second and ten seconds long. High sample rates and multichannel audio can shorten the maximum to fit the memory limit.
 
 ### Comparing spectrograms
 
-Open *Compare spectrograms* from the player bar. *Original*, *Equalized* and *Difference* share the
+With EQ off, open *Spectrogram* to see the original track, even before you start playback.
+Choose *Enable EQ* to open the equalizer. Turn it on and close the equalizer to see all three plots.
+With EQ on, the player bar calls this view *Compare spectrograms*. *Original*, *Equalized* and *Difference* share the
 same time axis, frequency axis and color scale. Click any plot to seek all three, or use the position
 slider. Use the listening buttons to switch the player at its current position. Closing the comparison
 returns the player to its usual EQ setting.
 
 The difference subtracts each original sample from the corresponding equalized sample before the
 spectrum is calculated. Listening to the difference uses attenuation for headroom. The equalized plot
-uses the active bands and preamp at the player's sample rate. With EQ off, *Equalized* matches
-*Original* and *Difference* is silent. Switch EQ back on to compare your last settings again.
+uses the active bands and preamp at the player's sample rate during playback.
 
 The browser shows the whole track when it fits in memory. For larger tracks, the three plots follow
 playback together. As the cursor approaches the right edge, the player prepares the next section

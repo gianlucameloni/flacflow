@@ -32,10 +32,18 @@ function Time({ seconds }: { seconds: number }) {
   return <>{t("listening.minutes", { n: fmtNumber(seconds / 60, 1) })}</>;
 }
 
-function ListeningDialog({ close }: { close: () => void }) {
+function HistoryOff({ openPrivacy }: { openPrivacy: () => void }) {
+  const t = useT();
+  return <Alert>
+    <span>{t("listening.off")}</span>{" "}
+    <button type="button" className="font-medium underline underline-offset-2" onClick={openPrivacy}>{t("listening.openPrivacy")}</button>
+  </Alert>;
+}
+
+function ListeningDialog({ close, initialTab = "overview" }: { close: () => void; initialTab?: keyof typeof tabs }) {
   const t = useT();
   const qc = useQueryClient();
-  const [tab, setTab] = useState<keyof typeof tabs>("overview");
+  const [tab, setTab] = useState(initialTab);
   const [period, setPeriod] = useState(30);
   const [page, setPage] = useState(0);
   const [remove, setRemove] = useState<string>();
@@ -87,7 +95,7 @@ function ListeningDialog({ close }: { close: () => void }) {
     </Alert>}
     {!options.error && (options.isPending || (config?.started_at && stats.isPending && tab !== "privacy"))
       && <p role="status">{t("common.loading")}</p>}
-    {config && !config.enabled && tab !== "privacy" && <Alert>{t("listening.off")}</Alert>}
+    {config && !config.enabled && tab !== "privacy" && <HistoryOff openPrivacy={() => changeTab("privacy")} />}
     {tab === "overview" && stats.data && <>
       <PeriodOverview data={stats.data} period={period} setPeriod={setPeriod} />
     </>}
@@ -312,6 +320,7 @@ function PeriodOverview({ data, period, setPeriod }: {
 }
 
 export function ListeningStats() {
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   const t = useT();
   const [period, setPeriod] = useState(30);
   const excluded = useListeningExclusion();
@@ -331,6 +340,7 @@ export function ListeningStats() {
         <PeriodOverview data={stats.data} period={period} setPeriod={setPeriod} />
         <TrackGroup title="listening.unfinishedAlbums" tracks={stats.data.unfinished_albums}
           detail={row => t("listening.albumProgress", { n: row.completed, total: row.total })} />
-      </> : <p>{t(excluded ? "listening.excludeBrowser" : "listening.off")}</p>}
+      </> : excluded ? <p>{t("listening.excludeBrowser")}</p> : <HistoryOff openPrivacy={() => setPrivacyOpen(true)} />}
+    {privacyOpen && <ListeningDialog initialTab="privacy" close={() => setPrivacyOpen(false)} />}
   </section>;
 }
