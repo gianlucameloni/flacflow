@@ -113,6 +113,35 @@ def test_riff_info_fallback_for_wav_without_id3(client, settings):
     assert tracks(client)["x.wav"]["tags"] == {"ARTIST": ["Info Artist"], "TITLE": ["Info Title"]}
 
 
+@pytest.mark.parametrize("artists", [[], ["A", "B"]])
+def test_mixed_wav_fills_only_missing_id3_fields(client, settings, artists):
+    from mutagen.id3 import APIC, TIT2, TPE1
+    from mutagen.wave import WAVE
+
+    path = S.make_wav(settings.source / "Mixed" / "track.wav", id3=False, tags={
+        "title": "RIFF title", "artist": "RIFF artist", "album": "RIFF album",
+        "date": "2024", "track": "3/12",
+    })
+    audio = WAVE(path)
+    audio.add_tags()
+    audio.tags.add(TIT2(encoding=3, text=["Titolo 東京"]))
+    if artists:
+        audio.tags.add(TPE1(encoding=3, text=artists))
+    cover = jpeg_bytes()
+    audio.tags.add(APIC(encoding=3, mime="image/jpeg", type=3, data=cover))
+    audio.save()
+    before = hash_tree(settings.source)
+    open_ws(client, "Mixed")
+    assert tracks(client)["track.wav"]["tags"] == {
+        "TITLE": ["Titolo 東京"], "ARTIST": artists or ["RIFF artist"], "ALBUM": ["RIFF album"],
+        "DATE": ["2024"], "TRACKNUMBER": ["3"], "TRACKTOTAL": ["12"],
+    }
+    staged = FLAC(sources.resolve_source(settings, "Mixed/track.wav"))
+    assert [pic.data for pic in staged.pictures] == [cover]
+    assert f"{staged.info.md5_signature:032x}" == pcm_md5(path)
+    assert hash_tree(settings.source) == before
+
+
 def test_32bit_and_float_sources_become_24_bit_with_a_note(client, settings):
     d = settings.source / "F"
     S.make_wav(d / "f.wav", codec="pcm_f32le", tags=T1)
