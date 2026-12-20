@@ -1,6 +1,6 @@
 cask "flacflow-desktop" do
-  version "0.203.0"
-  sha256 "abdbd12325e8fffe818981004ddda227340ff103b980744a6dbf554ff6ba98bf"
+  version "0.204.0"
+  sha256 "b38818a73dd2f3f85662682f4b777dd4f0cbc1e0b9a7fa2070fcccb6ccab4736"
 
   url "https://github.com/gianlucameloni/flacflow/releases/download/v#{version}/FlacFlow-macos-arm64.dmg"
   name "FlacFlow"
