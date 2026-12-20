@@ -271,3 +271,33 @@ test("replace tags on a single paired track and restore its original bytes", asy
     await api.json("delete", `/api/library/folders/${result.folder_id}`);
   }
 });
+
+test("album cards show the year once and retain edition details and formats", async ({ api, page, state }) => {
+  const copy = path.join(state.exportFlac, "Card dates");
+  fs.cpSync(path.join(state.source, "Acquisti/2026-12 OTOTOY/Night Signals"), copy, { recursive: true });
+  const scan = await api.json<{ folder_id: number }>("post", "/api/library/folders", { path: copy });
+  try {
+    await expect.poll(async () => (await api.json<{ status: string }>("get", "/api/library/scan")).status).toBe("done");
+    await page.route("**/api/library/albums?*", async route => {
+      const response = await route.fetch();
+      const { items: [album] } = await response.json();
+      const base = { ...album, year: "2004", formats: ["MP3"], variants: [], provider: null };
+      const items = [
+        { ...base, edition: "2004" },
+        { ...base, id: 102, edition: "2004-09-14 · Merge Records · MRG255", provider: "Qobuz",
+          variants: [{ id: 102, codec: "FLAC" }, { id: 103, codec: "MP3" }] },
+        { ...base, id: 104, year: null, edition: null },
+      ];
+      await route.fulfill({ json: { items, total: items.length } });
+    });
+    await page.goto("/#/library");
+    const cards = page.getByTestId("library-album");
+    await expect(cards).toHaveCount(3);
+    const lines = (index: number) => cards.nth(index).locator(":scope > span").allTextContents();
+    expect((await lines(0)).slice(2, -1)).toEqual(["2004 · MP3"]);
+    expect((await lines(1)).slice(2, -1)).toEqual(["Merge Records · MRG255 · Qobuz", "2004 · FLAC / MP3"]);
+    expect((await lines(2)).slice(2, -1)).toEqual(["MP3"]);
+  } finally {
+    await api.json("delete", `/api/library/folders/${scan.folder_id}`);
+  }
+});

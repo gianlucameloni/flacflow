@@ -33,6 +33,20 @@ function SelectPage({ ids, selected, toggle }: Selection & { ids: number[] }) {
 const muted = "text-xs text-zinc-500 dark:text-zinc-400";
 const cell = "px-3 py-2 align-top";
 
+function AlbumCardMetadata({ album }: { album: LibraryAlbumResult }) {
+  // DATE comes first in the edition summary. Keep the full summary in the album detail and table.
+  const parts = album.edition?.split(" · ") ?? [];
+  const date = parts[0]?.match(/^(\d{4})(?:[-./]\d{1,2}){0,2}$/);
+  if (date && date[1] === album.year) parts.shift();
+  const edition = [...parts, album.provider].filter(Boolean).join(" · ");
+  const formats = album.variants?.length ? album.variants.map(v => v.codec).join(" / ") : album.formats.join(" · ");
+  const summary = [album.year, formats].filter(Boolean).join(" · ");
+  return <>
+    {edition && <span className={`line-clamp-2 w-full break-words ${muted}`}>{edition}</span>}
+    {summary && <span className={`line-clamp-2 w-full break-words ${muted}`}>{summary}</span>}
+  </>;
+}
+
 export function LibraryAlbumResults({ albums, grid, open, selected, toggle, size, play }: Selection & {
   size: number;
   play: (album: LibraryAlbumResult) => void;
@@ -61,8 +75,7 @@ export function LibraryAlbumResults({ albums, grid, open, selected, toggle, size
           <LibraryCover album={a} />
           <strong className="mt-1 line-clamp-2 w-full break-words group-hover:underline">{a.title}</strong>
           <span className="w-full line-clamp-2 wrap-anywhere" title={a.artist}>{a.artist}</span>
-          {(a.edition || a.provider) && <span className={`line-clamp-2 w-full break-words ${muted}`}>{[a.edition, a.provider].filter(Boolean).join(" · ")}</span>}
-          <span className={`line-clamp-2 w-full break-words ${muted}`}>{a.year && `${a.year} · `}{a.variants?.length ? a.variants.map(v => v.codec).join(" / ") : a.formats.join(" · ")}</span>
+          <AlbumCardMetadata album={a} />
           <span className={muted}>{a.matched_tracks === a.track_count ? t("count.track", { n: a.track_count }) : t("library.matchCount", { n: a.matched_tracks, total: a.track_count })}</span>
           {!a.available && <Badge tone="warn">{t("library.offline")}</Badge>}
         </button>
