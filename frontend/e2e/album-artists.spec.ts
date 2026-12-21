@@ -77,7 +77,7 @@ test("boundaries, manual correction and track exceptions never rewrite excluded 
   const correction = page.locator(`[data-original="${malformed}"]`).first();
   await correction.getByTestId("credit-edit").click();
   await correction.getByTestId("credit-separator").click();
-  await correction.getByTestId("credit-boundaries").click();
+  await correction.getByTestId("credit-separator").uncheck();
   await correction.getByTestId("credit-mark").first().click();
   await correction.getByTestId("credit-mark").nth(1).click();
   await correction.getByTestId("credit-manual").click();

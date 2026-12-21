@@ -125,6 +125,8 @@ export function NamesReview({
   const [openCredit, setOpenCredit] = useState<string>();
   const beforeArtistInput = useRef<{ choices: Choices; credits: CreditEdit[] } | null>(null);
   const [artistDrafts, setArtistDrafts] = useState<Record<string, string>>({});
+  const [showAliases, setShowAliases] = useState(false);
+  const variantInputs = useRef(new Map<string, HTMLInputElement>());
   const [destIdx, setDestIdx] = useState(0);
   const opener = useRef<HTMLButtonElement>(null);
 
@@ -952,7 +954,12 @@ export function NamesReview({
       </div>
     );
 
-    const primaryInputBox = (
+    const primaryInputBox = current.names.length > 1 ? (
+      <div className="norm-cell-wrap">
+        <div className="norm-artist-result">{currentPrimary}</div>
+        <Names names={current.names} />
+      </div>
+    ) : (
       <div className="norm-cell-wrap">
         <div className={`norm-cell-box ${!sameSpelling(currentPrimary, base.original) ? "is-manual" : isFillOffer ? "is-changed" : ""}`}>
           <input
@@ -962,7 +969,7 @@ export function NamesReview({
             onFocus={() => {
               beforeArtistInput.current = { choices, credits };
             }}
-            disabled={!!openCredit || current.names.length > 1}
+            disabled={!!openCredit}
             onChange={(e) => {
               const nextVal = e.target.value;
               setArtistDrafts((prev) => ({ ...prev, [key]: nextVal }));
@@ -1028,11 +1035,31 @@ export function NamesReview({
             </span>
           )}
         </div>
-        {current.names.length > 1 && <Names names={current.names} />}
       </div>
     );
 
-    const intlInputBox = (
+    const linked = (links.get(first) ?? []).filter(({ optional }) => !optional || showAliases || current.names.length === 1);
+    const intlInputBox = linked.length || current.names.length > 1 ? (
+      <div className="norm-cell-wrap">
+        <div className="norm-artist-result">{currentIntl || "—"}</div>
+        <div className="flex flex-wrap gap-2">
+          {linked.map(({ person, optional }) => (
+            <button type="button" className="link text-xs" key={person.key} disabled={!!openCredit}
+              aria-label={t("credits.editVariant", { name: person.name })}
+              onClick={() => {
+                if (optional) setShowAliases(true);
+                requestAnimationFrame(() => {
+                  const input = variantInputs.current.get(person.key);
+                  input?.focus({ preventScroll: true });
+                  input?.scrollIntoView({ block: "center" });
+                });
+              }}>
+              ↑ {person.name}
+            </button>
+          ))}
+        </div>
+      </div>
+    ) : (
       <div className="norm-cell-wrap">
         <div className={`norm-cell-box ${currentIntl ? "is-changed" : ""}`}>
           <input
@@ -1120,7 +1147,7 @@ export function NamesReview({
           className="norm-swap-btn"
           title={t("norm.swapAction")}
           aria-label={t("norm.swapAction")}
-          disabled={!currentIntl || !!openCredit || current.names.length > 1}
+          disabled={!currentIntl || !!openCredit || current.names.length > 1 || linked.some(({ person }) => person.positions.some(({ row }) => row.current.names.length > 1))}
           onClick={swapArtist}
         >
           <ArrowLeftRight size={14} aria-hidden />
@@ -1178,11 +1205,50 @@ export function NamesReview({
       </label>
     );
 
-  // Per-member variants when any credit is split into multiple artists
-  const splitMembers = visibleCredits.some(({ group: g }) => g[0]!.current.names.length > 1)
-
-    ? artistReview.allVariants.filter(({ person, choices: c }) => intlActive && (c.length > 0 || person.value || hasNonLatin(person.name)))
-    : [];
+  // A translation belongs to the identity across the album. Filtering only controls visibility.
+  const visibleRows = new Set(visibleCredits.flatMap(({ group }) => group));
+  const soloVariants = new Map<string, string>();
+  const replacedCredits = new Set<string>();
+  for (const offer of editionReview.offers) {
+    const variant = variantsByBase.get(`${offer.tag}:${offer.ids.join(",")}`);
+    if (editionReview.overridden.has(offer.key)) continue;
+    if (offer.replace && selection(offer, choices).checked) {
+      // The edition owns the whole credit. Editing the local identity would undo that choice.
+      for (const id of offer.ids) replacedCredits.add(offer.tag + id);
+      continue;
+    }
+    if (!variant || editionReview.overridden.has(variant.key)) continue;
+    const pick = selection(variant, choices);
+    if (pick.checked) for (const id of offer.ids) soloVariants.set(offer.tag + id, pick.value);
+  }
+  const translations = intlActive ? artistReview.allVariants.flatMap(({ person: identity, choices: candidates }) => {
+    const positions = identity.positions.filter(({ row }) => !replacedCredits.has(row.base.tag + row.track));
+    if (!positions.some(({ row }) => visibleRows.has(row))) return [];
+    const person = { ...identity, positions };
+    const inGroup = person.positions.some(({ row }) => row.current.names.length > 1);
+    if (person.ambiguous && !inGroup) return [];
+    const aliases = !hasNonLatin(person.name) && !candidates.length;
+    if (aliases && !inGroup) return [];
+    const values = person.positions.map(({ row, index }) => {
+      const offer = !row.edited && row.current.names.length === 1 && row.base.original === person.name
+        ? soloVariants.get(row.base.tag + row.track) : undefined;
+      return offer || row.current.international[index] || "";
+    });
+    const distinct = new Set(values.filter(Boolean));
+    const value = distinct.size === 1 ? [...distinct][0]! : "";
+    const partial = !!value && values.some((text) => text !== value);
+    const tracks = new Set(person.positions.map(({ row }) => row.track));
+    return [{ person, candidates, value, partial, count: tracks.size, optional: aliases && !value }];
+  }) : [];
+  const members = translations.filter(({ optional }) => !optional || showAliases);
+  const links = new Map<Occurrence, typeof members>();
+  for (const member of translations) {
+    for (const { row } of member.person.positions) {
+      const entries = links.get(row) ?? [];
+      entries.push(member);
+      links.set(row, entries);
+    }
+  }
 
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-3" data-testid="norm-names-review">
@@ -1315,6 +1381,67 @@ export function NamesReview({
         </Alert>
       )}
 
+      {translations.length > 0 && (
+        <section className="norm-ng-split-members rounded-xl" data-testid="artist-translations">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <strong className="text-sm">{t("credits.variants")}</strong>
+            {translations.some(({ optional }) => optional) && (
+              <label className="flex items-center gap-2 text-xs">
+                <input type="checkbox" checked={showAliases} onChange={(e) => setShowAliases(e.target.checked)} />
+                {t("credits.aliases")}
+              </label>
+            )}
+          </div>
+          {members.length > 0 && <p className="text-xs opacity-80">{t("credits.variantScope")}</p>}
+          {members.map(({ person, candidates, value, partial, count }) => {
+            const first = person.positions[0]!.row;
+            const update = (text: string) => onChangeCredits(setVariant(creditRows, person, text), person.name);
+            return (
+              <div key={person.key} className="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+                <div className="text-sm wrap-anywhere">
+                  {person.name}
+                  <small className="block opacity-75">
+                    {person.ambiguous ? first.base.tag + " · " + trackNames.get(first.track) : t("count.track", { n: count })}
+                  </small>
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <input
+                    ref={(el) => {
+                      if (el) variantInputs.current.set(person.key, el);
+                      else variantInputs.current.delete(person.key);
+                    }}
+                    className="input w-full"
+                    data-testid="credit-variant"
+                    aria-label={t("intlReview.resultFor", { name: person.name })}
+                    value={value}
+                    disabled={!!openCredit}
+                    placeholder={t("credits.fallback")}
+                    onChange={(e) => update(e.target.value)}
+                  />
+                  <div className="flex flex-wrap gap-2 text-xs">
+                    {partial && (
+                      <button type="button" className="link" disabled={!!openCredit} onClick={() => update(value)}>
+                        {t("credits.reuse")}
+                      </button>
+                    )}
+                    {candidates.map((c) => (
+                      <button key={c.value} type="button" className="link" disabled={!!openCredit}
+                        onClick={() => onChangeCredits(
+                          setVariant(creditRows, person, c.value, (row) => artistReview.available(row, person.name)
+                            .find((item) => item.value === c.value && item.source === c.source)?.proposal_id),
+                          person.name,
+                        )}>
+                        {c.value} · <SourceChip c={c} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      )}
+
       {/* Unified Adaptive Grid */}
       <div className={`norm-ng ${intlActive ? "is-intl" : "is-mono"}`} data-mode={intlActive ? "intl" : "mono"}>
         {intlActive ? (
@@ -1372,49 +1499,6 @@ export function NamesReview({
               </div>
             )}
             {visibleCredits.map(({ group }) => renderArtistCreditRow(group))}
-            {splitMembers.length > 0 && (
-              <div className="norm-ng-split-members">
-                <strong className="text-xs">{t("credits.variants")}</strong>
-                {splitMembers.map(({ person, choices: cands }) => (
-                  <div key={person.key} className="grid items-center gap-2 sm:grid-cols-[1fr_2fr]">
-                    <span className="text-sm">{person.name}</span>
-                    <div className="space-y-1">
-                      <input
-                        className="input w-full"
-                        data-testid="credit-variant"
-                        aria-label={t("intlReview.resultFor", { name: person.name })}
-                        value={person.value}
-                        placeholder={t("credits.fallback")}
-                        onChange={(e) => onChangeCredits(setVariant(creditRows, person, e.target.value), person.name)}
-                      />
-                      {cands.length > 0 && (
-                        <div className="flex flex-wrap gap-2 text-xs">
-                          {cands.map((c) => (
-                            <button
-                              key={c.value}
-                              type="button"
-                              className="link"
-                              onClick={() =>
-                                onChangeCredits(
-                                  setVariant(creditRows, person, c.value, (row) =>
-                                    artistReview
-                                      .available(row, person.name)
-                                      .find((item) => item.value === c.value && item.source === c.source)?.proposal_id,
-                                  ),
-                                  person.name,
-                                )
-                              }
-                            >
-                              {c.value} · <SourceChip c={c} />
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
           </>
         )}
 

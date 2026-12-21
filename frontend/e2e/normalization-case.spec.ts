@@ -405,16 +405,24 @@ test("album fill, artist boundaries and per-section rule override stay consisten
   // Confirm boundaries on ALBUMARTIST and multi-artist track credit
   const albumCredit = page.locator('[data-original="RADWIMPS & Kazuma Jinnouchi"]');
   await albumCredit.getByTestId("credit-edit").click();
+  await albumCredit.getByRole("group", { name: "Join names with" }).getByRole("button", { name: ",", exact: true }).click();
   await albumCredit.getByTestId("credit-confirm").click();
+  await expect(albumCredit.locator(".norm-ng-export")).toContainText("RADWIMPS, Kazuma Jinnouchi");
   await expect(albumCredit.getByRole("button", { name: "Reset" })).toBeVisible();
   await fill.uncheck();
   await expect(albumCredit).toHaveCount(0);
   await page.getByTestId("norm-section-undo").click();
   await expect(fill).toBeChecked();
+  await expect(albumCredit.locator(".norm-ng-export")).toContainText("RADWIMPS, Kazuma Jinnouchi");
 
   const duoCredit = page.locator(`[data-original="${duo}"]`);
   await duoCredit.getByTestId("credit-edit").click();
   await duoCredit.getByTestId("credit-confirm").click();
+
+  const translations = page.getByTestId("artist-translations");
+  await expect(translations.getByRole("textbox", { name: /陣内一真/ })).toHaveValue("Kazuma Jinnouchi");
+  await translations.getByRole("button", { name: "Use in all matching credits" }).click();
+  await expect(duoCredit.locator(".norm-ng-export")).toContainText("Kazuma Jinnouchi, RADWIMPS");
 
   // Tracks stay strictly sorted by disc & track number (unchanged Latin track 2 stays at index 1, not moved to the end)
   const titleRows = page.locator('[data-testid="name-review"][data-tag="TITLE"]');

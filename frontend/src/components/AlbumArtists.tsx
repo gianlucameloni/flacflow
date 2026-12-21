@@ -7,7 +7,7 @@ import type { IntlArtistCredit, ReviewContext, TrackView } from "../api/types";
 import { hasNonLatin } from "../grid/intl";
 import { lookup } from "../grid/tags";
 import { useT } from "../i18n";
-import { type Layout, type Occurrence, compose, confirmLayout, distinctCredits, divide, occurrences, people, resolved, setVariant, splitOn, updateCredits } from "./albumCreditDraft";
+import { type Layout, type Occurrence, compose, confirmLayout, distinctCredits, divide, occurrences, people, resolved, setVariant, joinPresets, spacedJoin, splitOn, updateCredits } from "./albumCreditDraft";
 import { chipText } from "./intlShared";
 import { selectedCredits, ArtistOffers, groupArtistOffers, type EditionReview } from "./normalize/ArtistOffers";
 import { Alert } from "./ui/Alert";
@@ -29,7 +29,7 @@ interface Props {
   disabled?: boolean;
 }
 
-const modes = ["boundaries", "separator", "manual"] as const;
+const modes = ["boundaries", "manual"] as const;
 const muted = "text-xs text-zinc-600 dark:text-zinc-400";
 const card = "divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-zinc-50 px-4 dark:divide-zinc-700 dark:border-zinc-700 dark:bg-zinc-800/50";
 
@@ -47,15 +47,26 @@ export function EditCredit({ group, label, onConfirm, onCancel }: {
   const t = useT();
   const { base, current, edited } = group[0]!;
   const [mode, setMode] = useState<typeof modes[number]>(edited || base.confirmed ? "manual" : "boundaries");
-  const [separator, setSeparator] = useState(",");
+  const [separator, setSeparator] = useState<string>();
+  const [join, setJoin] = useState<string>();
+  const [customJoin, setCustomJoin] = useState("");
+  const [literal, setLiteral] = useState(false);
+  const [typed, setTyped] = useState<Set<number>>(new Set());
   const [marks, setMarks] = useState(() => base.separators.length || base.confirmed ? base.separators :
     base.parts.flatMap((_, i) => i % 2 && base.parts[i - 1]?.trim() && base.parts[i + 1]?.trim() ? [i] : []));
   const [manualChanged, setManualChanged] = useState(false);
   const [manual, setManual] = useState<Layout>({ names: current.names, joins: current.joins });
   const [selected, setSelected] = useState(() => new Set(group.map((row) => row.key)));
   const [replace, setReplace] = useState(!!current.replace_plural);
-  const layout = mode === "separator" ? splitOn(base.original, separator) : mode === "manual" ? manual : divide(base.parts, marks);
-  const valid = selected.size && layout.names.length <= 128 && layout.names.every((name) => name.trim()) && layout.joins.every((join) => join.length) && (mode !== "separator" || separator.length);
+  const detected = divide(base.parts, marks);
+  const split = separator === undefined ? detected : splitOn(base.original, separator);
+  const output = join === "custom" ? customJoin : join;
+  const layout: Layout = mode === "manual"
+    ? { names: manual.names, joins: manual.joins.map((raw, i) => !literal && typed.has(i) ? spacedJoin(raw) : raw) }
+    : { names: split.names, joins: split.joins.map((original) => output ?? original) };
+  const valid = selected.size > 0 && layout.names.length <= 128 &&
+    layout.names.every((name) => name.trim()) && layout.joins.every((join) => join.length) &&
+    (mode === "manual" || separator === undefined || split.names.length > 1);
   const displaysWarning = base.plural.length && !replace && base.plural.join("\0") !== layout.names.join("\0");
   const editor = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -80,27 +91,59 @@ export function EditCredit({ group, label, onConfirm, onCancel }: {
         }}>{t(`credits.${item}`)}</Button>)}
     </div>
     {mode === "boundaries" && <>
-      <p className={muted}>{t("credits.markHelp")}</p>
-      <div className="whitespace-pre-wrap text-base">{base.parts.map((part, i) => i % 2 ?
-        <Button key={i} aria-pressed={marks.includes(i)} data-testid="credit-mark" variant={marks.includes(i) ? "primary" : "secondary"}
-          icon={marks.includes(i) ? Check : Plus} className="mx-1" size="sm"
-          aria-label={t("intlReview.artistBoundary", { mark: part.trim(), n: (i+1)/2, credit: base.original })}
-          onClick={() => setMarks(marks.includes(i) ? marks.filter((index) => index !== i) : [...marks, i])}>{part.trim()}</Button> : part)}</div>
+      {separator === undefined && <>
+        <p className={muted}>{t("credits.markHelp")}</p>
+        <div className="whitespace-pre-wrap text-base">{base.parts.map((part, i) => i % 2 ?
+          <Button key={i} aria-pressed={marks.includes(i)} data-testid="credit-mark" variant={marks.includes(i) ? "primary" : "secondary"}
+            icon={marks.includes(i) ? Check : Plus} className="mx-1" size="sm"
+            aria-label={t("intlReview.artistBoundary", { mark: part.trim(), n: (i+1)/2, credit: base.original })}
+            onClick={() => setMarks(marks.includes(i) ? marks.filter((index) => index !== i) : [...marks, i])}>{part.trim()}</Button> : part)}</div>
+      </>}
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-2">
+          <input type="checkbox" data-testid="credit-separator" checked={separator !== undefined}
+            onChange={(e) => setSeparator(e.target.checked ? detected.joins[0]?.trim() ?? "" : undefined)} />
+          {t("credits.splitOn")}
+        </label>
+        {separator !== undefined && <>
+          <input className="input !w-24" aria-label={t("credits.separator")} value={separator} onChange={(e) => setSeparator(e.target.value)} />
+          {joinPresets.map((s) => <Button size="sm" key={s} onClick={() => setSeparator(s.trim())}>{s.trim()}</Button>)}
+          <small className="w-full wrap-anywhere">{base.original}</small>
+          {split.names.length === 1 && <span className={muted}>{t("credits.noSplit")}</span>}
+        </>}
+      </div>
+      {split.names.length > 1 && <div role="group" aria-label={t("credits.joinWith")} className="flex flex-wrap items-center gap-1">
+        <span className="mr-1">{t("credits.joinWith")}</span>
+        {[undefined, ...joinPresets, "custom"].map((item) =>
+          <Button size="sm" key={item ?? "original"} className="min-w-8 min-h-8" aria-pressed={join === item} variant={join === item ? "primary" : "secondary"}
+            onClick={() => setJoin(item)}>
+            {item === undefined ? t("credits.originalJoin") : item === "custom" ? t("credits.customJoin") : item.trim()}
+          </Button>)}
+        {join === "custom" && <input className="input !w-28" aria-label={t("credits.customJoin")} value={customJoin}
+          onChange={(e) => setCustomJoin(e.target.value)} />}
+      </div>}
     </>}
-    {mode === "separator" && <div className="flex flex-wrap items-center gap-2">
-      <label>{t("credits.splitOn")} <input className="input !w-24" value={separator} onChange={(e) => setSeparator(e.target.value)} /></label>
-      {[",", "&", ";", "×", "、", "feat."].map((s) => <Button size="sm" key={s} onClick={() => setSeparator(s)}>{s}</Button>)}
-    </div>}
     {mode === "manual" && <div className="space-y-2">
+      {manual.joins.length > 0 && <label className="flex items-center gap-2 text-xs">
+        <input type="checkbox" checked={literal} onChange={(e) => setLiteral(e.target.checked)} />
+        {t("credits.literal")}
+      </label>}
       {manual.names.map((name, i) => <div key={i} className="flex flex-wrap items-center gap-1">
         {i > 0 && <input className="input !w-24" aria-label={t("credits.join", { n: i })} data-testid="credit-join" value={manual.joins[i-1]}
-          onChange={(e) => changeManual({ ...manual, joins: manual.joins.map((join, index) => index === i - 1 ? e.target.value : join) })} />}
+          onChange={(e) => {
+            setTyped(new Set(typed).add(i - 1));
+            changeManual({ ...manual, joins: manual.joins.map((join, index) => index === i - 1 ? e.target.value : join) });
+          }} />}
         <input aria-label={t("credits.artist", { n: i+1 })} data-testid="credit-name" className="input min-w-0 flex-1 basis-36" value={name}
           onChange={(e) => changeManual({ ...manual, names: manual.names.map((v, index) => index === i ? e.target.value : v) })} />
         <Button iconOnly icon={ArrowUp} size="sm" data-testid="credit-up" label={t("credits.up", { n: i+1 })} disabled={!i} onClick={() => move(i,i-1)} />
         <Button iconOnly icon={ArrowDown} size="sm" label={t("credits.down", { n: i+1 })} disabled={i === manual.names.length-1} onClick={() => move(i,i+1)} />
         <Button iconOnly icon={X} size="sm" label={t("credits.delete", { n: i+1 })} disabled={manual.names.length === 1}
-          onClick={() => changeManual({ names: manual.names.filter((_, index) => index !== i), joins: manual.joins.filter((_, index) => index !== Math.max(0,i-1)) })} />
+          onClick={() => {
+            const removed = Math.max(0, i - 1);
+            setTyped(new Set([...typed].filter((j) => j !== removed).map((j) => j > removed ? j - 1 : j)));
+            changeManual({ names: manual.names.filter((_, index) => index !== i), joins: manual.joins.filter((_, index) => index !== removed) });
+          }} />
       </div>)}
       <Button icon={Plus} size="sm" onClick={() => changeManual({ names: [...manual.names, ""], joins: [...manual.joins, ", "] })}>{t("credits.add")}</Button>
     </div>}
