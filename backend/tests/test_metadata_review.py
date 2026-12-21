@@ -645,3 +645,79 @@ def test_split_missing_edition_credits_in_one_review(client, night_album, settin
     assert flac_of(settings.export_flac, "Suzume.flac")["ARTIST"] == ["RADWIMPS & Kazuma Jinnouchi (陣内一真)"]
     assert client.post("/api/workspace/undo").is_success
     assert [tags_of(client, i) for i in ids] == before
+
+
+def test_reverse_internationalization_pairs_japanese_edition_and_latin_local_atomically(
+    client, night_album, settings, monkeypatch,
+):
+    from test_export import plan, run_export
+    from test_export_opus_aac_playlists import put_profile
+    from test_intl_titles import STD, flac_of
+
+    url = f"/api/albums/{night_album}/metadata-review"
+    ids = list(english(client, night_album).values())
+    tid = ids[0]
+    edit(client, tid, [{"op": "set", "key": k, "values": v} for k, v in {
+        "ALBUM": ["Frozen Flower"], "ALBUMARTIST": ["Rokudenashi"],
+        "ARTIST": ["Rokudenashi"], "TITLE": ["End Roll"],
+        "TRACKNUMBER": ["1"], "DISCNUMBER": ["1"],
+    }.items()])
+    profile = put_profile(client, flac={"template": STD, "intl_titles": "intl_keep"})
+    route = mb_night()
+
+    def catalog(path):
+        data = route(path)
+        if data and "release-group" in data:
+            credit = [{"name": "ロクデナシ", "artist": {"name": "ロクデナシ", "aliases": [{"name": "Rokudenashi", "locale": "en"}]}}]
+            data.update(title="六花", **{"artist-credit": credit}, media=[{"position": 1, "tracks": [{
+                "position": 1, "title": "エンドロール", "artist-credit": credit,
+            }]}])
+        return data
+
+    use(monkeypatch, catalog)
+    base = f"/api/albums/{night_album}"
+    state = client.get(base + "/normalization").json(raw=True)
+    assert any(d["intl_titles"] == "intl_keep" for d in state["export_destinations"])
+    data = client.get(base + "/online-fill", params={
+        "release": MB_REF, "selected_only": True, "mode": "validate",
+    }).json(raw=True)
+    edits = [dict(r, replace=True) for r in data["differs"] if tid in r["track_ids"] and "name_class" in r]
+    assert {e["tag"] for e in edits} == {"ALBUM", "ALBUMARTIST", "ARTIST", "TITLE"}
+    intl_edits = [
+        {"tag": "ALBUM", "track_ids": ids, "value": "Frozen Flower"},
+        {"tag": "ALBUMARTIST", "track_ids": ids, "value": "Rokudenashi"},
+        {"tag": "ARTIST", "track_ids": [tid], "value": "Rokudenashi"},
+        {"tag": "TITLE", "track_ids": [tid], "value": "End Roll"},
+    ]
+    body = {
+        "revision": state["review_revision"], "matrix": True, "draft_version": state["version"],
+        "release": MB_REF, "save_identity": True, "edits": edits, "intl_edits": intl_edits,
+    }
+    before = tags_of(client, tid)
+    assert client.post(url + "/apply", json=body).is_success
+    after = {k.upper(): v for k, v in tags_of(client, tid).items()}
+    assert after["TITLE"] == ["エンドロール"] and after["TITLE_INTL"] == ["End Roll"]
+    assert after["ARTIST"] == ["ロクデナシ"] and after["ARTIST_INTL"] == ["Rokudenashi"]
+    assert after["ALBUM"] == ["六花"] and after["ALBUM_INTL"] == ["Frozen Flower"]
+    assert after["ALBUMARTIST"] == ["ロクデナシ"] and after["ALBUMARTIST_INTL"] == ["Rokudenashi"]
+    export = plan(client, ("flac",), [night_album], profile=profile)
+    assert export["ok"], export
+    assert run_export(client, export)["totals"]["error"] == 0
+    file = flac_of(settings.export_flac, "End Roll.flac")
+    assert file["TITLE"] == ["End Roll"] and file["TITLE_ORIGINAL"] == ["エンドロール"]
+    assert file["ARTIST"] == ["Rokudenashi"] and file["ARTIST_ORIGINAL"] == ["ロクデナシ"]
+    assert client.post("/api/workspace/undo").is_success
+    assert tags_of(client, tid) == before
+
+
+def test_explicit_intl_edit_survives_simultaneous_primary_typo_fix(client, night_album):
+    from flacflow.core import overlay
+
+    before = {"TITLE": ["夏を書留める"], "TITLE_INTL": ["To Write Down the Summer"]}
+    after = overlay.apply_ops(before, [
+        overlay.TagOp("set", "TITLE", ["夏を書き留める"]),
+        overlay.TagOp("set", "TITLE_INTL", ["To Write Down the Summer"]),
+    ])
+    assert after["TITLE"] == ["夏を書き留める"]
+    assert after["TITLE_INTL"] == ["To Write Down the Summer"]
+

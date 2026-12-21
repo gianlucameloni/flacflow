@@ -83,7 +83,7 @@ test("Workspace explains artist lists per destination and keeps preview headers 
       mp3: { ...profile!.mp3, enabled: true, artist_mode: "credit_list" },
     });
     await page.goto(`/#/album/${album!.id}?review=normalize`);
-    await page.getByTestId("norm-step-5").click();
+    await page.getByTestId("norm-step-3").click();
     const matrix = page.getByTestId("norm-matrix");
     for (const tag of ["ALBUMARTISTS", "ARTISTS"]) {
       const info = matrix.locator(`[data-export-hint="${tag}"]`);

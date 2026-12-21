@@ -197,8 +197,14 @@ export function MatrixReview({
       rows.every((r) => equal(r.before[k], rows[0]?.before[k]) && equal(r.after[k], rows[0]?.after[k])),
   );
   const variable = [...new Set([...columns, ...all])].filter((k) => all.includes(k) && !shared.includes(k));
+  const hasIntlValues = rows.some((r) =>
+    ["TITLE_INTL", "TITLE_ORIGINAL", "ARTIST_INTL", "ARTIST_ORIGINAL"].some(
+      (k) => r.before[k]?.length || r.after[k]?.length,
+    ),
+  );
+  const defaultCols = hasIntlValues ? columns : columns.filter((k) => !k.endsWith("_INTL"));
   const keys = variable.filter(
-    (k) => k === "TITLE" || (visible[view]?.includes(k) ?? (columns.includes(k) || rows.some((r) => differs(r, k)))),
+    (k) => k === "TITLE" || (visible[view]?.includes(k) ?? (defaultCols.includes(k) || rows.some((r) => differs(r, k)))),
   );
   const discOf = (r: Row) => String(lookup(r.track.tags, "DISCNUMBER")?.[0] ?? r.track.suggested_disc ?? 1);
   const discs = [...new Set(rows.map(discOf))];

@@ -407,6 +407,10 @@ def _mb_release_cands(
     group = rec.get("release-group") or {}
     detail = Msg("intl.detail_mb_alias")
     cands = [Cand("ALBUM", v, "musicbrainz", "alias", rel.confidence, detail, release=rel.ref, language="en") for v in _en_aliases(group)]
+    for original, value, artist_id in _track_aliases(rec, {}):
+        cands.append(Cand("ARTIST", value, "musicbrainz", "alias", rel.confidence, detail,
+                          names=(original,), release=rel.ref, language="en",
+                          artist_ref=f"musicbrainz:{artist_id}" if artist_id else ""))
     matched = {tid: cast(_MBTrack, t) for tid, t in match_tracks(album.tracks, remote, album.duration_percent).items()}
     for tid, r in matched.items():
         cands.extend(Cand("TITLE", v, "musicbrainz", "alias", rel.confidence, detail, track_id=tid, release=rel.ref, language="en") for v in r.aliases)
@@ -765,12 +769,27 @@ def search(
     credits = artist_credits.review_rows(tags_by_track)
     for credit in credits:
         suggestions = {}
+        tids = set(credit["track_ids"])
         for name in credit["parts"][::2]:
-            person_aliases = [
-                c for c in cands if c.scope == "ARTIST" and c.kind == "alias" and c.track_id is not None
-                and credit["tag"] == "ARTIST" and credit["track_ids"] == [c.track_id]
-                and any(same(name, n) for n in c.names) and usable(c.value, name)
-            ]
+            person_aliases: list[Cand] = []
+            if credit["tag"] == "ARTIST":
+                by_key: dict[tuple[str, str], tuple[set[int], Cand]] = {}
+                for c in cands:
+                    if (c.scope == "ARTIST" and c.kind == "alias" and c.track_id in tids
+                            and any(same(name, n) for n in c.names) and usable(c.value, name)):
+                        key = (c.value.casefold(), c.artist_ref)
+                        covered, sample = by_key.setdefault(key, (set(), c))
+                        covered.add(c.track_id)
+                for covered, sample in by_key.values():
+                    if covered == tids:
+                        person_aliases.append(sample)
+            if credit["tag"] == "ALBUMARTIST" or (credit["tag"] == "ARTIST" and not person_aliases):
+                person_aliases.extend(
+                    c for c in cands
+                    if c.scope == "ARTIST" and c.kind == "alias" and c.track_id is None
+                    and (not selected_only or c.release == release)
+                    and any(same(name, n) for n in c.names) and usable(c.value, name)
+                )
             # An edition artist is a whole credit. Never assign it to one member of a split.
             if release and len(credit["parts"]) == 1:
                 person_aliases.extend(

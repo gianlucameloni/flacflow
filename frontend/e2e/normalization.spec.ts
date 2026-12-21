@@ -30,10 +30,9 @@ test("guided normalization saves a draft, previews all tracks and writes only on
   await expect(label.getByRole("checkbox")).toBeChecked();
   const searches:string[]=[];
   page.on("request",r=>{if(r.url().includes("/cover-search"))searches.push(r.url())});
-  await page.getByTestId("norm-step-4").click();
   await expect(page.getByTestId("norm-current-cover")).toContainText(/Current cover.*\d+×\d+ · .+ [kM]B/);
   expect(searches).toEqual([]);
-  await page.getByTestId("norm-step-5").click();
+  await page.getByTestId("norm-step-3").click();
   const matrix=page.getByTestId("norm-matrix");
   await expect(matrix).toContainText("Aurora Records");
   await expect(matrix.locator(".norm-scroll tbody tr")).toHaveCount(6);
@@ -72,7 +71,7 @@ test("offline review retains a manual field when a saved cover has expired and r
   await page.getByTestId("norm-step-2").click();
   const label=dialog.getByRole("row").filter({hasText:"LABEL"}).first().locator("input.input");
   await label.fill("Written locally");
-  await page.getByTestId("norm-step-5").click();
+  await page.getByTestId("norm-step-3").click();
   await expect(page.getByTestId("norm-matrix")).toContainText("Written locally");
   await page.getByTestId("norm-step-2").click();
   await expect(label).toHaveValue("Written locally");
@@ -127,7 +126,7 @@ test("identification recommends online lookup for missing dates without starting
   await page.getByTestId("norm-local-continue").click();
   await page.getByTestId("norm-step-0").click();
   await page.getByTestId("norm-next").click();
-  await page.getByTestId("norm-step-5").click();
+  await page.getByTestId("norm-step-3").click();
   const table=page.getByTestId("norm-matrix").locator(".norm-scroll");
   for(const scheme of ["dark","light"] as const){
     await page.emulateMedia({colorScheme:scheme});
@@ -227,7 +226,7 @@ test("artist edits can be undone and the album menu deletes only the saved draft
   const remove = page.getByTestId("guide-delete-draft");
   await options.click();
   await expect(remove).toHaveCount(0);
-  await page.getByTestId("guide-step-artists").click();
+  await page.getByTestId("guide-step-names").click();
   const undo = page.getByTestId("norm-section-undo");
   const clear = page.getByTestId("norm-section-clear");
   await page.getByTestId("credit-edit").first().click();
@@ -384,7 +383,7 @@ test("switching editions regenerates titles and keeps manual edits, with duratio
   await page.getByTestId("norm-lookup").click();
   for (const edition of ["Japan edition", "US edition"]) {
     await page.getByTestId("norm-candidate").filter({hasText: edition}).click();
-    await page.getByTestId("norm-step-3").click();
+    await page.getByTestId("norm-step-1").click();
     if (edition === "US edition") await page.getByTestId("norm-confirm-ok").click();
     await expect(page.getByTestId("norm-edition-preparation")).toContainText("Edition ready");
     await page.getByTestId("norm-edition-continue").click();
@@ -396,13 +395,13 @@ test("switching editions regenerates titles and keeps manual edits, with duratio
   }
   await expect(page.locator('input[value="My title"]')).toBeVisible();
   await expect(page.locator('input[value="Hajimeteno Tokyo"]')).toHaveCount(0);
-  const row = page.getByRole("row").filter({has: page.locator('input[value="First View of Tokyo"]')});
-  await expect(row.getByRole("checkbox")).not.toBeChecked();
-  await expect(row).toContainText("Different durations");
-  await page.getByTestId("norm-select-all").click();
-  await expect(row.getByRole("checkbox")).toBeChecked();
-  await page.getByTestId("norm-deselect-all").click();
-  await expect(row.getByRole("checkbox")).not.toBeChecked();
+  const conflictRow = page.getByTestId("name-review").filter({ hasText: "Different durations" });
+  await expect(conflictRow).toHaveCount(1);
+  // Duration-conflict translation stays unapplied until explicitly picked from the source selector
+  await expect(conflictRow.locator('input[value="First View of Tokyo"]')).toHaveCount(0);
+  await expect(conflictRow.locator("select").last().locator("option", { hasText: "First View of Tokyo" })).toHaveCount(1);
+  await conflictRow.locator("select").last().selectOption("First View of Tokyo");
+  await expect(conflictRow.locator('input[value="First View of Tokyo"]')).toBeVisible();
   await expect(page.locator('input[value="My title"]')).toBeVisible();
 });
 
@@ -451,7 +450,7 @@ test("late search results cannot replace an explicit local choice", async ({ pag
   const finished = page.waitForResponse(r => r.url().includes("/online-fill?"));
   await page.getByTestId("norm-lookup").check();
   await expect(next).toBeDisabled();
-  await expect(page.getByTestId("norm-step-3")).toBeDisabled();
+  await expect(page.getByTestId("norm-step-1")).toBeDisabled();
   const local = page.getByTestId("norm-use-local");
   await local.check();
   hold.resolve();

@@ -6,7 +6,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException
 from PIL import Image
 from pydantic import BaseModel, Field
-from sqlmodel import Session
+from sqlmodel import Session, col, select
 
 from ..core import (
     album_credits,
@@ -19,7 +19,8 @@ from ..core import (
     tag_schema,
 )
 from ..core import tags as T
-from ..db.models import Album, Track, Workspace
+from ..core.export import profiles as export_profiles
+from ..db.models import Album, ExportProfile, Track, Workspace
 from ..i18n import Msg, fail
 from ..settings import Settings
 from . import intl_routes
@@ -50,6 +51,9 @@ class CoverChoice(BaseModel, extra="forbid"):
     provider: str
 
 
+NameMode = Literal["pair", "style", "adopt", "fill"]
+
+
 class Decisions(BaseModel, extra="forbid"):
     format: Literal[1]
     step: int = Field(ge=-1, le=5)
@@ -60,6 +64,13 @@ class Decisions(BaseModel, extra="forbid"):
     credits: list[album_credits.CreditEdit]
     cover: CoverChoice | None = None
     reviewNames: bool = False
+    mode: NameMode | None = None
+    scope: dict[Literal["artist", "album", "title"], NameMode] = Field(default_factory=dict)
+    swap_all: bool = False
+    force_intl: bool = False
+    sibling_lookup: bool = False
+    decisions: dict[str, Literal["use", "keep"]] = Field(default_factory=dict)
+    stale_confirmed: list[str] = Field(default_factory=list)
 
 
 class Draft(BaseModel):
@@ -129,10 +140,24 @@ def context(
     if "legacy_decision_revision" in snapshot:
         snapshot["decision_revision"] = snapshot.pop("legacy_decision_revision")
     draft = album.normalization_draft
+    destinations = [
+        {
+            "profile": profile.name,
+            "format": dest,
+            "label": export_profiles.dest_label(dest, cfg),
+            "intl_titles": cfg.intl_titles,
+            "artist_mode": cfg.artist_mode,
+        }
+        for profile in session.exec(select(ExportProfile).order_by(col(ExportProfile.id)))
+        for dest, cfg in export_profiles.load_configs(profile).items()
+        if cfg.enabled
+    ]
     return {
         "current_cover": _current_cover(session, settings, album, tracks),
         "rule_preview": rule_preview,
         "online_fillable": list(online_fill.FILLABLE),
+        "intl_format": export_profiles.get_intl_format(session),
+        "export_destinations": destinations,
         **normalization_state.recovery(album, tracks),
         **snapshot,
         "removed": {t.id: removed(t) for t in tracks},

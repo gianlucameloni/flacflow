@@ -1,4 +1,16 @@
+import type { MsgText } from "../i18n/core";
 import type { AlbumDiff, IntlExportProjection, ReviewCommit, Tags } from "./types";
+
+export type NameMode = "pair" | "style" | "adopt" | "fill";
+export type NameScope = "artist" | "album" | "title";
+
+export interface ExportDestinationSummary {
+  profile: string;
+  format: string;
+  label: MsgText;
+  intl_titles: string;
+  artist_mode: string;
+}
 
 export interface RulePreview {
   review_revision: string;
@@ -15,6 +27,8 @@ export interface AlbumContext {
   current_cover?: { width: number; height: number; size: number } | null;
   rule_preview?: RulePreview | null;
   online_fillable?: string[];
+  intl_format?: string;
+  export_destinations?: ExportDestinationSummary[];
   review_revision: string;
   decision_revision?: string;
   changed_fields?: Record<string, string[]>;
