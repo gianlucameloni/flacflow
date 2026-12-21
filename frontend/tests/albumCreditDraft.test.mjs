@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compose, splitOn, divide, occurrences, people, confirmLayout, setVariant } from "../src/components/albumCreditDraft.ts";
+import { compose, spacedJoin, splitOn, divide, occurrences, people, confirmLayout, setVariant } from "../src/components/albumCreditDraft.ts";
 
 const person = (id, extra = {}) => ({ tag: "ARTIST", index: 0, original: "陣内一真", parts: ["陣内一真"], names: ["陣内一真"], joins: [], international: [""], track_ids: [id], ...extra });
 
@@ -39,4 +39,11 @@ test("manual order moves known variants with the person and never uses their pre
   const [edit] = confirmLayout(rows, new Set([rows[0].key]), { names: ["RADWIMPS", "陣内一真"], joins: [" × "] }, false);
   assert.deepEqual(edit.international, ["", "Kazuma"]);
   assert.equal(compose(edit, edit.international), "RADWIMPS × Kazuma");
+});
+
+test("manual joins use conventional spacing only for known separators", () => {
+  for (const [input, expected] of [
+    [",", ", "], [" , ", ", "], [";", "; "], ["&", " & "], ["feat.", " feat. "],
+    ["×", " × "], ["、", "、"], [" /  ", " /  "], [" vs. ", " vs. "],
+  ]) assert.equal(spacedJoin(input), expected);
 });

@@ -25,6 +25,12 @@ export function divide(parts: string[], marks: number[]): Layout {
   return { names, joins };
 }
 
+export const joinPresets = [", ", " & ", "; ", " × ", "、", " feat. "] as const;
+
+export function spacedJoin(raw: string) {
+  return joinPresets.find((join) => join.trim() === raw.trim()) ?? raw;
+}
+
 export function splitOn(text: string, separator: string): Layout {
   if (!separator) return { names: [text], joins: [] };
   const sections = text.split(separator);
