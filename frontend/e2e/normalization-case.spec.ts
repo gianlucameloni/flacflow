@@ -368,6 +368,21 @@ test("album fill, artist boundaries and per-section rule override stay consisten
   await page.getByTestId("norm-lookup").click();
   await page.getByTestId("norm-candidate").first().click();
   await page.getByTestId("norm-next").click();
+  // Verify mode picker cards switch visibly (including under Vetro theme)
+  await page.evaluate(() => document.documentElement.setAttribute("data-theme", "vetro"));
+  const pairCard = page.getByTestId("norm-prep-mode-pair");
+  const adoptCard = page.getByTestId("norm-prep-mode-adopt");
+  await expect(pairCard).toHaveAttribute("aria-checked", "true");
+  await adoptCard.click();
+  await expect(adoptCard).toHaveAttribute("aria-checked", "true");
+  await expect(adoptCard).toHaveAttribute("data-active", "true");
+  const [adoptBorder, pairBorder] = await Promise.all([
+    adoptCard.evaluate(el => getComputedStyle(el).borderColor),
+    pairCard.evaluate(el => getComputedStyle(el).borderColor),
+  ]);
+  expect(adoptBorder).not.toBe(pairBorder);
+  await pairCard.click();
+  await expect(pairCard).toHaveAttribute("aria-checked", "true");
   await page.getByTestId("norm-edition-continue").click();
 
   // Fill ALBUMARTIST offer appears FIRST among artists with ALBUMART label and supports direct manual editing
