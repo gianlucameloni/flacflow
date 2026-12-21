@@ -6,8 +6,16 @@ import { createServer } from "vite";
 const server = await createServer({
   configFile:false, server:{middlewareMode:true,watch:null,ws:false}, optimizeDeps:{noDiscovery:true},
 });
-const { propose, compile, selection, optionalOffers, plainDate } = await server.ssrLoadModule("/src/components/normalize/decisions.ts");
+const { propose, compile, selection, optionalOffers, plainDate, withNameEditors } = await server.ssrLoadModule("/src/components/normalize/decisions.ts");
 const { trackRows } = await server.ssrLoadModule("/src/components/normalize/FieldReview.tsx");
+const {
+  applyNameMode,
+  availableModes,
+  isIntlContext,
+  projectExportName,
+  recommendedMode,
+  styleDiffParts,
+} = await server.ssrLoadModule("/src/components/normalize/nameMode.ts");
 await server.close();
 
 const schema = { required:["DATE"], recommended:["LABEL","GENRE"], album:["DATE","LABEL","GENRE"] };
@@ -186,4 +194,110 @@ test("warnings and substantive changes need explicit selection for each standard
       assert.equal(compile(rows,{[row.key]:{...selection(row,{}),checked:true}}).edits[0].tag,tag);
     }
   }
+});
+
+test("monolingual Latin albums stay out of internationalization mode unless opted in", () => {
+  const base = {
+    ...ctx,
+    schema: { ...schema, required: ["ALBUM", "TITLE", "ARTIST"] },
+    tags: { 1: { ALBUM: ["Tree,Stone"], TITLE: ["tree,stone"], ARTIST: ["Aria Nova"] } },
+  };
+  const offer = {
+    ...field, tag: "TITLE", value: "Tree, Stone", current: ["tree,stone"],
+    track_ids: [1], severity: "info", name_class: "style", ticked: true,
+  };
+  const rows = withNameEditors(base, [tracks[0]], propose(base, [tracks[0]], { ...online(), differs: [offer] }));
+  assert.equal(isIntlContext(base, [tracks[0]], rows, {}, false), false);
+  assert.equal(isIntlContext(base, [tracks[0]], rows, {}, true), true);
+  assert.deepEqual(availableModes(rows, false), ["style", "adopt", "fill"]);
+  assert.equal(recommendedMode(true, rows, false), "style");
+  assert.deepEqual(
+    styleDiffParts("tree,stone", "Tree, Stone"),
+    [
+      { text: "Tree, S", changed: true },
+      { text: "tone", changed: false },
+    ],
+  );
+});
+
+test("reverse internationalization pairs Japanese edition with Latin purchase atomically", () => {
+  const base = {
+    ...ctx,
+    schema: { ...schema, required: ["ALBUMARTIST", "ARTIST", "ALBUM", "TITLE"] },
+    tags: {
+      1: { ALBUMARTIST: ["Rokudenashi"], ARTIST: ["Rokudenashi"], ALBUM: ["Frozen Flower"], TITLE: ["End Roll"] },
+      2: { ALBUMARTIST: ["Rokudenashi"], ARTIST: ["Rokudenashi"], ALBUM: ["Frozen Flower"], TITLE: ["Whisper"] },
+    },
+  };
+  const remote = {
+    ...online(),
+    differs: [
+      { ...field, severity: "info", tag: "ALBUMARTIST", track_ids: [1, 2], current: ["Rokudenashi"], value: "ロクデナシ", ticked: false, name_class: "review" },
+      { ...field, severity: "info", tag: "ARTIST", track_ids: [1], current: ["Rokudenashi"], value: "ロクデナシ", ticked: false, name_class: "review" },
+      { ...field, severity: "info", tag: "ARTIST", track_ids: [2], current: ["Rokudenashi"], value: "ロクデナシ", ticked: false, name_class: "review" },
+      { ...field, severity: "info", tag: "ALBUM", track_ids: [1, 2], current: ["Frozen Flower"], value: "六花", ticked: false, name_class: "review" },
+      { ...field, severity: "info", tag: "TITLE", track_ids: [1], current: ["End Roll"], value: "エンドロール", ticked: false, name_class: "review" },
+      { ...field, severity: "warn", tag: "TITLE", track_ids: [2], current: ["Whisper"], value: "囁き (Bonus)", ticked: false, name_class: "warning", alignment: "duration_conflict" },
+    ],
+  };
+  const rows = withNameEditors(base, tracks, propose(base, tracks, remote));
+  assert.equal(isIntlContext(base, tracks, rows, {}, false), true);
+  assert.equal(recommendedMode(true, rows, false), "pair");
+
+  const choices = applyNameMode("pair", {}, false, rows, {});
+  const compiled = compile(rows, choices);
+  // Track 1, Album, Artists paired atomically; Track 2 warning stays held!
+  assert.deepEqual(
+    compiled.edits.map((e) => [e.tag, e.track_ids, e.value]).sort(),
+    [
+      ["ALBUM", [1, 2], "六花"],
+      ["ALBUMARTIST", [1, 2], "ロクデナシ"],
+      ["ARTIST", [1], "ロクデナシ"],
+      ["ARTIST", [2], "ロクデナシ"],
+      ["TITLE", [1], "エンドロール"],
+    ],
+  );
+  assert.deepEqual(
+    compiled.intl_edits.map((e) => [e.tag, e.track_ids, e.value]).sort(),
+    [
+      ["ALBUM", [1, 2], "Frozen Flower"],
+      ["ALBUMARTIST", [1, 2], "Rokudenashi"],
+      ["ARTIST", [1], "Rokudenashi"],
+      ["ARTIST", [2], "Rokudenashi"],
+      ["TITLE", [1], "End Roll"],
+    ],
+  );
+  // No stale original/source attached when primary was replaced simultaneously.
+  for (const ie of compiled.intl_edits) {
+    assert.equal(ie.original, undefined);
+    assert.equal(ie.source, undefined);
+  }
+});
+
+test("projectExportName mirrors all export profile intl_titles modes", () => {
+  assert.deepEqual(projectExportName("エンドロール", "End Roll", "intl_keep"), {
+    main: "End Roll",
+    original: "エンドロール",
+    intl: "",
+  });
+  assert.deepEqual(projectExportName("エンドロール", "End Roll", "intl_both"), {
+    main: "End Roll",
+    original: "エンドロール",
+    intl: "End Roll",
+  });
+  assert.deepEqual(projectExportName("エンドロール", "End Roll", "keep"), {
+    main: "エンドロール",
+    original: "",
+    intl: "End Roll",
+  });
+  assert.deepEqual(projectExportName("エンドロール", "End Roll", "compose", "{original} ({international})"), {
+    main: "エンドロール (End Roll)",
+    original: "",
+    intl: "",
+  });
+  assert.deepEqual(projectExportName("エンドロール", "End Roll", "off"), {
+    main: "エンドロール",
+    original: "",
+    intl: "",
+  });
 });

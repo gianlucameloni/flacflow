@@ -1,31 +1,41 @@
 import { checkMobileThemes } from "./mobileThemes";
 import { expect, test } from "./fixtures";
 
-test("Latin edition spellings are previewed, preselected and applied to standard titles only", async ({ page, api }) => {
+test("Latin edition spellings stay in monolingual mode, hold warnings, and support section undo", async ({ page, api }) => {
   await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
   await api.openWorkspace("Acquisti/2026-12 OTOTOY");
   const [album] = await api.albums();
   const url = "/api/albums/" + album!.id;
   const read = async () => (await api.json<{tracks:{id:number;tags:Record<string,string[]>}[]}>("get",url+"/tracks")).tracks;
-  const titles = ["tree,stone", "RiverSong", "AM2:00"];
+  const titles = ["tree,stone", "RiverSong", "AM2:00", "Midnight Walk", "Quiet Dawn", "Last Light"];
   const spellings = ["Tree, Stone", "River Song", "AM 2:00"];
-  await api.json("post", "/api/tracks/edit", {items: (await read()).slice(0, 3).map((track, i) => ({
-    track_id: track.id, ops: [{op:"set", key:"TITLE", values:[titles[i]]}],
+  await api.json("post", "/api/tracks/edit", {items: (await read()).map((track, i) => ({
+    track_id: track.id, ops: [
+      {op:"set", key:"ALBUM", values:["Evening Walk"]},
+      {op:"set", key:"ARTIST", values:["Yuki Tanaka"]},
+      {op:"set", key:"ALBUMARTIST", values:["Yuki Tanaka"]},
+      {op:"set", key:"TITLE", values:[titles[i]!]},
+    ],
   }))});
   const before = await read();
   await page.route("**/online-fill?**", async route => {
-    const response = await route.fetch();
-    const data = await response.json();
-    if (new URL(route.request().url()).searchParams.has("selected_only")) {
-      data.differs = before.slice(0, 3).map((track, i) => ({
-        tag: "TITLE", current: track.tags.TITLE, track_ids: [track.id], severity: "info",
-        source: "musicbrainz", release: data.chosen, value: spellings[i], ticked: true, name_class: "style",
-      }));
-      data.differs.push({ ...data.differs[0], track_ids: [before[3]!.id], current: before[3]!.tags.TITLE,
-        name_class: "warning", alignment: "duration_conflict", value: "Different song", ticked: false });
+    try {
+      const response = await route.fetch();
+      const data = await response.json();
+      if (new URL(route.request().url()).searchParams.has("selected_only")) {
+        data.differs = before.slice(0, 3).map((track, i) => ({
+          tag: "TITLE", current: track.tags.TITLE, track_ids: [track.id], severity: "info",
+          source: "musicbrainz", release: data.chosen, value: spellings[i], ticked: true, name_class: "style",
+        }));
+        data.differs.push({ ...data.differs[0], track_ids: [before[3]!.id], current: before[3]!.tags.TITLE,
+          name_class: "warning", alignment: "duration_conflict", value: "Different song", ticked: false });
+      }
+      await route.fulfill({response, json: data});
+    } catch {
+      // Ignore in-flight fetches disposed when the test closes the page.
     }
-    await route.fulfill({response, json: data});
   });
+  await page.route("**/intl-titles?**", route => route.fulfill({ json: { chosen: "musicbrainz:ed", fields: [], artist_credits: [], errors: [] } }));
   await page.goto("/#/album/" + album!.id + "?review=normalize");
   await page.getByTestId("norm-next").click();
   await page.getByTestId("norm-lookup").click();
@@ -34,14 +44,27 @@ test("Latin edition spellings are previewed, preselected and applied to standard
   const prep = page.getByTestId("norm-edition-preparation");
   await expect(prep.getByText("Edition spellings").locator("..")).toContainText("3");
   await expect(prep.getByText("Tracks with alternate titles").locator("..")).toContainText("4 of 6");
+  await expect(prep).toContainText("Single-script album");
+  await expect(prep.getByTestId("norm-prep-mode-style")).toHaveAttribute("aria-checked", "true");
   await page.getByTestId("norm-edition-continue").click();
-  await page.getByTestId("norm-step-3").click();
+
   const dialog = page.getByTestId("normalization");
-  const rows = dialog.getByRole("row").filter({hasText:"Style only"});
-  await expect(rows).toHaveCount(3);
+  const grid = dialog.locator(".norm-ng");
+  // Monolingual album: 4-column layout with ZERO mention of international name columns
+  await expect(grid).toHaveAttribute("data-mode", "mono");
+  await expect(grid).not.toContainText("International variant");
+  await expect(grid).not.toContainText("In exported file");
+
+  const styleRows = dialog.locator('[data-testid="name-review"][data-tag="TITLE"]').filter({ hasText: "Style only" });
+  await expect(styleRows).toHaveCount(3);
+  for (const [index, title] of spellings.entries()) {
+    await expect(styleRows.nth(index).locator("input.norm-cell-input")).toHaveValue(title);
+  }
+  const warningRow = dialog.locator('[data-testid="name-review"][data-tag="TITLE"]').filter({ hasText: "Different song" });
+  await expect(warningRow).toContainText("Duration differs");
+  await expect(warningRow.locator("input.norm-cell-input")).toHaveValue("Midnight Walk");
+
   await checkMobileThemes(page, async () => {
-    await expect(page.getByTestId("norm-group-style")).toBeChecked();
-    await expect(page.getByTestId("norm-group-warning")).not.toBeChecked();
     const contrast = await dialog.locator(".norm-nav").evaluate(nav => {
       const ctx = document.createElement("canvas").getContext("2d")!;
       function luminance(color: string) {
@@ -57,139 +80,182 @@ test("Latin edition spellings are previewed, preselected and applied to standard
     });
     expect(contrast).toBeGreaterThanOrEqual(4.5);
   });
-  const first = rows.first().getByRole("checkbox");
-  await expect(first).toBeChecked();
-  for (const [index, title] of spellings.entries()) {
-    await expect(rows.nth(index).getByRole("textbox")).toHaveValue(title);
-  }
-  await rows.first().getByText("Use as international", { exact: true }).click();
-  await expect(rows.first().getByRole("textbox").first()).toHaveValue("");
-  await expect(rows.first().getByRole("textbox").first()).toHaveAttribute("placeholder", /tree,stone/);
-  await expect(rows.first().getByRole("checkbox").first()).not.toBeChecked();
-  await expect(rows.first().getByRole("checkbox").last()).toBeChecked();
-  await rows.first().getByText("Use as primary", { exact: true }).click();
-  await expect(rows.first().getByRole("checkbox").first()).toBeChecked();
-  await expect(rows.first().getByRole("checkbox").last()).not.toBeChecked();
-  await page.getByTestId("norm-section-undo").click();
-  await page.getByTestId("norm-section-undo").click();
-  const select = page.getByTestId("norm-select-all");
-  const deselect = page.getByTestId("norm-deselect-all");
-  const pending = dialog.getByRole("checkbox", { name: "Needs review only" });
-  await page.getByTestId("norm-group-warning").check();
-  await pending.check();
-  await expect(rows).toHaveCount(0);
-  await deselect.click();
-  await expect(rows).toHaveCount(3);
-  await pending.uncheck();
-  await expect(first).not.toBeChecked();
-  await expect(rows.nth(1).getByRole("checkbox")).not.toBeChecked();
-  await select.click();
-  await first.uncheck();
-  await expect(first).not.toBeChecked();
-  await expect(rows.nth(1).getByRole("checkbox")).toBeChecked();
-  await page.getByTestId("norm-step-2").click();
-  await page.getByTestId("norm-step-3").click();
-  await expect(first).not.toBeChecked();
-  await expect(rows.nth(1).getByRole("checkbox")).toBeChecked();
+
+  // Explicit opt-in decision on warning row + undo
+  await warningRow.getByRole("button", { name: "Use edition" }).click();
+  await expect(warningRow.locator("input.norm-cell-input")).toHaveValue("Different song");
+  await expect(warningRow).toContainText("Edition confirmed");
+
+  // Opt-in toggle reveals _INTL columns cleanly on demand, and hides them again
+  await page.getByTestId("norm-enable-intl").click();
+  await expect(grid).toHaveAttribute("data-mode", "intl");
+  await expect(grid).toContainText("International variant");
+  await page.getByTestId("norm-disable-intl").click();
+  await expect(grid).toHaveAttribute("data-mode", "mono");
+
+  // Filter to changed rows and test section undo + Data & cover draft persistence
+  await page.getByTestId("norm-filter-changed").click();
+  await expect(dialog.locator('[data-testid="name-review"][data-tag="TITLE"]')).toHaveCount(4);
+  await page.getByTestId("norm-filter-all").click();
+
   const undo = page.getByTestId("norm-section-undo");
   const clear = page.getByTestId("norm-section-clear");
   await page.getByTestId("norm-step-2").click();
   const label = dialog.getByRole("row").filter({hasText: "LABEL"}).first().locator("input.input");
   await label.fill("Independent Label");
-  await page.getByTestId("norm-step-3").click();
-  await undo.click();
-  await expect(first).toBeChecked();
-  await undo.click();
-  await expect(rows.nth(1).getByRole("checkbox")).not.toBeChecked();
-  await select.click();
-  await page.getByTestId("norm-step-2").click();
-  await expect(label).toHaveValue("Independent Label");
-  await deselect.click();
-  await expect(label).toHaveValue("Independent Label");
-  await select.click();
-  await expect(label.locator("xpath=ancestor::tr").getByRole("checkbox")).toBeChecked();
   await clear.click();
   await expect(label).toHaveValue("Aurora Records");
   await undo.click();
   await expect(label).toHaveValue("Independent Label");
-  await page.getByTestId("norm-step-3").click();
+
   await page.getByTestId("norm-save").click();
   await expect(dialog).toContainText("Draft saved");
   await dialog.getByRole("button", {name: "Close", exact: true}).click();
   await page.getByTestId("normalize-album").click();
-  await expect(undo).toBeDisabled();
-  await expect(rows.first()).not.toContainText("TITLE_INTL");
-  await page.getByTestId("norm-group-warning").check();
-  await page.getByTestId("norm-group-style").uncheck();
-  await expect(page.getByTestId("norm-group-warning")).toBeChecked();
-  await expect(rows.nth(1).getByRole("checkbox")).not.toBeChecked();
-  await undo.click();
-  await expect(rows.nth(1).getByRole("checkbox")).toBeChecked();
-  await page.getByTestId("norm-step-2").click();
   await expect(label).toHaveValue("Independent Label");
   expect((await read()).map(t => [t.id, t.tags])).toEqual(before.map(t => [t.id, t.tags]));
 });
 
-test("artist spellings are opt-in for international names and can be toggled together", async ({ page, api }) => {
+test("reverse internationalization pairs Latin purchase with Japanese edition atomically in one click", async ({ page, api }) => {
   await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
   await api.openWorkspace("Acquisti/2026-12 OTOTOY");
   const [album] = await api.albums();
-  const tracks = (await api.json<{tracks:{id:number;tags:Record<string,string[]>}[]}>(
-    "get", "/api/albums/" + album!.id + "/tracks")).tracks;
+  const url = "/api/albums/" + album!.id;
+  const read = async () => (await api.json<{tracks:{id:number;tags:Record<string,string[]>}[]}>("get", url + "/tracks")).tracks;
+  const latinTitles = ["End Roll", "Whisper", "Starlight", "Winter Rain", "Paper Moon", "Frozen Flower"];
+  const jpTitles = ["エンドロール", "囁き", "スターライト", "冬の雨", "ペーパームーン", "六花"];
+  await api.json("post", "/api/tracks/edit", { items: (await read()).map((track, i) => ({
+    track_id: track.id,
+    ops: [
+      { op: "set", key: "ALBUMARTIST", values: ["Rokudenashi"] },
+      { op: "set", key: "ARTIST", values: ["Rokudenashi"] },
+      { op: "set", key: "ALBUM", values: ["Frozen Flower"] },
+      { op: "set", key: "TITLE", values: [latinTitles[i]!] },
+    ],
+  })) });
+  const before = await read();
+
   await page.route("**/online-fill?**", async route => {
     const response = await route.fetch();
     const data = await response.json();
     if (new URL(route.request().url()).searchParams.has("selected_only")) {
-      data.differs = tracks.slice(0, 2).map(track => ({
-        tag: "ARTIST", current: track.tags.ARTIST, track_ids: [track.id], severity: "info",
-        source: "musicbrainz", release: data.chosen, value: "New Artist", ticked: false, name_class: "review",
-      }));
-    }
-    await route.fulfill({response, json: data});
-  });
-  await page.route("**/intl-titles?**", async route => {
-    const response = await route.fetch();
-    const data = await response.json();
-    for (const credit of data.artist_credits) {
-      credit.suggestions = { [credit.original]: [{
-        proposal_id: credit.tag + "-proposal", source: "musicbrainz", release: data.chosen, kind: "official",
-        value: "YUKI TANAKA", confidence: "full", style_only: true, edition_style: true,
-      }] };
+      data.differs = [
+        { tag: "ALBUMARTIST", current: ["Rokudenashi"], track_ids: before.map(t => t.id), severity: "info",
+          source: "musicbrainz", release: data.chosen, value: "ロクデナシ", ticked: false, name_class: "review" },
+        ...before.map(t => ({
+          tag: "ARTIST", current: ["Rokudenashi"], track_ids: [t.id], severity: "info",
+          source: "musicbrainz", release: data.chosen, value: "ロクデナシ", ticked: false, name_class: "review",
+        })),
+        { tag: "ALBUM", current: ["Frozen Flower"], track_ids: before.map(t => t.id), severity: "info",
+          source: "musicbrainz", release: data.chosen, value: "六花", ticked: false, name_class: "review" },
+        ...before.map((t, i) => ({
+          tag: "TITLE", current: [latinTitles[i]!], track_ids: [t.id], severity: "info",
+          source: "musicbrainz", release: data.chosen, value: jpTitles[i]!, ticked: false, name_class: "review",
+        })),
+      ];
     }
     await route.fulfill({ response, json: data });
   });
-  await page.goto("/#/album/" + album!.id + "?review=normalize");
-  await page.getByTestId("norm-next").click();
-  await page.getByTestId("norm-lookup").click();
-  await page.getByTestId("norm-candidate").first().click();
-  await page.getByTestId("norm-next").click();
-  await page.getByTestId("norm-edition-continue").click();
-  const standard = page.getByTestId("credit-offer").filter({hasText:"New Artist"});
-  await expect(standard).toHaveCount(1);
-  const group = standard.getByRole("checkbox").first();
-  await group.check();
-  await standard.locator("summary").first().click();
-  const individual = standard.locator("details input");
-  await expect(individual).toHaveCount(2);
-  await expect(individual.first()).toBeChecked();
-  await individual.last().uncheck();
-  await expect(group).toHaveJSProperty("indeterminate", true);
-  await group.check();
-  await group.uncheck();
-  await expect(individual.last()).not.toBeChecked();
-  const variant = page.getByTestId("credit-variant").first();
-  await expect(variant).toHaveValue("");
-  await page.getByTestId("norm-select-all").click();
-  await expect(variant).toHaveValue("YUKI TANAKA");
-  await page.getByTestId("norm-deselect-all").click();
-  await expect(variant).toHaveValue("");
-  await page.getByTestId("norm-step-2").click();
-  await page.getByTestId("norm-step-1").click();
-  await expect(variant).toHaveValue("");
-  await page.getByTestId("norm-select-all").click();
-  await expect(variant).toHaveValue("YUKI TANAKA");
-  await page.getByTestId("norm-section-undo").click();
-  await expect(variant).toHaveValue("");
+  await page.route("**/intl-titles?**", route => {
+    const release = new URL(route.request().url()).searchParams.get("release");
+    return route.fulfill({ json: { chosen: release, fields: [], artist_credits: [], errors: [] } });
+  });
+
+  // Configure FLAC profile to export international as primary + keep *_ORIGINAL (Rokudenashi user setup)
+  const [profile] = await api.json<{ id: number; flac: Record<string, unknown> }[]>("get", "/api/export-profiles");
+  const profileUrl = `/api/export-profiles/${profile!.id}`;
+  try {
+    await api.json("put", profileUrl, {
+      ...profile,
+      flac: { ...profile!.flac, enabled: true, intl_titles: "intl_keep" },
+    });
+
+    await page.goto("/#/album/" + album!.id + "?review=normalize");
+    await page.getByTestId("norm-include-rules").uncheck();
+    await page.getByTestId("norm-next").click();
+    await page.getByTestId("norm-lookup").click();
+    await page.getByTestId("norm-candidate").first().click();
+    await page.getByTestId("norm-next").click();
+
+    const prep = page.getByTestId("norm-edition-preparation");
+    await expect(prep).toContainText("Internationalization active");
+    await expect(prep.getByTestId("norm-prep-mode-pair")).toHaveAttribute("aria-checked", "true");
+    await expect(prep).toContainText("In exported file");
+    await page.getByTestId("norm-edition-continue").click();
+
+    const dialog = page.getByTestId("normalization");
+    const grid = dialog.locator(".norm-ng");
+    await expect(grid).toHaveAttribute("data-mode", "intl");
+
+    // Artist, Album, and all 6 Tracks are paired automatically with zero manual copy-paste!
+    const artistRow = dialog.getByTestId("album-credit").first();
+    await expect(artistRow.locator("input.norm-cell-input").first()).toHaveValue("ロクデナシ");
+    await expect(artistRow.locator("input.norm-cell-input").last()).toHaveValue("Rokudenashi");
+    await expect(artistRow.locator(".norm-ng-export")).toContainText("Rokudenashi");
+    await expect(artistRow.locator(".norm-ng-export")).toContainText("ロクデナシ");
+
+    const albumRow = dialog.locator('[data-testid="name-review"][data-tag="ALBUM"]');
+    await expect(albumRow.locator("input.norm-cell-input").first()).toHaveValue("六花");
+    await expect(albumRow.locator("input.norm-cell-input").last()).toHaveValue("Frozen Flower");
+    await expect(albumRow.locator(".norm-ng-export")).toContainText("Frozen Flower");
+    await expect(albumRow.locator(".norm-ng-export")).toContainText("ALBUM_ORIGINAL");
+
+    const track1 = dialog.locator('[data-testid="name-review"][data-tag="TITLE"]').first();
+    await expect(track1.locator("input.norm-cell-input").first()).toHaveValue("エンドロール");
+    await expect(track1.locator("input.norm-cell-input").last()).toHaveValue("End Roll");
+    await expect(track1.locator(".norm-ng-export")).toContainText("End Roll");
+    await expect(track1.locator(".norm-ng-export")).toContainText("TITLE_ORIGINAL");
+
+    // Inversion guardrail triggers if swapped under intl_keep and Fix order repairs it in one click
+    await page.getByTestId("norm-swap-all").click();
+    await expect(page.getByTestId("norm-inversion-alert")).toBeVisible();
+    await page.getByTestId("norm-fix-inversion").click();
+    await expect(page.getByTestId("norm-inversion-alert")).toHaveCount(0);
+    await expect(track1.locator("input.norm-cell-input").first()).toHaveValue("エンドロール");
+    await expect(track1.locator("input.norm-cell-input").last()).toHaveValue("End Roll");
+
+    // Verify the compiled preview request carries atomic Japanese edits + Latin intl_edits
+    const previewReq = page.waitForRequest(r => r.url().endsWith("/metadata-review/preview") && r.method() === "POST");
+    await page.getByTestId("norm-step-3").click();
+    const payload = (await previewReq).postDataJSON() as {
+      edits: { tag: string; value: string }[];
+      local_edits: { tag: string; value: string }[];
+      intl_edits: { tag: string; value: string }[];
+    };
+    const primaryWrites = [...payload.edits, ...payload.local_edits];
+    expect(primaryWrites.some(e => e.tag === "ALBUMARTIST" && e.value === "ロクデナシ")).toBe(true);
+    expect(primaryWrites.some(e => e.tag === "ALBUM" && e.value === "六花")).toBe(true);
+    expect(primaryWrites.some(e => e.tag === "TITLE" && e.value === "エンドロール")).toBe(true);
+    expect(payload.intl_edits.some(e => e.tag === "ALBUMARTIST" && e.value === "Rokudenashi")).toBe(true);
+    expect(payload.intl_edits.some(e => e.tag === "ALBUM" && e.value === "Frozen Flower")).toBe(true);
+    expect(payload.intl_edits.some(e => e.tag === "TITLE" && e.value === "End Roll")).toBe(true);
+  } finally {
+    await api.json("put", profileUrl, profile);
+  }
+});
+
+test("Data and cover respects configured tag schema", async ({ page, api }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const general = await api.json<{ tag_schema: { required: string[]; recommended: string[]; keep: string[]; album: string[] } }>("get", "/api/settings/general");
+  const original = general.tag_schema;
+  try {
+    await api.json("put", "/api/settings/general", {
+      tag_schema: {
+        ...original,
+        required: original.required.filter(k => k !== "LABEL"),
+        recommended: original.recommended.filter(k => k !== "LABEL"),
+        album: original.album.filter(k => k !== "LABEL"),
+      },
+    });
+    await page.goto("/#/album/" + album!.id + "?review=normalize&field=fields");
+    const dialog = page.getByTestId("normalization");
+    await expect(page.getByTestId("norm-current-cover")).toBeVisible();
+    await expect(dialog.getByRole("row").filter({ hasText: "LABEL" })).toHaveCount(0);
+  } finally {
+    await api.json("put", "/api/settings/general", { tag_schema: original });
+  }
 });
 
 test("one shared artist variant, a primary correction and a Latin album variant survive a draft", async ({ api, page }) => {
@@ -210,23 +276,20 @@ test("one shared artist variant, a primary correction and a Latin album variant 
   const before = await read();
   await page.goto("/#/album/" + album!.id);
   await page.getByTestId("album-guide-options").click();
-  await page.getByTestId("guide-step-artists").click();
+  await page.getByTestId("guide-step-names").click();
   await expect(page.getByTestId("album-credit")).toHaveCount(1);
   await page.getByTestId("credit-variant").fill("Uchu Conbini");
-  await page.getByTestId("norm-step-2").click();
-  const albumName = page.getByTestId("name-review").first();
-  await albumName.getByText("Add international variant").click();
-  await albumName.getByRole("textbox").last().fill("Luna");
-  await page.getByTestId("norm-step-3").click();
-  const first = page.getByTestId("name-review").first();
-  await first.getByRole("textbox").first().fill(title);
+  const albumName = page.locator('[data-testid="name-review"][data-tag="ALBUM"]');
+  await albumName.locator("input.norm-cell-input").last().fill("Luna");
+  const first = page.locator('[data-testid="name-review"][data-tag="TITLE"]').first();
+  await first.locator("input.norm-cell-input").first().fill(title);
   await page.getByTestId("norm-save").click();
   const dialog = page.getByTestId("normalization");
   await expect(dialog).toContainText("Draft saved");
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await page.getByTestId("normalize-album").click();
-  await expect(first.getByRole("textbox").first()).toHaveValue(title);
-  await page.getByTestId("norm-step-5").click();
+  await expect(first.locator("input.norm-cell-input").first()).toHaveValue(title);
+  await page.getByTestId("norm-step-3").click();
   await expect(page.getByTestId("norm-matrix")).toContainText(title);
   await page.getByTestId("norm-next").click();
   await page.getByTestId("norm-confirm-ok").click();
@@ -242,7 +305,7 @@ test("one shared artist variant, a primary correction and a Latin album variant 
   await expect.poll(async () => (await read()).map(t => t.tags)).toEqual(before.map(t => t.tags));
 });
 
-test("album fill and track replacements stay separate after splitting and resetting a credit", async ({ api, page }) => {
+test("album fill, artist boundaries and per-section rule override stay consistent", async ({ api, page }) => {
   await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
   await api.openWorkspace("Acquisti/2026-12 OTOTOY");
   const [album] = await api.albums();
@@ -279,6 +342,8 @@ test("album fill and track replacements stay separate after splitting and resett
   await page.getByTestId("norm-candidate").first().click();
   await page.getByTestId("norm-next").click();
   await page.getByTestId("norm-edition-continue").click();
+
+  // Fill ALBUMARTIST offer is checked and editable inline
   const fill = page.getByRole("checkbox", { name: /Fill ALBUMARTIST/ });
   await expect(fill).toBeChecked();
   const albumCredit = page.locator('[data-original="RADWIMPS & Kazuma Jinnouchi"]');
@@ -289,37 +354,22 @@ test("album fill and track replacements stay separate after splitting and resett
   await expect(albumCredit).toHaveCount(0);
   await page.getByTestId("norm-section-undo").click();
   await expect(fill).toBeChecked();
+
+  // Album row paired automatically (JP original + EN _INTL) and supports per-section Rule override
+  const albumName = page.locator('[data-testid="name-review"][data-tag="ALBUM"]');
+  await expect(albumName.locator("input.norm-cell-input").first()).toHaveValue("すずめの戸締まり");
+  await expect(albumName.locator("input.norm-cell-input").last()).toHaveValue("Suzume (Motion Picture Soundtrack)");
+  await page.getByTestId("norm-scope-album").selectOption("fill");
+  await expect(albumName.locator("input.norm-cell-input").last()).toHaveValue("");
+  await page.getByTestId("norm-scope-album").selectOption("");
+  await expect(albumName.locator("input.norm-cell-input").last()).toHaveValue("Suzume (Motion Picture Soundtrack)");
+
+  // Manual edit persists through draft save/reload
+  await albumName.locator("input.norm-cell-input").first().fill("My title");
   await page.getByTestId("norm-save").click();
   const dialog = page.getByTestId("normalization");
   await expect(dialog).toContainText("Draft saved");
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await page.getByTestId("normalize-album").click();
-  await expect(albumCredit.getByRole("button", { name: "Reset" })).toBeVisible();
-  const pair = page.locator(`[data-original="${duo}"]`);
-  const individual = page.locator(`[data-original="${solo}"]`);
-  const replacement = pair.getByRole("checkbox", { name: /Replace ARTIST/ });
-  await expect(replacement).toBeEnabled();
-  await pair.getByTestId("credit-edit").click();
-  await pair.getByTestId("credit-confirm").click();
-  await expect(pair.getByTestId("credit-offer")).toContainText("Your edit applies here");
-  await expect(pair.getByTestId("credit-offer").locator("input")).toHaveCount(0);
-  await expect(individual.getByRole("checkbox", { name: /Replace ARTIST/ })).toBeEnabled();
-  await page.getByTestId("credit-variant").first().fill("Kazuma Jinnouchi");
-  await expect(individual.getByTestId("credit-offer").locator("input")).toHaveCount(0);
-  await pair.getByRole("button", { name: "Reset" }).click();
-  await expect(replacement).toBeEnabled();
-  await expect(fill).toBeChecked();
-  await page.getByTestId("norm-step-2").click();
-  const albumName = page.getByTestId("name-review").filter({ hasText: "Suzume" });
-  const primary = albumName.getByRole("textbox").first();
-  await expect(primary).toHaveValue("");
-  await expect(primary).toHaveAttribute("placeholder", /すずめの戸締まり/);
-  await albumName.getByText("Use as primary", { exact: true }).click();
-  await expect(primary).toHaveValue("Suzume (Motion Picture Soundtrack)");
-  await albumName.getByText("Use as international", { exact: true }).click();
-  await expect(primary).toHaveValue("");
-  await expect(albumName.getByRole("textbox").last()).toHaveValue("Suzume (Motion Picture Soundtrack)");
-  await primary.fill("My title");
-  await albumName.getByRole("checkbox").first().uncheck();
-  await expect(primary).toHaveValue("My title");
+  await expect(albumName.locator("input.norm-cell-input").first()).toHaveValue("My title");
 });

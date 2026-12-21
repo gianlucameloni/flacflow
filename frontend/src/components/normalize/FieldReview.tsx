@@ -10,7 +10,7 @@ import { optionalOffers, plainDate, selectable, selection, sourceOf, type Choice
 
 interface Props {
   tracks: TrackView[];
-  scope: Proposal["scope"];
+  scope: Proposal["scope"] | "data";
   proposals: Proposal[];
   choices: Choices;
   setChoices: (choices: Choices) => void;
@@ -36,7 +36,9 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
   const [editing, setEditing] = useState<string>();
 
   const album = scope !== "track";
-  const fields = proposals.filter((p) => p.scope === scope);
+  const fields = scope === "data"
+    ? proposals.filter((p) => !["ARTIST", "ALBUMARTIST", "ALBUM", "TITLE", "ARTIST_INTL", "ALBUMARTIST_INTL", "ALBUM_INTL", "TITLE_INTL"].includes(p.tag))
+    : proposals.filter((p) => p.scope === scope);
   const variants = new Map(fields.filter(p => p.intl).map(p => [p.intl!.tag + ":" + p.ids.join(","), p]));
   const pairs = new Map(fields.filter(p => !p.intl).map(p => [p.key, variants.get(p.tag + ":" + p.ids.join(","))]));
   const paired = new Set(pairs.values());

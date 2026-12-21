@@ -1649,3 +1649,22 @@ def test_selected_discogs_edition_preserves_spacing_variant(monkeypatch, duratio
     assert candidate["value"] == "Everything Changes" and candidate["release"] == "discogs:38754273"
     assert candidate["kind"] == "translation" and row["recommended"] is None
     assert (candidate.get("note", {}).get("code") == "intl.note_duration") == (duration == "3:10")
+
+
+def test_multitrack_and_albumartist_aliases_match_when_corroborated(monkeypatch):
+    release = mb_release(88, "六花", [[(1, "エンドロール"), (2, "リプレイ")]])
+    artist = {"id": "11111111-1111-1111-1111-111111111111", "name": "ロクデナシ",
+              "aliases": [{"name": "Rokudenashi", "locale": "en", "primary": True}]}
+    release["artist-credit"] = [{"name": "ロクデナシ", "artist": artist}]
+    for track in release["media"][0]["tracks"]:
+        track["recording"]["artist-credit"] = [{"name": "ロクデナシ", "artist": artist}]
+    use(monkeypatch, mb_releases([release]))
+    tracks = [it.TrackIn(1, 1, 1, 0.3, "エンドロール"), it.TrackIn(2, 1, 2, 0.3, "リプレイ")]
+    album = it.AlbumIn("ロクデナシ", "ロクデナシ", "六花", "2025", tracks)
+    tags = {t.id: {"ARTIST": ["ロクデナシ"], "ALBUMARTIST": ["ロクデナシ"], "ALBUM": ["六花"], "TITLE": [t.title]}
+            for t in tracks}
+    result = it.search(album, tags, "test", release=f"musicbrainz:{release['id']}", selected_only=True)
+    by_tag = {c["tag"]: c.get("suggestions", {}) for c in result["artist_credits"]}
+    assert [c["value"] for c in by_tag["ARTIST"]["ロクデナシ"]] == ["Rokudenashi"]
+    assert [c["value"] for c in by_tag["ALBUMARTIST"]["ロクデナシ"]] == ["Rokudenashi"]
+

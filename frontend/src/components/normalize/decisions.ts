@@ -315,16 +315,14 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
 
 export function compile(rows: Proposal[], choices: Choices) {
   const out: Pick<Decision, "edits" | "intl_edits" | "local_edits"> = { edits: [], intl_edits: [], local_edits: [] };
+  const primaryReplaced = new Set<string>();
   for (const p of rows) {
+    if (p.intl) continue;
     const choice = selection(p, choices),
       value = choice.value.trim();
     if (!choice.checked || !value || value === p.current || !p.ids.length) continue;
-    if (p.intl) {
-      const edit = choice.manual
-        ? { tag: p.intl.tag, track_ids: p.ids, value }
-        : toEdit(p.intl, value, choice.candidate === undefined ? undefined : p.intl.candidates[choice.candidate]);
-      out.intl_edits.push(edit);
-    } else if (p.online && !choice.manual) {
+    for (const id of p.ids) primaryReplaced.add(`${p.tag}:${id}`);
+    if (p.online && !choice.manual) {
       const { expected, source, release, proposal_id } = p.online;
       out.edits.push({ tag: p.tag, track_ids: p.ids, value, expected, source, release, proposal_id, replace: p.replace });
     } else {
@@ -335,6 +333,20 @@ export function compile(rows: Proposal[], choices: Choices) {
         source: p.consensus && !choice.manual ? "consensus" : "manual",
       });
     }
+  }
+  for (const p of rows) {
+    if (!p.intl) continue;
+    const choice = selection(p, choices),
+      value = choice.value.trim();
+    if (!choice.checked || !value || value === p.current || !p.ids.length) continue;
+    const replaced = p.ids.some((id) => primaryReplaced.has(`${p.intl!.tag}:${id}`));
+    const cand = choice.candidate === undefined
+      ? p.intl.candidates.find((c) => c.value === value)
+      : p.intl.candidates[choice.candidate];
+    const edit = choice.manual || !cand || replaced
+      ? { tag: p.intl.tag, track_ids: p.ids, value }
+      : toEdit(p.intl, value, cand);
+    out.intl_edits.push(edit);
   }
   return out;
 }
@@ -377,6 +389,41 @@ export function withNameEditors(ctx: AlbumContext, tracks: TrackView[], proposal
         intl: { tag, intl_tag: variant, track_ids: ids, current, existing: existing[0] ?? null, candidates: [], recommended: null },
       });
     }
+  }
+  // Pair single-credit artist edition offers with an editable *_INTL slot for atomic pairing/swapping.
+  const artistVariantKeys = new Set(result.filter((p) => p.intl).map((p) => p.key));
+  for (const p of proposals) {
+    if (p.scope !== "artist" || (p.tag !== "ARTIST" && p.tag !== "ALBUMARTIST") || !p.ids.length) continue;
+    const variant = p.tag + "_INTL";
+    const key = idOf(variant, p.ids);
+    if (artistVariantKeys.has(key)) continue;
+    const firstTags = ctx.tags[p.ids[0]!] ?? {};
+    const existing = lookup(firstTags, variant) ?? [];
+    if (existing.length > 1) continue;
+    const intlField = intl?.fields.find(
+      (f) => f.tag === p.tag && f.track_ids.length === p.ids.length && f.track_ids.every((id, i) => id === p.ids[i]),
+    );
+    artistVariantKeys.add(key);
+    result.push({
+      key,
+      tag: variant,
+      ids: p.ids,
+      current: existing[0] ?? "",
+      value: intlField?.candidates[intlField.recommended ?? -1]?.value ?? existing[0] ?? "",
+      scope: "artist",
+      selected: false,
+      required: false,
+      original: p.current,
+      intl: intlField ?? {
+        tag: p.tag,
+        intl_tag: variant,
+        track_ids: p.ids,
+        current: p.current,
+        existing: existing[0] ?? null,
+        candidates: [],
+        recommended: null,
+      },
+    });
   }
   return result.filter(p => p.tag !== "ALBUM" || p.ids.length || !result.some(r => r.tag === "ALBUM" && r.ids.length));
 }

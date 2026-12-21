@@ -33,12 +33,12 @@ const modes = ["boundaries", "separator", "manual"] as const;
 const muted = "text-xs text-zinc-600 dark:text-zinc-400";
 const card = "divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-zinc-50 px-4 dark:divide-zinc-700 dark:border-zinc-700 dark:bg-zinc-800/50";
 
-function Names({ names }: { names: string[] }) {
+export function Names({ names }: { names: string[] }) {
   return <div className="flex flex-wrap gap-1">{names.map((name, i) =>
     <Badge key={i} tone="accent" className="max-w-full !whitespace-normal wrap-anywhere">{name}</Badge>)}</div>;
 }
 
-function EditCredit({ group, label, onConfirm, onCancel }: {
+export function EditCredit({ group, label, onConfirm, onCancel }: {
   group: Occurrence[];
   label: (row: Occurrence) => string;
   onConfirm: (selected: Set<string>, layout: Layout, replace: boolean) => void;

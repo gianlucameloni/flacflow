@@ -44,14 +44,14 @@ test("the album guide resumes the same draft and opens a separate whole-album ru
   await page.getByTestId("norm-save").click();
   await expect(dialog).toContainText("Draft saved");
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(open).toContainText("Resume normalization · 3/6");
+  await expect(open).toContainText("Resume normalization · 3/4");
   await expect(header).toContainText("Rules excluded");
   await open.click();
   await expect(date).toHaveValue("2025");
   await page.getByTestId("norm-prepare").click();
   await expect(rules).not.toBeChecked();
   await expect(details).toHaveCount(0);
-  await page.getByTestId("norm-step-5").click();
+  await page.getByTestId("norm-step-3").click();
   await expect(page.getByTestId("norm-rule-impact")).toBeVisible();
   await page.getByTestId("norm-next").click();
   // A direct jump skipped identification. Only the unresolved field needs confirmation.
@@ -95,9 +95,8 @@ test("preparation stays local through save, then one Undo restores both the rule
   await page.getByTestId("norm-local-continue").click();
   await page.getByTestId("norm-step-2").click();
   await page.getByRole("textbox",{name:/^DATE /}).fill("2025");
-  await page.getByTestId("norm-step-3").click();
   await expect(page.getByTestId("normalization").getByRole("textbox",{name:/^TRACKTOTAL /})).toHaveCount(0);
-  await page.getByTestId("norm-step-5").click();
+  await page.getByTestId("norm-step-3").click();
   await expect(page.getByTestId("norm-combined")).toBeVisible();
   expect((await read()).map(t => t.tags)).toEqual(before);
   await next.click();
@@ -155,7 +154,7 @@ test("album menu previews the whole album with a selection and opens the same dr
   await expect(page.getByTestId("selection-count")).toBeVisible();
 
   await options.click();
-  await expect(page.locator('[data-testid^="guide-step-"]')).toHaveCount(6);
+  await expect(page.locator('[data-testid^="guide-step-"]')).toHaveCount(4);
   await page.getByTestId("guide-step-fields").click();
   const dialog = page.getByTestId("normalization");
   await expect(dialog).toContainText("Rules included");

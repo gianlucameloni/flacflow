@@ -112,21 +112,31 @@ def align_alternatives(before: T.Tags, after: T.Tags) -> T.Tags:
 
 def apply_ops(tags: T.Tags, ops: list[TagOp]) -> T.Tags:
     out = copy.deepcopy(tags)
+    explicit_intl: dict[str, list[str]] = {}
     for op in ops:
         if not op.key.strip():
             raise OverlayError(Msg("overlay.empty_key"))
         if op.op == "set":
+            key = validate_key(op.key.strip())
             values = [v for v in (op.values or []) if v != ""]  # empty values never persist
-            out = T.set_values(out, validate_key(op.key.strip()), values)
+            out = T.set_values(out, key, values)
+            if key.upper().endswith(T.INTL_SUFFIX):
+                explicit_intl[key.upper()] = values
         elif op.op == "remove":
             out = T.remove_key(out, op.key)
+            explicit_intl.pop(op.key.strip().upper(), None)
         elif op.op == "rename":
             if not op.new_key or not op.new_key.strip():
                 raise OverlayError(Msg("overlay.rename_needs_key"))
             out = T.rename_key(out, op.key, validate_key(op.new_key.strip()))
         else:  # pragma: no cover
             raise OverlayError(Msg("overlay.unknown_op", op=op.op))
-    return align_alternatives(tags, out)
+    aligned = align_alternatives(tags, out)
+    # Keep explicitly submitted *_INTL values even when the base tag changes in the same operation.
+    for key, values in explicit_intl.items():
+        if values and T.get_values(aligned, key) != values:
+            aligned = T.set_values(aligned, T.find_key(aligned, key) or key, values)
+    return aligned
 
 
 def tags_equal(a: T.Tags, b: T.Tags) -> bool:

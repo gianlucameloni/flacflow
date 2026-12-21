@@ -36,7 +36,7 @@ test("300-track compilation keeps disc boundaries and keyboard navigation at 390
   await page.goto("/#/album/" + album!.id);
   await page.getByTestId("normalize-album").press("Enter");
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByTestId("norm-step-5").press("Enter");
+  await page.getByTestId("norm-step-3").press("Enter");
   await page.getByTestId("norm-local-continue").press("Enter");
 
   const review = page.getByTestId("norm-matrix");
