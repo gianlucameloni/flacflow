@@ -17,7 +17,7 @@ test("guided normalization saves a draft, previews all tracks and writes only on
   await page.getByTestId("norm-candidate").first().click();
   await next.click();
   await page.getByTestId("norm-edition-continue").click();
-  await page.getByTestId("norm-step-2").click();
+  await next.click();
   const label=dialog.getByRole("row").filter({hasText:"LABEL"}).first();
   await expect(label.locator("input.input")).toHaveValue("Aurora Records");
   await expect(label.getByRole("checkbox")).not.toBeChecked();
@@ -32,7 +32,7 @@ test("guided normalization saves a draft, previews all tracks and writes only on
   page.on("request",r=>{if(r.url().includes("/cover-search"))searches.push(r.url())});
   await expect(page.getByTestId("norm-current-cover")).toContainText(/Current cover.*\d+×\d+ · .+ [kM]B/);
   expect(searches).toEqual([]);
-  await page.getByTestId("norm-step-3").click();
+  await next.click();
   const matrix=page.getByTestId("norm-matrix");
   await expect(matrix).toContainText("Aurora Records");
   await expect(matrix.locator(".norm-scroll tbody tr")).toHaveCount(6);
@@ -71,7 +71,7 @@ test("offline review retains a manual field when a saved cover has expired and r
   await page.getByTestId("norm-step-2").click();
   const label=dialog.getByRole("row").filter({hasText:"LABEL"}).first().locator("input.input");
   await label.fill("Written locally");
-  await page.getByTestId("norm-step-3").click();
+  await page.getByTestId("norm-next").click();
   await expect(page.getByTestId("norm-matrix")).toContainText("Written locally");
   await page.getByTestId("norm-step-2").click();
   await expect(label).toHaveValue("Written locally");
@@ -89,8 +89,12 @@ test("settings drift allows explicit recovery without rewriting the draft on ope
   const [album]=await api.albums();
   const url="/api/albums/"+album!.id+"/normalization";
   const version=async()=>(await api.json<{version:string}>("get",url)).version;
-  await page.goto("/#/album/"+album!.id+"?review=normalize&field=fields");
+  await page.goto("/#/album/"+album!.id+"?review=normalize");
   const dialog=page.getByTestId("normalization");
+  const next=page.getByTestId("norm-next");
+  await next.click();
+  await next.click();
+  await next.click();
   const label=dialog.getByRole("row").filter({hasText:"LABEL"}).first().locator("input.input");
   await label.fill("A personal correction");
   await page.getByTestId("norm-save").click();
@@ -101,7 +105,9 @@ test("settings drift allows explicit recovery without rewriting the draft on ope
     await api.json("put","/api/settings/general",{date_precision:original==="keep"?"year":"keep"});
     await page.reload();
     await dialog.getByRole("button",{name:"Recover compatible edits"}).click();
-    await page.getByTestId("norm-step-2").click();
+    await next.click();
+    await next.click();
+    await next.click();
     await expect(label).toHaveValue("A personal correction");
     expect(await version()).toEqual(before);
   } finally {
@@ -126,7 +132,8 @@ test("identification recommends online lookup for missing dates without starting
   await page.getByTestId("norm-local-continue").click();
   await page.getByTestId("norm-step-0").click();
   await page.getByTestId("norm-next").click();
-  await page.getByTestId("norm-step-3").click();
+  await page.getByTestId("norm-next").click();
+  await page.getByTestId("norm-next").click();
   const table=page.getByTestId("norm-matrix").locator(".norm-scroll");
   for(const scheme of ["dark","light"] as const){
     await page.emulateMedia({colorScheme:scheme});
@@ -204,8 +211,9 @@ test("Album preselects a required DATE from the chosen edition and keeps an expl
   await page.getByTestId("norm-next").click();
   await page.getByTestId("norm-lookup").click();
   await page.getByTestId("norm-candidate").first().click();
-  await page.getByTestId("norm-step-2").click();
+  await page.getByTestId("norm-next").click();
   await page.getByTestId("norm-edition-continue").click();
+  await page.getByTestId("norm-next").click();
   const date = page.getByTestId("normalization").getByRole("checkbox", { name: /\bDATE\b/ });
   await expect(date).toBeChecked();
   await date.uncheck();
@@ -226,7 +234,10 @@ test("artist edits can be undone and the album menu deletes only the saved draft
   const remove = page.getByTestId("guide-delete-draft");
   await options.click();
   await expect(remove).toHaveCount(0);
-  await page.getByTestId("guide-step-names").click();
+  await page.keyboard.press("Escape");
+  await page.getByTestId("normalize-album").click();
+  await page.getByTestId("norm-next").click();
+  await page.getByTestId("norm-next").click();
   const undo = page.getByTestId("norm-section-undo");
   const clear = page.getByTestId("norm-section-clear");
   await page.getByTestId("credit-edit").first().click();
@@ -299,7 +310,7 @@ test("edition preparation can be cancelled, retried and accepted without repeati
   await prep.getByRole("button", { name: "Cancel" }).click();
   resolveFirst();
   await page.getByTestId("norm-candidate").filter({hasText:"Alternate edition"}).click();
-  await page.getByTestId("norm-step-2").click();
+  await next.click();
   await expect(prep).toContainText("Edition unavailable");
   await expect(page.getByTestId("norm-edition-continue")).toHaveCount(0);
   expect((await api.json<{draft:unknown}>("get", url + "/normalization")).draft).toBeNull();
@@ -307,8 +318,9 @@ test("edition preparation can be cancelled, retried and accepted without repeati
   await expect(prep).toContainText("Edition ready");
   await expect(prep).toContainText("0 of 6");
   await page.getByTestId("norm-edition-continue").click();
-  await expect(page.getByTestId("norm-step-2")).toHaveAttribute("aria-current", "step");
-  await page.getByTestId("norm-step-3").click();
+  await expect(page.getByTestId("norm-step-1")).toHaveAttribute("aria-current", "step");
+  await next.click();
+  await next.click();
   await page.getByTestId("norm-step-1").click();
   await expect(page.getByTestId("album-artists")).toBeVisible();
   expect(attempts).toBe(2);
@@ -336,7 +348,7 @@ test("partial edition results allow explicit continuation without a second reque
   await expect(prep.getByRole("button", {name:"Retry"})).toBeVisible();
   await prep.getByRole("button", {name:"Continue with available data"}).click();
   await expect(page.getByTestId("album-artists")).toBeVisible();
-  await page.getByTestId("norm-step-2").click();
+  await next.click();
   await expect(page.getByTestId("norm-provider-issues")).toBeVisible();
   expect(requests).toBe(1);
 });
@@ -383,7 +395,7 @@ test("switching editions regenerates titles and keeps manual edits, with duratio
   await page.getByTestId("norm-lookup").click();
   for (const edition of ["Japan edition", "US edition"]) {
     await page.getByTestId("norm-candidate").filter({hasText: edition}).click();
-    await page.getByTestId("norm-step-1").click();
+    await page.getByTestId("norm-next").click();
     if (edition === "US edition") await page.getByTestId("norm-confirm-ok").click();
     await expect(page.getByTestId("norm-edition-preparation")).toContainText("Edition ready");
     await page.getByTestId("norm-edition-continue").click();

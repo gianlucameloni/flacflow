@@ -92,15 +92,9 @@ function suggestion(page: Page) {
   return page.getByTestId("suggestion-item").filter({ hasText: "Titoli nella scrittura originale" });
 }
 
-/** Look up inline, then Review…; with `direct` (no match: the inline box has no Review…) the panel is opened by URL. */
-async function openReviewFromNote(page: Page, albumId: number, direct = false) {
-  await page.goto(direct ? `/#/album/${albumId}?review=intl_titles` : `/#/album/${albumId}`);
-  if (!direct) {
-    const row = suggestion(page);
-    await expect(row).toHaveCount(1);
-    await row.getByTestId("suggestion-lookup").click();
-    await row.getByTestId("suggestion-review-open").click();
-  }
+/** Open the standalone international titles panel by URL (the Suggestions strip routes users to Normalize album). */
+async function openReviewFromNote(page: Page, albumId: number, _direct = false) {
+  await page.goto(`/#/album/${albumId}?review=intl_titles`);
   await expect(page).toHaveURL(/review=intl_titles/);
   const panel = page.getByTestId("review-panel");
   await expect(panel).toHaveAttribute("data-kind", "intl_titles");
@@ -361,7 +355,7 @@ test("the Export page says when a destination does not add the international tit
   await expect(page.getByTestId("intl-off-hint")).toContainText("I titoli internazionali non vengono aggiunti per MP3");
 });
 
-test("Suggestions row: in the To review strip, not in Album info, not counted, inline lookup, source change, apply recommended, Review…", async ({ page, api }) => {
+test("Suggestions row: in the To review strip, not in Album info, not counted, and dismissible via Not needed", async ({ page, api }) => {
   const { album, ids } = await japaneseAlbum(api);
   const seen = { gets: [] as string[], posts: [] as unknown[] };
   await mockLookup(page, canned(ids), seen);
@@ -374,67 +368,17 @@ test("Suggestions row: in the To review strip, not in Album info, not counted, i
   await expect(page.getByTestId("strip-head")).not.toHaveText(/Da rivedere \(\d+\)/); // a suggestion is not counted
   if ((await page.getByTestId("album-details").count()) === 0) await page.getByTestId("details-toggle").click();
   await expect(page.getByTestId("album-details").getByText("Titoli nella scrittura originale")).toHaveCount(0);
-  await page.keyboard.press("Escape"); // close the Album info popover: on a narrow viewport it can cover the row
-  await expect(row.getByTestId("suggestion-lookup")).toHaveText("Cerca");
-  expect(seen.gets).toHaveLength(0); // the network only on click
+  await page.keyboard.press("Escape"); // close the Album info popover
+  expect(seen.gets).toHaveLength(0); // never queries online on album open
 
-  await row.getByTestId("suggestion-lookup").click();
-  const box = row.getByTestId("suggestion-intl");
-  await expect(box.getByTestId("intl-release")).toContainText("Your Name.");
-  await expect(box.getByTestId("intl-release")).toContainText("MusicBrainz");
-  await expect(box.getByTestId("intl-release").locator('[data-ok="1"]')).toHaveCount(2);
-  expect(seen.gets).toHaveLength(1);
-  await expect(box.getByTestId("suggestion-summary")).toHaveText("2 campi con un valore consigliato");
-  await expect(box.getByTestId("suggestion-preview")).toHaveText("ALBUM_INTL Your Name.");
-  const groups = await box.getByTestId("suggestion-source").locator("optgroup").evaluateAll((els) => els.map((e) => e.getAttribute("label")));
-  expect(groups).toEqual(["MusicBrainz", "Discogs"]);
-  await expect(box.getByTestId("suggestion-source").locator("optgroup[label=Discogs] option")).toHaveText("non configurato");
-
-  // changing the source asks again with release=
-  await box.getByTestId("suggestion-source").selectOption("musicbrainz:22");
-  await expect.poll(() => seen.gets.length).toBe(2);
-  expect(decodeURIComponent(seen.gets[1]!)).toContain("release=musicbrainz:22");
-
-  // Apply recommended: only the recommended rows (not the transliteration, not the low-confidence one)
-  await box.getByTestId("suggestion-apply").click();
-  await expect.poll(() => seen.posts.length).toBe(1);
-  expect(seen.posts[0]).toEqual({
-    edits: [
-      { tag: "ALBUM", track_ids: ids, value: "Your Name.", source: "musicbrainz" },
-      { tag: "TITLE", track_ids: [ids[0]], value: "Evoking Memories", source: "musicbrainz" },
-    ],
-  });
-  await expect(page.getByText(`Titoli internazionali salvati (${ids.length + 1} tag)`)).toBeVisible();
-
-  // Review… opens the panel with the selected release
-  await row.getByTestId("suggestion-review-open").click();
-  await expect(page).toHaveURL(/review=intl_titles/);
-  await expect(page).toHaveURL(/release=musicbrainz/);
-  await expect(page.getByTestId("review-panel")).toHaveAttribute("data-kind", "intl_titles");
-  await expect(page.getByTestId("intl-release-select")).toHaveValue("musicbrainz:22");
-});
-
-test("Suggestions row: no match and Keep original titles; a Keep as is moves it to Kept as is", async ({ page, api }) => {
-  const { album, ids } = await japaneseAlbum(api);
-  const seen = { gets: [] as string[], posts: [] as unknown[] };
-  await mockLookup(page, canned(ids, { empty: true }), seen);
-  await page.goto(`/#/album/${album.id}`);
-  const row = suggestion(page);
-  await row.getByTestId("suggestion-lookup").click();
-  await expect(row.getByTestId("suggestion-no-match")).toContainText("Nessun titolo internazionale trovato (MusicBrainz)");
-  // nothing found: the panel is still one click away for manual entry
-  await row.getByTestId("suggestion-review-manual").click();
-  await expect(page.getByTestId("review-panel")).toHaveAttribute("data-kind", "intl_titles");
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("review-panel")).toHaveCount(0);
-  if ((await row.getByTestId("suggestion-keep-original").count()) === 0) await row.getByTestId("suggestion-lookup").click();
-  await row.getByTestId("suggestion-keep-original").click();
+  // Dismissing moves the suggestion to Album info › Kept as is
+  await row.getByTestId("finding-keep").click();
   await expect(row).toHaveCount(0);
   if ((await page.getByTestId("album-details").count()) === 0) await page.getByTestId("details-toggle").click();
   await expect(page.getByTestId("status-kept-item").filter({ hasText: "Titoli nella scrittura originale" })).toHaveCount(1);
 });
 
-test("the album list shows the international titles badge: it opens the album page with the panel, and goes away when kept", async ({ page, api }) => {
+test("the album list shows the international titles badge: it opens the monolithic normalization guide and goes away when kept", async ({ page, api }) => {
   const { album, ids } = await japaneseAlbum(api);
   const seen = { gets: [] as string[], posts: [] as unknown[] };
   await mockLookup(page, canned(ids), seen);
@@ -445,8 +389,8 @@ test("the album list shows the international titles badge: it opens the album pa
   await expect(badge).toHaveAttribute("aria-label", "Titoli internazionali disponibili");
   expect(seen.gets).toHaveLength(0);
   await badge.click();
-  await expect(page).toHaveURL(new RegExp(`/album/${album.id}\\?review=intl_titles`));
-  await expect(page.getByTestId("review-panel")).toHaveAttribute("data-kind", "intl_titles");
+  await expect(page).toHaveURL(new RegExp(`/album/${album.id}\\?review=normalize`));
+  await expect(page.getByTestId("normalization")).toBeVisible();
 
   await api.json("post", `/api/albums/${album.id}/findings/intl_titles/dismiss`);
   await page.goto("/");
@@ -576,13 +520,10 @@ test("an album without DATE: the matched release says the date was not checked",
   const seen = { gets: [] as string[], posts: [] as unknown[] };
   const rels = editions(ids).map((r) => ({ ...r, date_checked: false }));
   await mockLookup(page, { release_candidates: rels, chosen: "musicbrainz:11", fields: [fld("ALBUM", ids, "君の名は。", [cand("Your Name.", "musicbrainz", "official")], 0)], errors: [], sources: { discogs: "ok" } }, seen);
-  await page.goto(`/#/album/${album.id}`);
-  const row = suggestion(page);
-  await row.getByTestId("suggestion-lookup").click();
-  const box = row.getByTestId("suggestion-intl");
-  await expect(box.getByTestId("intl-date-unchecked")).toHaveText("data di uscita: non verificata (nessun tag DATE)");
-  await expect(box.getByTestId("intl-release").locator('[data-ok="0"]')).toHaveCount(0);
-  await expect(box.getByTestId("intl-release").locator('[data-ok="1"]')).toHaveCount(1); // the track count
+  const panel = await openReviewFromNote(page, album.id);
+  await expect(panel.getByTestId("intl-date-unchecked")).toHaveText("data di uscita: non verificata (nessun tag DATE)");
+  await expect(panel.getByTestId("intl-release").locator('[data-ok="0"]')).toHaveCount(0);
+  await expect(panel.getByTestId("intl-release").locator('[data-ok="1"]')).toHaveCount(1); // the track count
 });
 
 test("tracklist evidence keeps a date mismatch visible on a confirmed release", async ({ page, api }) => {

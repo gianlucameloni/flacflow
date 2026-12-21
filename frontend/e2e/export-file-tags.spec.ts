@@ -30,14 +30,23 @@ test("export filenames distinguish the scanned source tags from each destination
   await expect(flacPreserve).toHaveValue("none");
   await flacPreserve.selectOption("alternative");
   await expect(flacSettings.getByTestId("intl-example-flac").locator('[data-tag="TITLE_INTL"] dd')).toHaveText("Wind");
+  // Unified preview supports switching to bilingual collaboration & single-script band examples plus quick presets
+  await flacSettings.getByTestId("export-preview-sample-flac-collab").click();
+  await expect(flacSettings.getByTestId("intl-example-flac").locator('[data-tag="ARTISTS"] dd')).toContainText("RADWIMPS");
+  await flacSettings.getByTestId("export-preview-sample-flac-mono").click();
+  await expect(flacSettings.getByTestId("intl-example-flac").locator('[data-tag="ARTIST"] dd')).toHaveText("Earth, Wind & Fire");
+  await expect(flacSettings.getByTestId("intl-example-flac").locator('[data-tag="TITLE_ORIGINAL"]')).toHaveCount(0);
+  await flacSettings.getByTestId("export-preview-sample-flac-default").click();
+  await expect(flacSettings.getByTestId("export-preview-compare-flac")).toContainText("MP3");
   const mp3Settings = page.getByTestId("advanced-mp3");
   await mp3Settings.locator("summary").click();
   const mp3Primary = mp3Settings.getByTestId("intl-primary-mp3");
   const mp3Preserve = mp3Settings.getByTestId("intl-preserve-mp3");
   await expect(mp3Primary).toHaveValue("original");
   await expect(mp3Preserve).toHaveValue("none");
-  await mp3Primary.selectOption("international");
-  await mp3Preserve.selectOption("alternative");
+  await mp3Settings.getByTestId("intl-preset-mp3-intl_keep").click();
+  await expect(mp3Primary).toHaveValue("international");
+  await expect(mp3Preserve).toHaveValue("alternative");
   await expect(mp3Settings.getByTestId("intl-example-mp3").locator('[data-tag="TITLE_ORIGINAL"] dd')).toHaveText("風");
   await expect(mp3Settings.getByTestId("intl-example-path-mp3")).toContainText("Wind.mp3");
   await page.getByTestId("unsaved-save").click();

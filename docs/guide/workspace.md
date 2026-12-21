@@ -297,7 +297,7 @@ The album header keeps purchase details, history, **Album info** and export toge
 
 Select **Normalize album**. When the effective provider or shared rules would change the album, **Prepare album** shows a local simulation before identification. Inspect additions, replacements, deletions and artwork. Check disc totals carefully for partial purchases. Clear **Include rules in the draft** to work from the existing values. A suggested profile stays unassigned. Direct shortcuts to individual steps start from the workspace for new drafts. Saved drafts remember their choice.
 
-You can move through the four review steps in either direction. Returning to preparation and switching the starting values asks before resetting dependent edits. Closing without saving or applying leaves the workspace unchanged.
+You move forward through the four review steps in order using **Next**. Any step you have already visited stays clickable in the sidebar—and in the dropdown next to **Normalize album** when a draft is saved—so you can jump back to adjust earlier choices without skipping unseen steps. Switching the edition in *Identification* resets later steps so you review the new edition's names and cover again. Returning to preparation and switching the starting values asks before resetting dependent edits. Closing without saving or applying leaves the workspace unchanged.
 
 1. **Identification** compares the purchase with catalog editions. Search by metadata or paste a supported release link, adjust edition country preferences, and compare tracklists, durations, dates and identifiers. For matching disc and track numbers, the default tolerance is ±5% of the local duration (adjustable in online settings); when only duration is available, the limit stays at 2 seconds. Select *Use local metadata* or *Search online*, then choose *Next*. When an online edition has name differences, the preparation dialog lets you pick how to apply them before entering *Names*:
    - **Pair original and international** (recommended whenever local files and the chosen edition use different scripts, including Latin purchases matched against Japanese, Korean or Chinese editions).
@@ -499,11 +499,10 @@ changed unless you look it up (the *Look up* button of the *Suggestions* row) an
 
 ### Suggestions
 
-Notes that offer something you can act on (international titles, a better cover) are not buried in *Album info*: on the album page they are lines of the *To review* strip, after the items to decide and labelled *· suggestion*. They are still notes: they do not count in *TO REVIEW (n)*, the status pill or *N to decide*, and *Not needed* moves them to *Album info › Kept as is*.
+Notes that offer something you can act on (international titles, a better cover) appear in the *To review* strip after the items to decide, labelled *· suggestion*. They are still notes: they do not count in *TO REVIEW (n)*, the status pill or *N to decide*, and *Not needed* moves them to *Album info › Kept as is*.
 
-- **Look up (international titles).** Nothing is asked until you press *Look up*. The row then expands in place: the matched release (source, title, year, tracks, and whether date and track count agree), a *Source* menu with the releases found by MusicBrainz and Discogs (Discogs says *not configured* without a token; changing the source asks again), how many fields have a recommended value (and how many of those are transliterations) and a proposed international name. *Apply recommended (n)* stores exactly what the review panel would preselect, as one undoable change; *Review…* opens the panel on the same release; *Keep original titles* dismisses the suggestion. If nothing is found the row says so (*No international titles found*) and offers *Keep original titles*.
-- **Better cover.** A single *Review…* button opens the cover search panel.
-- **In the album lists.** In *Workspace › By album* and on the Export page a small icon next to the status pill (the *文A* icon for international titles, an image for the cover) says a suggestion is open. Hover for its name; a click opens the album page with the review panel. It disappears when the suggestion is dismissed.
+- **Resolve in one place.** Use **Normalize album** above the strip to work through international titles, missing fields and cover updates in the same guided flow and single undoable confirmation.
+- **In the album lists.** In *Workspace › By album* and on the Export page, a small icon next to the status pill (*文A* for international titles, an image for cover) shows an open suggestion. Clicking it opens the album's normalization guide. It disappears once the suggestion is resolved or dismissed.
 
 ### The review panel for international titles
 

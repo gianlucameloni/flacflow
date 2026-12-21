@@ -67,7 +67,8 @@ test("To review strip: a decision and a suggestion, only the decision counts; hi
   const sug = strip.getByTestId("suggestion-item");
   await expect(sug).toHaveCount(1);
   await expect(sug).toContainText("suggerimento");
-  await expect(sug.getByTestId("suggestion-lookup")).toBeVisible();
+  await expect(sug.getByTestId("suggestion-lookup")).toHaveCount(0);
+  await expect(sug.getByTestId("suggestion-review")).toHaveCount(0);
   await expect(sug.getByTestId("finding-keep")).toHaveText("Non serve");
   await expect(strip.getByTestId("status-item").filter({ hasText: "DISCTOTAL dice 2 dischi" }).getByTestId("finding-keep")).toHaveText("Lascia così");
   // the decision comes before the suggestion

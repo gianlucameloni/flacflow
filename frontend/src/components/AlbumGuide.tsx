@@ -12,7 +12,7 @@ import { AlbumStatus } from "./AlbumStatus";
 import { GuideSplit } from "./GuideSplit";
 import { MenuHeading, MenuItem, MenuSep } from "./Popover";
 import { ProviderPicker, ruleProviderOf } from "./ProviderPicker";
-import { guideStages, tagStage } from "./normalize/stages";
+import { guideStages } from "./normalize/stages";
 import { preparationFields, albumStatus } from "./statusModel";
 import { Badge } from "./ui/Badge";
 
@@ -49,6 +49,7 @@ export function AlbumGuide({ album, state, selectionActive, hiddenTracks, onFocu
     : t(ready ? "detail.reopen" : "norm.title");
   const params = { albumId: String(album.id) };
   const hasFindings = model.block.length + model.decision.length + model.suggestions.length > 0;
+  const reached = new Set(draft ? [...(draft.visited ?? []), ...(draft.step >= 0 ? [draft.step] : [])] : []);
 
   return (
     <section data-testid="flow-buttons" className={`space-y-2 rounded-(--radius-panel) border px-3 sm:px-4 ${ready
@@ -70,13 +71,7 @@ export function AlbumGuide({ album, state, selectionActive, hiddenTracks, onFocu
               {album.pipeline_pending && <span className="min-w-0 wrap-anywhere text-xs text-zinc-600 dark:text-zinc-300"><ListChecks className="mr-1 inline" size={14} aria-hidden />{[t(included ? "guide.preparation" : "norm.rulesOut"), profile].filter(Boolean).join(" · ")}</span>}
             </div>
             {!!filled.length && <p>{t("guide.filled", { tags: filled.join(", ") })}</p>}
-            {!!missing.length && <p>{t("guide.missing", { tags: missing.join(", ") })}{" "}
-              {[...new Map(missing.map(tagStage)).entries()].map(([field, key]) => (
-                <Link key={field} className="link mr-2" to="/album/$albumId" params={params} search={{ review: "normalize", field }}>
-                  {t("detail.openStep", { name: t(key) })} →
-                </Link>
-              ))}
-            </p>}
+            {!!missing.length && <p>{t("guide.missing", { tags: missing.join(", ") })}</p>}
             {!!album.rule_conflicts && <Badge tone="warn" className="max-w-full whitespace-normal wrap-anywhere">{t("guide.overlap", { tags: album.rule_conflict_fields?.join(", ") ?? "" })}</Badge>}
             <p className="text-xs text-zinc-600 dark:text-zinc-400">{t("detail.confirm")}</p>
           </div>
@@ -97,18 +92,30 @@ export function AlbumGuide({ album, state, selectionActive, hiddenTracks, onFocu
             </MenuItem>
             <MenuSep />
             {draft && (
-              <MenuItem data-testid="guide-delete-draft" onClick={() => { close(); setDeleting(true); }}>
-                <Trash2 size={15} aria-hidden />{t("guide.deleteDraft")}
-              </MenuItem>
+              <>
+                <MenuHeading>{t("advanced.direct")} · {t("advanced.draft")}</MenuHeading>
+                {guideStages.map(([field, key], index) => {
+                  const unlocked = reached.has(index);
+                  return (
+                    <MenuItem
+                      key={field}
+                      disabled={!unlocked}
+                      data-testid={`guide-step-${field}`}
+                      onClick={() => {
+                        close();
+                        void navigate({ to: "/album/$albumId", params, search: { review: "normalize", field } });
+                      }}
+                    >
+                      {index + 1} · {t(key)}
+                    </MenuItem>
+                  );
+                })}
+                <MenuItem data-testid="guide-delete-draft" onClick={() => { close(); setDeleting(true); }}>
+                  <Trash2 size={15} aria-hidden />{t("guide.deleteDraft")}
+                </MenuItem>
+                <MenuSep />
+              </>
             )}
-            <MenuHeading>{t("advanced.direct")} · {t("advanced.draft")}</MenuHeading>
-            {guideStages.map(([field, key], index) => (
-              <MenuItem key={field} data-testid={`guide-step-${field}`} onClick={() => {
-                close();
-                void navigate({ to: "/album/$albumId", params, search: { review: "normalize", field } });
-              }}>{index + 1} · {t(key)}</MenuItem>
-            ))}
-            <MenuSep />
             <div className="space-y-1 px-3 py-1 text-xs" onKeyDown={event => event.stopPropagation()}>
               <p>{t("advanced.changeProfile")}</p>
               <ProviderPicker album={album} hideEdit />
