@@ -29,7 +29,7 @@ import { MatrixReview, ruleImpact } from "./MatrixReview";
 import { NamesReview } from "./NamesReview";
 import { type Choices, compile, propose, selection, withNameEditors } from "./decisions";
 import { selectedCredits } from "./ArtistOffers";
-import { applyNameMode, hasStoredOriginalTags, isIntlContext, recommendedMode } from "./nameMode";
+import { applyNameMode, hasStoredOriginalTags, isIntlContext, isPendingNameProposal, recommendedMode } from "./nameMode";
 import { useSectionUndo } from "./useSectionUndo";
 import { guideStages, normalizeDraftStep, stageIndex } from "./stages";
 import "./normalize.css";
@@ -230,8 +230,8 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
       .filter(
         (p) =>
           p.scope === "artist" &&
-          p.replace &&
-          credits.some((c) => c.tag === p.tag && c.track_ids.some((tid) => p.ids.includes(tid))),
+          (p.replace || !!p.intl) &&
+          credits.some((c) => c.tag === (p.intl ? p.intl.tag : p.tag) && c.track_ids.some((tid) => p.ids.includes(tid))),
       )
       .map((p) => p.key),
   );
@@ -575,12 +575,16 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
     section.recordPatch({ swap_all: nextSwap, choices: nextChoices }, t("norm.swapAll"));
   };
 
-  // Pending rows count for Summary callout
+  // Pending rows count for Summary callout (matches NamesReview rowState)
+  const variantsByBase = new Map<string, (typeof allProposals)[number]>();
+  for (const p of allProposals) {
+    if (p.intl) variantsByBase.set(`${p.intl.tag}:${p.ids.join(",")}`, p);
+  }
   const pendingNamesCount = allProposals.filter((p) => {
     if (p.tag !== "TITLE" && p.tag !== "ALBUM") return false;
-    const cls = p.online?.name_class;
-    const dec = draft.decisions?.[p.key];
-    return (cls === "warning" || cls === "review") && !dec && !selection(p, choices).checked && !choices[p.key]?.manual;
+    const variant = variantsByBase.get(`${p.tag}:${p.ids.join(",")}`);
+    const { pendingWarn, pendingReview } = isPendingNameProposal(p, variant, choices, draft.decisions ?? {});
+    return pendingWarn || pendingReview;
   }).length;
 
   const footer = revision ? (

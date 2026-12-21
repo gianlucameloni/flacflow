@@ -33,6 +33,7 @@ import {
   isEditorialVariant,
   isIntlContext,
   isIntlPrimaryMode,
+  isPendingNameProposal,
   preferredExportDest,
   projectExportName,
   recommendedMode,
@@ -122,6 +123,7 @@ export function NamesReview({
   const t = useT();
   const [filter, setFilter] = useState<Filter>(initialFilter);
   const [openCredit, setOpenCredit] = useState<string>();
+  const [artistDrafts, setArtistDrafts] = useState<Record<string, string>>({});
   const [destIdx, setDestIdx] = useState(0);
   const opener = useRef<HTMLButtonElement>(null);
 
@@ -156,14 +158,41 @@ export function NamesReview({
     if (p.intl) variantsByBase.set(`${p.intl.tag}:${p.ids.join(",")}`, p);
   }
 
+  const trackOrder = new Map<number, [number, number, number]>(
+    tracks.map((tr, idx) => {
+      const discRaw = lookup(tr.tags, "DISCNUMBER")?.[0]?.split("/")[0]?.trim();
+      const disc = discRaw ? parseInt(discRaw, 10) : (tr.disc ?? tr.suggested_disc ?? 0);
+      const numRaw = lookup(tr.tags, "TRACKNUMBER")?.[0]?.split("/")[0]?.trim();
+      const num = numRaw ? parseInt(numRaw, 10) : Number.MAX_SAFE_INTEGER;
+      return [
+        tr.id,
+        [Number.isFinite(disc) ? disc : 0, Number.isFinite(num) ? num : Number.MAX_SAFE_INTEGER, idx],
+      ];
+    }),
+  );
+
   const albumPrimaries = proposals.filter((p) => p.tag === "ALBUM" && p.ids.length > 0);
-  const trackPrimaries = proposals.filter((p) => p.tag === "TITLE" && p.ids.length > 0);
+  const trackPrimaries = proposals
+    .filter((p) => p.tag === "TITLE" && p.ids.length > 0)
+    .sort((a, b) => {
+      const ka = trackOrder.get(a.ids[0]!) ?? [0, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER];
+      const kb = trackOrder.get(b.ids[0]!) ?? [0, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER];
+      return ka[0] - kb[0] || ka[1] - kb[1] || ka[2] - kb[2];
+    });
   const artistPrimaries = proposals.filter((p) => (p.tag === "ARTIST" || p.tag === "ALBUMARTIST") && p.ids.length > 0);
 
-  // Build credit rows for the Artisti section (combining existing credits + any missing artist fill offers)
+  // Build credit rows for the Artisti section (combining existing credits + any missing artist fill offers).
+  // Put ALBUMARTIST rows at the top (right under the Fill ALBUMARTIST offer), then shared, then track ARTIST.
   const fills = selectedCredits(editionReview.offers, editionReview.choices);
   const creditRows = occurrences([...(creditsQuery.data?.credits ?? []), ...fills], credits);
-  const creditGroups = distinctCredits(creditRows);
+  const roleRank = (group: Occurrence[]) => {
+    const hasAlbumArtist = group.some((row) => row.base.tag === "ALBUMARTIST");
+    const hasTrackArtist = group.some((row) => row.base.tag === "ARTIST");
+    if (hasAlbumArtist && !hasTrackArtist) return 0;
+    if (hasAlbumArtist && hasTrackArtist) return 1;
+    return 2;
+  };
+  const creditGroups = distinctCredits(creditRows).sort((a, b) => roleRank(a) - roleRank(b));
   const groupedOffers = groupArtistOffers(editionReview, creditGroups);
   const artistReview = artistVariants(creditRows, suggestions);
   const missingArtistOffers = new Map([...(groupedOffers.get("") ?? [])]);
@@ -190,15 +219,7 @@ export function NamesReview({
     const cls = primary.online?.name_class;
     const dec = decisions[primary.key];
     const edVal = primary.online?.value ?? "";
-    const pendingWarn = cls === "warning" && !dec;
-    const pendingReview =
-      cls === "review" &&
-      !dec &&
-      !base.checked &&
-      !base.manual &&
-      !!edVal &&
-      !sameSpelling(edVal, primary.current) &&
-      !sameSpelling(edVal, effectiveIntl);
+    const { pendingWarn, pendingReview } = isPendingNameProposal(primary, variant, choices, decisions);
     const lostScript =
       !!primary.current &&
       !sameSpelling(effectivePrimary, primary.current) &&
@@ -220,6 +241,7 @@ export function NamesReview({
     ? artistPrimaries.filter((p) => {
         if (editionReview.overridden.has(p.key)) return false;
         const s = rowState(p);
+        if (s.variant && editionReview.overridden.has(s.variant.key)) return false;
         return !!s.effectiveIntl && hasNonLatin(s.effectiveIntl) && !hasNonLatin(s.effectivePrimary);
       })
     : [];
@@ -497,7 +519,7 @@ export function NamesReview({
     const s = rowStates.get(primary.key)!;
     const pos =
       primary.tag === "ALBUM"
-        ? "ALB"
+        ? t("norm.album")
         : primary.ids.map((id) => positions.get(id)).join(", ");
     const rowTone = s.needsCheck ? "is-check" : "";
 
@@ -703,15 +725,23 @@ export function NamesReview({
     const offerBasePick = firstOffer ? selection(firstOffer, choices) : undefined;
     const offerAltPick = offerVariant ? selection(offerVariant, choices) : undefined;
     const offerOverridden = firstOffer ? editionReview.overridden.has(firstOffer.key) : false;
+    const isFillOffer = !!firstOffer && !firstOffer.replace;
+    const roleLabel =
+      tags.includes("ALBUMARTIST") && tags.includes("ARTIST")
+        ? t("norm.rowSharedArtist")
+        : tags.includes("ALBUMARTIST")
+          ? t("norm.rowAlbumArtist")
+          : t("norm.rowArtist");
 
-    const currentPrimary = !offerOverridden && offerBasePick?.checked ? offerBasePick.value : compose(current);
+    const currentPrimary = !edited && !offerOverridden && !isFillOffer && offerBasePick?.checked ? offerBasePick.value : compose(current);
     const composedIntl = compose(current, current.international);
     const creditHasIntl = composedIntl !== compose(current);
-    const currentIntl = !offerOverridden && offerAltPick?.checked
+    const currentIntl = !edited && !offerOverridden && offerAltPick?.checked
       ? offerAltPick.value
       : creditHasIntl
         ? composedIntl
         : "";
+    const inputPrimary = artistDrafts[key] ?? currentPrimary;
 
     const personEntries = people(group);
     const singlePerson = personEntries.length === 1 ? personEntries[0] : undefined;
@@ -722,6 +752,25 @@ export function NamesReview({
     const proj = projectExportName(currentPrimary, currentIntl, intlModeStr, intlFmt);
 
     const setArtistPrimary = (val: string) => {
+      if (isFillOffer) {
+        if (sameSpelling(val, base.original)) {
+          if (edited) {
+            onChangeCredits(
+              updateCredits(creditRows, new Map(group.map((row) => [row.key, null]))),
+              tags.join("/"),
+            );
+          }
+          return;
+        }
+        const trimmed = val.trim();
+        if (!trimmed) return;
+        const selected = new Set(group.map((r) => r.key));
+        onChangeCredits(
+          confirmLayout(creditRows, selected, { names: [trimmed], joins: [] }, !!current.replace_plural),
+          tags.join("/"),
+        );
+        return;
+      }
       if (firstOffer && !offerOverridden && sameSpelling(val, firstOffer.value)) {
         const next = { ...choices };
         for (const o of singleOffer!) next[o.key] = { ...selection(o, choices), checked: true };
@@ -739,12 +788,14 @@ export function NamesReview({
         onChangeChoices(next, tags.join("/"));
         return;
       }
+      const trimmed = val.trim();
+      if (!trimmed) return;
       const selected = new Set(group.map((r) => r.key));
-      onChangeCredits(confirmLayout(creditRows, selected, { names: [val.trim() || base.original], joins: [] }, !!current.replace_plural), tags.join("/"));
+      onChangeCredits(confirmLayout(creditRows, selected, { names: [trimmed], joins: [] }, !!current.replace_plural), tags.join("/"));
     };
 
     const setArtistIntlValue = (val: string) => {
-      if (offerVariants.length > 0 && !offerOverridden && (offerBasePick?.checked || offerAltPick?.checked)) {
+      if (!edited && !isFillOffer && offerVariants.length > 0 && !offerOverridden && (offerBasePick?.checked || offerAltPick?.checked)) {
         const next = { ...choices };
         for (const v of offerVariants) {
           next[v.key] = {
@@ -760,6 +811,18 @@ export function NamesReview({
       }
       if (singlePerson) {
         onChangeCredits(setVariant(creditRows, singlePerson, val), `${tags[0]}_INTL`);
+        return;
+      }
+      // Unconfirmed fill/single credit: confirm single-name layout with the chosen international value
+      if (current.names.length === 1) {
+        const selected = new Set(group.map((r) => r.key));
+        const confirmed = confirmLayout(creditRows, selected, { names: [currentPrimary], joins: [] }, !!current.replace_plural);
+        const updated = confirmed.map((c) =>
+          group.some((r) => r.base.tag === c.tag && r.base.original === c.original)
+            ? { ...c, international: [val] }
+            : c,
+        );
+        onChangeCredits(updated, `${tags[0]}_INTL`);
       }
     };
 
@@ -804,7 +867,9 @@ export function NamesReview({
     };
 
     const edVal = firstOffer?.value ?? "";
-    const options: { label: string; value: string }[] = [{ label: t("norm.srcFile"), value: base.original }];
+    const options: { label: string; value: string }[] = [
+      { label: isFillOffer ? SOURCE_NAME[firstOffer!.online!.source] : t("norm.srcFile"), value: base.original },
+    ];
     if (edVal && !options.some((o) => o.value === edVal)) {
       options.push({ label: SOURCE_NAME[firstOffer!.online!.source], value: edVal });
     }
@@ -852,12 +917,18 @@ export function NamesReview({
               size="sm"
               variant="ghost"
               disabled={!!openCredit}
-              onClick={() =>
+              onClick={() => {
+                setArtistDrafts((prev) => {
+                  if (!(key in prev)) return prev;
+                  const next = { ...prev };
+                  delete next[key];
+                  return next;
+                });
                 onChangeCredits(
                   updateCredits(creditRows, new Map(group.map((row) => [row.key, null]))),
                   t("credits.reset"),
-                )
-              }
+                );
+              }}
             >
               {t("credits.reset")}
             </Button>
@@ -871,16 +942,36 @@ export function NamesReview({
 
     const primaryInputBox = (
       <div className="norm-cell-wrap">
-        <div className={`norm-cell-box ${!sameSpelling(currentPrimary, base.original) ? "is-changed" : ""}`}>
+        <div className={`norm-cell-box ${!sameSpelling(currentPrimary, base.original) ? "is-manual" : isFillOffer ? "is-changed" : ""}`}>
           <input
             className="norm-cell-input"
             aria-label={`${tags.join(" ")} ${base.original}`}
-            value={currentPrimary}
+            value={inputPrimary}
             disabled={!!openCredit || current.names.length > 1}
-            onChange={(e) => setArtistPrimary(e.target.value)}
+            onChange={(e) => {
+              const nextVal = e.target.value;
+              setArtistDrafts((prev) => ({ ...prev, [key]: nextVal }));
+              if (nextVal.trim()) setArtistPrimary(nextVal);
+            }}
+            onBlur={() => {
+              setArtistDrafts((prev) => {
+                if (!(key in prev)) return prev;
+                const next = { ...prev };
+                delete next[key];
+                return next;
+              });
+            }}
           />
           {current.names.length === 1 && (
-            <span className={`norm-src-chip ${sameSpelling(currentPrimary, edVal) && edVal ? "is-ed" : "is-file"}`}>
+            <span
+              className={`norm-src-chip ${
+                sameSpelling(currentPrimary, edVal) && edVal
+                  ? "is-ed"
+                  : sameSpelling(currentPrimary, base.original)
+                    ? "is-file"
+                    : "is-manual"
+              }`}
+            >
               {sameSpelling(currentPrimary, edVal) && edVal
                 ? SOURCE_NAME[firstOffer!.online!.source]
                 : sameSpelling(currentPrimary, base.original)
@@ -891,8 +982,21 @@ export function NamesReview({
                 aria-label={`${t("norm.source")}: ${tags[0]}`}
                 value={currentPrimary}
                 disabled={!!openCredit}
-                onChange={(e) => setArtistPrimary(e.target.value)}
+                onChange={(e) => {
+                  setArtistDrafts((prev) => {
+                    if (!(key in prev)) return prev;
+                    const next = { ...prev };
+                    delete next[key];
+                    return next;
+                  });
+                  setArtistPrimary(e.target.value);
+                }}
               >
+                {!options.some((o) => o.value === currentPrimary) && (
+                  <option value={currentPrimary}>
+                    {t("norm.manual")} · {currentPrimary}
+                  </option>
+                )}
                 {options.map((o, idx) => (
                   <option key={idx} value={o.value}>
                     {o.label} · {o.value}
@@ -967,7 +1071,7 @@ export function NamesReview({
     if (!intlActive) {
       return (
         <div key={key} className={`norm-ng-row ${pending ? "is-check" : ""}`} data-testid="album-credit" data-original={base.original}>
-          <span className="norm-ng-num">{"ART"}</span>
+          <span className="norm-ng-num">{roleLabel}</span>
           <div className="norm-mono-local">{base.source_text || base.original}</div>
           {primaryInputBox}
           {statusControls}
@@ -987,7 +1091,7 @@ export function NamesReview({
 
     return (
       <div key={key} className={`norm-ng-row ${pending ? "is-check" : ""}`} data-testid="album-credit" data-original={base.original}>
-        <span className="norm-ng-num">{"ART"}</span>
+        <span className="norm-ng-num">{roleLabel}</span>
         {primaryInputBox}
         <button
           type="button"

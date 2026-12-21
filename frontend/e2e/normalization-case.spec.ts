@@ -319,9 +319,15 @@ test("album fill, artist boundaries and per-section rule override stay consisten
   const { tracks } = await api.json<{ tracks: { id: number }[] }>("get", url + "/tracks");
   const duo = "陣内一真, RADWIMPS";
   const solo = "陣内一真";
+  const jpTitles = ["二人の出逢い", "Tamaki", "廃墟の温泉", "手当て", "キャットチェース", "すずめの涙"];
+  const enTitles = ["The First Encounter", "Tamaki", "Abandoned Resort", "First Aid", "Cat Chase", "Tears of Suzume"];
   await api.json("post", "/api/tracks/edit", { items: tracks.map((track, i) => ({
-    track_id: track.id, ops: [{ op: "remove", key: "ALBUMARTIST" }, { op: "set", key: "ALBUM", values: ["すずめの戸締まり"] },
-      { op: "set", key: "ARTIST", values: [i < 2 ? duo : solo] }],
+    track_id: track.id, ops: [
+      { op: "remove", key: "ALBUMARTIST" },
+      { op: "set", key: "ALBUM", values: ["すずめの戸締まり"] },
+      { op: "set", key: "ARTIST", values: [i < 2 ? duo : solo] },
+      { op: "set", key: "TITLE", values: [jpTitles[i]!] },
+    ],
   })) });
   await page.route("**/online-fill?**", async route => {
     try {
@@ -339,11 +345,22 @@ test("album fill, artist boundaries and per-section rule override stay consisten
           ticked: false, name_class: "review" }));
         data.differs.push({ ...offer, tag: "ALBUM", track_ids: tracks.map(t => t.id), current: ["すずめの戸締まり"],
           severity: "info", value: "Suzume (Motion Picture Soundtrack)", ticked: false, name_class: "review" });
+        // Leave track 2 ("Tamaki") unchanged so it is added via withNameEditors; track order must stay 1..6.
+        for (const [i, track] of tracks.entries()) {
+          if (i === 1) continue;
+          data.differs.push({ ...offer, tag: "TITLE", track_ids: [track.id], current: [jpTitles[i]!],
+            severity: "info", value: enTitles[i]!, ticked: false, name_class: "review" });
+        }
       }
       await route.fulfill({ response, json: data });
     } catch {
       // Ignore in-flight fetches disposed when the test closes the page.
     }
+  });
+  let matrixPayload: { intl_edits: { tag: string; track_ids: number[] }[]; credit_edits: { tag: string; names: string[]; track_ids: number[] }[] } | undefined;
+  await page.route("**/metadata-review/preview", async route => {
+    matrixPayload = route.request().postDataJSON();
+    await route.fulfill({ json: { changed_tracks: tracks.length, picture_changes: 0, tracks: [], destinations: [], before: [] } });
   });
   await page.goto("/#/album/" + album!.id + "?review=normalize");
   await page.getByTestId("norm-include-rules").uncheck();
@@ -353,9 +370,24 @@ test("album fill, artist boundaries and per-section rule override stay consisten
   await page.getByTestId("norm-next").click();
   await page.getByTestId("norm-edition-continue").click();
 
-  // Fill ALBUMARTIST offer is checked and editable inline
+  // Fill ALBUMARTIST offer appears FIRST among artists with ALBUMART label and supports direct manual editing
   const fill = page.getByRole("checkbox", { name: /Fill ALBUMARTIST/ });
   await expect(fill).toBeChecked();
+  const creditsList = page.getByTestId("album-credit");
+  const firstCredit = creditsList.first();
+  await expect(firstCredit).toHaveAttribute("data-original", "RADWIMPS & Kazuma Jinnouchi");
+  await expect(firstCredit.locator(".norm-ng-num")).toHaveText("Album Artist");
+  await expect(creditsList.nth(1).locator(".norm-ng-num")).toHaveText("Artist");
+
+  // Manually edit filled ALBUMARTIST text in place
+  const albumArtistInput = firstCredit.locator("input.norm-cell-input").first();
+  await albumArtistInput.fill("RADWIMPS, Kazuma Jinnouchi");
+  await expect(albumArtistInput).toHaveValue("RADWIMPS, Kazuma Jinnouchi");
+  await expect(firstCredit.getByRole("button", { name: "Reset" })).toBeVisible();
+  await firstCredit.getByRole("button", { name: "Reset" }).click();
+  await expect(albumArtistInput).toHaveValue("RADWIMPS & Kazuma Jinnouchi");
+
+  // Confirm boundaries on ALBUMARTIST and multi-artist track credit
   const albumCredit = page.locator('[data-original="RADWIMPS & Kazuma Jinnouchi"]');
   await albumCredit.getByTestId("credit-edit").click();
   await albumCredit.getByTestId("credit-confirm").click();
@@ -364,6 +396,17 @@ test("album fill, artist boundaries and per-section rule override stay consisten
   await expect(albumCredit).toHaveCount(0);
   await page.getByTestId("norm-section-undo").click();
   await expect(fill).toBeChecked();
+
+  const duoCredit = page.locator(`[data-original="${duo}"]`);
+  await duoCredit.getByTestId("credit-edit").click();
+  await duoCredit.getByTestId("credit-confirm").click();
+
+  // Tracks stay strictly sorted by disc & track number (unchanged Latin track 2 stays at index 1, not moved to the end)
+  const titleRows = page.locator('[data-testid="name-review"][data-tag="TITLE"]');
+  await expect(titleRows).toHaveCount(6);
+  const trackNums = await titleRows.locator(".norm-ng-num").allTextContents();
+  expect(trackNums.map(s => s.trim())).toEqual(["1", "2", "3", "4", "5", "6"]);
+  await expect(titleRows.nth(1).locator("input.norm-cell-input").first()).toHaveValue("Tamaki");
 
   // Album row paired automatically (JP original + EN _INTL) and supports per-section Rule override
   const albumName = page.locator('[data-testid="name-review"][data-tag="ALBUM"]');
@@ -374,7 +417,18 @@ test("album fill, artist boundaries and per-section rule override stay consisten
   await page.getByTestId("norm-scope-album").selectOption("");
   await expect(albumName.locator("input.norm-cell-input").last()).toHaveValue("Suzume (Motion Picture Soundtrack)");
 
+  // Advance to Summary: zero false pending warnings and zero ARTIST_INTL collisions with credit_edits
+  await page.getByTestId("norm-next").click();
+  await page.getByTestId("norm-next").click();
+  await expect(page.getByTestId("norm-summary-pending")).toHaveCount(0);
+  await expect.poll(() => !!matrixPayload).toBe(true);
+  const duoIds = new Set(tracks.slice(0, 2).map(t => t.id));
+  expect(matrixPayload!.credit_edits.some(c => c.tag === "ARTIST" && c.track_ids.some(id => duoIds.has(id)))).toBe(true);
+  expect(matrixPayload!.intl_edits.some(e => e.tag === "ARTIST" && e.track_ids.some(id => duoIds.has(id)))).toBe(false);
+  expect(matrixPayload!.intl_edits.some(e => e.tag === "ALBUMARTIST")).toBe(false);
+
   // Manual edit persists through draft save/reload
+  await page.getByTestId("norm-step-1").click();
   await albumName.locator("input.norm-cell-input").first().fill("My title");
   await page.getByTestId("norm-save").click();
   const dialog = page.getByTestId("normalization");
