@@ -261,7 +261,10 @@ export function EditionPreparation({ request, release, ctx, album, credits, init
                   onClick={() => setPickedMode(m)}
                 >
                   <span className="flex items-center justify-between gap-2">
-                    <strong className="text-sm">{t(`norm.mode.${m}`)}</strong>
+                    <span className="flex items-center gap-2">
+                      <span className="norm-mode-radio" aria-hidden />
+                      <strong className="text-sm">{t(`norm.mode.${m}`)}</strong>
+                    </span>
                     {m === rec && <Badge tone="ok">{t("norm.recommended")}</Badge>}
                   </span>
                   <span className="text-xs opacity-80">{t(`norm.modeHelp.${m}`)}</span>

@@ -12,6 +12,7 @@ const {
   applyNameMode,
   availableModes,
   isIntlContext,
+  isPendingNameProposal,
   projectExportName,
   recommendedMode,
   styleDiffParts,
@@ -299,5 +300,46 @@ test("projectExportName mirrors all export profile intl_titles modes", () => {
     main: "エンドロール",
     original: "",
     intl: "",
+  });
+});
+
+test("paired non-Latin review rows are not counted as pending warnings in Summary", () => {
+  const base = {
+    ...ctx,
+    schema: { ...schema, required: ["ALBUM", "TITLE"] },
+    tags: {
+      1: { ALBUM: ["すずめの戸締まり"], TITLE: ["すずめの涙"] },
+      2: { ALBUM: ["すずめの戸締まり"], TITLE: ["カナタハルカ"] },
+    },
+  };
+  const remote = {
+    ...online(),
+    differs: [
+      { ...field, severity: "info", tag: "ALBUM", track_ids: [1, 2], current: ["すずめの戸締まり"], value: "Suzume", ticked: false, name_class: "review" },
+      { ...field, severity: "info", tag: "TITLE", track_ids: [1], current: ["すずめの涙"], value: "Tears of Suzume", ticked: false, name_class: "review" },
+      { ...field, severity: "warn", tag: "TITLE", track_ids: [2], current: ["カナタハルカ"], value: "Kanata Haluka (Alt)", ticked: false, name_class: "warning", alignment: "duration_conflict" },
+    ],
+  };
+  const rows = withNameEditors(base, tracks, propose(base, tracks, remote));
+  const variants = new Map(rows.filter((p) => p.intl).map((p) => [`${p.intl.tag}:${p.ids.join(",")}`, p]));
+  const choices = applyNameMode("pair", {}, false, rows, {});
+
+  const album = rows.find((p) => p.tag === "ALBUM");
+  const pairedTrack = rows.find((p) => p.tag === "TITLE" && p.ids[0] === 1);
+  const warnTrack = rows.find((p) => p.tag === "TITLE" && p.ids[0] === 2);
+
+  // Paired review rows already hold the edition title in *_INTL -> not pending!
+  assert.deepEqual(isPendingNameProposal(album, variants.get("ALBUM:1,2"), choices, {}), {
+    pendingWarn: false,
+    pendingReview: false,
+  });
+  assert.deepEqual(isPendingNameProposal(pairedTrack, variants.get("TITLE:1"), choices, {}), {
+    pendingWarn: false,
+    pendingReview: false,
+  });
+  // Unconfirmed duration warning stays pending until user explicitly decides.
+  assert.deepEqual(isPendingNameProposal(warnTrack, variants.get("TITLE:2"), choices, {}), {
+    pendingWarn: true,
+    pendingReview: false,
   });
 });

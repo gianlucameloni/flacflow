@@ -198,6 +198,31 @@ function pairKeyOf(tag: string, ids: number[]): string {
   return `${tag}:${ids.join(",")}`;
 }
 
+/** Shared pending check for Step 2 (Names) and Step 4 (Summary) so both stay in sync. */
+export function isPendingNameProposal(
+  primary: Proposal,
+  variant: Proposal | undefined,
+  choices: Choices,
+  decisions: Record<string, "use" | "keep"> = {},
+): { pendingWarn: boolean; pendingReview: boolean } {
+  const base = selection(primary, choices);
+  const alt = variant ? selection(variant, choices) : undefined;
+  const effectiveIntl = alt?.checked ? alt.value : variant?.current ?? "";
+  const cls = primary.online?.name_class;
+  const dec = decisions[primary.key];
+  const edVal = primary.online?.value ?? "";
+  const pendingWarn = cls === "warning" && !dec;
+  const pendingReview =
+    cls === "review" &&
+    !dec &&
+    !base.checked &&
+    !base.manual &&
+    !!edVal &&
+    !sameSpelling(edVal, primary.current) &&
+    !sameSpelling(edVal, effectiveIntl);
+  return { pendingWarn, pendingReview };
+}
+
 /**
  * Apply an album-level NameMode (and optional per-section overrides) across all name proposals.
  * Preserves explicit manual user overrides and never auto-checks duration/version warnings.
