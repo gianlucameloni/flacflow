@@ -421,7 +421,7 @@ test("album fill, artist boundaries and per-section rule override stay consisten
 
   const translations = page.getByTestId("artist-translations");
   await expect(translations.getByRole("textbox", { name: /陣内一真/ })).toHaveValue("Kazuma Jinnouchi");
-  await translations.getByRole("button", { name: "Use in all matching credits" }).click();
+  await expect(translations.getByRole("button", { name: "Use in all matching credits" })).toHaveCount(0);
   await expect(duoCredit.locator(".norm-ng-export")).toContainText("Kazuma Jinnouchi, RADWIMPS");
 
   // Tracks stay strictly sorted by disc & track number (unchanged Latin track 2 stays at index 1, not moved to the end)

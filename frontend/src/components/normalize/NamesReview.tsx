@@ -11,6 +11,9 @@ import {
   compose,
   confirmLayout,
   distinctCredits,
+  effectiveVariant,
+  knownVariants,
+  layoutVariants,
   occurrences,
   people,
   resolved,
@@ -272,6 +275,24 @@ export function NamesReview({
       : 0;
 
   // Count each visible credit once, including rows shared across tags or tracks.
+  // Offers can describe a whole credit. Only effectiveVariant can treat one as a solo spelling.
+  const soloVariants = new Map<string, string>();
+  const replacedCredits = new Set<string>();
+  for (const offer of editionReview.offers) {
+    const variant = variantsByBase.get(`${offer.tag}:${offer.ids.join(",")}`);
+    if (editionReview.overridden.has(offer.key)) continue;
+    if (offer.replace && selection(offer, choices).checked) {
+      // The edition owns the whole credit. Editing the local identity would undo that choice.
+      for (const id of offer.ids) replacedCredits.add(offer.tag + id);
+      continue;
+    }
+    if (!variant || editionReview.overridden.has(variant.key)) continue;
+    const pick = selection(variant, choices);
+    if (pick.checked) for (const id of offer.ids) soloVariants.set(offer.tag + id, pick.value);
+  }
+  const known = knownVariants(creditRows.filter((row) => !replacedCredits.has(row.base.tag + row.track)), soloVariants);
+  const missingVariant = (row: Occurrence) => intlActive && row.edited && row.current.names.length > 1 &&
+    row.current.names.some((name, i) => hasNonLatin(name) && !row.current.international[i]?.trim());
   const creditStates = creditGroups.map((group) => {
     const first = group[0]!;
     const offers = [...(groupedOffers.get(first.key)?.values() ?? [])].flat();
@@ -283,7 +304,7 @@ export function NamesReview({
     });
     return {
       group,
-      check: !resolved(first),
+      check: !resolved(first) || missingVariant(first),
       changed: first.edited || picks.some((pick) => pick.checked),
       manual: first.edited || picks.some((pick) => pick.manual),
     };
@@ -730,6 +751,7 @@ export function NamesReview({
     const first = group[0]!;
     const { key, current, base, edited } = first;
     const pending = !resolved(first);
+    const missing = missingVariant(first);
     const tags = [...new Set(group.map((row) => row.base.tag))];
     const trackCount = new Set(group.map((row) => row.track)).size;
     const offersMap = groupedOffers.get(key);
@@ -899,8 +921,9 @@ export function NamesReview({
           group={group}
           label={rowLabel}
           onCancel={() => setEditingCredit()}
-          onConfirm={(selected, layout, replace) => {
-            onChangeCredits(confirmLayout(creditRows, selected, layout, replace), t("credits.title"));
+          previewVariants={intlActive ? (layout) => layoutVariants(first, layout, known) : undefined}
+          onConfirm={(selected, layout, replace, international) => {
+            onChangeCredits(confirmLayout(creditRows, selected, layout, replace, international), t("credits.title"));
             setEditingCredit();
           }}
         />
@@ -909,8 +932,8 @@ export function NamesReview({
 
     const statusControls = (
       <div className="norm-ng-status">
-        <Badge tone={pending ? "warn" : edited || offerBasePick?.checked ? "ok" : undefined}>
-          {t(pending ? "credits.pending" : edited || offerBasePick?.checked ? "norm.namesConfirmed" : "norm.unchanged")}
+        <Badge tone={pending || missing ? "warn" : edited || offerBasePick?.checked ? "ok" : undefined}>
+          {t(missing ? "credits.missing" : pending ? "credits.pending" : edited || offerBasePick?.checked ? "norm.namesConfirmed" : "norm.unchanged")}
         </Badge>
         <div className="flex flex-wrap gap-1">
           <Button
@@ -1041,8 +1064,14 @@ export function NamesReview({
     const linked = (links.get(first) ?? []).filter(({ optional }) => !optional || showAliases || current.names.length === 1);
     const intlInputBox = linked.length || current.names.length > 1 ? (
       <div className="norm-cell-wrap">
-        <div className="norm-artist-result">{currentIntl || "—"}</div>
+        <div className="norm-artist-result">{currentIntl || (missing ? t("credits.missing") : t("credits.sameOriginal"))}</div>
         <div className="flex flex-wrap gap-2">
+          {missing && <Button size="sm" disabled={!!openCredit} onClick={() => {
+            const changes = new Map(group.map((row) => [row.key, { ...row.current,
+              international: row.current.names.map((name, i) => row.current.international[i]?.trim() || (hasNonLatin(name) ? name : "")),
+            }]));
+            onChangeCredits(updateCredits(creditRows, changes), t("credits.fallback"));
+          }}>{t("credits.fallback")}</Button>}
           {linked.map(({ person, optional }) => (
             <button type="button" className="link text-xs" key={person.key} disabled={!!openCredit}
               aria-label={t("credits.editVariant", { name: person.name })}
@@ -1119,7 +1148,7 @@ export function NamesReview({
 
     if (!intlActive) {
       return (
-        <div key={key} className={`norm-ng-row ${pending ? "is-check" : ""}`} data-testid="album-credit" data-original={base.original}>
+        <div key={key} className={`norm-ng-row ${pending || missing ? "is-check" : ""}`} data-testid="album-credit" data-original={base.original}>
           <span className="norm-ng-num">{roleLabel}</span>
           <div className="norm-mono-local">{base.source_text || base.original}</div>
           {primaryInputBox}
@@ -1139,7 +1168,7 @@ export function NamesReview({
     }
 
     return (
-      <div key={key} className={`norm-ng-row ${pending ? "is-check" : ""}`} data-testid="album-credit" data-original={base.original}>
+      <div key={key} className={`norm-ng-row ${pending || missing ? "is-check" : ""}`} data-testid="album-credit" data-original={base.original}>
         <span className="norm-ng-num">{roleLabel}</span>
         {primaryInputBox}
         <button
@@ -1207,20 +1236,6 @@ export function NamesReview({
 
   // A translation belongs to the identity across the album. Filtering only controls visibility.
   const visibleRows = new Set(visibleCredits.flatMap(({ group }) => group));
-  const soloVariants = new Map<string, string>();
-  const replacedCredits = new Set<string>();
-  for (const offer of editionReview.offers) {
-    const variant = variantsByBase.get(`${offer.tag}:${offer.ids.join(",")}`);
-    if (editionReview.overridden.has(offer.key)) continue;
-    if (offer.replace && selection(offer, choices).checked) {
-      // The edition owns the whole credit. Editing the local identity would undo that choice.
-      for (const id of offer.ids) replacedCredits.add(offer.tag + id);
-      continue;
-    }
-    if (!variant || editionReview.overridden.has(variant.key)) continue;
-    const pick = selection(variant, choices);
-    if (pick.checked) for (const id of offer.ids) soloVariants.set(offer.tag + id, pick.value);
-  }
   const translations = intlActive ? artistReview.allVariants.flatMap(({ person: identity, choices: candidates }) => {
     const positions = identity.positions.filter(({ row }) => !replacedCredits.has(row.base.tag + row.track));
     if (!positions.some(({ row }) => visibleRows.has(row))) return [];
@@ -1229,11 +1244,7 @@ export function NamesReview({
     if (person.ambiguous && !inGroup) return [];
     const aliases = !hasNonLatin(person.name) && !candidates.length;
     if (aliases && !inGroup) return [];
-    const values = person.positions.map(({ row, index }) => {
-      const offer = !row.edited && row.current.names.length === 1 && row.base.original === person.name
-        ? soloVariants.get(row.base.tag + row.track) : undefined;
-      return offer || row.current.international[index] || "";
-    });
+    const values = person.positions.map(({ row, index }) => effectiveVariant(row, index, soloVariants));
     const distinct = new Set(values.filter(Boolean));
     const value = distinct.size === 1 ? [...distinct][0]! : "";
     const partial = !!value && values.some((text) => text !== value);
