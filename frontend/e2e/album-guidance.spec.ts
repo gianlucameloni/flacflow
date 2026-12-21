@@ -38,7 +38,15 @@ test("the album guide resumes the same draft and opens a separate whole-album ru
   await expect(baseline.locator("details[open]")).toHaveCount(0);
   await rules.uncheck();
   const dialog = page.getByTestId("normalization");
-  await page.getByTestId("norm-step-2").click();
+  const next = page.getByTestId("norm-next");
+  await expect(page.getByTestId("norm-step-2")).toBeDisabled();
+  await expect(page.getByTestId("norm-step-3")).toBeDisabled();
+  await next.click(); // Identify
+  await next.click(); // local confirmation -> Names
+  await page.getByTestId("norm-local-continue").click();
+  await expect(page.getByTestId("norm-step-2")).toBeDisabled();
+  await next.click(); // Data & cover
+  await expect(page.getByTestId("norm-step-3")).toBeDisabled();
   const date = dialog.getByRole("textbox", { name: /^DATE / });
   await date.fill("2025");
   await page.getByTestId("norm-save").click();
@@ -51,13 +59,10 @@ test("the album guide resumes the same draft and opens a separate whole-album ru
   await page.getByTestId("norm-prepare").click();
   await expect(rules).not.toBeChecked();
   await expect(details).toHaveCount(0);
-  await page.getByTestId("norm-step-3").click();
+  await page.getByTestId("norm-step-2").click();
+  await next.click(); // Summary
   await expect(page.getByTestId("norm-rule-impact")).toBeVisible();
-  await page.getByTestId("norm-next").click();
-  // A direct jump skipped identification. Only the unresolved field needs confirmation.
-  await expect(page.getByTestId("norm-local-confirm")).toContainText("ALBUMARTIST");
-  await expect(page.getByTestId("norm-local-confirm")).not.toContainText("DATE");
-  await page.getByTestId("norm-local-continue").click();
+  await next.click();
   await page.getByTestId("norm-confirm-ok").click();
   const review = page.waitForRequest(r => r.url().endsWith("/api/pipeline/preview"));
   await page.getByTestId("norm-review-rules").click();
@@ -93,10 +98,10 @@ test("preparation stays local through save, then one Undo restores both the rule
   await expect(page.getByTestId("norm-missing")).toContainText("DATE");
   await next.click();
   await page.getByTestId("norm-local-continue").click();
-  await page.getByTestId("norm-step-2").click();
+  await next.click();
   await page.getByRole("textbox",{name:/^DATE /}).fill("2025");
   await expect(page.getByTestId("normalization").getByRole("textbox",{name:/^TRACKTOTAL /})).toHaveCount(0);
-  await page.getByTestId("norm-step-3").click();
+  await next.click();
   await expect(page.getByTestId("norm-combined")).toBeVisible();
   expect((await read()).map(t => t.tags)).toEqual(before);
   await next.click();
@@ -154,18 +159,37 @@ test("album menu previews the whole album with a selection and opens the same dr
   await expect(page.getByTestId("selection-count")).toBeVisible();
 
   await options.click();
-  await expect(page.locator('[data-testid^="guide-step-"]')).toHaveCount(4);
-  await page.getByTestId("guide-step-fields").click();
+  // No draft yet: no step shortcuts in the dropdown
+  await expect(page.locator('[data-testid^="guide-step-"]')).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  // Progress through Prepare -> Identify -> Names -> Data and cover, then save draft
+  await page.getByTestId("normalize-album").click();
   const dialog = page.getByTestId("normalization");
+  const next = page.getByTestId("norm-next");
+  await expect(page.getByTestId("norm-include-rules")).toBeChecked();
+  await next.click();
   await expect(dialog).toContainText("Rules included");
+  await next.click();
+  await next.click();
   const label = dialog.getByRole("row").filter({ hasText: "LABEL" }).first().locator("input.input");
   await label.fill("Independent Label");
   await page.getByTestId("norm-save").click();
   await expect(dialog).toContainText("Draft saved");
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
 
+  // With a draft saved at step 3 (Data and cover), steps 1..3 are enabled and step 4 (Summary) is locked!
   await options.click();
-  await page.getByTestId("guide-step-summary").click();
+  await expect(page.locator('[data-testid^="guide-step-"]')).toHaveCount(4);
+  await expect(page.getByTestId("guide-step-identity")).toBeEnabled();
+  await expect(page.getByTestId("guide-step-names")).toBeEnabled();
+  await expect(page.getByTestId("guide-step-fields")).toBeEnabled();
+  await expect(page.getByTestId("guide-step-summary")).toBeDisabled();
+  await page.getByTestId("guide-step-names").click();
+  await expect(page.getByTestId("norm-step-1")).toHaveAttribute("aria-current", "step");
+  await page.getByTestId("norm-step-2").click();
+  await expect(label).toHaveValue("Independent Label");
+  await next.click();
   await expect(page.getByTestId("norm-matrix")).toContainText("Independent Label");
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await page.getByTestId("normalize-album").click();
@@ -185,7 +209,7 @@ test("ready albums keep one export action and a compact accessible guide at 390p
   await expect(guide.getByTestId("review-ok")).toHaveAttribute("data-status", "ready");
   expect(await guide.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.getByTestId("album-guide-options").press("ArrowDown");
-  await expect(page.getByTestId("guide-step-summary")).toBeVisible();
+  await expect(page.getByTestId("album-rules-only")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("album-guide-options")).toBeFocused();
   await expect(page.getByTestId("track-grid")).toBeVisible();

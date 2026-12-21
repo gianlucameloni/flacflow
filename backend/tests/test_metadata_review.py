@@ -317,7 +317,7 @@ def test_draft_status_and_rule_impact_are_scoped_and_reversible(client, draft, n
     assert client.put(context, json=save).is_success
     assert client.post("/api/pipeline/apply", json={**target, "token": old["token"]}).status_code == 409
     summary = next(a for a in client.get("/api/albums").json() if a["id"] == night_album)
-    status = {"step": 3, "stale": False, "changed_tracks": []}
+    status = {"step": 3, "visited": [], "stale": False, "changed_tracks": []}
     assert summary["normalization_status"] == status
     for view in (summary, client.get(url + "/tracks").json()["album"], client.post(preview, json=target).json()["albums"][0]):
         assert view["rule_conflicts"] == 2 and view["rule_conflict_fields"] == ["DATE"]
@@ -426,7 +426,7 @@ def test_guided_base_revisions_draft_and_selection_are_isolated(client, draft, n
     assert now["rule_preview"]["decision_revision"] == now["draft"]["decision_revision"]
     assert now["rule_preview"]["review_revision"] == decision["revision"]
     assert client.get(path).json()["normalization_status"] == {
-        "step": -1, "stale": False, "changed_tracks": [], "include_rules": True,
+        "step": -1, "visited": [], "stale": False, "changed_tracks": [], "include_rules": True,
     }
     assert client.post(url + "/preview", json={**decision, "draft_version": initial["version"]}).status_code == 409
     assert "DATE" not in tags_of(client, ids[0])
@@ -720,4 +720,34 @@ def test_explicit_intl_edit_survives_simultaneous_primary_typo_fix(client, night
     ])
     assert after["TITLE"] == ["夏を書き留める"]
     assert after["TITLE_INTL"] == ["To Write Down the Summer"]
+
+
+def test_normalization_status_exposes_visited_steps_and_maps_legacy_drafts(client, night_album):
+    import json
+
+    url = f"/api/albums/{night_album}/normalization"
+    state = client.get(url).json()
+    draft = {
+        "format": 1, "step": 1, "reference": "none", "visited": [0],
+        "choices": {}, "credits": [],
+    }
+    res = client.put(url, json={
+        "revision": state["review_revision"], "version": state["version"],
+        "decisions": json.dumps(draft),
+    })
+    assert res.is_success
+    album = next(a for a in client.get("/api/albums").json() if a["id"] == night_album)
+    assert album["normalization_status"]["step"] == 1
+    assert album["normalization_status"]["visited"] == [0]
+
+    legacy = {**draft, "step": 5, "visited": [0, 1, 2, 4]}
+    res2 = client.put(url, json={
+        "revision": state["review_revision"], "version": res.json()["version"],
+        "decisions": json.dumps(legacy),
+    })
+    assert res2.is_success
+    album2 = next(a for a in client.get("/api/albums").json() if a["id"] == night_album)
+    assert album2["normalization_status"]["step"] == 3
+    assert album2["normalization_status"]["visited"] == [0, 1, 2]
+
 

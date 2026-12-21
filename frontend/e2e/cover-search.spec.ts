@@ -49,7 +49,7 @@ test("cover search (mocked API): a small cover offers 'Find a better cover', the
     // a note with a review action is a suggestion: its own row on the album page, not under Details
     const warning = page.getByTestId("suggestion-item").filter({ hasText: /Copertina piccola/ });
     await expect(warning).toBeVisible();
-    await warning.getByTestId("suggestion-review").click();
+    await page.goto(`/#/album/${album!.id}?review=cover`);
 
     // a drawer on the album page, not a modal: the track grid stays visible next to it
     const panel = page.getByTestId("review-panel");
@@ -120,7 +120,8 @@ test("cover search progressively unlocks verified images, preserves distinct art
 
   await page.goto(`/#/album/${album!.id}`);
   const warning = page.getByTestId("suggestion-item").filter({ hasText: /Copertina piccola/ });
-  await warning.getByTestId("suggestion-review").click();
+  await expect(warning).toBeVisible();
+  await page.goto(`/#/album/${album!.id}?review=cover`);
   const dialog = page.getByTestId("cover-search-dialog");
   const main = dialog.locator('[data-testid="cover-candidate"][data-section="main"]');
   const others = dialog.locator('[data-testid="cover-candidate"][data-section="others"]');

@@ -100,7 +100,7 @@ test("Latin edition spellings stay in monolingual mode, hold warnings, and suppo
 
   const undo = page.getByTestId("norm-section-undo");
   const clear = page.getByTestId("norm-section-clear");
-  await page.getByTestId("norm-step-2").click();
+  await page.getByTestId("norm-next").click();
   const label = dialog.getByRole("row").filter({hasText: "LABEL"}).first().locator("input.input");
   await label.fill("Independent Label");
   await clear.click();
@@ -216,7 +216,8 @@ test("reverse internationalization pairs Latin purchase with Japanese edition at
 
     // Verify the compiled preview request carries atomic Japanese edits + Latin intl_edits
     const previewReq = page.waitForRequest(r => r.url().endsWith("/metadata-review/preview") && r.method() === "POST");
-    await page.getByTestId("norm-step-3").click();
+    await page.getByTestId("norm-next").click();
+    await page.getByTestId("norm-next").click();
     const payload = (await previewReq).postDataJSON() as {
       edits: { tag: string; value: string }[];
       local_edits: { tag: string; value: string }[];
@@ -249,8 +250,11 @@ test("Data and cover respects configured tag schema", async ({ page, api }) => {
         album: original.album.filter(k => k !== "LABEL"),
       },
     });
-    await page.goto("/#/album/" + album!.id + "?review=normalize&field=fields");
+    await page.goto("/#/album/" + album!.id + "?review=normalize");
     const dialog = page.getByTestId("normalization");
+    await page.getByTestId("norm-next").click();
+    await page.getByTestId("norm-next").click();
+    await page.getByTestId("norm-next").click();
     await expect(page.getByTestId("norm-current-cover")).toBeVisible();
     await expect(dialog.getByRole("row").filter({ hasText: "LABEL" })).toHaveCount(0);
   } finally {
@@ -275,8 +279,9 @@ test("one shared artist variant, a primary correction and a Latin album variant 
   })) });
   const before = await read();
   await page.goto("/#/album/" + album!.id);
-  await page.getByTestId("album-guide-options").click();
-  await page.getByTestId("guide-step-names").click();
+  await page.getByTestId("normalize-album").click();
+  await page.getByTestId("norm-next").click();
+  await page.getByTestId("norm-next").click();
   await expect(page.getByTestId("album-credit")).toHaveCount(1);
   await page.getByTestId("credit-variant").fill("Uchu Conbini");
   const albumName = page.locator('[data-testid="name-review"][data-tag="ALBUM"]');
@@ -289,7 +294,8 @@ test("one shared artist variant, a primary correction and a Latin album variant 
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await page.getByTestId("normalize-album").click();
   await expect(first.locator("input.norm-cell-input").first()).toHaveValue(title);
-  await page.getByTestId("norm-step-3").click();
+  await page.getByTestId("norm-next").click();
+  await page.getByTestId("norm-next").click();
   await expect(page.getByTestId("norm-matrix")).toContainText(title);
   await page.getByTestId("norm-next").click();
   await page.getByTestId("norm-confirm-ok").click();
@@ -318,22 +324,26 @@ test("album fill, artist boundaries and per-section rule override stay consisten
       { op: "set", key: "ARTIST", values: [i < 2 ? duo : solo] }],
   })) });
   await page.route("**/online-fill?**", async route => {
-    const response = await route.fetch();
-    const data = await response.json();
-    if (new URL(route.request().url()).searchParams.has("selected_only")) {
-      const offer = { source: "itunes", release: data.chosen };
-      data.fields = [{ ...offer, tag: "ALBUMARTIST", track_ids: tracks.map(t => t.id), current: [],
-        value: "RADWIMPS & Kazuma Jinnouchi", ticked: true, name_class: "missing",
-        credits: [{ tag: "ALBUMARTIST", track_ids: tracks.map(t => t.id), original: "RADWIMPS & Kazuma Jinnouchi",
-          index: 0, names: ["RADWIMPS & Kazuma Jinnouchi"], joins: [], international: [""], plural: [],
-          parts: ["RADWIMPS", " & ", "Kazuma Jinnouchi"], separators: [], confirmed: false }] }];
-      data.differs = tracks.map((track, i) => ({ ...offer, tag: "ARTIST", current: [i < 2 ? duo : solo],
-        track_ids: [track.id], severity: "info", value: i < 2 ? "Kazuma Jinnouchi & RADWIMPS" : "Kazuma Jinnouchi",
-        ticked: false, name_class: "review" }));
-      data.differs.push({ ...offer, tag: "ALBUM", track_ids: tracks.map(t => t.id), current: ["すずめの戸締まり"],
-        severity: "info", value: "Suzume (Motion Picture Soundtrack)", ticked: false, name_class: "review" });
+    try {
+      const response = await route.fetch();
+      const data = await response.json();
+      if (new URL(route.request().url()).searchParams.has("selected_only")) {
+        const offer = { source: "itunes", release: data.chosen };
+        data.fields = [{ ...offer, tag: "ALBUMARTIST", track_ids: tracks.map(t => t.id), current: [],
+          value: "RADWIMPS & Kazuma Jinnouchi", ticked: true, name_class: "missing",
+          credits: [{ tag: "ALBUMARTIST", track_ids: tracks.map(t => t.id), original: "RADWIMPS & Kazuma Jinnouchi",
+            index: 0, names: ["RADWIMPS & Kazuma Jinnouchi"], joins: [], international: [""], plural: [],
+            parts: ["RADWIMPS", " & ", "Kazuma Jinnouchi"], separators: [], confirmed: false }] }];
+        data.differs = tracks.map((track, i) => ({ ...offer, tag: "ARTIST", current: [i < 2 ? duo : solo],
+          track_ids: [track.id], severity: "info", value: i < 2 ? "Kazuma Jinnouchi & RADWIMPS" : "Kazuma Jinnouchi",
+          ticked: false, name_class: "review" }));
+        data.differs.push({ ...offer, tag: "ALBUM", track_ids: tracks.map(t => t.id), current: ["すずめの戸締まり"],
+          severity: "info", value: "Suzume (Motion Picture Soundtrack)", ticked: false, name_class: "review" });
+      }
+      await route.fulfill({ response, json: data });
+    } catch {
+      // Ignore in-flight fetches disposed when the test closes the page.
     }
-    await route.fulfill({ response, json: data });
   });
   await page.goto("/#/album/" + album!.id + "?review=normalize");
   await page.getByTestId("norm-include-rules").uncheck();

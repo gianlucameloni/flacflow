@@ -59,6 +59,14 @@ def recovery(album: Album, tracks: list[Track], *, simulated: bool = False) -> d
     return {"changed_tracks": changed, "changed_fields": changes}
 
 
+def _normalize_step(step: int, *, legacy: bool) -> int:
+    if step < 0:
+        return -1
+    if not legacy:
+        return min(step, 3)
+    return {0: 0, 1: 1, 2: 2, 3: 1, 4: 2, 5: 3}.get(step, 0)
+
+
 def statuses(
     session: Session, albums: list[Album], by_album: dict[int, list[Track]],
     simulations: dict[int, tuple[int | None, list[Track]]], protect_originals: bool,
@@ -88,9 +96,16 @@ def statuses(
             signature = rule_signature(pid, protect_originals, simulated)
             revision = metadata_review.digest([revision, signature])
             changed = sorted(set(changed) | set(changed_tracks(draft["simulation"], metadata_review.track_versions(simulated))))
+        decisions = json.loads(draft["decisions"])
+        raw_step = int(decisions["step"])
+        raw_visited = [int(v) for v in decisions.get("visited", []) if isinstance(v, int)]
+        is_legacy_steps = decisions.get("mode") is None and (raw_step > 3 or any(v > 3 for v in raw_visited))
+        step = _normalize_step(raw_step, legacy=is_legacy_steps)
+        visited = sorted({_normalize_step(v, legacy=is_legacy_steps) for v in raw_visited if v >= 0})
         out[aid] = {
             **({"include_rules": True} if draft.get("include_rules") else {}),
-            "step": json.loads(draft["decisions"])["step"],
+            "step": step,
+            "visited": visited,
             "stale": draft.get("decision_revision") != revision,
             "changed_tracks": changed,
         }

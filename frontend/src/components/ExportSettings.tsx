@@ -8,6 +8,8 @@ import { formatCodes, parseCodes } from "./replacementCodes";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { FolderArtwork, JpegQuality, TargetSettings, folderValid, targetValid } from "./TargetSettings";
 import { ExportFolderPicker } from "./ExportFolderPicker";
+import { ExportTagPreview, type PeerDestination } from "./ExportTagPreview";
+import { INTL_PRESETS } from "./exportTagPreviewModel";
 import { NamingPresets } from "./NamingPresets";
 import { StarterExportProfiles } from "./StarterExportProfiles";
 import { TemplateFunctionsHelp } from "./TemplateFunctionsHelp";
@@ -62,32 +64,56 @@ const intlModes: Record<PrimaryNames, Record<PreservedNames, IntlTitleMode>> = {
   combined: { none: "compose", alternative: "compose_keep", both: "compose_both" },
 };
 
-function IntlNamesField({ mode, onChange, ext, template, open, intlFormat }: {
+function IntlNamesField({ mode, onChange, ext, config, id3Version, open, intlFormat, peers }: {
   mode: IntlTitleMode;
   onChange: (mode: IntlTitleMode) => void;
   ext: string;
-  template: string;
+  config: DestinationConfig;
+  id3Version?: EncoderProfile["id3_version"];
   open: boolean;
   intlFormat?: string;
+  peers?: PeerDestination[];
 }) {
   const t = useT();
   const primary = primaryOptions.find((key) => Object.values(intlModes[key]).includes(mode)) ?? "combined";
   const preserve = preserveOptions.find((key) => intlModes[primary][key] === mode) ?? "none";
   const fileExt = ext === "flac_lite" ? "flac" : ext;
-  const [debounced, setDebounced] = useState(template);
+  const [debounced, setDebounced] = useState(config.template);
   useEffect(() => {
-    const timer = setTimeout(() => setDebounced(template), 250);
+    const timer = setTimeout(() => setDebounced(config.template), 250);
     return () => clearTimeout(timer);
-  }, [template]);
+  }, [config.template]);
   const example = useQuery({
     queryKey: ["template-intl-example", debounced, fileExt, mode, intlFormat],
     queryFn: () => api.templateIntlExample({ template: debounced, ext: fileExt, intl_titles: mode }),
     enabled: open,
   });
   return (
-    <fieldset className="space-y-2">
+    <fieldset className="space-y-2.5">
       <legend className="mb-1 text-sm font-medium">{t("exportSettings.intlTitles")}</legend>
       <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("exportSettings.intlTitlesHint")}</p>
+      <div className="grid max-w-2xl gap-2 sm:grid-cols-2" role="group" aria-label={t("exportPreview.presetsLabel")}>
+        {INTL_PRESETS.map((preset) => {
+          const active = mode === preset;
+          return (
+            <button
+              key={preset}
+              type="button"
+              data-testid={`intl-preset-${ext}-${preset}`}
+              aria-pressed={active}
+              onClick={() => onChange(preset)}
+              className={`rounded-lg border px-2.5 py-2 text-left text-xs transition ${
+                active
+                  ? "border-indigo-500/60 bg-indigo-500/12 text-zinc-900 dark:text-zinc-100"
+                  : "border-zinc-200/90 bg-white/50 text-zinc-700 hover:border-indigo-400/50 dark:border-zinc-700/80 dark:bg-zinc-900/40 dark:text-zinc-300"
+              }`}
+            >
+              <strong className="block">{t(`exportPreview.preset.${preset}`)}</strong>
+              <span className="mt-0.5 block text-[11px] opacity-80">{t(`exportPreview.presetHelp.${preset}`)}</span>
+            </button>
+          );
+        })}
+      </div>
       <div className="grid max-w-xl gap-2 sm:grid-cols-2">
         <Field label={t("exportSettings.intlPrimary")}>
           <select className="input" data-testid={`intl-primary-${ext}`} value={primary} onChange={(e) => onChange(intlModes[e.target.value as PrimaryNames][preserve])}>
@@ -100,27 +126,16 @@ function IntlNamesField({ mode, onChange, ext, template, open, intlFormat }: {
           </select>
         </Field>
       </div>
-      {example.data && (
-        <div className="space-y-2 rounded-md bg-zinc-50 p-2 text-xs dark:bg-zinc-800/50" data-testid={`intl-example-${ext}`}>
-          <p className="font-medium">{t("exportSettings.intlExample")}</p>
-          <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 font-mono">
-            {Object.entries(example.data.tags).map(([key, values]) => (
-              <div key={key} className="contents" data-tag={key}>
-                <dt className="text-zinc-500 dark:text-zinc-400">{key}</dt>
-                <dd className="min-w-0 break-words">{values.join(", ")}</dd>
-              </div>
-            ))}
-          </dl>
-          <p>
-            <span className="block text-zinc-500 dark:text-zinc-400">{t("exportSettings.intlExamplePath")}</span>
-            {example.data.path
-              ? <code className="break-all" data-testid={`intl-example-path-${ext}`}>{example.data.path}</code>
-              : t("exportSettings.intlExampleNoPath")}
-          </p>
-        </div>
-      )}
-      {open && example.isPending && <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("common.loading")}</p>}
-      {example.error && <p className="text-xs text-red-700 dark:text-red-400">{errMsg(example.error)}</p>}
+      <ExportTagPreview
+        ext={ext}
+        config={config}
+        id3Version={id3Version}
+        intlFormat={intlFormat}
+        backendExample={example.data}
+        loading={open && example.isPending}
+        error={example.error ? errMsg(example.error) : null}
+        peers={peers}
+      />
     </fieldset>
   );
 }
@@ -180,8 +195,10 @@ function DestinationEditor<T extends DestinationConfig>({
   extra,
   advanced,
   id3Version,
+  peers,
 }: {
   id3Version?: EncoderProfile["id3_version"];
+  peers?: PeerDestination[];
   title: string;
   ext: "flac" | "mp3" | "opus" | "m4a" | "flac_lite";
   value: T;
@@ -347,7 +364,7 @@ function DestinationEditor<T extends DestinationConfig>({
             </span>
           </label>
           <ArtistOutputField ext={ext} config={value} onChange={set} id3Version={id3Version} />
-          <IntlNamesField mode={intlTitles} onChange={(intl_titles) => set({ intl_titles })} ext={ext} template={value.template} open={advOpen} intlFormat={intlFormat} />
+          <IntlNamesField mode={intlTitles} onChange={(intl_titles) => set({ intl_titles })} ext={ext} config={value} id3Version={id3Version} open={advOpen} intlFormat={intlFormat} peers={peers} />
           <p className="-mt-1 text-xs">
             <SettingsLink group="export" section="names" testId={`intl-format-link-${ext}`}>
               {t("settingsSec.titlesFormatLink")}
@@ -623,60 +640,78 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
         ))}
       </div>
       <Help />
-      <DestinationEditor<FlacConfig>
-        title="FLAC"
-        ext="flac"
-        value={draft.flac}
-        onChange={(flac) => setDraft({ ...draft, flac })}
-        presets={settings.cover_presets}
-        roots={rootPaths}
-        advanced={<FlacExtras value={draft.flac} onChange={(flac) => setDraft({ ...draft, flac })} />}
-      />
-      <DestinationEditor<Mp3Config>
-        title="MP3"
-        ext="mp3"
-        id3Version={encoders.find((e) => e.id === draft.mp3.encoder_profile_id)?.id3_version ?? "2.4"}
-        value={draft.mp3}
-        onChange={(mp3) => setDraft({ ...draft, mp3 })}
-        presets={settings.cover_presets}
-        roots={rootPaths}
-        extra={
-          <Field label={t("exportSettings.encoderProfile")}>
-            <select
-              className="input"
-              value={draft.mp3.encoder_profile_id ?? ""}
-              onChange={(e) => setDraft({ ...draft, mp3: { ...draft.mp3, encoder_profile_id: e.target.value ? Number(e.target.value) : null } })}
-            >
-              <option value="">{t("common.none")}</option>
-              {encoders.map((enc) => (
-                <option key={enc.id} value={enc.id}>
-                  {enc.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-        }
-      />
-      <DestinationEditor<OpusConfig>
-        title={destLabel("opus", undefined, draft.opus)}
-        ext={draft.opus.codec === "opus" ? "opus" : "m4a"}
-        value={draft.opus}
-        onChange={(opus) => setDraft({ ...draft, opus })}
-        presets={settings.cover_presets}
-        roots={rootPaths}
-        extra={<PhoneExtras value={draft.opus} onChange={(opus) => setDraft({ ...draft, opus })} />}
-        advanced={<PhoneAdvanced value={draft.opus} onChange={(opus) => setDraft({ ...draft, opus })} />}
-      />
-      <DestinationEditor<FlacLiteConfig>
-        title={t("exportSettings.reducedFlac")}
-        ext="flac_lite"
-        value={draft.flac_lite}
-        onChange={(flac_lite) => setDraft({ ...draft, flac_lite })}
-        presets={settings.cover_presets}
-        roots={rootPaths}
-        extra={<FlacLiteExtras value={draft.flac_lite} onChange={(flac_lite) => setDraft({ ...draft, flac_lite })} />}
-        advanced={<FlacLiteAdvanced value={draft.flac_lite} onChange={(flac_lite) => setDraft({ ...draft, flac_lite })} />}
-      />
+      {(() => {
+        const mp3Id3 = encoders.find((e) => e.id === draft.mp3.encoder_profile_id)?.id3_version ?? "2.4";
+        const allPeers: PeerDestination[] = [
+          ...(draft.flac.enabled ? [{ label: "FLAC", ext: "flac", config: draft.flac }] : []),
+          ...(draft.mp3.enabled ? [{ label: `MP3 (ID3v${mp3Id3})`, ext: "mp3", id3Version: mp3Id3, config: draft.mp3 }] : []),
+          ...(draft.opus.enabled ? [{ label: destLabel("opus", undefined, draft.opus), ext: draft.opus.codec === "opus" ? "opus" : "m4a", config: draft.opus }] : []),
+          ...(draft.flac_lite.enabled ? [{ label: t("exportSettings.reducedFlac"), ext: "flac_lite", config: draft.flac_lite }] : []),
+        ];
+        const peersFor = (currentExt: string) => allPeers.filter((p) => p.ext !== currentExt);
+        return (
+          <>
+            <DestinationEditor<FlacConfig>
+              title="FLAC"
+              ext="flac"
+              value={draft.flac}
+              onChange={(flac) => setDraft({ ...draft, flac })}
+              presets={settings.cover_presets}
+              roots={rootPaths}
+              peers={peersFor("flac")}
+              advanced={<FlacExtras value={draft.flac} onChange={(flac) => setDraft({ ...draft, flac })} />}
+            />
+            <DestinationEditor<Mp3Config>
+              title="MP3"
+              ext="mp3"
+              id3Version={mp3Id3}
+              value={draft.mp3}
+              onChange={(mp3) => setDraft({ ...draft, mp3 })}
+              presets={settings.cover_presets}
+              roots={rootPaths}
+              peers={peersFor("mp3")}
+              extra={
+                <Field label={t("exportSettings.encoderProfile")}>
+                  <select
+                    className="input"
+                    value={draft.mp3.encoder_profile_id ?? ""}
+                    onChange={(e) => setDraft({ ...draft, mp3: { ...draft.mp3, encoder_profile_id: e.target.value ? Number(e.target.value) : null } })}
+                  >
+                    <option value="">{t("common.none")}</option>
+                    {encoders.map((enc) => (
+                      <option key={enc.id} value={enc.id}>
+                        {enc.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              }
+            />
+            <DestinationEditor<OpusConfig>
+              title={destLabel("opus", undefined, draft.opus)}
+              ext={draft.opus.codec === "opus" ? "opus" : "m4a"}
+              value={draft.opus}
+              onChange={(opus) => setDraft({ ...draft, opus })}
+              presets={settings.cover_presets}
+              roots={rootPaths}
+              peers={peersFor(draft.opus.codec === "opus" ? "opus" : "m4a")}
+              extra={<PhoneExtras value={draft.opus} onChange={(opus) => setDraft({ ...draft, opus })} />}
+              advanced={<PhoneAdvanced value={draft.opus} onChange={(opus) => setDraft({ ...draft, opus })} />}
+            />
+            <DestinationEditor<FlacLiteConfig>
+              title={t("exportSettings.reducedFlac")}
+              ext="flac_lite"
+              value={draft.flac_lite}
+              onChange={(flac_lite) => setDraft({ ...draft, flac_lite })}
+              presets={settings.cover_presets}
+              roots={rootPaths}
+              peers={peersFor("flac_lite")}
+              extra={<FlacLiteExtras value={draft.flac_lite} onChange={(flac_lite) => setDraft({ ...draft, flac_lite })} />}
+              advanced={<FlacLiteAdvanced value={draft.flac_lite} onChange={(flac_lite) => setDraft({ ...draft, flac_lite })} />}
+            />
+          </>
+        );
+      })()}
       <ConfirmDialog
         open={confirmDelete}
         title={t("settings.deleteQuestion", { name: profile.name })}

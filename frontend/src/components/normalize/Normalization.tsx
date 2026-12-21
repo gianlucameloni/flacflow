@@ -68,7 +68,7 @@ function restore(ctx: AlbumContext, start?: string): Draft {
   const requested = stageIndex(start);
   const fallback: Draft = {
     format: 1,
-    step: requested < 0 && ctx.rule_preview?.plan.tracks.length ? -1 : Math.max(0, requested),
+    step: ctx.rule_preview?.plan.tracks.length ? -1 : 0,
     reference: ctx.saved_release ?? "none",
     choices: {},
     credits: [],
@@ -92,11 +92,13 @@ function restore(ctx: AlbumContext, start?: string): Draft {
         const isLegacy = value.mode === undefined && (value.step > SUMMARY_STEP || value.visited.some((v) => v > SUMMARY_STEP));
         const mappedStep = normalizeDraftStep(value.step, isLegacy);
         const mappedVisited = [...new Set(value.visited.map((v) => normalizeDraftStep(v, isLegacy)))];
+        const reached = new Set([...mappedVisited, ...(mappedStep >= 0 ? [mappedStep] : [])]);
+        const targetStep = requested >= 0 && reached.has(requested) ? requested : mappedStep;
         return {
           ...fallback,
           ...value,
-          step: requested >= 0 ? requested : Math.max(mappedStep, fallback.step),
-          visited: mappedVisited,
+          step: targetStep,
+          visited: targetStep !== mappedStep && mappedStep >= 0 ? [...new Set([...mappedVisited, mappedStep])] : mappedVisited,
         };
       }
     } catch {
@@ -503,9 +505,11 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
     setModal("prepare");
   };
   const needsEdition = step === 0 && selected !== "none" && (!selected || lookup.isFetching);
+  const reached = new Set([...draft.visited, ...(step >= 0 ? [step] : [])]);
   const move = (next: number) => {
     if (editing || locked || revision || invalid) return;
     if (needsEdition && next > 0) return;
+    if (next > 0 && !reached.has(next) && next !== step + 1) return;
     if (
       step === 0 &&
       next > 0 &&
@@ -675,18 +679,21 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                 {t("norm.prepare")}
               </button>
             )}
-            {stages.map((k, i) => (
-              <button
-                disabled={invalid || editing || !!revision || !!parts.cover?.nested || (i > 0 && needsEdition)}
-                key={k}
-                aria-current={i === step ? "step" : undefined}
-                data-testid={"norm-step-" + i}
-                onClick={() => move(i)}
-              >
-                <span>{draft.visited.includes(i) ? "✓" : i + 1}</span>
-                {t(k)}
-              </button>
-            ))}
+            {stages.map((k, i) => {
+              const unlocked = reached.has(i) || (step === -1 && i === 0);
+              return (
+                <button
+                  disabled={invalid || editing || !!revision || !!parts.cover?.nested || (i > 0 && needsEdition) || !unlocked}
+                  key={k}
+                  aria-current={i === step ? "step" : undefined}
+                  data-testid={"norm-step-" + i}
+                  onClick={() => move(i)}
+                >
+                  <span>{draft.visited.includes(i) ? "✓" : i + 1}</span>
+                  {t(k)}
+                </button>
+              );
+            })}
           </nav>
         </div>
         <div className="min-w-0 space-y-4">
