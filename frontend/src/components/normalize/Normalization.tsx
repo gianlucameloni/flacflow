@@ -905,8 +905,8 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                       onScopeChange={handleScopeChange}
                       onSwapAll={handleSwapAll}
                       onToggleForceIntl={(v) => section.recordPatch({ force_intl: v }, t("norm.variantsToggle"))}
-                      onChangeChoices={(next, lbl) =>
-                        section.changeChoices(next, availableCredits(credits, selectedCredits(allProposals, next)), lbl)
+                      onChangeChoices={(next, lbl, retained = credits) =>
+                        section.changeChoices(next, availableCredits(retained, selectedCredits(allProposals, next)), lbl)
                       }
                       onChangeCredits={(next, lbl) => section.changeCredits(next, lbl)}
                       onDecide={(updates, nextChoices, lbl) => {

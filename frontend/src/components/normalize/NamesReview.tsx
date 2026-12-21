@@ -64,7 +64,7 @@ interface Props {
   onScopeChange: (sec: NameScope, value?: NameMode) => void;
   onSwapAll: () => void;
   onToggleForceIntl: (next: boolean) => void;
-  onChangeChoices: (next: Choices, label?: string) => void;
+  onChangeChoices: (next: Choices, label?: string, retained?: CreditEdit[]) => void;
   onChangeCredits: (next: CreditEdit[], label?: string) => void;
   onDecide: (updates: Record<string, "use" | "keep" | undefined>, nextChoices: Choices, label?: string) => void;
   onEditingChange: (editing: boolean) => void;
@@ -123,6 +123,7 @@ export function NamesReview({
   const t = useT();
   const [filter, setFilter] = useState<Filter>(initialFilter);
   const [openCredit, setOpenCredit] = useState<string>();
+  const beforeArtistInput = useRef<{ choices: Choices; credits: CreditEdit[] } | null>(null);
   const [artistDrafts, setArtistDrafts] = useState<Record<string, string>>({});
   const [destIdx, setDestIdx] = useState(0);
   const opener = useRef<HTMLButtonElement>(null);
@@ -268,17 +269,34 @@ export function NamesReview({
         }).length
       : 0;
 
+  // Count each visible credit once, including rows shared across tags or tracks.
+  const creditStates = creditGroups.map((group) => {
+    const first = group[0]!;
+    const offers = [...(groupedOffers.get(first.key)?.values() ?? [])].flat();
+    const picks = offers.flatMap((offer) => {
+      const variant = variantsByBase.get(`${offer.tag}:${offer.ids.join(",")}`);
+      return (variant ? [offer, variant] : [offer])
+        .filter((p) => !editionReview.overridden.has(p.key))
+        .map((p) => selection(p, choices));
+    });
+    return {
+      group,
+      check: !resolved(first),
+      changed: first.edited || picks.some((pick) => pick.checked),
+      manual: first.edited || picks.some((pick) => pick.manual),
+    };
+  });
+  const visibleCredits = creditStates.filter((row) => filter === "all" || row[filter]);
+  const showOffers = missingArtistOffers.size > 0 && !openCredit && filter !== "manual";
   const changedCount =
     allNamePrimaries.filter((p) => rowStates.get(p.key)!.changed).length +
-    creditGroups.filter((g) => g[0]!.edited).length +
-    artistPrimaries.filter((p) => selection(p, choices).checked).length;
-
+    creditStates.filter((row) => row.changed).length;
   const checkCount =
-    pendingDecisionRows.length +
-    lostScriptRows.length +
-    creditGroups.filter((g) => !resolved(g[0]!)).length;
-
-  const manualCount = allNamePrimaries.filter((p) => rowStates.get(p.key)!.manual).length;
+    allNamePrimaries.filter((p) => rowStates.get(p.key)!.needsCheck).length +
+    creditStates.filter((row) => row.check).length;
+  const manualCount =
+    allNamePrimaries.filter((p) => rowStates.get(p.key)!.manual).length +
+    creditStates.filter((row) => row.manual).length;
 
   const hasPairedScript =
     intlActive &&
@@ -828,7 +846,7 @@ export function NamesReview({
 
     const swapArtist = () => {
       if (!currentIntl) return;
-      if (firstOffer && offerVariants.length > 0 && !offerOverridden) {
+      if (firstOffer && !isFillOffer && !edited && offerVariants.length > 0 && !offerOverridden) {
         const next = { ...choices };
         const wantEditionPrimary = sameSpelling(currentIntl, firstOffer.value);
         for (const o of singleOffer!) {
@@ -852,17 +870,11 @@ export function NamesReview({
         onChangeChoices(next, t("norm.swapAction"));
         return;
       }
-      const selected = new Set(group.map((r) => r.key));
-      const updated = confirmLayout(
-        creditRows,
-        selected,
-        { names: [currentIntl], joins: [] },
-        !!current.replace_plural,
-      ).map((c) =>
-        group.some((r) => r.base.tag === c.tag && r.base.original === c.original)
-          ? { ...c, international: [currentPrimary] }
-          : c,
-      );
+      // Keep the verified fill as the base. Swap only the selected occurrences.
+      const updated = updateCredits(creditRows, new Map(group.map((row) => [
+        row.key,
+        { names: [currentIntl], joins: [], international: [currentPrimary], replace_plural: row.current.replace_plural },
+      ])));
       onChangeCredits(updated, t("norm.swapAction"));
     };
 
@@ -947,13 +959,23 @@ export function NamesReview({
             className="norm-cell-input"
             aria-label={`${tags.join(" ")} ${base.original}`}
             value={inputPrimary}
+            onFocus={() => {
+              beforeArtistInput.current = { choices, credits };
+            }}
             disabled={!!openCredit || current.names.length > 1}
             onChange={(e) => {
               const nextVal = e.target.value;
               setArtistDrafts((prev) => ({ ...prev, [key]: nextVal }));
-              if (nextVal.trim()) setArtistPrimary(nextVal);
+              if (nextVal.trim()) {
+                setArtistPrimary(nextVal);
+              } else if (beforeArtistInput.current) {
+                // A blank draft must never leave the last typed character in the preview.
+                const before = beforeArtistInput.current;
+                onChangeChoices(before.choices, tags.join("/"), before.credits);
+              }
             }}
             onBlur={() => {
+              beforeArtistInput.current = null;
               setArtistDrafts((prev) => {
                 if (!(key in prev)) return prev;
                 const next = { ...prev };
@@ -1157,7 +1179,8 @@ export function NamesReview({
     );
 
   // Per-member variants when any credit is split into multiple artists
-  const splitMembers = creditGroups.some((g) => g[0]!.current.names.length > 1)
+  const splitMembers = visibleCredits.some(({ group: g }) => g[0]!.current.names.length > 1)
+
     ? artistReview.allVariants.filter(({ person, choices: c }) => intlActive && (c.length > 0 || person.value || hasNonLatin(person.name)))
     : [];
 
@@ -1330,11 +1353,11 @@ export function NamesReview({
         )}
 
         {/* Section 1: Artists */}
-        {(creditGroups.length > 0 || missingArtistOffers.size > 0) && (filter === "all" || filter === "check" || filter === "changed") && (
+        {(visibleCredits.length > 0 || showOffers) && (
           <>
             <div className="norm-ng-sec" data-testid="album-artists">
               <span>
-                {t("norm.artists")} <small className="inline opacity-70">({creditGroups.length})</small>
+                {t("norm.artists")} <small className="inline opacity-70">({visibleCredits.length})</small>
               </span>
               {sectionRuleControl("artist")}
             </div>
@@ -1343,18 +1366,12 @@ export function NamesReview({
                 <Spinner />
               </div>
             )}
-            {missingArtistOffers.size > 0 && !openCredit && (
+            {showOffers && (
               <div className="px-3">
                 <ArtistOffers review={editionReview} groups={missingArtistOffers} trackNames={trackNames} />
               </div>
             )}
-            {creditGroups
-              .filter((g) => {
-                if (filter === "check") return !resolved(g[0]!);
-                if (filter === "changed") return g[0]!.edited;
-                return true;
-              })
-              .map(renderArtistCreditRow)}
+            {visibleCredits.map(({ group }) => renderArtistCreditRow(group))}
             {splitMembers.length > 0 && (
               <div className="norm-ng-split-members">
                 <strong className="text-xs">{t("credits.variants")}</strong>
@@ -1425,7 +1442,7 @@ export function NamesReview({
           </>
         )}
 
-        {!visibleAlbums.length && !visibleTracks.length && filter !== "all" && (
+        {!visibleAlbums.length && !visibleTracks.length && !visibleCredits.length && !showOffers && filter !== "all" && (
           <p className="p-4 text-center text-sm opacity-75" role="status">
             {t("norm.empty")}
           </p>
