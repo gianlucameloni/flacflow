@@ -7,7 +7,7 @@ import type { IntlArtistCredit, ReviewContext, TrackView } from "../api/types";
 import { hasNonLatin } from "../grid/intl";
 import { lookup } from "../grid/tags";
 import { useT } from "../i18n";
-import { type Layout, type Occurrence, compose, confirmLayout, distinctCredits, divide, occurrences, people, resolved, setVariant, joinPresets, spacedJoin, splitOn, updateCredits } from "./albumCreditDraft";
+import { type Layout, type Occurrence, normalizedName, compose, confirmLayout, distinctCredits, divide, occurrences, people, resolved, setVariant, joinPresets, spacedJoin, splitOn, updateCredits } from "./albumCreditDraft";
 import { chipText } from "./intlShared";
 import { selectedCredits, ArtistOffers, groupArtistOffers, type EditionReview } from "./normalize/ArtistOffers";
 import { Alert } from "./ui/Alert";
@@ -38,10 +38,11 @@ export function Names({ names }: { names: string[] }) {
     <Badge key={i} tone="accent" className="max-w-full !whitespace-normal wrap-anywhere">{name}</Badge>)}</div>;
 }
 
-export function EditCredit({ group, label, onConfirm, onCancel }: {
+export function EditCredit({ group, label, onConfirm, onCancel, previewVariants }: {
   group: Occurrence[];
   label: (row: Occurrence) => string;
-  onConfirm: (selected: Set<string>, layout: Layout, replace: boolean) => void;
+  onConfirm: (selected: Set<string>, layout: Layout, replace: boolean, international?: string[]) => void;
+  previewVariants?: (layout: Layout) => string[];
   onCancel: () => void;
 }) {
   const t = useT();
@@ -49,7 +50,8 @@ export function EditCredit({ group, label, onConfirm, onCancel }: {
   const [mode, setMode] = useState<typeof modes[number]>(edited || base.confirmed ? "manual" : "boundaries");
   const [separator, setSeparator] = useState<string>();
   const [join, setJoin] = useState<string>();
-  const [customJoin, setCustomJoin] = useState("");
+  const [customJoin, setCustomJoin] = useState<string>();
+  const [variants, setVariants] = useState(new Map<string, string>());
   const [literal, setLiteral] = useState(false);
   const [typed, setTyped] = useState<Set<number>>(new Set());
   const [marks, setMarks] = useState(() => base.separators.length || base.confirmed ? base.separators :
@@ -60,10 +62,19 @@ export function EditCredit({ group, label, onConfirm, onCancel }: {
   const [replace, setReplace] = useState(!!current.replace_plural);
   const detected = divide(base.parts, marks);
   const split = separator === undefined ? detected : splitOn(base.original, separator);
-  const output = join === "custom" ? customJoin : join;
+  const firstJoin = split.joins[0] ?? "";
+  const mixed = split.joins.some((value) => value !== firstJoin);
+  const preset = joinPresets.find((value) => value.trim() === firstJoin.trim());
+  const activeJoin = join ?? (mixed ? undefined : preset ?? "custom");
+  const customValue = customJoin ?? (mixed ? "" : firstJoin);
+  // Keep the source spacing until the user actually chooses a format.
+  const output = join === "custom" ? customValue : join;
   const layout: Layout = mode === "manual"
     ? { names: manual.names, joins: manual.joins.map((raw, i) => !literal && typed.has(i) ? spacedJoin(raw) : raw) }
     : { names: split.names, joins: split.joins.map((original) => output ?? original) };
+  const keys = layout.names.map(normalizedName);
+  const variantKeys = keys.map((key, i) => JSON.stringify([key, keys.slice(0, i).filter((other) => other === key).length]));
+  const international = previewVariants?.(layout).map((value, i) => variants.get(variantKeys[i]!) ?? value);
   const valid = selected.size > 0 && layout.names.length <= 128 &&
     layout.names.every((name) => name.trim()) && layout.joins.every((join) => join.length) &&
     (mode === "manual" || separator === undefined || split.names.length > 1);
@@ -114,13 +125,14 @@ export function EditCredit({ group, label, onConfirm, onCancel }: {
       </div>
       {split.names.length > 1 && <div role="group" aria-label={t("credits.joinWith")} className="flex flex-wrap items-center gap-1">
         <span className="mr-1">{t("credits.joinWith")}</span>
-        {[undefined, ...joinPresets, "custom"].map((item) =>
-          <Button size="sm" key={item ?? "original"} className="min-w-8 min-h-8" aria-pressed={join === item} variant={join === item ? "primary" : "secondary"}
+        {[...joinPresets, "custom"].map((item) =>
+          <Button size="sm" key={item} className="min-w-8 min-h-8" aria-pressed={activeJoin === item} variant={activeJoin === item ? "primary" : "secondary"}
             onClick={() => setJoin(item)}>
-            {item === undefined ? t("credits.originalJoin") : item === "custom" ? t("credits.customJoin") : item.trim()}
+            {item === "custom" ? t("credits.customJoin") : item.trim()}
           </Button>)}
-        {join === "custom" && <input className="input !w-28" aria-label={t("credits.customJoin")} value={customJoin}
-          onChange={(e) => setCustomJoin(e.target.value)} />}
+        {activeJoin === undefined && <span className={muted}>{t("credits.mixed")}</span>}
+        {activeJoin === "custom" && <input className="input !w-28" aria-label={t("credits.customJoin")} value={customValue}
+          onChange={(e) => { setJoin("custom"); setCustomJoin(e.target.value); }} />}
       </div>}
     </>}
     {mode === "manual" && <div className="space-y-2">
@@ -152,6 +164,27 @@ export function EditCredit({ group, label, onConfirm, onCancel }: {
       <Names names={layout.names} />
       <p className="whitespace-pre-wrap" data-testid="credit-composition">{compose(layout)}</p>
     </div>
+    {international && layout.names.length > 1 && <div className="space-y-2">
+      <span className={muted}>{t("credits.intlPreview")}</span>
+      <p className="whitespace-pre-wrap wrap-anywhere" data-testid="credit-intl-preview">{compose(layout, international)}</p>
+      {layout.names.map((name, i) => {
+        if (!hasNonLatin(name)) return null;
+        const key = variantKeys[i]!;
+        const value = international[i] ?? "";
+        const keep = value === name;
+        const update = (text: string) => setVariants(new Map(variants).set(key, text));
+        return <div key={key} className="flex flex-wrap items-center gap-2">
+          <label className="flex flex-1 flex-wrap items-center gap-2">
+            {name}
+            <input className="input min-w-0 flex-1 basis-44" data-testid="credit-inline-variant"
+              placeholder={t("credits.missing")} value={value} onChange={(e) => update(e.target.value)} />
+          </label>
+          {!value.trim() && <Badge tone="warn">{t("credits.missing")}</Badge>}
+          <Button size="sm" aria-pressed={keep} variant={keep ? "primary" : "secondary"}
+            onClick={() => update(keep ? "" : name)}>{t("credits.fallback")}</Button>
+        </div>;
+      })}
+    </div>}
     <details>
       <summary className="cursor-pointer">{t("artistCredits.affectedTracks")} · {selected.size}/{group.length}</summary>
       <div className="max-h-44 overflow-y-auto">{group.map((row) => <label key={row.key} className="flex items-start gap-2 py-1">
@@ -170,7 +203,7 @@ export function EditCredit({ group, label, onConfirm, onCancel }: {
     <div className="flex flex-wrap gap-2">
       <Button variant="ghost" className="mr-auto" onClick={onCancel} data-testid="credit-cancel">{t("common.cancel")}</Button>
       <Button data-testid="credit-one" disabled={!selected.size} onClick={() => onConfirm(selected, { names:[base.original], joins:[] }, replace)}>{t("credits.one")}</Button>
-      <Button variant="primary" data-testid="credit-confirm" disabled={!valid} onClick={() => onConfirm(selected, { ...layout, names: layout.names.map((name) => name.trim()) }, replace)}>{t("credits.confirm")}</Button>
+      <Button variant="primary" data-testid="credit-confirm" disabled={!valid} onClick={() => onConfirm(selected, { ...layout, names: layout.names.map((name) => name.trim()) }, replace, international)}>{t("credits.confirm")}</Button>
     </div>
   </div>;
 }

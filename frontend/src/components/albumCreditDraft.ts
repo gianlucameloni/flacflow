@@ -123,21 +123,16 @@ export function people(rows: Occurrence[]): Person[] {
   return result;
 }
 
-export function confirmLayout(rows: Occurrence[], selected: Set<string>, layout: Layout, replace: boolean) {
-  const known = new Map(people(rows).filter((person) => !person.ambiguous).map((person) => [person.key, person.value]));
+export function confirmLayout(rows: Occurrence[], selected: Set<string>, layout: Layout, replace: boolean, preview?: string[]) {
+  const known = preview ? new Map<string, string>() : knownVariants(rows);
   const changes = new Map<string, CreditEdit>();
   const keys = layout.names.map(normalizedName);
   for (const row of rows) {
     if (!selected.has(row.key)) continue;
     const old = row.current.names.map(normalizedName);
-    const international = keys.map((key, index) => {
-      if (row.base.ambiguous || keys.indexOf(key) !== keys.lastIndexOf(key) || old.indexOf(key) !== old.lastIndexOf(key)) {
-        return old.length === keys.length && old.every((v, i) => v === keys[i]) ? row.current.international[index] ?? "" : "";
-      }
-      return row.current.international[old.indexOf(key)] || known.get(key) || "";
-    });
+    const international = preview ?? layoutVariants(row, layout, known);
     const variant_sources = compose(layout) === compose(row.current) && keys.every((key, i) => key === old[i])
-      ? row.current.variant_sources : undefined;
+      ? row.current.variant_sources?.map((source, i) => international[i] === row.current.international[i] ? source : null) : undefined;
     changes.set(row.key, { ...row.current, ...layout, international, replace_plural: replace, variant_sources });
   }
   return updateCredits(rows, changes);
@@ -151,4 +146,36 @@ export function setVariant(rows: Occurrence[], person: Person, value: string, pr
     changes.set(row.key, { ...row.current, international, variant_sources });
   }
   return updateCredits(rows, changes);
+}
+
+export function effectiveVariant(row: Occurrence, index: number, offers: Map<string, string>) {
+  const solo = !row.edited && row.current.names.length === 1 && row.base.original === row.current.names[index];
+  return (solo && offers.get(row.base.tag + row.track)) || row.current.international[index] || "";
+}
+
+/** Only checked solo spellings can supply a name across credits. A whole
+ * collaboration is never the spelling of one of its members. */
+export function knownVariants(rows: Occurrence[], offers = new Map<string, string>()) {
+  const known = new Map<string, string>();
+  for (const person of people(rows)) {
+    if (person.ambiguous) continue;
+    const values = new Set(person.positions.map(({ row, index }) =>
+      effectiveVariant(row, index, offers)));
+    values.delete("");
+    if (values.size === 1) known.set(person.key, [...values][0]!);
+  }
+  return known;
+}
+
+export function layoutVariants(row: Occurrence, layout: Layout, known: Map<string, string>) {
+  const keys = layout.names.map(normalizedName);
+  const old = row.current.names.map(normalizedName);
+  return keys.map((key, index) => {
+    if (row.base.ambiguous || keys.indexOf(key) !== keys.lastIndexOf(key) || old.indexOf(key) !== old.lastIndexOf(key)) {
+      return old.length === keys.length && old.every((v, i) => v === keys[i]) ? row.current.international[index] ?? "" : "";
+    }
+    const previous = old.indexOf(key);
+    if (previous >= 0 && (row.edited || row.current.international[previous])) return row.current.international[previous] ?? "";
+    return known.get(key) ?? "";
+  });
 }

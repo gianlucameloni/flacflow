@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compose, spacedJoin, splitOn, divide, occurrences, people, confirmLayout, setVariant } from "../src/components/albumCreditDraft.ts";
+import { compose, knownVariants, layoutVariants, spacedJoin, splitOn, divide, occurrences, people, confirmLayout, setVariant } from "../src/components/albumCreditDraft.ts";
 
 const person = (id, extra = {}) => ({ tag: "ARTIST", index: 0, original: "陣内一真", parts: ["陣内一真"], names: ["陣内一真"], joins: [], international: [""], track_ids: [id], ...extra });
 
@@ -46,4 +46,25 @@ test("manual joins use conventional spacing only for known separators", () => {
     [",", ", "], [" , ", ", "], [";", "; "], ["&", " & "], ["feat.", " feat. "],
     ["×", " × "], ["、", "、"], [" /  ", " /  "], [" vs. ", " vs. "],
   ]) assert.equal(spacedJoin(input), expected);
+});
+
+test("selected solo variants follow identity, conflicting offers and repeated names stay unresolved", () => {
+  const duo = "RADWIMPS, 陣内一真";
+  const rows = occurrences([person(1), person(2), person(3, {
+    original: duo, names: [duo], parts: ["RADWIMPS", ", ", "陣内一真"],
+  })], []);
+  const offers = new Map([["ARTIST1", "Kazuma"], ["ARTIST3", "RADWIMPS & Kazuma"]]);
+  const known = knownVariants(rows, offers);
+  const layout = splitOn(duo, ",");
+  assert.deepEqual(layoutVariants(rows[2], layout, known), ["", "Kazuma"]);
+  assert.deepEqual(layoutVariants(rows[2], splitOn("陣内一真, 陣内一真", ","), known), ["", ""]);
+  offers.set("ARTIST2", "Different");
+  assert.deepEqual(layoutVariants(rows[2], layout, knownVariants(rows, offers)), ["", ""]);
+  assert.deepEqual(layoutVariants(rows[2], layout, knownVariants(rows)), ["", ""]);
+});
+
+test("a confirmed choice to keep the original survives punctuation changes", () => {
+  const row = occurrences([person(1)], [person(1, { international: ["陣内一真"] })])[0];
+  const layout = splitOn("陣内一真; RADWIMPS", ";");
+  assert.deepEqual(layoutVariants(row, layout, new Map([["陣内一真", "Kazuma"]])), ["陣内一真", ""]);
 });
