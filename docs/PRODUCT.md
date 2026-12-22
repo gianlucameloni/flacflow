@@ -1,0 +1,99 @@
+# FlacFlow product identity
+
+FlacFlow helps people care for the digital music they own. A collector can
+prepare a purchase, keep the edition they want, and listen on the devices
+they use. They decide what happens to their files.
+
+A first-time buyer should be able to turn a download into a well-tagged
+album without learning about encoders. Someone maintaining years of
+purchases on a home server needs to compare editions, repeat decisions
+across a batch and recover from an interrupted job. Both should be able
+to answer “Which copy am I looking at, and what will change?”
+
+## Principles
+
+- **Music first.** Show the album, edition and tracks involved. Include
+  paths when they help distinguish copies or explain a file operation.
+- **Collector first.** Start with a decision someone has to make about
+  their collection. Preserve deliberate choices such as personal credits
+  when offering metadata from another source.
+- **Safe by design.** Keep original purchases intact during editing and
+  export. Separate cleanup from export. Explain what can be recovered
+  before replacing a library copy or removing an original.
+- **Preview before commit.** Show the affected files, changes and
+  conflicts before a write. Recheck assumptions if the files change.
+  Let people review a rule once for repeated work under the limits below.
+- **Local first.** Keep the core path from local files to exported copies
+  usable without an online account. Say when a lookup sends information
+  elsewhere and who can see data saved on a shared installation.
+- **Progressive complexity.** Give the first album a clear path through
+  the defaults. Put specialist choices near the decision they affect.
+  A new encoder option should cost a first-time buyer no extra steps.
+- **Trust through transparency.** Distinguish a measurement from an
+  inference. A matching title can suggest an edition. Explain the evidence
+  before asking someone to replace their copy.
+
+## Where work belongs
+
+Follow the object the collector wants to change. Reuse its existing
+review and recovery path wherever possible.
+
+| Collector's question | Home | Effect |
+| --- | --- | --- |
+| What arrived? | Inbox | Defer or ignore a purchase without moving files. |
+| Is this the edition I want? | Workspace | Review tracks, artwork, quality and proposed edits. Applied edits stay in the local database. |
+| What will I get on each device? | Export | Preview names, formats and destinations, then write and verify copies. |
+| What happens to the purchase? | Cleanup | Keep, archive or explicitly delete eligible originals. |
+| What do I already own? | Library | Find, compare and play existing copies. Review replacements against a purchase. |
+| How do I maintain existing copies? | Tools | Check folders, compare a reference, update exports or copy music to a player. |
+| Which choices should carry over? | Settings | Save reusable rules, profiles and installation preferences. |
+
+Library can be the starting point for an existing collection. Listening,
+playlists and rediscovery belong there when they help people use their
+own music. A shortcut from another screen should keep the selected album
+and lead to the same decision.
+
+## Boundaries and exceptions
+
+Keep playback and client access focused on the collection. A general
+media server, streaming catalog or recommendation service would introduce
+a different audience and operating model. Leave recording and mastering
+to audio editors. File operations need a music-specific purpose. Before
+adding another tool, explain why the existing workflow cannot do the job.
+
+Two cases qualify the usual review path.
+
+- [Automatic mode](guide/automation.md#automatic-mode) lets a collector
+  authorize a provider and profile in advance. Keep the originals in place
+  or move them under the selected archive policy. Keep both files on a
+  name conflict. Never delete originals or overwrite archive conflicts
+  unattended.
+- [Library maintenance](guide/tools.md#apply-structure-and-tags) can change
+  an existing export without reopening its purchase. Identify the source
+  of the tags, preview affected copies and state the recovery limits.
+
+If an approved decision changes a boundary, record the use case, affected
+files and safeguards here. Keep individual release plans elsewhere.
+
+## Voice
+
+Write as a careful listener who understands the tools. Name the action
+and its target. “Remove from workspace” and “Delete original files” must
+lead to different expectations in every language. Reserve interruptions
+for decisions that need attention. Give a specific next step when a job
+stops.
+
+For a sharp cutoff, a useful explanation is “The spectrum drops sharply
+near 22 kHz. This alone cannot establish whether the track was upsampled.”
+Keep the uncertainty visible even in a short badge.
+
+## Deciding on a change
+
+Name the collector's task and its current home. Compare extending that
+flow with leaving it alone. What extra decisions would a first-time buyer
+face? What could change on disk or leave the machine? How would someone
+check the outcome or recover? If the benefit requires a new product
+boundary, raise that decision explicitly before implementation.
+
+Use [DESIGN.md](DESIGN.md) to check how data moves and [UI.md](UI.md)
+to choose controls and feedback.

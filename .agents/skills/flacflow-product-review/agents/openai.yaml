@@ -1,0 +1,4 @@
+interface:
+  display_name: "FlacFlow product review"
+  short_description: "Review feature fit and collector workflows in FlacFlow"
+  default_prompt: "Use $flacflow-product-review to assess how this change fits FlacFlow."
