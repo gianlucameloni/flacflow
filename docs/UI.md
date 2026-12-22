@@ -69,3 +69,19 @@ Compare desktop and mobile at 1440 and 390 CSS pixels in all four themes,
 including light and dark Default. Check pointer, keyboard, touch, disabled
 states and enlarged text. Inspect overflow inside cards and dialogs even
 when the document fits. Check that long labels wrap and that focus stays visible.
+
+The default visual test compares the rendered pixels before and during hover
+in the same Chromium run. It also checks the restored fill and card position.
+For longer-term comparisons, set an absolute reference directory outside the
+worktree. Generate the 24 desktop images once on a reviewed build and run the
+second command against the candidate using the same OS, fonts and Chromium.
+
+```sh
+export FLACFLOW_UI_REFERENCES="$HOME/.local/share/flacflow-ui/references"
+npm run e2e -- ui-visual.spec.ts --update-snapshots
+npm run e2e -- ui-visual.spec.ts
+```
+
+The six views are Workspace, its discard confirmation, the track editor,
+export preview, Library and Appearance. Inspect differences in test-results
+before accepting an update. Keep reference sets separate across platforms.
