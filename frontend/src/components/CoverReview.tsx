@@ -40,6 +40,7 @@ export function CoverReview({ albumId, onClose, release, setParts, includeRules,
   const [submitted, setSubmitted] = useState("");
   const [text, setText] = useState<string | null>(null);
   const [picked, setPicked] = useState<(CoverCandidate & Real) | null>(null);
+  const [kept, setKept] = useState(false);
   const [limit, setLimit] = useState(PAGE);
   const [extra, setExtra] = useState(0);
   const [pinning, setPinning] = useState(false);
@@ -69,6 +70,7 @@ export function CoverReview({ albumId, onClose, release, setParts, includeRules,
   const [comparing, setComparing] = useState(false);
   if (previous !== release) {
     setPrevious(release);
+    setKept(false);
     setLimit(PAGE);
     setExtra(0);
     setPinning(false);
@@ -114,6 +116,7 @@ export function CoverReview({ albumId, onClose, release, setParts, includeRules,
   const best = measured.reduce<Real | null>((m, r) => (m && bigger(m, r) >= 0 ? m : r), null);
   const isLargest = (r: Real | null) => measured.length > 1 && !!r && !!best && bigger(r, best) === 0;
 
+  const showOffers = data?.review_revision && !picked && !kept && measured.length > 0;
   const selection = picked && !pinning ? { provider: picked.provider, candidate_id: picked.candidate_id, sha256: picked.sha256 } : undefined;
   useDraftPart(setParts, "cover", {
     review_revision: data?.review_revision, saved_release: data?.saved_release, busy: busy || pinning, nested: comparing, edited: !!picked,
@@ -134,6 +137,7 @@ export function CoverReview({ albumId, onClose, release, setParts, includeRules,
     const next = (text ?? data?.query ?? "").trim();
     setPicked(null);
     setPinning(false);
+    setKept(false);
     setLimit(PAGE);
     setExtra(0);
     if (next === submitted) void q.refetch();
@@ -163,6 +167,7 @@ export function CoverReview({ albumId, onClose, release, setParts, includeRules,
         onClick={() => {
           const deselect = picked?.candidate_id === c.candidate_id;
           setPinning(!deselect);
+          setKept(deselect);
           setPicked(deselect ? null : { ...c, ...real });
         }}
         data-testid="cover-candidate"
@@ -255,7 +260,9 @@ export function CoverReview({ albumId, onClose, release, setParts, includeRules,
         {data && !busy && (
           <>
             {visible.length > 0 && <p role="status" className="text-xs tabular-nums">{t("coverSearch.progress", { n: prepared.filter((p) => p.data).length, total: visible.length })}</p>}
-            <div className="grid grid-cols-2 gap-3">{main.map((c, i) => renderCard(c, i, "main"))}</div>
+            <div className={`grid grid-cols-2 gap-3 rounded-md ${showOffers ? "norm-attention" : ""}`}>
+              {main.map((c, i) => renderCard(c, i, "main"))}
+            </div>
             {limit < allMain.length && <Button onClick={() => setLimit(limit + PAGE)}>{t("coverSearch.more")}</Button>}
           </>
         )}
@@ -273,7 +280,7 @@ export function CoverReview({ albumId, onClose, release, setParts, includeRules,
         <Button icon={ZoomIn} disabled={!selection || apply.isPending} onClick={() => setComparing(true)} data-testid="cover-compare-open">
           {t("coverSearch.compare")}
         </Button>
-        {picked && <Button onClick={() => { setPicked(null); setPinning(false); }}>{t("coverSearch.keep")}</Button>}
+        {picked && <Button onClick={() => { setKept(true); setPicked(null); setPinning(false); }}>{t("coverSearch.keep")}</Button>}
         {!data?.review_revision && <Button variant="primary" icon={ImageUp} disabled={!selection || apply.isPending} onClick={() => picked && apply.mutate(picked)} data-testid="cover-search-apply">
           {t("coverSearch.apply")}
         </Button>}

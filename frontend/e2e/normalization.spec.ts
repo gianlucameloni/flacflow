@@ -27,10 +27,12 @@ test("guided normalization saves a draft, previews all tracks and writes only on
   const label=dialog.getByRole("row").filter({hasText:"LABEL"}).first();
   await expect(label.locator("input.input")).toHaveValue("Aurora Records");
   await expect(label.getByRole("checkbox")).not.toBeChecked();
+  await expect(label).toHaveCSS("outline-style", "solid");
   await label.locator("input.input").focus();
   await page.keyboard.press("Enter");
   await expect(label).toBeVisible();
   await label.getByRole("checkbox").check();
+  await expect(label).toHaveCSS("outline-style", "none");
   await page.getByTestId("norm-save").click();
   await expect(dialog).toContainText("Draft saved");
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
@@ -201,7 +203,9 @@ test("previewing edition titles preserves the reference and shows them in the pu
   await expect(page.getByTestId("norm-comparison").locator("ol").last()).toContainText("夜 (Live Mix)");
 });
 
-test("Album preselects a required DATE from the chosen edition and keeps an explicit opt-out", async ({ page, api }) => {
+for (const replace of [false, true]) test(replace
+  ? "Album highlights an unchecked DATE replacement from the chosen edition"
+  : "Album preselects a required DATE from the chosen edition and keeps an explicit opt-out", async ({ page, api }) => {
   await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
   await api.openWorkspace("Acquisti/2026-12 OTOTOY");
   const [album] = await api.albums();
@@ -211,7 +215,8 @@ test("Album preselects a required DATE from the chosen edition and keeps an expl
     const context = await response.json();
     for (const baseline of [context, context.rule_preview].filter(Boolean)) {
       for (const tags of Object.values(baseline.tags) as Record<string, string[]>[]) {
-        delete tags.DATE;
+        if (replace) tags.DATE = ["2025"];
+        else delete tags.DATE;
         tags.YEAR = ["2026"];
       }
     }
@@ -221,7 +226,8 @@ test("Album preselects a required DATE from the chosen edition and keeps an expl
     const response = await route.fetch();
     const lookup = await response.json();
     const label = lookup.fields.find((f: { tag: string }) => f.tag === "LABEL");
-    lookup.fields.push({ ...label, tag: "DATE", value: "2026", ticked: false, reasons: ["year_only"] });
+    if (replace) lookup.differs.push({ ...label, tag: "DATE", current: ["2025"], value: "2026", severity: "info", ticked: false });
+    else lookup.fields.push({ ...label, tag: "DATE", value: "2026", ticked: false, reasons: ["year_only"] });
     await route.fulfill({ response, json: lookup });
   });
   await page.goto("/#/album/" + album!.id + "?review=normalize");
@@ -232,11 +238,17 @@ test("Album preselects a required DATE from the chosen edition and keeps an expl
   await page.getByTestId("norm-edition-continue").click();
   await page.getByTestId("norm-next").click();
   const date = page.getByTestId("normalization").getByRole("checkbox", { name: /\bDATE\b/ });
+  if (replace) {
+    await expect(date).not.toBeChecked();
+    await expect(date.locator("xpath=ancestor::tr")).toHaveCSS("outline-style", "solid");
+    await date.check();
+  }
   await expect(date).toBeChecked();
   await date.uncheck();
   await page.getByTestId("norm-step-1").click();
   await page.getByTestId("norm-step-2").click();
   await expect(date).not.toBeChecked();
+  await expect(date.locator("xpath=ancestor::tr")).toHaveCSS("outline-style", "none");
 });
 
 test("artist edits can be undone and the album menu deletes only the saved draft", async ({ page, api }) => {

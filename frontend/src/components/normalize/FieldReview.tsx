@@ -6,7 +6,7 @@ import { MatchReasons, SourceChip, SOURCE_NAME } from "../intlShared";
 import { Button } from "../ui/Button";
 import { NameReview } from "./NameReview";
 import { numberOf } from "./MatrixReview";
-import { optionalOffers, plainDate, selectable, selection, sourceOf, type Choices, type PickValue, type Proposal } from "./decisions";
+import { unreviewedField, optionalOffers, plainDate, selectable, selection, sourceOf, type Choices, type PickValue, type Proposal } from "./decisions";
 
 interface Props {
   tracks: TrackView[];
@@ -164,6 +164,7 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
                 return (
                   <tr
                     key={p.key}
+                    className={unreviewedField(p, choices) ? "norm-attention" : undefined}
                     onFocus={() => setEditing(p.key)}
                     onBlur={(e) => {
                       if (!e.currentTarget.contains(e.relatedTarget)) setEditing(undefined);

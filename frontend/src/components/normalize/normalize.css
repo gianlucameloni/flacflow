@@ -24,6 +24,11 @@ dialog.norm-dialog {width:min(97vw,1580px); max-width:none; height:94dvh; max-he
 .norm-table th{font-weight:550;font-size:12px}
 .norm-table thead,.norm-table thead th{background:var(--surface-raised);color:light-dark(var(--color-zinc-800),var(--color-zinc-100))}
 .norm-table tbody tr:last-child>*{border-bottom:0}
+.norm-dialog .norm-attention {
+  outline:1px solid color-mix(in srgb,var(--warning) 58%,transparent);
+  outline-offset:-1px;
+  background:color-mix(in srgb,var(--warning) 8%,transparent);
+}
 .norm-table .input{font-size:13px}
 .norm-scroll{max-height:48dvh}
 .norm-scroll table{table-layout:fixed;min-width:100%}

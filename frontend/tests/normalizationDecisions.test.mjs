@@ -6,7 +6,7 @@ import { createServer } from "vite";
 const server = await createServer({
   configFile:false, server:{middlewareMode:true,watch:null,ws:false}, optimizeDeps:{noDiscovery:true},
 });
-const { propose, compile, selection, optionalOffers, plainDate, withNameEditors } = await server.ssrLoadModule("/src/components/normalize/decisions.ts");
+const { propose, compile, selection, unreviewedField, optionalOffers, plainDate, withNameEditors } = await server.ssrLoadModule("/src/components/normalize/decisions.ts");
 const { trackRows } = await server.ssrLoadModule("/src/components/normalize/FieldReview.tsx");
 const { creditOverrides, pairSoloCredits } = await server.ssrLoadModule("/src/components/normalize/ArtistOffers.tsx");
 const {
@@ -26,6 +26,18 @@ const ctx = { schema, precision:"year", tags:{1:{DATE:["2003-03-11"]},2:{}} };
 const release = "musicbrainz:edition";
 const field = { tag:"LABEL", value:"Aurora", release, source:"musicbrainz", track_ids:[1,2], current:[], ticked:true, level:"edition" };
 const online = (...fields)=>({chosen:release, confirmed:true, fields, differs:[]});
+
+test("an unchecked DATE replacement needs attention until reviewed for this edition", () => {
+  const date = { ...field, tag:"DATE", track_ids:[1], current:["2003-03-11"], value:"2004", severity:"warning" };
+  const proposal = propose(ctx, tracks, {...online(), differs:[date]}).find(p => p.replace);
+  assert.equal(unreviewedField(proposal, {}), true);
+  assert.deepEqual(compile([proposal], {}).edits, []);
+  const kept = { [proposal.key]: selection(proposal, {}) };
+  assert.equal(unreviewedField(proposal, kept), false);
+  assert.equal(unreviewedField({...proposal, value:"2005"}, kept), true);
+  assert.equal(unreviewedField({...proposal, value:proposal.current}, {}), false);
+  assert.equal(unreviewedField({...proposal, selected:true}, {}), false);
+});
 
 test("consensus requires one distinct, valid date before applying precision only to the gaps",()=>{
   assert.deepEqual(compile(propose(ctx,tracks),{}).local_edits,[{tag:"DATE",track_ids:[2],value:"2003",source:"consensus"}]);
