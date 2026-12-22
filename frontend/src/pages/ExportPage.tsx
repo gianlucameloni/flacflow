@@ -1264,8 +1264,13 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
                 {decisionWarns.length > 0 && (
                   <ul className="space-y-0.5 text-amber-800 dark:text-amber-300" data-testid="plan-warnings">
                     {decisionWarns.map((w, i) => (
-                      <li key={i} className="flex items-center gap-1">
+                      <li key={i} className="flex flex-wrap items-center gap-1">
                         <AlertTriangle size={14} aria-hidden className="shrink-0" /> {t.msg(w)}
+                        {typeof w === "object" && w?.code === "plan.folder_cover" && (
+                          <Link className="link" to="/album/$albumId" params={{ albumId: String(w.params?.album_id) }} search={{ review: "folder-cover" }}>
+                            {t("export.chooseCover")}
+                          </Link>
+                        )}
                       </li>
                     ))}
                   </ul>

@@ -286,6 +286,8 @@ test("delete refuses an extra swapped while confirmation is open", async ({ api,
     await expect(trigger).toBeFocused();
     await trigger.click();
     await expect(page.getByTestId("cleanup-confirm-count")).toBeVisible();
+    await expect(page.getByTestId("cleanup-uncopied")).toContainText("notes.pdf");
+    await expect(page.getByTestId("cleanup-delete-confirm")).toContainText("senza una copia identica");
     fs.unlinkSync(old);
     fs.writeFileSync(incoming, "invoice");
     const files = listFiles(album);

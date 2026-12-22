@@ -967,6 +967,8 @@ class _PlanBuilder:
         if active and 0 < missing_cover < len(tracks):
             plan.warnings.append(Msg("plan.partial_cover", album=summary["name"], n=missing_cover * len(active)))
         name = summary["name"] or summary["folder_name"]
+        if album.cover_file and missing_cover == len(tracks) and any(not cfgs[d].cover_jpg for d in active):
+            plan.warnings.append(Msg("plan.folder_cover", album=name, album_id=album.id))
         items = self._tracks(album, tracks, active, provider, name)
         plan.items.extend(items)
         for d in active:

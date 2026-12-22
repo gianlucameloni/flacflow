@@ -96,6 +96,7 @@ class CleanupPlan:
     has_flac: bool = True  # the run wrote/targets a FLAC destination
     extra_files: list[str] = field(default_factory=list)  # non-FLAC files in whole folders
     extra_files_more: int = 0
+    uncopied_extras: list[str] = field(default_factory=list)
     # track ids covered by each fs target (rel path -> ids), for _forget
     target_tracks: dict[str, list[int]] = field(default_factory=dict)
     # Runtime-only inventory. Recheck immediately before a whole-folder deletion.
@@ -108,7 +109,7 @@ class CleanupPlan:
     def source_token(self, settings: Settings, run: ExportRun) -> str:
         # Bind the confirmation to all entries, including extras beyond the UI display cap.
         digest = hashlib.sha256()
-        digest.update(json.dumps([run.id, sorted(self.album_ids)]).encode())
+        digest.update(json.dumps([run.id, sorted(self.album_ids), self.uncopied_extras]).encode())
         for key in sorted([*self.whole_folders, *self.files]):
             path = resolve_inside(settings.source, key)
             inv = self.inventory.get(path)
@@ -128,6 +129,8 @@ class CleanupPlan:
             "forced_albums": self.forced_albums,
             "delete_allowed": bool(self.album_ids),
             "has_flac": self.has_flac,
+            "uncopied_extras": self.uncopied_extras[:EXTRA_CAP],
+            "uncopied_count": len(self.uncopied_extras),
             "extra_files": self.extra_files,
             "extra_files_more": self.extra_files_more,
             "blocked": self.blocked,
@@ -572,6 +575,30 @@ def _archive_only_candidates(
     return result
 
 
+def _uncopied_extras(
+    settings: Settings, items: list[ExportItem], extras: list[str], covers: dict[int, str],
+) -> list[str]:
+    """Only an identical file still present outside the source counts as a copy."""
+    remaining = set(extras)
+    for item in items:
+        if item.kind == "cover" and item.album_id is not None:
+            source = covers.get(item.album_id, "")
+        elif item.kind == "extra":
+            source = item.src_rel
+        else:
+            continue
+        if source not in remaining or not item.output_sha256:
+            continue
+        if _output_issue(settings, item, deleting=False) is not None:
+            continue
+        try:
+            if _checked_digest(resolve_inside(settings.source, source)) == item.output_sha256:
+                remaining.remove(source)
+        except (OSError, ValueError):
+            continue
+    return sorted(remaining)
+
+
 def plan_cleanup(
     session: Session,
     settings: Settings,
@@ -689,6 +716,9 @@ def plan_cleanup(
             extras.extend(p.relative_to(source).as_posix() for p in inventory.extras)
     loose = sorted(p for p in exported if not any(p.is_relative_to(w) for w in whole))
     extras.sort()
+    if mode == "delete":
+        covers = {a.id: a.cover_file for a in albums if a.id is not None and a.cover_file}
+        plan.uncopied_extras = _uncopied_extras(settings, items, extras, covers)
     plan.extra_files = extras[:EXTRA_CAP]
     plan.extra_files_more = max(0, len(extras) - EXTRA_CAP)
     for w in whole:

@@ -6,6 +6,8 @@ import { api } from "../api/client";
 import type { PipelineRequest } from "../api/types";
 import { SpectrogramDialog } from "../components/SpectrogramDialog";
 import { Normalization } from "../components/normalize/Normalization";
+import { FolderImages } from "../components/CoverPanel";
+import { useTrackActions } from "../hooks/useTrackActions";
 import { AlbumHeader } from "../components/AlbumHeader";
 import { AlbumQualityReport } from "../components/AlbumQualityReport";
 import { PipelineDialog } from "../components/PipelineDialog";
@@ -24,6 +26,7 @@ import { RestoreVersion, VersionComparison } from "./VersionComparison";
 export function AlbumPage({ albumId, trackId, focusTag, review, release, field, mode }: { albumId: number; trackId?: number; focusTag?: string; review?: string; release?: string; field?: string; mode?: string }) {
   const t = useT();
   const navigate = useNavigate();
+  const actions = useTrackActions();
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const wsLoaded = ws.data?.status === "loaded";
   const locationKey = useLocation({ select: (location) => location.state.__TSR_key });
@@ -124,6 +127,15 @@ export function AlbumPage({ albumId, trackId, focusTag, review, release, field, 
   return (
     <div className="space-y-4">
       {review==="normalize"&&<Normalization key={albumId} data={q.data!} close={closeReview} nextId={sequence.includes(albumId)?sequence[sequence.indexOf(albumId)+1]:undefined} start={field} onRules={versionStatus ? undefined : () => { closeReview(); runRules([]); }}/>}
+      {review === "folder-cover" && (
+        <FolderImages
+          albumId={albumId}
+          onClose={closeReview}
+          onPick={(hash) => actions.pictures({
+            track_ids: q.data!.tracks.map((track) => track.id), action: "set_front", hash, whole_album: true,
+          })}
+        />
+      )}
       {reviewKind && <ReviewPanel albumId={albumId} kind={reviewKind} onClose={closeReview} release={release} field={field} mode={mode} />}
       <AlbumHeader
         album={{ ...album, version_status: versionStatus }}

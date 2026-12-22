@@ -4,6 +4,8 @@ import sys
 import zipfile
 from pathlib import Path
 
+from standalone.readme_links import render_readme
+
 root = Path(__file__).resolve().parents[1]
 dist = root / "frontend/dist"
 if not (dist / "index.html").is_file():
@@ -29,5 +31,5 @@ with zipfile.ZipFile("flacflow.zip", "w", zipfile.ZIP_DEFLATED) as archive:
         entry.external_attr = (0o100644 if windows else 0o100755) << 16
         script = path.read_text(encoding="utf-8")
         archive.writestr(entry, script.replace("\n", "\r\n") if windows else script, zipfile.ZIP_DEFLATED)
-    archive.write(root / "docs/portable.md", "FlacFlow/README.md")
+    archive.writestr("FlacFlow/README.md", render_readme(root / "docs/portable.md", version))
     archive.writestr("FlacFlow/VERSION", version + "\n")

@@ -113,3 +113,16 @@ test("the error list groups multiple tracks once each", async ({ page, api }) =>
   await group.locator("summary").first().click();
   await expect(links.last()).toBeVisible();
 });
+
+test("folder artwork can be chosen from the export warning", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti/Bandcamp/Glass Harbor - Tidal Maps");
+  await page.goto("/#/export");
+  const choose = page.getByTestId("plan-warnings").getByRole("link", { name: "Scegli la copertina" });
+  await choose.click();
+  const saved = page.waitForResponse((response) => response.url().endsWith("/api/tracks/pictures") && response.ok());
+  await page.getByTestId("folder-image").first().click();
+  await saved;
+  await page.getByTestId("return-to-export").click();
+  await expect(page.getByTestId("plan-workload")).toBeVisible();
+  await expect(choose).toHaveCount(0);
+});

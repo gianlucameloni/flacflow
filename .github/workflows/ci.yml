@@ -35,6 +35,7 @@ jobs:
         run: |
           python3 packaging/channels.py
           python3 packaging/test_channels.py
+          python3 packaging/test_readme_links.py
           stable=$(awk -F'"' '/^  version "/ {print $2}' Formula/flacflow.rb)
           echo "Homebrew, Compose and Unraid currently install **v$stable**." >> "$GITHUB_STEP_SUMMARY"
       - id: diff

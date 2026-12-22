@@ -109,6 +109,8 @@ Safety rules:
   Unexported audio such as `.take.flac` or `.draft/take.flac`, an unreadable directory, or a symbolic link
   limits cleanup to individual exported tracks. The remaining files stay in the source.
   Ordinary extras in an eligible whole folder (images, PDFs, cue sheets) appear by name in the preview (up to 200).
+  Before deletion, FlacFlow highlights files without a byte-for-byte copy in this export. The confirmation shows
+  their total, including files beyond the preview limit. Archive the folder or keep it in place to preserve them.
 - A ZIP can only be deleted as a unit. Cleanup checks audio members ignored during import and rechecks the
   exported copies of members removed from the workspace by an earlier *Remove from workspace* in this session.
   If an audio member lacks a qualifying export, keep the ZIP or archive it intact.
