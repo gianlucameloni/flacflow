@@ -90,17 +90,21 @@ With `user: "99:100"` in the compose file the container starts unprivileged. The
 
 ## Image and versions
 
+This guide follows the latest release. The installation templates may point to an earlier release while maintainers check the packages.
+
 Each release includes a container image for Linux on x86-64 and ARM64. Choose a tag according to how you want to handle updates.
 
 ```
-ghcr.io/gianlucameloni/flacflow:0.193.5         # exact release
-ghcr.io/gianlucameloni/flacflow:0.193         # latest patch of the 0.193 series
+ghcr.io/gianlucameloni/flacflow:0.210.2         # exact release
+ghcr.io/gianlucameloni/flacflow:0.210         # latest patch of the 0.210 series
 ghcr.io/gianlucameloni/flacflow:0             # latest 0.x
 ghcr.io/gianlucameloni/flacflow:latest
 ```
 
 Pin an exact version and check the [release notes](https://github.com/gianlucameloni/flacflow/releases) before upgrading.
 The running version is shown next to the logo and at `/api/version`.
+
+Prioritize updates that protect audio, metadata or backups. Before updating the stable channels, check the package checksums, test an installation and verify that the image is available for both architectures.
 
 For maintainers, **Attach local build to release** runs after the native bundles finish and prepares a `stable-channels-<version>` workflow artifact from the final portable ZIP. If a bundle fails, the release stays without archives and the stable channels stay on the previous version. Use **Re-run failed jobs** on the same run within a day, while its build artifacts last. After the multi-architecture image is ready, review `stable-channels.patch` and apply it with `git apply stable-channels.patch` in the usual channel update branch. To regenerate it locally, run `python3 packaging/channels.py --version X.Y.Z --archive flacflow.zip` using Python 3.11 or later and the matching release download. Run `python3 packaging/channels.py` without arguments to check all five files.
 
@@ -109,7 +113,7 @@ The image includes Python 3.12, `lame`, `flac` and static builds of `ffmpeg` and
 ## Portainer stack
 
 1. In Portainer: *Stacks → Add stack*, paste the contents of `compose.yaml` and set the version to use in `image:`
-   (e.g. `ghcr.io/gianlucameloni/flacflow:0.193.5`).
+   (e.g. `ghcr.io/gianlucameloni/flacflow:0.210.2`).
 2. Adapt the four volumes to your paths and, if needed, `PUID` / `PGID` (Unraid: `99` / `100`).
 3. *Deploy the stack*; the interface is at `http://<unraid-ip>:8080`.
 

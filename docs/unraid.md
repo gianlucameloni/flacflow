@@ -7,6 +7,8 @@ Use the [FlacFlow template](../container/unraid/my-FlacFlow.xml) to install the 
 3. Set **Allowed hosts** to the LAN IP or hostname you use to open FlacFlow. Separate multiple entries with commas and omit ports. FlacFlow has no built-in authentication, so keep it on your LAN or behind a VPN. Set **Time zone** for your server and change the host port if `8080` is in use.
 4. Click **Apply**, then open **WebUI** from the container’s menu. In the Workspace, check that your purchases appear. Check **Settings → System → Info** to see whether FlacFlow can write to both export roots.
 
+Set the number of simultaneous audio processes in **Settings → Checks and analysis**. If an older template set **Parallel jobs**, remove the `MAX_ENCODERS` variable from the container and apply the change to unlock the setting. To enforce a limit on the server, add `MAX_ENCODERS` with a value from 1 to 32. An empty value prevents startup.
+
 For permission settings and optional volumes for archives, reference folders, or phone exports, see the [Deploy guide](guide/deploy.md).
 
 Before upgrading, [back up your configuration and check how to restore a compatible database](guide/settings.md#before-upgrading-or-going-back-to-an-older-version).

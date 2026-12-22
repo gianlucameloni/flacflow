@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Container version="2">
   <Name>FlacFlow</Name>
-  <Repository>ghcr.io/gianlucameloni/flacflow:0.193.5</Repository>
+  <Repository>ghcr.io/gianlucameloni/flacflow:0.210.2</Repository>
   <Network>bridge</Network>
   <Privileged>false</Privileged>
   <ExtraParams>--health-cmd=/usr/local/bin/healthcheck.sh --health-interval=30s --health-timeout=5s --health-retries=3 --health-start-period=15s</ExtraParams>
@@ -16,7 +16,6 @@
   <Config Name="User ID" Target="PUID" Default="99" Mode="" Description="User ID FlacFlow runs as. Unraid uses 99 for nobody." Type="Variable" Display="advanced" Required="true" Mask="false">99</Config>
   <Config Name="Group ID" Target="PGID" Default="100" Mode="" Description="Group ID FlacFlow runs as. Unraid uses 100 for users." Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
   <Config Name="File creation mask" Target="UMASK" Default="002" Mode="" Description="002 gives new files mode 664 and folders mode 775." Type="Variable" Display="advanced" Required="true" Mask="false">002</Config>
-  <Config Name="Parallel jobs" Target="MAX_ENCODERS" Default="2" Mode="" Description="Maximum number of parallel encoding and verification processes." Type="Variable" Display="advanced" Required="true" Mask="false">2</Config>
   <Config Name="Integrity workers" Target="MAX_INTEGRITY_WORKERS" Default="2" Mode="" Description="Parallel checks per workspace or reference folder, within the shared process limit." Type="Variable" Display="advanced" Required="true" Mask="false">2</Config>
   <Config Name="Time zone" Target="TZ" Default="Europe/Rome" Mode="" Description="Time zone for schedules and timestamps." Type="Variable" Display="always" Required="false" Mask="false">Europe/Rome</Config>
   <Config Name="fanart.tv personal API key" Target="FLACFLOW_FANART_API_KEY" Default="" Mode="" Description="Optional album artwork. Overrides the key saved in Online services." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>

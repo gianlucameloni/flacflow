@@ -1,6 +1,7 @@
 """Exercise the release update without modifying the checkout."""
 import hashlib
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
@@ -9,6 +10,10 @@ from channels import FORMULA, ROOT, prepare
 
 
 class StableChannels(unittest.TestCase):
+    def test_unraid_uses_saved_audio_limit(self):
+        template = ET.parse(ROOT / "container/unraid/my-FlacFlow.xml")
+        self.assertIsNone(template.find("./Config[@Target='MAX_ENCODERS']"))
+
     def test_roundtrip(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
