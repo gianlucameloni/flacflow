@@ -44,12 +44,18 @@ test("ineligible selected tracks cannot fall back to workspace-wide rules", asyn
   });
   await page.goto("/#/");
   await page.getByRole("tab",{name:"Tutte le tracce"}).click();
+  const toggle = page.getByTestId("toggle-set-aside");
+  await toggle.click();
   await page.getByTestId("album-filter").selectOption(String(first!.id));
   await page.locator("[data-row-id] input[type=checkbox]").first().check();
   await expect(page.getByTestId("run-pipeline")).toBeDisabled();
   await expect(page.getByTestId("selection-rules")).toBeDisabled();
   await expect(page.getByTestId("tracks-scope")).toContainText("0 di 1");
+  await toggle.click();
+  await expect(page.getByTestId("run-pipeline")).toBeDisabled();
+  await expect(page.getByTestId("tracks-scope")).toContainText("0 di 1");
   await page.getByTestId("deselect").click();
+  await expect(page.getByTestId("album-filter")).toHaveValue("all");
   await expect(page.getByTestId("run-pipeline")).toBeEnabled();
 });
 
