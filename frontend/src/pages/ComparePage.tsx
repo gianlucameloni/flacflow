@@ -7,6 +7,7 @@ import type { CompareRef, CompareWsTrack } from "../api/types";
 import { AudioBadge, CompareDetail, MetadataBadge } from "../components/CompareDetail";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { toast } from "../components/Toast";
+import { SelectableCard } from "../components/ui/SelectableCard";
 import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
@@ -103,24 +104,20 @@ function SourceCards({ value, onChange, items }: { value: RefSource; onChange: (
         const active = it.value === value;
         const Icon = it.icon;
         return (
-          <button
+          <SelectableCard
             key={it.value}
-            type="button"
-            role="radio"
-            aria-checked={active}
             disabled={it.disabled}
-            onClick={() => onChange(it.value)}
             data-testid={`cmp-source-${it.value}`}
-            className={`flex items-start gap-3 rounded-lg border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-              active ? "border-indigo-500 bg-indigo-50 ring-1 ring-indigo-500 dark:bg-indigo-950/30" : "border-zinc-200 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/60"
-            }`}
+            checked={active}
+            onSelect={() => onChange(it.value)}
+            className="flex items-start gap-3"
           >
             <Icon size={20} aria-hidden className={`mt-0.5 shrink-0 ${active ? "text-indigo-600 dark:text-indigo-400" : "text-zinc-500"}`} />
             <span className="min-w-0">
               <span className="block text-sm font-medium">{it.title}</span>
-              <span className="block wrap-anywhere text-xs text-zinc-500 dark:text-zinc-400">{it.hint}</span>
+              <span className="block wrap-anywhere text-xs text-zinc-600 dark:text-zinc-300">{it.hint}</span>
             </span>
-          </button>
+          </SelectableCard>
         );
       })}
     </div>
@@ -144,7 +141,7 @@ function DropZone({ onFiles, busy }: { onFiles: (f: File[]) => void; busy: boole
         setOver(false);
         onFiles([...e.dataTransfer.files]);
       }}
-      className={`flex h-full min-h-40 flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-4 text-center text-sm ${over ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/30" : "border-zinc-300 dark:border-zinc-700"}`}
+      className={`flex h-full min-h-40 flex-col items-center justify-center gap-2 rounded-panel border-2 border-dashed p-4 text-center text-sm ${over ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/30" : "border-zinc-300 dark:border-zinc-700"}`}
     >
       <p>{t("compare.dropMp3Flac")}</p>
       <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("compare.or")}</p>

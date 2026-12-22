@@ -72,7 +72,7 @@ export function LibraryStats({ active, choose }: { active?: Metric; choose: (ent
           {data.legacy > 0 && <Alert>{t("stats.refresh")}</Alert>}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {(["albums", "tracks", "artists", "hours"] as const).map(key =>
-              <div key={key} className="rounded-lg bg-zinc-500/10 px-3 py-2">
+              <div key={key} className="rounded-panel bg-zinc-500/10 px-3 py-2">
                 <div className={muted}>{t(`stats.${key}`)}</div>
                 <div className="text-xl font-semibold tabular-nums">{key === "hours" ? duration(data.seconds) : fmtNumber(data[key])}</div>
               </div>)}

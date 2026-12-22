@@ -129,7 +129,7 @@ export function DiffView({
       {albums.map((a) => (
         <section
           key={a.album_id}
-          className="min-w-0 rounded-xl border border-zinc-200 [overflow-wrap:anywhere] dark:border-zinc-700"
+          className="min-w-0 rounded-panel border border-zinc-200 [overflow-wrap:anywhere] dark:border-zinc-700"
         >
           <header className="flex flex-wrap items-center gap-2 border-b border-zinc-200 rounded-t-xl bg-indigo-50/60 px-3 py-3 dark:border-zinc-700 dark:bg-indigo-950/30">
             <h3 className="mr-auto font-semibold">{a.album_name}</h3>
@@ -187,7 +187,7 @@ export function DiffView({
               <p
                 role="status"
                 data-testid="pipeline-conflicts"
-                className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+                className="rounded-panel border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
               >
                 <strong>{t("pipeDiff.conflicts", { n: a.rule_conflicts })}</strong>
                 {!!a.rule_conflict_fields?.length && (

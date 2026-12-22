@@ -24,7 +24,7 @@ export function EqCurve({ settings, rate, change }: {
       <span>±{20} dB</span>
       {band && <strong className="tabular-nums">{t("player.eqBand", { n: selected + 1 })} · {t("player.bandValue", { hz: band.frequency, gain: band.gain })}</strong>}
     </div>
-    <div className="relative mx-3 h-36 rounded-lg bg-zinc-500/10">
+    <div className="relative mx-3 h-36 rounded-panel bg-zinc-500/10">
       <svg viewBox="0 0 400 100" preserveAspectRatio="none" className="absolute size-full" aria-hidden="true">
         <path d="M0 25H400M0 50H400M0 75H400M133 0V100M267 0V100" fill="none" stroke="currentColor" opacity=".17" />
         <polyline points={points} fill="none" stroke="var(--accent)" vectorEffect="non-scaling-stroke" strokeWidth="2" />

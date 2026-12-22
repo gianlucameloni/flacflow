@@ -13,7 +13,7 @@ const STYLE: Record<AlertTone, { box: string; icon: typeof Info }> = {
 export function Alert({ tone = "info", title, children, className = "", ...rest }: { tone?: AlertTone; title?: ReactNode; children?: ReactNode; className?: string } & Record<string, unknown>) {
   const { box, icon: Icon } = STYLE[tone];
   return (
-    <div role={tone === "error" ? "alert" : "status"} className={`flex gap-2 rounded-md border p-3 text-sm ${box} ${className}`} {...rest}>
+    <div role={tone === "error" ? "alert" : "status"} className={`flex gap-2 rounded-(--radius-control) border p-3 text-sm ${box} ${className}`} {...rest}>
       <Icon size={16} aria-hidden className="mt-0.5 shrink-0" />
       <div className="min-w-0 flex-1">
         {title && <div className="font-semibold">{title}</div>}

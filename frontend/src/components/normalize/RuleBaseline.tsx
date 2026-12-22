@@ -89,13 +89,13 @@ function RuleChanges({ plan }: { plan: AlbumDiff }) {
         </dl>
         {pictures > 0 && <p>{t("pipeDiff.images", { n: pictures })}</p>}
         {!!lost.size && (
-          <p className="flex gap-2 rounded-lg bg-amber-50 p-3 text-amber-950 dark:bg-amber-950/60 dark:text-amber-200" data-testid="norm-rule-risk">
+          <p className="flex gap-2 rounded-panel bg-amber-50 p-3 text-amber-950 dark:bg-amber-950/60 dark:text-amber-200" data-testid="norm-rule-risk">
             <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden />
             <span>{t("norm.searchRisk")} <strong>{[...lost].join(", ")}</strong></span>
           </p>
         )}
         {!!totals.size && (
-          <p className="flex gap-2 rounded-lg bg-amber-50 p-3 text-amber-950 dark:bg-amber-950/60 dark:text-amber-200" data-testid="norm-rule-totals">
+          <p className="flex gap-2 rounded-panel bg-amber-50 p-3 text-amber-950 dark:bg-amber-950/60 dark:text-amber-200" data-testid="norm-rule-totals">
             <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden />
             <span><strong>{[...totals].join(", ")}</strong> · {t("norm.totalRisk")}</span>
           </p>

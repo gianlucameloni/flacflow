@@ -1,0 +1,87 @@
+# FlacFlow interface
+
+A user should be able to tell what a click will change. In Workspace, keep
+proposals distinct from applied edits. Export shows which copies will be
+written. Cleanup names the originals at risk and asks for confirmation.
+Keep the safe action focused in destructive dialogs. Pair color with text,
+a checkmark or another visible cue.
+
+## Choose a control
+
+| Intent | Implementation | Feedback |
+| --- | --- | --- |
+| Run a command | Button, with iconOnly and label for an icon | Background or icon changes on hover |
+| Navigate | Link with .link, or .card for a destination | Underline or highlighted card |
+| Choose one option | Native radios or SelectableCard inside a named radiogroup | Checked marker or highlighted border and fill |
+| Toggle an independent option | Native checkbox inside a label | Checkmark and pointer on the label |
+| Change panels | Tabs with TabPanel | Selected tab and arrow navigation |
+| Read status | Badge or Alert | Text and tone, no pointer unless wrapped in an action |
+| Enter a value | Field with .input or .select | Visible focus and an associated hint or error |
+
+Use one primary action per area. A danger-ghost button opens a confirmation.
+Reserve danger for the final destructive action. Keep labels visible during
+loading, prevent duplicate actions and expose progress or errors.
+
+Enabled actions show a pointer. A row can highlight for reading while only
+its title, cover and checkbox respond to clicks. Keep text, drag and resize
+cursors on their respective targets. Disabled controls show an unavailable
+cursor. An ARIA-disabled action also needs an event guard.
+
+Hover must leave focus, selection and data unchanged. Keyboard focus uses
+a 2 px outline with a 2 px gap. Inset the outline in clipped menus. Editable
+grids and compound fields may indicate focus on their container. Tab enters
+a radio group at the checked choice. Arrows select and focus the next enabled
+choice. Tab then leaves the group. Make hover actions available to touch and
+keyboard users. Respect reduced motion.
+
+## Theme and layout
+
+Use the semantic colors in frontend/src/themes.css for surfaces, selection,
+accent, changes, success, warnings and danger. Default follows the system.
+Archivio uses paper tones and serif headings. Console uses compact instrument
+labels. Vetro uses translucent surfaces. Keep control behavior identical.
+Theme preview artwork retains the palette and geometry it illustrates.
+
+| Role | Style |
+| --- | --- |
+| Page title and subtitle | PageHeader, text-xl and text-sm |
+| Section heading | Section, text-base semibold |
+| Body and standard actions | text-sm |
+| Secondary text and compact actions | text-xs |
+| Dense counters and technical labels | text-caption, reserve smaller type for plot ticks or constrained markers |
+| Paths, codes and precise values | font-mono or tabular-nums |
+
+Library artist and album headings may scale with the viewport. Keep dense
+editing tables readable by scrolling within the table. Use the shared spacing
+scale, usually gap-2 for related controls, gap-3 for groups and p-4 for panels.
+Let actions wrap before labels break into fragments. Use --radius-control for
+fields and buttons, --radius-panel for cards, --radius-dialog for dialogs and
+--radius-cover for artwork. Pills and circular indicators stay round.
+
+## Verification
+
+From frontend, build with `npm run build` and run
+`npm run e2e -- ui-interactions.spec.ts ui-visual.spec.ts appearance.spec.ts mobile-accessibility.spec.ts library-discovery.spec.ts`.
+The fixtures generate disposable audio and block external requests.
+Run workflow tests for the screens you changed as well.
+
+Compare desktop and mobile at 1440 and 390 CSS pixels in all four themes,
+including light and dark Default. Check pointer, keyboard, touch, disabled
+states and enlarged text. Inspect overflow inside cards and dialogs even
+when the document fits. Check that long labels wrap and that focus stays visible.
+
+The default visual test compares the rendered pixels before and during hover
+in the same Chromium run. It also checks the restored fill and card position.
+For longer-term comparisons, set an absolute reference directory outside the
+worktree. Generate the 24 desktop images once on a reviewed build and run the
+second command against the candidate using the same OS, fonts and Chromium.
+
+```sh
+export FLACFLOW_UI_REFERENCES="$HOME/.local/share/flacflow-ui/references"
+npm run e2e -- ui-visual.spec.ts --update-snapshots
+npm run e2e -- ui-visual.spec.ts
+```
+
+The six views are Workspace, its discard confirmation, the track editor,
+export preview, Library and Appearance. Inspect differences in test-results
+before accepting an update. Keep reference sets separate across platforms.

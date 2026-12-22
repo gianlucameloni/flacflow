@@ -19,7 +19,7 @@ export function ToolsPage() {
             to={tool.to}
             search={tool.search as never}
             data-testid={`tool-card-${tool.id}`}
-            className="card flex items-start gap-3 p-4 transition-colors hover:border-indigo-400 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:hover:border-indigo-500"
+            className="card flex items-start gap-3 p-4 transition-colors"
           >
             <tool.icon size={22} aria-hidden className="mt-0.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
             <span className="min-w-0">

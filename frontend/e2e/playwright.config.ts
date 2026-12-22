@@ -3,6 +3,7 @@ import { defineConfig, devices } from "@playwright/test";
 // The app has one workspace and process-wide job slots: the tests run serially against one backend that the
 // global setup starts on a temp folder (never the user's dev/ state).
 export default defineConfig({
+  snapshotDir: process.env.FLACFLOW_UI_REFERENCES,
   testDir: import.meta.dirname,
   testMatch: "*.spec.ts",
   outputDir: "../test-results",

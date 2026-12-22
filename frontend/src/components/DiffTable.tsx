@@ -191,7 +191,7 @@ export function DiffTable({ album, showTrace }: { album: AlbumDiff; showTrace?: 
         <div
           role="group"
           aria-label={t("pipeDiff.filter")}
-          className="flex flex-wrap gap-1 rounded-lg bg-zinc-100 p-1 dark:bg-zinc-950"
+          className="flex flex-wrap gap-1 rounded-panel bg-zinc-100 p-1 dark:bg-zinc-950"
         >
           {filters.map(
             (f) =>
@@ -210,7 +210,7 @@ export function DiffTable({ album, showTrace }: { album: AlbumDiff; showTrace?: 
         </div>
       </div>
       <div
-        className="overflow-auto rounded-lg border border-zinc-200 dark:border-zinc-700"
+        className="overflow-auto rounded-panel border border-zinc-200 dark:border-zinc-700"
         tabIndex={0}
         role="region"
         aria-label={album.album_name}

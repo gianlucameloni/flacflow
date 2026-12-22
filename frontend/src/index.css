@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+@theme {
+  --text-caption: 0.6875rem;
+}
+
+@utility rounded-panel { border-radius: var(--radius-panel); }
+
 @custom-variant dark {
   &:where(html[data-theme="console"], html[data-theme="console"] *, html[data-theme="vetro"], html[data-theme="vetro"] *) {
     @slot;
@@ -22,6 +28,12 @@ body {
 /* Vertical centering, shared by the whole UI: table cells, flex rows (unless an explicit
    items-* utility says otherwise, utilities win over this base layer), badges and chips. */
 @layer base {
+  /* Utilities can still opt into text, drag or resize cursors. */
+  :where(button:enabled, a[href], summary, select:enabled, input:is([type=checkbox], [type=radio]):enabled,
+    label:has(input:is([type=checkbox], [type=radio]):enabled), [role=button], [role=tab]):not([aria-disabled=true]) {
+    cursor: pointer;
+  }
+
   td,
   th {
     vertical-align: middle;
@@ -74,6 +86,19 @@ body {
     @apply hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40 dark:hover:text-red-400;
   }
 
+  .choice-card {
+    @apply rounded-(--radius-panel) border border-zinc-200 p-3 text-left transition-colors disabled:opacity-60 dark:border-zinc-700;
+  }
+  .choice-card:enabled:is(:hover, :focus-visible):not([aria-checked=true]) {
+    border-color: var(--modified);
+    background-color: color-mix(in srgb, var(--modified) 10%, transparent);
+  }
+  .choice-card[aria-checked=true] {
+    border-color: var(--modified);
+    background-color: var(--surface-selected);
+    box-shadow: inset 0 0 0 1px var(--modified);
+  }
+
   .card {
     @apply rounded-(--radius-panel) border border-zinc-200 bg-white shadow-2xs dark:border-zinc-800 dark:bg-zinc-900;
   }
@@ -122,9 +147,26 @@ body {
   }
 }
 
+button:disabled, input:disabled, select:disabled, textarea:disabled,
+:is(button, a, [role=button], [role=tab])[aria-disabled=true],
+label:has(input:is([type=checkbox], [type=radio]):disabled):not(:has(input:enabled)) {
+  cursor: not-allowed;
+}
+
+:is(button:enabled, a[href]).card:not([aria-disabled=true]):is(:hover, :focus-visible) {
+  border-color: var(--modified);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-raised));
+}
+
+@media (hover: hover) {
+  :where(input:is([type=checkbox], [type=radio]):enabled):hover {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--modified) 22%, transparent);
+  }
+}
+
 /* Keyboard focus: one visible ring for every interactive element (primitives, menu items, tabs, links) */
 :where(button, a[href], input, select, textarea, summary, [role="tab"], [role="menuitem"], [tabindex]):focus-visible {
-  outline: 2px solid var(--color-indigo-500);
+  outline: 2px solid var(--focus-color);
   outline-offset: 2px;
 }
 /* The heading announces the dialog without highlighting a control before Tab. */

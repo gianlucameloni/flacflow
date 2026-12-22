@@ -413,12 +413,12 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
 
   const opt = (v: Mode, title: string, desc: React.ReactNode, disabled = false) => (
     <label
-      className={`flex gap-3 rounded-md border p-3 text-sm ${disabled || busy ? "cursor-not-allowed opacity-50" : "cursor-pointer"} ${
+      className={`flex gap-3 rounded-panel border p-3 text-sm ${disabled || busy ? "cursor-not-allowed opacity-50" : "cursor-pointer"} ${
         mode === v
           ? v === "delete"
             ? "border-red-500 dark:border-red-400"
             : "border-indigo-500 bg-indigo-50 dark:border-indigo-500 dark:bg-indigo-950/40"
-          : "border-zinc-200 dark:border-zinc-700"
+          : "border-zinc-200 dark:border-zinc-700 has-enabled:hover:border-(--modified)"
       }`}
     >
       <input type="radio" name="cleanup-mode" checked={mode === v} disabled={disabled || busy} onChange={() => { setIncludeUnverified(false); setMode(v); }} />
