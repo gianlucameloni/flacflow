@@ -77,6 +77,7 @@ export function TrackWorkbench({
   onSelectionChange,
   filter,
   filters,
+  selectionExtra,
   countLabel,
   view,
   onRunPipeline,
@@ -98,6 +99,7 @@ export function TrackWorkbench({
   filter: ReactNode;
   /** Other filter controls of the page. */
   filters?: ReactNode;
+  selectionExtra?: ReactNode;
   /** muted text next to the filters, e.g. "12 / 40 tracce" */
   countLabel?: ReactNode;
   /** grouping options of the "Raggruppa" menu (all-tracks view only) */
@@ -388,6 +390,7 @@ export function TrackWorkbench({
         hiddenTrackIds={hidden}
         onVisibleOnly={() => onSelectionChange(new Set(visibleIds.filter(id => selection.has(id))))}
         idle={idle}
+        selectionExtra={selectionExtra}
         trailing={trailing}
         selectionLabel={t("workspace.tracksSelectedN", { n: nSel })}
         nSelected={nSel}

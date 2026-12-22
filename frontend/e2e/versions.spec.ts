@@ -53,12 +53,21 @@ test("review two stores, defer, then choose one copy for rules and export", asyn
     expect(listFiles(root)).toEqual(originals);
 
     const toggle = page.getByTestId("toggle-set-aside");
+    const checkToggle = async () => {
+      await expect(page.getByTestId("action-bar").getByTestId("toggle-set-aside")).toBeVisible();
+      await page.setViewportSize({ width: 390, height: 900 });
+      await toggle.scrollIntoViewIfNeeded();
+      await expect(toggle).toBeInViewport({ ratio: 1 });
+      await page.setViewportSize({ width: 1280, height: 900 });
+    };
     await page.getByRole("tab", { name: "By album" }).click();
     await expect(toggle).toHaveText("Show set aside (1)");
+    await checkToggle();
     await expect(page.getByTestId("album-count")).toHaveText("1 album");
     await page.getByRole("tab", { name: "All tracks" }).click();
     const options = page.getByTestId("album-filter").locator("option");
     await expect(options).toHaveCount(2);
+    await checkToggle();
     await expect(page.getByTestId("show-all")).toContainText("6");
     await toggle.click();
     await expect(options).toHaveCount(3);

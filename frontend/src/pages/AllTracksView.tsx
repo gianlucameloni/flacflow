@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Search, SlidersHorizontal } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { PipelineRequest, TrackRow } from "../api/types";
 import { PipelineDialog } from "../components/PipelineDialog";
@@ -28,7 +28,7 @@ type Show = "all" | "modified" | "missing" | "problems" | "suspects";
 let shownChoice: { ws: string; value: Show } | null = null;
 
 /** "Tutte le tracce": one grid with every audio file of the workspace. */
-export function AllTracksView({ flowSlot, hiddenAlbums }: { hiddenAlbums: ReadonlySet<number>; flowSlot?: HTMLElement | null }) {
+export function AllTracksView({ flowSlot, hiddenAlbums, asideToggle }: { asideToggle: ReactNode; hiddenAlbums: ReadonlySet<number>; flowSlot?: HTMLElement | null }) {
   const t = useT();
   const q = useQuery({ queryKey: ["all-tracks"], queryFn: api.allTracks });
   const [filter, setFilter] = useState("");
@@ -135,6 +135,7 @@ export function AllTracksView({ flowSlot, hiddenAlbums }: { hiddenAlbums: Readon
           ))}
         </select>
       </label>
+      {asideToggle}
       <label className="flex items-center gap-1 whitespace-nowrap text-sm text-zinc-600 dark:text-zinc-400">
         {t("workspace.showLabel")}
         <select className="select w-auto" value={show} onChange={(e) => setShow(e.target.value as Show)} aria-label={t("workspace.showLabel")} data-testid="show-filter">
@@ -185,6 +186,7 @@ export function AllTracksView({ flowSlot, hiddenAlbums }: { hiddenAlbums: Readon
           onSelectionChange={setSelection}
           filter={textFilter}
           filters={filters}
+          selectionExtra={asideToggle}
           countLabel={`${filtered.length} / ${t("count.track", { n: all?.length ?? 0 })}`}
           view={{ group, setGroup, headers, setHeaders }}
           onRunPipeline={runRules}
