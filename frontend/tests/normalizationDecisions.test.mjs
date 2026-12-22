@@ -8,6 +8,7 @@ const server = await createServer({
 });
 const { propose, compile, selection, optionalOffers, plainDate, withNameEditors } = await server.ssrLoadModule("/src/components/normalize/decisions.ts");
 const { trackRows } = await server.ssrLoadModule("/src/components/normalize/FieldReview.tsx");
+const { creditOverrides } = await server.ssrLoadModule("/src/components/normalize/ArtistOffers.tsx");
 const {
   applyNameMode,
   availableModes,
@@ -342,4 +343,29 @@ test("paired non-Latin review rows are not counted as pending warnings in Summar
     pendingWarn: true,
     pendingReview: false,
   });
+});
+
+test("a saved solo confirmation yields to a selected edition but protects explicit credit changes", () => {
+  const credit = {
+    tag: "ALBUMARTIST", index: 0, original: "Rokudenashi", names: ["Rokudenashi"],
+    joins: [], international: [""], track_ids: [1, 2],
+  };
+  const base = { ...credit, parts: credit.names };
+  const offer = {
+    key: "artist", scope: "artist", tag: credit.tag, ids: [1, 2], replace: true, selected: true,
+    value: "ロクデナシ", online: { source: "musicbrainz", release },
+  };
+  const keep = (edits, source = base, proposals = [offer]) => creditOverrides(edits, [source], proposals, {});
+  assert.deepEqual(keep([credit]), []);
+  assert.deepEqual(keep([credit], base, [{ ...offer, selected: false }]), [credit]);
+  for (const change of [{ names: ["Another artist"] }, { international: ["My translation"] }, { replace_plural: true }]) {
+    const edits = [{ ...credit, ...change }];
+    assert.deepEqual(keep(edits), edits);
+  }
+  for (const change of [{ ambiguous: true }, { plural_conflict: true }, { parts: ["A", " & ", "B"] },
+    { international: ["Stored translation"] }]) {
+    assert.deepEqual(keep([credit], { ...base, ...change }), [credit]);
+  }
+  const mixed = [{ ...credit, track_ids: [1] }, { ...credit, track_ids: [2], names: ["Manual"] }];
+  assert.deepEqual(keep(mixed), mixed);
 });

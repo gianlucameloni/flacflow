@@ -1,5 +1,6 @@
+import type { AlbumCredit, CreditEdit } from "../../api/artistCredits";
 import { useT } from "../../i18n";
-import type { Occurrence } from "../albumCreditDraft";
+import { occurrence, type Occurrence } from "../albumCreditDraft";
 import { MatchReasons, SOURCE_NAME } from "../intlShared";
 import { selection, type Choices, type Proposal } from "./decisions";
 
@@ -13,6 +14,41 @@ export interface EditionReview {
 export function selectedCredits(offers: Proposal[], choices: Choices) {
   return offers.flatMap(p => !p.replace && p.online?.credits && selection(p, choices).checked
     ? p.online.credits : []);
+}
+
+// A saved confirmation of an already unambiguous solo name must not suppress a
+// selected edition spelling. Keep real edits and indivisible provider groups intact.
+export function creditOverrides(
+  edits: CreditEdit[], bases: AlbumCredit[], proposals: Proposal[], choices: Choices,
+) {
+  if (!edits.length || !bases.length) return edits;
+  const solo = new Set<string>();
+  for (const base of bases) {
+    if (base.ambiguous || base.plural_conflict || base.parts.length !== 1 || base.names.length !== 1 ||
+        base.names[0] !== base.original || base.international.some(Boolean)) continue;
+    for (const id of base.track_ids) solo.add(occurrence(base, id));
+  }
+  const protectedRows = new Set<string>();
+  for (const edit of edits) {
+    const unchanged = edit.names.length === 1 && edit.names[0] === edit.original && !edit.joins.length &&
+      !edit.international.some(Boolean) && !edit.replace_plural && !edit.variant_sources?.some(Boolean);
+    for (const id of edit.track_ids) {
+      if (!unchanged || !solo.has(occurrence(edit, id))) protectedRows.add(edit.tag + id);
+    }
+  }
+  const selectedVariants = new Set(proposals.flatMap(p =>
+    p.scope === "artist" && p.intl && selection(p, choices).checked ? [p.intl.tag + ":" + p.ids.join(",")] : []));
+  const useEdition = new Set<string>();
+  for (const p of proposals) {
+    if (p.scope !== "artist" || !p.replace || !p.online) continue;
+    if (!selection(p, choices).checked && !selectedVariants.has(p.tag + ":" + p.ids.join(","))) continue;
+    if (p.ids.some(id => protectedRows.has(p.tag + id))) continue;
+    for (const id of p.ids) useEdition.add(p.tag + id);
+  }
+  return edits.flatMap(edit => {
+    const track_ids = edit.track_ids.filter(id => !useEdition.has(edit.tag + id));
+    return track_ids.length ? [{ ...edit, track_ids }] : [];
+  });
 }
 
 // Keep the provider's original track sets and proofs, even when a single control covers many offers.
