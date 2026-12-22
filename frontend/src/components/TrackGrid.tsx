@@ -858,7 +858,7 @@ export function TrackGrid({
     if (meta.kind === "file") return t.filename;
     if (meta.kind === "album") return t.album_name ?? "";
     if (meta.kind === "path") return t.rel_path;
-    if (meta.kind === "analysis") return t.analysis.data ? `${t.analysis.data.title}: ${t.analysis.data.explanation}` : t.analysis.status;
+    if (meta.kind === "analysis") return t.analysis.data ? `${tMsg(t.analysis.data.title)}: ${tMsg(t.analysis.data.explanation)}` : t.analysis.status;
     if (meta.kind === "integrity") return t.integrity.message ? `${t.integrity.status}: ${tMsg(t.integrity.message)}` : t.integrity.status;
     return "";
   };

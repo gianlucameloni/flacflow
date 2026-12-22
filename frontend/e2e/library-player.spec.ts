@@ -86,7 +86,7 @@ test("queue and playlists survive reload with the current Library track paused",
     await bar.getByRole("button", { name: "Now playing" }).click();
     await expect(player.locator(".ff-seek")).toHaveCSS("--played", played);
     await player.getByLabel("Playlist name").fill("Late night");
-    await player.getByRole("button", { name: "Save queue as playlist" }).click();
+    await player.getByRole("button", { name: "Save playlist in this browser" }).click();
     await expect(player.getByText(/Late night/)).toBeVisible();
     await page.reload();
     await expect(bar.getByTestId("player-title")).toContainText("Opening");

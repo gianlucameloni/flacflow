@@ -6,6 +6,7 @@ import {
   VERDICT_LABEL,
   formatKhz,
 } from "../lib";
+import { qualityFindings } from "./qualityMeasurements";
 import { VerdictIcon } from "./StatusIcons";
 import { fmtNumber, useT } from "../i18n";
 
@@ -36,14 +37,14 @@ export function AnalysisCell({ analysis }: { analysis: TrackAnalysis }) {
         runs: lv.clipped_runs,
       })
     : t("analysisLevels.noData");
-  const title = `${VERDICT_LABEL[d.verdict]} (${t("workspace.confidenceLevel", { level: CONFIDENCE_LABEL[d.confidence] ?? "" })})\n${d.explanation}\n${levelsLine}\n${t("analysisLevels.tip")}`;
+  const showDepth = d.verdict === "fake_24bit" ? d.cutoff_hz != null : d.findings?.includes("fake_24bit");
+  const title = `${qualityFindings(d, t)} (${t("workspace.confidenceLevel", { level: CONFIDENCE_LABEL[d.confidence] ?? "" })})\n${t.msg(d.explanation)}\n${levelsLine}\n${t("analysisLevels.tip")}`;
   return (
     <span className="flex items-center gap-1.5 truncate text-xs" title={title} data-analysis={d.verdict}>
       <VerdictIcon verdict={d.verdict} />
       <span className="truncate">
         {d.cutoff_hz != null ? formatKhz(d.cutoff_hz) : VERDICT_LABEL[d.verdict]}
-        {d.findings.includes("fake_24bit") && d.verdict !== "fake_24bit" ? " · 24b?" : ""}
-        {d.verdict === "fake_24bit" ? " · 16 bit" : ""}
+        {showDepth ? ` · ${t("signal.bits", { n: "≤16" })}` : ""}
         {" · "}
         {t("analysisLevels.dr", { n: lv?.dr ?? "—" })}
       </span>

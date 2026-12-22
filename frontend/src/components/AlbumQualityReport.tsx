@@ -8,7 +8,7 @@ import { fmtDateTime, fmtNumber, formatKhz, type TFn, useT } from "../i18n";
 import { albumTitle, ANALYSIS_STATUS_LABEL, INTEGRITY_LABEL } from "../lib";
 import { AccurateRipPanel } from "./AccurateRipPanel";
 import { EditionComparisonPanel } from "./EditionComparisonPanel";
-import { qualityResolution, qualityVerdictLabel } from "./qualityMeasurements";
+import { qualityFindings, qualityResolution } from "./qualityMeasurements";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 
@@ -183,7 +183,7 @@ export function AlbumQualityReport({ album, tracks, showAccurateRip, open, onClo
                       <td className={`${cell} min-w-40`}>
                         {analysis ? (
                           <>
-                            {[...new Set([analysis.verdict, ...(analysis.findings ?? [])])].map((verdict) => qualityVerdictLabel(verdict, t)).join(" · ")}
+                            {qualityFindings(analysis, t)}
                             <small className="block text-xs text-zinc-600 dark:text-zinc-400">
                               {t("workspace.confidenceLevel", { level: t.dyn("confidence", analysis.confidence) })}
                               {analysis.cutoff_hz !== null && ` · ${t("common.cutoffValue", { value: formatKhz(analysis.cutoff_hz) })}`}

@@ -51,6 +51,18 @@ test("compare: reference folder -> results with Audio and Metadata badges -> Tag
   await expect(detail).toBeVisible();
   await detail.getByRole("tab", { name: "Tag" }).click();
   await expect(page.getByTestId("cmp-tags")).toBeVisible();
+
+  // Exercise both labels even when the local encoder produces only one outcome.
+  await page.route("**/api/compare/session/report", async (route) => {
+    const response = await route.fetch();
+    const report = await response.json();
+    report.items[0].verdict.audio = "better";
+    report.items[1].verdict.audio = "same";
+    await route.fulfill({ response, json: report });
+  });
+  await page.reload();
+  await expect(rows.first().locator('[data-audio="better"]')).toHaveText("Più fedele alla sorgente");
+  await expect(rows.nth(1).locator('[data-audio="same"]')).toHaveText("Uguale");
 });
 
 test("match by sound leaves the decision to the listener", async ({ page, api }) => {
