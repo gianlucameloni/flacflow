@@ -57,7 +57,7 @@ function onEnter(event: KeyboardEvent) {
   }
   if (event.repeat || !dialog.hasAttribute("data-enter-primary")) return;
   if (target !== document.body && target !== dialog &&
-      !target.matches("[data-dialog-header] > h2, [data-dialog-body]")) return;
+      !target.matches('[data-dialog-header] > h2, [data-dialog-body], input[type="radio"]:checked, [role="radio"][aria-checked="true"]')) return;
   if (target.isContentEditable) return;
   const actions = dialog.querySelectorAll<HTMLButtonElement>(":scope > [data-dialog-footer] button.btn-primary");
   const button = actions[0];

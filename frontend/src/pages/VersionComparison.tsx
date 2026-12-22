@@ -94,7 +94,7 @@ export function VersionComparison({ albums, data, initial, continueReview = fals
       onBack={() => setIntegration(false)} onApply={onClose} />;
   }
   return (
-    <Dialog open size="full" busy={resolution.isPending} testId="version-comparison" onClose={onClose} title={t("versions.compare")}
+    <Dialog enterPrimary open size="full" busy={resolution.isPending} testId="version-comparison" onClose={onClose} title={t("versions.compare")}
       subtitle={t("versions.help")}
       footer={<>
         <Button disabled={resolution.isPending} onClick={onClose}>{t("versions.later")}</Button>

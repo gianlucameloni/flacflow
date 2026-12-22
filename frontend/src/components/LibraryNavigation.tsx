@@ -1,3 +1,4 @@
+import { LibraryMore, useLibraryPages } from "./LibraryPages";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Folder, Plus, X } from "lucide-react";
 import { useState } from "react";
@@ -29,7 +30,6 @@ export const creditLabels = {
 export type DrillValue<T extends LibraryTagField | LibraryArtistRole | CreditRole> = { field: T; key: string; value: string };
 export type BrowseDirectory = Pick<LibraryDirectory, "folder_id" | "name" | "path">;
 
-const limit = 36;
 const muted = "text-xs text-zinc-500 dark:text-zinc-400";
 
 function Counts({ albums, tracks }: { albums: number; tracks: number }) {
@@ -44,11 +44,9 @@ function Choices({ field, query, choose, narrow }: {
   narrow?: (option: LibraryGroup, role: CreditRole) => void;
 }) {
   const t = useT();
-  const [offset, setOffset] = useState(0);
   const [text, setText] = useState("");
-  const values = useQuery({
-    queryKey: ["library", "groups", field, query, offset, text],
-    queryFn: ({ signal }) => {
+  const values = useLibraryPages(["groups", field, query, text.trim()],
+    (offset, limit, signal) => {
       const params = libraryParams(query);
       params.set("offset", String(offset));
       params.set("limit", String(limit));
@@ -56,20 +54,18 @@ function Choices({ field, query, choose, narrow }: {
       return field === "main_artist" || field === "guest_artist" || field === "credit"
         ? api.libraryArtists(field, params, signal)
         : api.libraryTagValues(field, params, signal);
-    },
-  });
-  const total = values.data?.total ?? 0;
+    });
+  const total = values.total ?? 0;
   return <div className="space-y-3">
     <input className="input w-full max-w-sm" type="search" value={text} maxLength={300}
       aria-label={t("library.searchValues")} placeholder={t("library.searchValues")} onChange={(e) => {
         setText(e.target.value);
-        setOffset(0);
       }} />
     {values.error && <Alert tone="error">{values.error.message}</Alert>}
     {values.isPending && <p role="status">{t("common.loading")}</p>}
     {values.data && !total && <p className={muted} role="status">{t("library.noValues")}</p>}
     {total > 0 && <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-      {values.data?.items.map((choice) => <li key={choice.key} className="flex flex-col">
+      {values.items.map((choice) => <li key={choice.key} className="flex flex-col">
         <button type="button" className="card flex h-full w-full items-center justify-between gap-2 p-3 text-left hover:border-indigo-500"
           onClick={() => choose(choice)}>
           <div className="min-w-0">
@@ -86,11 +82,8 @@ function Choices({ field, query, choose, narrow }: {
         </div>}
       </li>)}
     </ul>}
-    {total > limit && <div className="flex items-center justify-center gap-2">
-      <Button size="sm" disabled={offset === 0} onClick={() => setOffset(offset - limit)}>{t("tools.previousPage")}</Button>
-      <span className={muted}>{offset + 1}–{Math.min(offset + limit, total)} / {total}</span>
-      <Button size="sm" disabled={offset + limit >= total} onClick={() => setOffset(offset + limit)}>{t("tools.nextPage")}</Button>
-    </div>}
+    {total > 0 && <p className={muted}>{values.items.length} / {total}</p>}
+    <LibraryMore results={values} />
   </div>;
 }
 

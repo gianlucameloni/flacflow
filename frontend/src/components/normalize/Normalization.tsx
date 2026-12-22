@@ -560,10 +560,11 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
     else close();
   };
   const error = save.error ?? apply.error ?? undo.error;
+  const returnToWorkspace = () => void navigate({ to: "/" });
   const goNext = () =>
     nextId
       ? void navigate({ to: "/album/$albumId", params: { albumId: String(nextId) }, search: { review: "normalize" } })
-      : void navigate({ to: "/" });
+      : returnToWorkspace();
   const saveDisabled = locked || editing || busy || stale || invalid || editionChanged;
 
   // Mode / Scope / Swap handlers for Step 1 (NamesReview)
@@ -609,8 +610,9 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
         {t("norm.undo")}
       </Button>
       <Button onClick={close}>{t("norm.return")}</Button>
+      {nextId && <Button onClick={returnToWorkspace}>{t("norm.workspace")}</Button>}
       <Button variant="primary" onClick={goNext}>
-        {nextId ? t("norm.following") : t("common.workspace")} →
+        {nextId ? t("norm.following") : t("norm.workspace")} →
       </Button>
     </>
   ) : (
