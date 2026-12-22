@@ -44,7 +44,7 @@ export function LinerNotes({ album, tags, onClose, onSaved }: {
     },
   });
   return (
-    <Dialog open title={t("notes.title", { album: albumTitle(album) })} onClose={onClose}
+    <Dialog enterPrimary open title={t("notes.title", { album: albumTitle(album) })} onClose={onClose}
       footer={<>
         <Button onClick={onClose} disabled={save.isPending}>{t("common.cancel")}</Button>
         <Button variant="primary" disabled={!draft || save.isPending} onClick={() => draft && save.mutate({ album: album.id, ...draft })}>

@@ -36,6 +36,7 @@ export function TagCoverageDialog({ open, onClose, onPick }: { open: boolean; on
   const anyFillable = rows.some((r) => r.fillable && r.partial + r.missing > 0);
   return (
     <Dialog
+      enterPrimary
       open={open}
       onClose={onClose}
       size="lg"

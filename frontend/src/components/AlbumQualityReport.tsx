@@ -124,6 +124,7 @@ export function AlbumQualityReport({ album, tracks, showAccurateRip, open, onClo
 
   return (
     <Dialog
+      enterPrimary
       open={open}
       onClose={onClose}
       size="full"

@@ -175,8 +175,10 @@ export function EditionPreparation({ request, release, ctx, album, credits, init
 
   return (
     <Dialog
+      enterPrimary
       open
-      size={!loading && !blocked && hasNameDiffs ? "lg" : "sm"}
+      size="sm"
+      className={!loading && !blocked && hasNameDiffs ? "norm-edition-dialog" : ""}
       onClose={onBack}
       testId="norm-edition-preparation"
       title={t(loading ? "norm.prepLoading" : blocked ? "norm.prepBlocked" : partial ? "norm.prepPartial" : "norm.prepReady")}
@@ -223,7 +225,7 @@ export function EditionPreparation({ request, release, ctx, album, credits, init
               {t(intlActive ? "norm.contextIntl" : "norm.contextMono")}
             </Badge>
           </div>
-          <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label={t("norm.modeHeading")}>
+          <div className="norm-mode-grid grid gap-2" role="radiogroup" aria-label={t("norm.modeHeading")}>
             {modes.map((m) => {
               const selected = activeMode === m;
               let exPrimary = sampleTitle?.current ?? "";
@@ -261,7 +263,7 @@ export function EditionPreparation({ request, release, ctx, album, credits, init
                   data-active={selected}
                   onClick={() => setPickedMode(m)}
                 >
-                  <span className="flex items-center justify-between gap-2">
+                  <span className="flex flex-wrap items-center justify-between gap-2">
                     <span className="flex items-center gap-2">
                       <span className="norm-mode-radio" aria-hidden />
                       <strong className="text-sm">{t(`norm.mode.${m}`)}</strong>

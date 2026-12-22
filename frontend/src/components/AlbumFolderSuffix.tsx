@@ -19,6 +19,7 @@ export function AlbumFolderSuffix({ album, suffix, onApply, onClose }: {
   const [value, setValue] = useState(suffix);
   return (
     <Dialog
+      enterPrimary
       open
       title={t("export.editionTitle", { album: albumTitle(album) })}
       subtitle={album.folder_rel}

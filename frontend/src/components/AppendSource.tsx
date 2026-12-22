@@ -25,7 +25,7 @@ export function AppendSource({ id, roots, relink }: { id: number; roots: string[
   const move = (p: string) => { navigate(p); select(undefined); add.reset(); };
   return <>
     <Button onClick={() => show(true)}>{title}</Button>
-    <Dialog open={open} title={title} subtitle={path || "/"} busy={add.isPending} onClose={() => show(false)}
+    <Dialog enterPrimary open={open} title={title} subtitle={path || "/"} busy={add.isPending} onClose={() => show(false)}
       footer={<Button variant="primary" disabled={!choice || add.isPending || (!relink && (!preview.data || preview.isFetching || !!preview.error))} onClick={() => choice && add.mutate(choice.path)}>
         {add.isPending ? t("common.loading") : relink ? t("append.verify") : t("append.action")}
       </Button>}>

@@ -135,7 +135,7 @@ function AlbumDraft({ albumId, kind, onClose, release: initialRelease, field, mo
     </div>
   );
   return (
-    <Dialog open onClose={close} busy={save.isPending} title={album.data ? albumTitle(album.data.album) : t(kind === "cover" ? "coverSearch.title" : kind === "intl_titles" ? "intlReview.title" : "metadata.title")}
+    <Dialog enterPrimary open onClose={close} busy={save.isPending} title={album.data ? albumTitle(album.data.album) : t(kind === "cover" ? "coverSearch.title" : kind === "intl_titles" ? "intlReview.title" : "metadata.title")}
       subtitle={revision ? [saved ? t("metadata.saved") + " · " + saved : t("metadata.absent"), explicit ? t("metadata.draft") + " · " + explicit : ""].filter(Boolean).join(" / ") : t("metadata.title")}
       size="full" className="intl-name-dialog" testId="review-panel" dataKind={kind}
       headerAside={!nested && <nav aria-label={t("metadata.title")} className="flex max-w-full flex-wrap gap-1">

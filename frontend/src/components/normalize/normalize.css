@@ -44,6 +44,13 @@ dialog.norm-drawer{margin:0 0 0 auto;height:100dvh;max-height:100dvh;border-radi
 .norm-seg button:hover{background:color-mix(in srgb,currentColor 7%,transparent)}
 .norm-seg button[aria-pressed="true"]{background:var(--surface-selected);border-color:var(--modified);font-weight:650}
 
+dialog.norm-edition-dialog{width:min(96vw,72rem);max-width:none}
+.norm-edition-dialog [data-dialog-body]{container-type:inline-size}
+@container (min-width:54rem){
+  .norm-mode-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .norm-mode-grid .norm-mode-card{display:grid;grid-row:span 3;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr)}
+  .norm-mode-card>span:first-child{align-content:start}
+}
 .norm-mode-card{padding:12px 13px;cursor:pointer;transition:border-color .14s ease,background .14s ease,box-shadow .14s ease}
 .norm-mode-card:hover{border-color:var(--modified)}
 .norm-mode-radio{flex:none;width:15px;height:15px;border-radius:999px;border:1.5px solid #8888;display:inline-grid;place-items:center;transition:border-color .14s ease}

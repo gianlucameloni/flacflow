@@ -336,6 +336,7 @@ export function BulkDialog({
 
   return (
     <Dialog
+      enterPrimary
       open={spec !== null}
       onClose={onClose}
       title={title}

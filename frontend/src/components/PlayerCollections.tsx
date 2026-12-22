@@ -174,7 +174,7 @@ export const PlayerCollections = memo(function PlayerCollections() {
       </ol>}
     </details>
     {share && <SharePlaylistDialog initialName={share.name} items={share.items} close={() => setShare(undefined)} />}
-    {confirm && <Dialog open destructive={confirm.type !== "rename"} onClose={() => setConfirm(undefined)}
+    {confirm && <Dialog enterPrimary open destructive={confirm.type !== "rename"} onClose={() => setConfirm(undefined)}
       title={confirm.type === "clear" ? t("player.clearHistoryConfirm") : confirm.type === "rename" ? t("player.collectionRename", { name: confirm.playlist.name })
         : confirm.type === "replace" ? t("player.collectionReplace", { name: confirm.playlist.name }) : t("player.collectionDelete", { name: confirm.playlist.name })}
       footer={<>

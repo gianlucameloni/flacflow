@@ -20,6 +20,8 @@ export interface DialogProps {
   size?: DialogSize;
   /** right-aligned buttons: secondary first, primary last */
   footer?: ReactNode;
+  /** Allow Enter from neutral focus to activate the sole primary footer action. */
+  enterPrimary?: boolean;
   /** an operation is running: Esc does not close */
   busy?: boolean;
   /** destructive confirmation: initial focus goes to the secondary (non-primary, non-danger) footer button */
@@ -37,24 +39,58 @@ function onBackdrop(event: React.MouseEvent<HTMLDialogElement>) {
   return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
 }
 
-// nested dialogs: the page stays locked until the last one closes
-let locks = 0;
+// Clicking non-focusable content can leave focus on body in WebKit.
+const modals: HTMLDialogElement[] = [];
+
+function onEnter(event: KeyboardEvent) {
+  const dialog = modals.at(-1);
+  if (!dialog?.open || event.defaultPrevented || event.key !== "Enter" ||
+      event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+      event.isComposing || event.keyCode === 229) return;
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  if (target !== document.body && target.closest("dialog") !== dialog) return;
+  // Holding Enter through a transition must never click the next button.
+  if (event.repeat && target.closest("button")) {
+    event.preventDefault();
+    return;
+  }
+  if (event.repeat || !dialog.hasAttribute("data-enter-primary")) return;
+  if (target !== document.body && target !== dialog &&
+      !target.matches("[data-dialog-header] > h2, [data-dialog-body]")) return;
+  if (target.isContentEditable) return;
+  const actions = dialog.querySelectorAll<HTMLButtonElement>(":scope > [data-dialog-footer] button.btn-primary");
+  const button = actions[0];
+  if (actions.length !== 1 || !button || button.closest("dialog") !== dialog ||
+      button.matches(":disabled, .btn-danger, .btn-danger-ghost") ||
+      button.closest('[aria-disabled="true"], [aria-busy="true"], [inert]') ||
+      !button.getClientRects().length || getComputedStyle(button).visibility !== "visible") return;
+  event.preventDefault();
+  button.click();
+}
+
 let saved = "";
-function lockPageScroll(): void {
-  if (locks++ === 0) {
+function registerModal(dialog: HTMLDialogElement) {
+  if (!modals.length) {
     saved = document.documentElement.style.overflow;
     document.documentElement.style.overflow = "hidden";
+    document.addEventListener("keydown", onEnter);
   }
-}
-function unlockPageScroll(): void {
-  if (--locks === 0) document.documentElement.style.overflow = saved;
+  modals.push(dialog);
+  return () => {
+    modals.splice(modals.indexOf(dialog), 1);
+    if (!modals.length) {
+      document.removeEventListener("keydown", onEnter);
+      document.documentElement.style.overflow = saved;
+    }
+  };
 }
 
 /**
  * The one modal: native <dialog> (focus trap + inert background via showModal), header with title and
  * subtitle, scrollable body, footer aligned right. Content is mounted only while open.
  */
-export function Dialog({ open, onClose, title, subtitle, headerAside, size = "md", footer, busy, destructive, children, testId, dataKind, className = "" }: DialogProps) {
+export function Dialog({ open, onClose, title, subtitle, headerAside, size = "md", footer, enterPrimary, busy, destructive, children, testId, dataKind, className = "" }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const startedOutside = useRef(false);
   const openRef = useRef(open);
@@ -71,11 +107,13 @@ export function Dialog({ open, onClose, title, subtitle, headerAside, size = "md
         ?? d.querySelector<HTMLElement>("[data-dialog-header] h2");
       if (!destructive && initial) initial.autofocus = true;
       d.showModal();
+      const unregister = registerModal(d);
       if (destructive) {
         const sec = d.querySelector<HTMLElement>("[data-dialog-footer] button:not(.btn-danger):not(.btn-primary):not(:disabled)");
         sec?.focus();
       }
       return () => {
+        unregister();
         if (d.open) d.close();
         if (trigger instanceof HTMLElement && trigger.isConnected && document.activeElement === document.body)
           trigger.focus({ preventScroll: true });
@@ -83,18 +121,13 @@ export function Dialog({ open, onClose, title, subtitle, headerAside, size = "md
     }
     if (!open && d.open) d.close();
   }, [open, destructive]);
-  // while a modal is open the page underneath must not scroll (the wheel would otherwise reach it)
-  useEffect(() => {
-    if (!open) return;
-    lockPageScroll();
-    return unlockPageScroll;
-  }, [open]);
   return (
     <dialog
       ref={ref}
       aria-labelledby={titleId}
       data-testid={testId}
       data-kind={dataKind}
+      data-enter-primary={enterPrimary && !busy && !destructive ? "" : undefined}
       onPointerDown={(event) => {
         startedOutside.current = !busy && event.isPrimary && onBackdrop(event);
       }}

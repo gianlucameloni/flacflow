@@ -119,6 +119,7 @@ export function CropDialog({
 
   return (
     <Dialog
+      enterPrimary
       open
       onClose={onClose}
       busy={apply.isPending}

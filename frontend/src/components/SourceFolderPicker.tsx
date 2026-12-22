@@ -36,6 +36,7 @@ export function SourceFolderPicker({
   const folders = (data?.entries ?? []).filter((e) => e.kind === "folder");
   return (
     <Dialog
+      enterPrimary
       open={open}
       onClose={onCancel}
       title={title}

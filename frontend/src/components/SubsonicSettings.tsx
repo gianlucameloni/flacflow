@@ -39,6 +39,7 @@ function DeviceEditor({ device, onClose, onSaved }: {
   });
   return (
     <Dialog
+      enterPrimary
       open
       onClose={onClose}
       title={t(device ? "subsonic.editDevice" : "subsonic.addDevice")}

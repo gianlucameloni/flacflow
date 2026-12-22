@@ -54,7 +54,7 @@ export function SharePlaylistDialog({ initialName, items, close }: {
       toast(t("shared.saved"));
     },
   });
-  return <Dialog open size="sm" busy={save.isPending} title={t("shared.shareTitle")} onClose={close}
+  return <Dialog enterPrimary open size="sm" busy={save.isPending} title={t("shared.shareTitle")} onClose={close}
     footer={<><Button onClick={close} disabled={save.isPending}>{t("common.cancel")}</Button>
       <Button type="submit" form="share-library-playlist" variant="primary"
         disabled={save.isPending || !name.trim()}>{t("shared.share")}</Button></>}>
@@ -227,7 +227,7 @@ function EditSharedPlaylist({ original, close }: { original: SharedPlaylistDetai
       return current;
     });
   }
-  return <Dialog open busy={save.isPending} title={t("shared.edit")} onClose={close} size="lg"
+  return <Dialog enterPrimary open busy={save.isPending} title={t("shared.edit")} onClose={close} size="lg"
     footer={<><Button onClick={close} disabled={save.isPending}>{t("common.cancel")}</Button>
       <Button type="submit" form="edit-library-playlist" variant="primary"
         disabled={save.isPending || !name.trim()}>{t("common.save")}</Button></>}>

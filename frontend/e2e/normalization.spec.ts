@@ -12,15 +12,24 @@ test("guided normalization saves a draft, previews all tracks and writes only on
   const dialog=page.getByTestId("normalization");
   const next=page.getByTestId("norm-next");
   await expect(page.getByTestId("norm-include-rules")).toBeChecked();
-  await next.click();
+  await expect(next).toBeEnabled();
+  await page.keyboard.press("Shift+Enter");
+  await expect(page.getByTestId("norm-include-rules")).toBeVisible();
+  await page.keyboard.press("Enter");
   await page.getByTestId("norm-lookup").click();
   await page.getByTestId("norm-candidate").first().click();
   await next.click();
-  await page.getByTestId("norm-edition-continue").click();
-  await next.click();
+  await expect(page.getByTestId("norm-edition-continue")).toBeEnabled();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("norm-edition-preparation")).toBeHidden();
+  await expect(next).toBeEnabled();
+  await page.keyboard.press("Enter");
   const label=dialog.getByRole("row").filter({hasText:"LABEL"}).first();
   await expect(label.locator("input.input")).toHaveValue("Aurora Records");
   await expect(label.getByRole("checkbox")).not.toBeChecked();
+  await label.locator("input.input").focus();
+  await page.keyboard.press("Enter");
+  await expect(label).toBeVisible();
   await label.getByRole("checkbox").check();
   await page.getByTestId("norm-save").click();
   await expect(dialog).toContainText("Draft saved");
@@ -38,13 +47,21 @@ test("guided normalization saves a draft, previews all tracks and writes only on
   await expect(matrix.locator(".norm-scroll tbody tr")).toHaveCount(6);
   await matrix.locator(".norm-scroll tbody button").first().click();
   await expect(page.getByTestId("norm-detail")).toContainText("Aurora Records");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("norm-confirm")).toBeHidden();
   await page.keyboard.press("Escape");
   expect(await labels()).toEqual(before);
-  await next.click();
+  await dialog.locator(":scope > [data-dialog-header] h2").focus();
+  await page.keyboard.down("Enter");
   const confirm=page.getByTestId("norm-confirm");
   await expect(confirm).toBeVisible();
   expect(await confirm.evaluate(el=>el.clientWidth)).toBeGreaterThan(700);
-  await page.getByTestId("norm-confirm-ok").click();
+  await expect(page.getByTestId("norm-confirm-ok")).toBeEnabled();
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await expect(confirm).toBeVisible();
+  expect(await labels()).toEqual(before);
+  await page.keyboard.press("Enter");
   await expect.poll(labels).toEqual(Array(6).fill(["Aurora Records"]));
   await dialog.getByRole("button",{name:"Undo changes"}).click();
   await expect.poll(labels).toEqual(before);
@@ -307,6 +324,8 @@ test("edition preparation can be cancelled, retried and accepted without repeati
   await next.click();
   const prep = page.getByTestId("norm-edition-preparation");
   await expect(prep).toContainText("Preparing edition");
+  await page.keyboard.press("Enter");
+  await expect(prep).toBeVisible();
   await prep.getByRole("button", { name: "Cancel" }).click();
   resolveFirst();
   await page.getByTestId("norm-candidate").filter({hasText:"Alternate edition"}).click();
@@ -398,7 +417,13 @@ test("switching editions regenerates titles and keeps manual edits, with duratio
   for (const edition of ["Japan edition", "US edition"]) {
     await page.getByTestId("norm-candidate").filter({hasText: edition}).click();
     await page.getByTestId("norm-next").click();
-    if (edition === "US edition") await page.getByTestId("norm-confirm-ok").click();
+    if (edition === "US edition") {
+      const change = page.getByTestId("norm-confirm-ok");
+      await expect(change).toBeEnabled();
+      await page.keyboard.press("Enter");
+      await expect(change).toBeVisible();
+      await change.click();
+    }
     await expect(page.getByTestId("norm-edition-preparation")).toContainText("Edition ready");
     await page.getByTestId("norm-edition-continue").click();
     if (edition === "Japan edition") {
