@@ -52,19 +52,24 @@ off by default because it is heavier than the integrity check), FlacFlow reads, 
   frequencies, to ignore the weak images left by resamplers). If the floor cannot be told apart from the
   mids (less than 30 dB difference) the content reaches Nyquist. The cutoff is sharp
   (“brick-wall”) if two 300 Hz stretches around the cutoff differ by at least 20 dB;
-- effective bits (files above 16 bit): share of non-zero samples with the low bits at zero; if the 8
-  least significant bits are zero in 99.9% of the samples the file is a 16 bit padded to 24;
-- verdict with high/medium/low confidence and an explanation, one or more of: *Authentic Hi-Res*
-  (high-frequency content above about 26 kHz in a file of 88.2 kHz or more), *Upsampled?* (sharp cutoff
-  between 15.5 and 27.5 kHz in a file of 88.2 kHz or more), *Possibly lossy* (sharp cutoff between
-  15.5 and 20 kHz), *Fake 24-bit?*, *Consistent CD quality* (content up to 20 kHz or more),
-  *Inconclusive*. A very weak signal (RMS below -50 dBFS) or one almost without mid frequencies
-  (a low sine wave, silence) always gives *Inconclusive*, so a file with no evidence is not flagged as suspect.
+- estimated effective bit depth for files above 16 bits. FlacFlow checks how
+  often the lowest bits are zero in nonzero samples. For example, if the
+  lowest eight bits in a 24-bit file are zero in at least 99.9% of those
+  samples, the result is *≤ 16 effective bits*.
 
-The *Authentic Hi-Res* badge describes the measured signal. The mastering history remains uncertain.
+Each result includes a confidence level and an explanation. On files sampled
+at 88.2 kHz or higher, *Extended spectrum* means the measured spectrum reaches
+at least 26 kHz. A sharp cutoff between 15.5 and 27.5 kHz can suggest
+*Possible upsampling*. A sharp cutoff between 15.5 and 20 kHz can also
+suggest a lossy source (*Possibly lossy*). These measurements alone cannot
+establish how the recording was made. You may see several findings for
+the same track in the album quality report.
 
-The result (JSON) is cached per track, tied to the source's size and mtime. In the UI: a badge in the
-album list (*Authentic Hi-Res*, *Upsampled?*, *Possibly lossy*, *Fake 24-bit?*, *Inconclusive*, with tooltip; same color and icon everywhere), a *Spectral analysis* column
+Other results include *Consistent CD quality* and *Inconclusive*. Very quiet
+audio or little energy in the midrange can prevent a reliable estimate.
+
+FlacFlow caches each track’s result using the source file size and modification
+time. The album list shows a badge with a tooltip. Look for a *Spectral analysis* column
 (hidden by default) with icon and cutoff frequency, a *Suspects only* filter in *All tracks*, and
 a progress bar with *Stop*. The spectrogram (`ffmpeg showspectrumpic`, log scale,
 0 Hz to Nyquist, cached in `/config/cache/spectrograms`, capped at 500 MB: the least
@@ -88,12 +93,10 @@ The *Spectral analysis* column shows `DR n` next to the cutoff (a warning icon w
 the album card shows the album DR and the worst true peak. In the album warnings: "true peak above 0 dBTP" and "clipping" (more than 10 clipped runs in a track). They are information only.
 Results from earlier versions have no DR and show `DR —` until the next *Start spectral analysis*, which recomputes those tracks once (up to date results are not redone).
 
-Limits: it is a heuristic and never blocks the export. A digital master filtered at 20 kHz can
-look lossy (low confidence between 19 and 20 kHz); a real hi-res file with very weak ultrasonics (more
-than 80 dB below the mids) can come out inconclusive; dithering with noise shaping or a file
-with only strong resampling images can pass for hi-res; a 24 bit file with its volume lowered
-after padding is not recognized as fake. Quiet material or material poor in high frequencies is
-inconclusive by construction.
+Spectral findings never block export. A master filtered at 20 kHz can
+resemble a lossy source. Noise shaping and resampling can add high-frequency
+content. Changing the volume after padding can obscure the pattern of zero
+bits. Check the measurements before deciding which edition to keep.
 
 ## Album quality report
 

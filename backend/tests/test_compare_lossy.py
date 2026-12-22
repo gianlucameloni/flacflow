@@ -31,6 +31,7 @@ from flacflow.core.export.lossy_encoder import (
     write_lossy,
 )
 from flacflow.core.export.profiles import OpusConfig
+from flacflow.i18n import render
 from flacflow.settings import Settings
 
 COVER = pattern_cover()
@@ -219,7 +220,10 @@ def test_better_fidelity_is_an_improvement_not_a_difference():
                "ours": {"id3v1": None, "apev2": None, "version": "2.3"}}
     cover = {"status": "identical"}
     better = verdict.decide("mp3", ok_fmt, ok_tags, cover, audio(33.0))
-    assert better["verdict"] == "audio_better" and "migliore" in txt(better["audio_causes"][0])
+    assert better["verdict"] == "audio_better"
+    assert "più fedele alla sorgente" in render(better["audio_causes"][0], "it")
+    assert "closer to the source" in render(better["audio_causes"][0], "en")
+    assert verdict.decide("mp3", ok_fmt, ok_tags, cover, audio(0.8))["audio"] == "same"
     worse = verdict.decide("mp3", ok_fmt, ok_tags, cover, audio(-5.0))
     assert worse["verdict"] == "audio_differences" and "peggiore" in txt(worse["audio_causes"][0])
     both = verdict.decide("mp3", ok_fmt, ok_tags, cover, audio(33.0, 0.5))  # louder as well: still a difference

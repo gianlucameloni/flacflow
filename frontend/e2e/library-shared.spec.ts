@@ -22,7 +22,7 @@ test("share a copy of a private playlist and manage it in a second browser", asy
     const player = page.getByTestId("player-details");
     await player.getByRole("button", { name: "Add to favorites", exact: true }).click();
     await player.getByLabel("Playlist name").fill("Private road");
-    await player.getByRole("button", { name: "Save queue as playlist", exact: true }).click();
+    await player.getByRole("button", { name: "Save playlist in this browser", exact: true }).click();
     expect(await api.json<SharedCollections>("get", shared)).toEqual({ playlists: [], favorites: [] });
 
     await player.getByRole("button", { name: "Share a copy of Private road" }).click();

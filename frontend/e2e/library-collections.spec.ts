@@ -38,7 +38,7 @@ test("manage local playlists, favorites and opt-in Library listening history", a
     await player.getByRole("button", { name: "Pause", exact: true }).click();
 
     const name = player.getByLabel("Playlist name");
-    const save = player.getByRole("button", { name: "Save queue as playlist" });
+    const save = player.getByRole("button", { name: "Save playlist in this browser" });
     await name.fill("Night drive");
     await save.click();
     await expect(playlist).toContainText("6 tracks");

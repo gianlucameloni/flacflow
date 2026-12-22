@@ -1,10 +1,8 @@
-import type { TrackView, Verdict } from "../api/types";
+import type { AnalysisData, TrackView } from "../api/types";
 import type { TFn } from "../i18n";
 
-export function qualityVerdictLabel(verdict: Verdict, t: TFn): string {
-  if (verdict === "hires_ok") return t("qualityReport.highFrequencies");
-  if (verdict === "fake_24bit") return t("qualityReport.paddedBits");
-  return t.dyn("verdict", verdict);
+export function qualityFindings(analysis: AnalysisData, t: TFn): string {
+  return [...new Set([analysis.verdict, ...(analysis.findings ?? [])])].map((key) => t.dyn("verdict", key)).join(" · ");
 }
 
 export function qualityResolution(track: TrackView, rateFormat: Intl.NumberFormat, missing: string): string {

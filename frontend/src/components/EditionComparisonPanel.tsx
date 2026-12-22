@@ -5,7 +5,7 @@ import type { AlbumTracks, TrackView } from "../api/types";
 import { lookup } from "../grid/tags";
 import { fmtNumber, formatKhz, type MessageKey, useT } from "../i18n";
 import { albumTitle } from "../lib";
-import { qualityResolution, qualityVerdictLabel } from "./qualityMeasurements";
+import { qualityFindings, qualityResolution } from "./qualityMeasurements";
 import { Alert } from "./ui/Alert";
 import { Field } from "./ui/Field";
 
@@ -78,7 +78,7 @@ function Measurements({ track, rateFormat }: { track: TrackView; rateFormat: Int
   return (
     <div className="space-y-0.5">
       <p>{qualityResolution(track, rateFormat, missing)}</p>
-      <p>{d ? qualityVerdictLabel(d.verdict, t) : track.analysis.status === "done" ? missing : t.dyn("analysisStatus", track.analysis.status)}</p>
+      <p>{d ? qualityFindings(d, t) : track.analysis.status === "done" ? missing : t.dyn("analysisStatus", track.analysis.status)}</p>
       {d?.cutoff_hz != null && <p>{t("common.cutoffValue", { value: formatKhz(d.cutoff_hz) })}</p>}
       <p>{t("analysisLevels.dr", { n: levels?.dr ?? missing })}</p>
       <p>{t("editionCompare.trackPeak", { value: levels?.peak_db == null ? missing : t("editionCompare.dbfs", { n: fmtNumber(levels.peak_db, 1) }) })}</p>

@@ -149,3 +149,46 @@ test("rip declarations stay distinct from measurements in the dialog and offline
   await api.closeWorkspace();
   fs.rmSync(folder, { recursive: true });
 });
+
+test("the grid and offline report distinguish spectral findings from provenance", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti/HDtracks/Aria Nova - Spectrum");
+  const [album] = await api.albums();
+  await page.addInitScript(() => {
+    localStorage.setItem("flacflow.grid.layout.album", JSON.stringify({
+      order: ["_analysis"], shown: ["_analysis"], hidden: [], custom: [],
+    }));
+  });
+  // Keep the findings stable regardless of how the sample files were encoded.
+  await page.route(`**/api/albums/${album!.id}/tracks`, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json() as AlbumTracks;
+    const [first, second] = body.tracks;
+    Object.assign(first!.analysis, {
+      status: "done",
+      data: { verdict: "hires_ok", confidence: "medium", cutoff_hz: 30000, findings: ["hires_ok"],
+        explanation: { code: "analysis.hires_ok", params: { khz: "30" } } },
+    });
+    Object.assign(second!.analysis, {
+      status: "done",
+      data: { verdict: "upsampled", confidence: "medium", cutoff_hz: 22000, findings: ["upsampled", "fake_24bit"] },
+    });
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto(`/#/album/${album!.id}`);
+  const cells = page.locator('[data-cell$=":_analysis"]');
+  await expect(cells.locator('[data-analysis="hires_ok"]')).toHaveAttribute("title", /Spettro esteso.*Lo spettro arriva a circa 30 kHz/s);
+  const combined = cells.locator('[data-analysis="upsampled"]');
+  await expect(combined).toContainText("≤16 bit");
+  await expect(combined).toHaveAttribute("title", /Possibile upsampling · ≤ 16 bit effettivi/);
+  await page.getByTestId("more-button").click();
+  await page.getByTestId("advanced-check").click();
+  await page.getByRole("menuitem", { name: "Report qualità album" }).click();
+  const report = page.getByTestId("album-quality-report");
+  const download = page.waitForEvent("download");
+  await report.getByRole("button", { name: "Scarica HTML" }).click();
+  const html = fs.readFileSync(await (await download).path(), "utf8");
+  for (const label of ["Spettro esteso", "Possibile upsampling", "≤ 16 bit effettivi"]) {
+    await expect(report.getByRole("table")).toContainText(label);
+    expect(html).toContain(label);
+  }
+});
