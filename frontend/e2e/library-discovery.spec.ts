@@ -114,3 +114,56 @@ test("Library appends results, retries a failed batch and preserves the selectio
     await api.json("delete", "/api/library/folders/" + scan.folder_id);
   }
 });
+
+test("Library controls show pointer feedback across views and highlight artist cards in every theme", async ({ api, page, state }) => {
+  const root = path.join(state.exportFlac, "Controls");
+  fs.cpSync(path.join(state.source, "Acquisti/2026-12 OTOTOY/Night Signals"), root, { recursive: true });
+  const scan = await api.json<LibraryScan>("post", "/api/library/folders", { path: root });
+  try {
+    await expect.poll(async () => (await api.json<LibraryScan>("get", "/api/library/scan")).status).toBe("done");
+    await page.goto("/#/library");
+    const audit = async (selector: string) => {
+      await page.locator(selector).first().waitFor();
+      const controls = page.locator("main :is(button:enabled,summary,select:enabled,a[href],input[type=checkbox]:enabled):visible");
+      const missing = await controls.evaluateAll(nodes => nodes.filter(el => getComputedStyle(el).cursor !== "pointer")
+        .map(el => el.outerHTML.slice(0, 100)));
+      expect(missing).toEqual([]);
+    };
+    const click = (name: string) => page.getByRole("button", { name, exact: true }).first().click();
+    await audit("[data-testid=library-album]");
+    await click("Album table");
+    await audit("td [data-testid=library-album]");
+    await page.getByTestId("library-album").click();
+    await audit(".record-title button");
+    await page.goBack();
+    await click("Tracks");
+    await audit("[data-testid=library-track]");
+    await click("Artists");
+    await audit("section li button.card");
+    const card = page.locator("section li button.card").first();
+    for (const theme of ["default", "vetro", "archivio", "console"]) {
+      await page.evaluate(theme => document.documentElement.setAttribute("data-theme", theme), theme);
+      await page.mouse.move(1, 1);
+      await card.hover();
+      await expect(card).toHaveCSS("outline-style", "solid");
+      await expect(card.locator(".font-medium")).toHaveCSS("text-decoration-line", "underline");
+    }
+    await page.mouse.move(1, 1);
+    await page.keyboard.press("Tab");
+    await card.focus();
+    await expect(card).toBeFocused();
+    await expect(card).toHaveCSS("outline-style", "solid");
+    await click("Tags");
+    await audit("[data-testid=library-tag-path]");
+    await click("Folders");
+    await audit("section[aria-label=Folders]");
+    await click("Library home");
+    await audit("[data-testid=library-home]");
+    await click("Listening statistics");
+    await audit("[data-testid=listening-stats]");
+    await click("Library statistics");
+    await audit("dialog[open]");
+  } finally {
+    await api.json("delete", "/api/library/folders/" + scan.folder_id);
+  }
+});

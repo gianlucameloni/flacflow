@@ -102,14 +102,14 @@ test("filters albums by status, format, genre and search query", () => {
     makeAlbum({ path: "3", artist: "Old", album: "Hidden", genres: ["Ambient"], state: "deferred" }),
   ];
 
-  assert.equal(filterCatalogAlbums(albums, { search: "", status: "active", format: "all", genre: "" }).length, 2);
-  assert.equal(filterCatalogAlbums(albums, { search: "", status: "held", format: "all", genre: "" }).length, 1);
+  assert.equal(filterCatalogAlbums(albums, { search: "", status: "active", format: "all", genre: [] }).length, 2);
+  assert.equal(filterCatalogAlbums(albums, { search: "", status: "held", format: "all", genre: [] }).length, 1);
   assert.deepEqual(
-    filterCatalogAlbums(albums, { search: "", status: "active", format: "hires", genre: "" }).map((a) => a.path),
+    filterCatalogAlbums(albums, { search: "", status: "active", format: "hires", genre: [] }).map((a) => a.path),
     ["1"],
   );
   assert.deepEqual(
-    filterCatalogAlbums(albums, { search: "paper", status: "active", format: "lossy", genre: "Folk" }).map((a) => a.path),
+    filterCatalogAlbums(albums, { search: "paper", status: "active", format: "lossy", genre: ["rock", "folk"] }).map((a) => a.path),
     ["2"],
   );
 });
@@ -143,16 +143,19 @@ test("folder, year and codec filters combine across albums and standalone items"
   const album = makeAlbum();
   const cue = { parent_rel: "Store/Artist", year: 2020, artist: "Édith" };
   const root = { parent_rel: "", year: null, artist: "" };
-  const filters = { store: "Store", year: "2020", codec: "" };
+  const filters = { store: ["Store"], year: ["2020"], codec: [] };
   assert.deepEqual(catalogOptions([album], [cue, root]), {
     stores: ["", "Store"], years: [2020, null], codecs: ["flac"],
   });
   assert.equal(matchesDetails(cue, filters), true);
-  assert.equal(matchesDetails(root, { store: "/", year: "unknown", codec: "" }), true);
-  assert.equal(matchesDetails(cue, { ...filters, codec: "flac" }), false);
-  assert.equal(matchesDetails(album, { ...filters, codec: "flac" }), true);
-  assert.equal(matchesDetails(album, { ...filters, year: "2021" }), false);
-  assert.equal(matchesDetails(album, { ...filters, store: "Other" }), false);
+  const multiple = { store: ["Other", "Store"], year: ["2021", "2020"], codec: ["mp3", "flac"] };
+  assert.equal(matchesDetails(album, multiple), true);
+  assert.equal(matchesDetails(album, { ...multiple, year: ["2021", "unknown"] }), false);
+  assert.equal(matchesDetails(root, { store: ["/"], year: ["unknown"], codec: [] }), true);
+  assert.equal(matchesDetails(cue, { ...filters, codec: ["flac"] }), false);
+  assert.equal(matchesDetails(album, { ...filters, codec: ["flac"] }), true);
+  assert.equal(matchesDetails(album, { ...filters, year: ["2021"] }), false);
+  assert.equal(matchesDetails(album, { ...filters, store: ["Other"] }), false);
 });
 
 test("bulk toggles keep hidden selections and respect parents selected in Filesystem", () => {

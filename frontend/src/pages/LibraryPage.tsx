@@ -1,3 +1,4 @@
+import "../components/libraryControls.css";
 import "./library.css";
 import { LibraryMore, useLibraryPages } from "../components/LibraryPages";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -229,7 +230,7 @@ export function LibraryPage() {
   const error = change.error ?? folders.error ?? scan.error ?? results?.error ?? facets.error ?? playback.error;
   const add = <Button icon={FolderPlus} disabled={busy} variant="primary" data-testid="library-add"
     onClick={() => setPicker(true)}>{t("library.add")}</Button>;
-  return <div className="space-y-3">
+  return <div className="library-page space-y-3">
     <PageHeader title={t("nav.library")} subtitle={t("library.intro")} actions={<>{roots.length ? <><LibraryInspection />{add}</> : <><LibraryListening /><SharedLibraryCollections /></>}</>} />
     {error && !remove && <Alert tone="error">{error.message}</Alert>}
     {folders.isPending && <p role="status">{t("common.loading")}</p>}

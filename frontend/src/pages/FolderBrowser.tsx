@@ -53,8 +53,8 @@ export function FolderBrowser() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<CatalogStatusFilter>("active");
   const [formatFilter, setFormatFilter] = useState<CatalogFormatFilter>("all");
-  const [details, setDetails] = useState<CatalogDetails>({ store: "", year: "", codec: "", initials: [] });
-  const [genreFilter, setGenreFilter] = useState("");
+  const [details, setDetails] = useState<CatalogDetails>({ store: [], year: [], codec: [], initials: [] });
+  const [genreFilter, setGenreFilter] = useState<string[]>([]);
   const [groupBy, setGroupBy] = usePersistentState<CatalogGroupBy>("flacflow.picker.groupBy", "artist");
   const [sortBy, setSortBy] = usePersistentState<CatalogSortBy>("flacflow.picker.sortBy", "artist");
   const [sortDir, setSortDir] = usePersistentState<CatalogSortDir>("flacflow.picker.sortDir", "asc");
@@ -164,7 +164,7 @@ export function FolderBrowser() {
     const albums = filterCatalogAlbums(allAlbums, {
       search, status: statusFilter, format: formatFilter, genre: genreFilter,
     }).filter(item => matchesDetails(item, filters));
-    const standalone = formatFilter === "all" && !genreFilter && !codec
+    const standalone = formatFilter === "all" && !genreFilter.length && !codec.length
       ? filterStandaloneItems(allStandalone, search, statusFilter).filter(item => matchesDetails(item, filters))
       : [];
     return { albums, standalone, available: new Set([...albums, ...standalone].map(artistInitial)) };

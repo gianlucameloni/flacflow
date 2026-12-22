@@ -17,6 +17,7 @@ import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import "./libraryAlbum.css";
+import "./libraryControls.css";
 
 const tabs = { tracks: ListMusic, metadata: Tags, files: FolderOpen };
 type Tab = keyof typeof tabs;
