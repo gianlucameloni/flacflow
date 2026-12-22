@@ -16,6 +16,7 @@ export function LocalConfirmation({
   const t = useT();
   return (
     <Dialog
+      enterPrimary
       open
       onClose={onBack}
       title={t("norm.localTitle")}

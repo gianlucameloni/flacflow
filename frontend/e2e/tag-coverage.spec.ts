@@ -47,3 +47,15 @@ test("Tools › Tag coverage: a row per schema tag, a click filters the albums t
   await expect(page).not.toHaveURL(/missing=/);
   await expect(page.locator("tr[data-album-id]")).toHaveCount(albums.length);
 });
+
+test("Enter closes tag coverage only from neutral focus outside IME composition", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti");
+  await page.goto("/#/?coverage=1");
+  const dialog = page.getByTestId("coverage-dialog");
+  const title = dialog.locator("[data-dialog-header] h2");
+  await expect(title).toBeFocused();
+  await title.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+});

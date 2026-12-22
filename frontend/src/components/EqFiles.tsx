@@ -135,7 +135,7 @@ export function EqFiles({ editor }: { editor?: Editor }) {
       </div>
       {error && <Alert tone="error">{error}</Alert>}
     </Dialog>}
-    {pick && <Dialog open size="lg" testId="eq-import" title={t("eqFile.preview")} busy={store.pending} onClose={close}
+    {pick && <Dialog enterPrimary open size="lg" testId="eq-import" title={t("eqFile.preview")} busy={store.pending} onClose={close}
       footer={<>
         <Button disabled={store.pending} onClick={close}>{t("common.cancel")}</Button>
         {editor && <Button disabled={!allowed || store.pending} onClick={() => { close(); editor.load(effective(pick)); }}>{t("eqFile.load")}</Button>}

@@ -235,6 +235,7 @@ export function SettingsFilePanel() {
         title={mode === "replace" ? t("settings.replaceAllSettings") : t("settings.importTheSettings")}
         message={mode === "replace" ? `${removalText ? `${t("settingsSec.replaceRemoves", { list: removalText })} ` : ""}${t("settings.providersRulesAnd")}` : t("settings.entriesWithThe")}
         confirmLabel={mode === "replace" ? t("settings.replaceAll") : t("settings.import2")}
+        enterPrimary={mode !== "replace"}
         danger={mode === "replace"}
         onConfirm={() => run.mutate()}
         onCancel={() => setConfirm(false)}

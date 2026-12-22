@@ -57,6 +57,7 @@ export function ExportFolderPicker({
   const atRoots = path === "";
   return (
     <Dialog
+      enterPrimary
       open={open}
       onClose={onCancel}
       title={title}

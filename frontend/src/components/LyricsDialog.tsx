@@ -48,6 +48,7 @@ export function LyricsDialog({
   ];
   return (
     <Dialog
+      enterPrimary
       open={open}
       onClose={onClose}
       title={t("lyrics.title")}

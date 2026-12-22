@@ -122,6 +122,7 @@ export function PatternBuilder({ open, onClose, source, onUse }: Props) {
 
   return (
     <Dialog
+      enterPrimary
       open={open}
       onClose={onClose}
       size="lg"

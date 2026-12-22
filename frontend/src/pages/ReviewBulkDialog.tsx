@@ -58,6 +58,7 @@ export function ReviewBulkDialog({ findingKey, albums, onClose }: {
 
   return (
     <Dialog
+      enterPrimary
       open
       title={t("workspaceReview.bulkTitle")}
       subtitle={t("workspaceReview.bulkSelect")}

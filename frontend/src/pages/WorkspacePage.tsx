@@ -466,7 +466,7 @@ export function WorkspacePage() {
               <ConfirmDialog open={releaseId === item.id} title={item.name} message={t("append.confirmRelease", { size: fmtSize(item.zip_bytes ?? item.size) })}
                 confirmLabel={t("append.release")} onConfirm={() => { setReleaseId(null); release.mutate(item); }} onCancel={() => setReleaseId(null)} />
               {item.archives > 0 && !item.released && <Button disabled={release.isPending || resume.isPending} onClick={() => setReleaseId(item.id)}>{t("append.release")}</Button>}
-              <ConfirmDialog open={restoreId === item.id} title={item.name} message={t("append.restore", { size: fmtSize(item.restore_bytes ?? 0) })}
+              <ConfirmDialog enterPrimary open={restoreId === item.id} title={item.name} message={t("append.restore", { size: fmtSize(item.restore_bytes ?? 0) })}
                 confirmLabel={t("sessions.resume")} onConfirm={() => { setRestoreId(null); resume.mutate(item); }} onCancel={() => setRestoreId(null)} />
               <Button variant="danger-ghost" onClick={() => setDiscardId(item.id)}>{t("common.remove")}</Button>
               <ConfirmDialog open={discardId === item.id} title={item.name} danger message={t("sessions.discard")}

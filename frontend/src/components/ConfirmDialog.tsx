@@ -11,6 +11,7 @@ interface Props {
   /** explicit verb, e.g. "Elimina 20 file" */
   confirmLabel: string;
   cancelLabel?: string;
+  enterPrimary?: boolean;
   danger?: boolean;
   busy?: boolean;
   onConfirm: () => void;
@@ -18,7 +19,7 @@ interface Props {
 }
 
 /** Confirmation built on <Dialog>: question title, explicit verb, danger variant focuses the secondary button. */
-export function ConfirmDialog({ open, title, message, confirmLabel, cancelLabel, danger, busy, onConfirm, onCancel }: Props) {
+export function ConfirmDialog({ open, title, message, confirmLabel, cancelLabel, enterPrimary, danger, busy, onConfirm, onCancel }: Props) {
   const t = useT();
   return (
     <Dialog
@@ -27,6 +28,7 @@ export function ConfirmDialog({ open, title, message, confirmLabel, cancelLabel,
       title={title}
       size="sm"
       busy={busy}
+      enterPrimary={enterPrimary}
       destructive={danger}
       footer={
         <>

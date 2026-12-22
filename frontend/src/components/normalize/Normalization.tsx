@@ -650,6 +650,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
 
   return (
     <Dialog
+      enterPrimary
       open
       onClose={dismiss}
       busy={locked}
@@ -1079,6 +1080,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
         />
       )}
       <Dialog
+        enterPrimary={modal === "apply" || modal === "close"}
         open={!!modal && modal !== "local" && modal !== "prepare"}
         onClose={cancelModal}
         busy={locked}

@@ -34,6 +34,7 @@ export function AlbumGroupingDialog({ onClose, onApplied }: { onClose: () => voi
 
   return (
     <Dialog
+      enterPrimary
       open
       onClose={onClose}
       busy={apply.isPending}

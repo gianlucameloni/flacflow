@@ -450,7 +450,7 @@ export function LibraryPage() {
       <div role="status">{playback.error?.message ?? (playback.isPending ? t("common.loading")
         : playback.data && !playback.data.items.length ? t("smart.empty") : null)}</div>
     </Dialog>}
-    {saveName !== undefined && <Dialog open size="sm" title={t("library.saveView")} onClose={() => setSaveName(undefined)} footer={<>
+    {saveName !== undefined && <Dialog enterPrimary open size="sm" title={t("library.saveView")} onClose={() => setSaveName(undefined)} footer={<>
       <Button onClick={() => setSaveName(undefined)}>{t("common.cancel")}</Button>
       <Button variant="primary" type="submit" form="library-save-view" disabled={!saveName.trim() || saved.some((entry) => entry.name === saveName.trim())}>
         {t("common.save")}

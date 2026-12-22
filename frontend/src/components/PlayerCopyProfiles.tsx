@@ -68,6 +68,7 @@ export function PlayerCopyProfiles({ folders, disabled, onLoad }: {
         )}
       </div>
       <Dialog
+        enterPrimary
         open={editing !== null}
         onClose={() => setEditing(null)}
         title={t(editing === "update" ? "tools.playerProfileEdit" : "tools.playerProfileSave")}

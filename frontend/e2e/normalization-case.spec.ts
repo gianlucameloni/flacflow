@@ -1,5 +1,24 @@
+import type { Page } from "@playwright/test";
 import { checkMobileThemes } from "./mobileThemes";
 import { expect, test } from "./fixtures";
+
+async function checkModeCards(page: Page) {
+  const viewport = page.viewportSize()!;
+  const cards = page.getByTestId("norm-mode-picker").getByRole("radio");
+  await expect(cards).toHaveCount(3);
+  for (const width of [1440, 1024, 650, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const boxes = await cards.evaluateAll(nodes => nodes.map(card => {
+      const title = card.querySelector("strong")!;
+      const box = title.getBoundingClientRect();
+      return { top: box.top, lines: box.height / parseFloat(getComputedStyle(title).lineHeight),
+        overflow: card.scrollWidth > card.clientWidth };
+    }));
+    expect(boxes.every(box => box.lines === 1 && !box.overflow)).toBe(true);
+    expect(new Set(boxes.map(box => box.top)).size).toBe(width >= 1024 ? 1 : 3);
+  }
+  await page.setViewportSize(viewport);
+}
 
 test("Latin edition spellings stay in monolingual mode, hold warnings, and support section undo", async ({ page, api }) => {
   await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
@@ -46,6 +65,7 @@ test("Latin edition spellings stay in monolingual mode, hold warnings, and suppo
   await expect(prep.getByText("Tracks with alternate titles").locator("..")).toContainText("4 of 6");
   await expect(prep).toContainText("Single-script album");
   await expect(prep.getByTestId("norm-prep-mode-style")).toHaveAttribute("aria-checked", "true");
+  await checkModeCards(page);
   await page.getByTestId("norm-edition-continue").click();
 
   const dialog = page.getByTestId("normalization");
@@ -180,6 +200,7 @@ test("reverse internationalization pairs Latin purchase with Japanese edition at
     const prep = page.getByTestId("norm-edition-preparation");
     await expect(prep).toContainText("Internationalization active");
     await expect(prep.getByTestId("norm-prep-mode-pair")).toHaveAttribute("aria-checked", "true");
+    await checkModeCards(page);
     await expect(prep).toContainText("In exported file");
     await page.getByTestId("norm-edition-continue").click();
 

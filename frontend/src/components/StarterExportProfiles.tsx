@@ -84,6 +84,7 @@ function StarterDialog({ profiles, encoders, settings, onCreated, onClose }: Pro
     : t("starterProfiles.bitrate", { mode: encoder.mode.toUpperCase(), bitrate: encoder.bitrate, version: encoder.id3_version }));
   return (
     <Dialog
+      enterPrimary
       open
       onClose={onClose}
       title={t("starterProfiles.title")}

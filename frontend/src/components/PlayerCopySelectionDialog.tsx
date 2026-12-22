@@ -32,6 +32,7 @@ export function PlayerCopySelectionDialog({ folders, selection, onPick, onClose 
 
   return (
     <Dialog
+      enterPrimary
       open
       onClose={onClose}
       title={t("tools.playerSelectionChoose")}

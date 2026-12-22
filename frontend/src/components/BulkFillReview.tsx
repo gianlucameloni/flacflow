@@ -62,6 +62,7 @@ function BulkDialog({ q, open, onClose }: { q: ReturnType<typeof useBulkFillStat
   const nothing = !!data && !running && matched.length === 0 && needsLook.length === 0;
   return (
     <Dialog
+      enterPrimary
       open={open}
       onClose={onClose}
       size="full"

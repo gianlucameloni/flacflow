@@ -62,6 +62,7 @@ export function PipelineDialog({ request, title, onClose, onApplied }: Props) {
 
   return (
     <Dialog
+      enterPrimary
       open={open}
       onClose={onClose}
       title={title ?? t("common.runRules")}
