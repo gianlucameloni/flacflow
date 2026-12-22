@@ -394,3 +394,54 @@ test("cleanup groups reused FLAC warnings and keeps long paths behind Details af
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await table.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
+
+test("cleanup leaves only set-aside albums and offers to show them or close the workspace", async ({ api, page, state }) => {
+  const purchase = path.join(state.source, "Acquisti/HDtracks/Aria Nova - Spectrum");
+  const root = fs.mkdtempSync(path.join(state.source, "aside-"));
+  try {
+    for (const folder of ["Selected", "Other"]) fs.cpSync(purchase, path.join(root, folder), { recursive: true });
+    const files = listFiles(root);
+    await api.openWorkspace(path.basename(root));
+    const [chosen, other] = await api.albums();
+    const draftUrl = "/api/albums/" + other!.id + "/normalization";
+    const context = await api.json<{ version: string; review_revision: string }>("get", draftUrl);
+    await api.json("put", draftUrl, {
+      revision: context.review_revision, version: context.version,
+      decisions: JSON.stringify({ format: 1, step: 1, reference: "none", choices: {}, credits: [], visited: [0] }),
+    });
+    const review = await api.json<{ workspace_id: number; groups: { token: string }[] }>("get", "/api/workspace/versions");
+    await api.json("post", "/api/workspace/versions", {
+      workspace_id: review.workspace_id, action: "choose", token: review.groups[0]!.token, album_id: chosen!.id,
+    });
+    await api.applyPipeline([chosen!.id]);
+    await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+    await page.goto("/#/export");
+    await page.getByTestId("start-export").click();
+    await page.getByTestId("cleanup-open").click();
+    await page.getByRole("radio", { name: /Remove from workspace/ }).check();
+    await page.getByTestId("cleanup-run").click();
+    await page.getByTestId("cleanup-continue").click();
+
+    const empty = page.getByTestId("only-set-aside");
+    await expect(empty).toContainText("1 album");
+    await empty.getByRole("button", { name: "Show albums" }).click();
+    await expect(page.getByTestId("album-count")).toHaveText("1 album");
+    await page.getByTestId("toggle-set-aside").click();
+    await page.getByRole("tab", { name: "All tracks" }).click();
+    await expect(empty).toContainText("1 album");
+    await empty.getByRole("button", { name: "Show albums" }).click();
+    await expect(page.getByTestId("album-filter").locator("option")).toHaveCount(2);
+    await page.getByTestId("toggle-set-aside").click();
+    await empty.getByRole("button", { name: "Close workspace" }).click();
+    await expect(page.getByRole("dialog")).toContainText("normalization drafts");
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+    await expect(empty).toBeVisible();
+    await empty.getByRole("button", { name: "Close workspace" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Close workspace" }).click();
+    await expect.poll(async () => (await api.json<{status:string}>("get", "/api/workspace")).status).toBe("empty");
+    expect(listFiles(root)).toEqual(files);
+  } finally {
+    await api.closeWorkspace();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -480,6 +480,8 @@ export function WorkspacePage() {
     </div>
   );
 
+  const onlyAside = excluded.size > 0 && excluded.size === albums.data?.length;
+  const hasAsideDraft = onlyAside && albums.data?.some(album => album.normalization_status);
   const closeButton = (
     <Button icon={X} variant="ghost" onClick={() => setConfirmClose(true)} disabled={close.isPending}>
       {t("workspace.closeWorkspace")}
@@ -489,11 +491,12 @@ export function WorkspacePage() {
     <ConfirmDialog
       open={confirmClose}
       title={pending > 0 ? t("workspace.discardTheUnexported") : t("workspace.closeTheWorkspace")}
-      message={
-        pending > 0
+      message={<>
+        {pending > 0
           ? t("workspace.unexportedMessage", { n: pending, albums: t("count.album", { n: w.unexported_changes?.albums ?? 0 }) })
-          : t("workspace.theWorkspaceIs")
-      }
+          : t("workspace.theWorkspaceIs")}
+        {hasAsideDraft && <p className="mt-2">{t("workspace.asideDraftWarning")}</p>}
+      </>}
       confirmLabel={pending > 0 ? t("common.discardChanges") : t("workspace.closeWorkspace")}
       danger
       onConfirm={() => close.mutate()}
@@ -532,6 +535,21 @@ export function WorkspacePage() {
   const reviewCount = review.block.length + review.decision.length + versionGroups.length;
   const artistCredits = credits.data?.workspace_id === w.id ? credits.data : undefined;
   const pendingCredits = artistCredits?.pending ?? [];
+  const asideNotice = onlyAside && !showingAside ? (
+    <div data-testid="only-set-aside">
+      <EmptyState title={t("workspace.noActiveAlbums")} action={
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <Button icon={Eye} variant="primary" onClick={() => {
+            if (search.missing) setSearch({});
+            setShownFor(w.id ?? null);
+          }}>{t("workspace.showAlbums")}</Button>
+          {closeButton}
+        </div>
+      }>
+        {t("workspace.onlyAside", { n: excluded.size })}
+      </EmptyState>
+    </div>
+  ) : null;
   const asideToggle = excluded.size > 0 && (
     <Button size="sm" variant={showingAside ? "secondary" : "ghost"} icon={showingAside ? EyeOff : Eye}
       data-testid="toggle-set-aside" aria-pressed={showingAside}
@@ -643,20 +661,24 @@ export function WorkspacePage() {
         <div className="min-w-0 max-w-full" ref={setFlowSlot} />
       </div>
       <TabPanel idPrefix="ws-view" value="albums" active={view === "albums"}>
-        <AlbumList asideToggle={asideToggle} hiddenAlbums={hiddenAlbums} key={w.id} workspaceId={w.id} compare={compare} flowSlot={flowSlot} missing={search.missing}
-          onClearMissing={() => setSearch({})} artistCredits={artistCredits}
-          onReviewCredits={(albumId) => w.id != null && setCreditReview({ workspaceId: w.id, albumId })} />
+        {asideNotice ?? (
+          <AlbumList asideToggle={asideToggle} hiddenAlbums={hiddenAlbums} key={w.id} workspaceId={w.id} compare={compare} flowSlot={flowSlot} missing={search.missing}
+            onClearMissing={() => setSearch({})} artistCredits={artistCredits}
+            onReviewCredits={(albumId) => w.id != null && setCreditReview({ workspaceId: w.id, albumId })} />
+        )}
       </TabPanel>
       <TabPanel idPrefix="ws-view" value="tracks" active={view === "tracks"}>
-        <Suspense
-          fallback={
-            <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-              <Spinner /> {t("common.loading")}
-            </p>
-          }
-        >
-          <AllTracksView asideToggle={asideToggle} hiddenAlbums={hiddenAlbums} flowSlot={flowSlot} />
-        </Suspense>
+        {asideNotice ?? (
+          <Suspense
+            fallback={
+              <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+                <Spinner /> {t("common.loading")}
+              </p>
+            }
+          >
+            <AllTracksView asideToggle={asideToggle} hiddenAlbums={hiddenAlbums} flowSlot={flowSlot} />
+          </Suspense>
+        )}
       </TabPanel>
       <TabPanel idPrefix="ws-view" value="review" active={view === "review"}>
         {albums.isLoading ? (
