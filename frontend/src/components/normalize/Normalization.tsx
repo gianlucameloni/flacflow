@@ -28,7 +28,7 @@ import { lookup as tagValues } from "../../grid/tags";
 import { MatrixReview, ruleImpact } from "./MatrixReview";
 import { NamesReview } from "./NamesReview";
 import { type Choices, compile, propose, selection, withNameEditors } from "./decisions";
-import { creditOverrides, selectedCredits } from "./ArtistOffers";
+import { creditOverrides, pairSoloCredits, selectedCredits } from "./ArtistOffers";
 import { applyNameMode, hasStoredOriginalTags, isIntlContext, isPendingNameProposal, recommendedMode } from "./nameMode";
 import { useSectionUndo } from "./useSectionUndo";
 import { guideStages, normalizeDraftStep, stageIndex } from "./stages";
@@ -262,6 +262,11 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
     },
   };
   const changes = compile(proposals, choices);
+  const pairingArtists = (draft.scope?.artist ?? draft.mode) === "pair" && !!active;
+  const paired = pairingArtists
+    ? pairSoloCredits(ctx, artists.data?.credits ?? [], credits, proposals, choices)
+    : [];
+  changes.intl_edits.push(...paired);
   const body: Decision = {
     ...changes,
     include_rules: includeRules,
@@ -288,7 +293,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
     (k) => choices[k]?.checked && !overridden.has(k) && !proposals.some((p) => p.key === k && selection(p, choices).checked),
   );
   const busy = !!(lookup.isFetching || fill.isFetching || names.isFetching || parts.cover?.busy ||
-    (remote && draft.credits.length && artists.isFetching));
+    ((pairingArtists || (remote && draft.credits.length)) && artists.isFetching));
   const matrix = useQuery({
     queryKey: ["norm-matrix", id, body, refresh],
     queryFn: ({ signal }) => api.normalizationMatrix(id, body, signal),
@@ -900,6 +905,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                       proposals={allProposals}
                       editionReview={{
                         offers: allProposals.filter((p) => p.scope === "artist" && !p.intl && !!p.online),
+                        paired,
                         overridden,
                         choices,
                         change: (next) =>

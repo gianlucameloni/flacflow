@@ -1,11 +1,15 @@
 import type { AlbumCredit, CreditEdit } from "../../api/artistCredits";
 import { useT } from "../../i18n";
-import { occurrence, type Occurrence } from "../albumCreditDraft";
+import type { AlbumContext } from "../../api/normalization";
+import type { IntlEdit } from "../../api/types";
+import { lookup } from "../../grid/tags";
+import { occurrence, occurrences, people, type Occurrence } from "../albumCreditDraft";
 import { MatchReasons, SOURCE_NAME } from "../intlShared";
 import { selection, type Choices, type Proposal } from "./decisions";
 
 export interface EditionReview {
   offers: Proposal[];
+  paired: IntlEdit[];
   overridden: Set<string>;
   choices: Choices;
   change: (next: Choices) => void;
@@ -14,6 +18,58 @@ export interface EditionReview {
 export function selectedCredits(offers: Proposal[], choices: Choices) {
   return offers.flatMap(p => !p.replace && p.online?.credits && selection(p, choices).checked
     ? p.online.credits : []);
+}
+
+// A release may credit a solo artist only at album level. Keep the provider's
+// original offer intact and derive the other role from the current selection.
+export function pairSoloCredits(
+  ctx: AlbumContext, bases: AlbumCredit[], edits: CreditEdit[], proposals: Proposal[], choices: Choices,
+): IntlEdit[] {
+  const enabled = new Set([...ctx.schema.required, ...ctx.schema.recommended]);
+  if (!enabled.has("ARTIST") || !enabled.has("ALBUMARTIST")) return [];
+  const offered = new Set<string>();
+  const variants = new Map<string, string>();
+  const blocked = new Set<string>();
+  for (const p of proposals) {
+    if (p.scope !== "artist") continue;
+    const pick = selection(p, choices);
+    for (const id of p.ids) {
+      const key = (p.intl?.tag ?? p.tag) + id;
+      offered.add(key);
+      if (pick.manual || (!p.intl && pick.checked) || p.online?.name_class === "warning") blocked.add(key);
+      if (p.intl && pick.checked && pick.value.trim()) variants.set(key, pick.value.trim());
+    }
+  }
+  const result: IntlEdit[] = [];
+  for (const person of people(occurrences(bases, edits))) {
+    if (person.ambiguous) continue;
+    const solo = new Map<string, Occurrence>();
+    const spellings = new Set<string>();
+    for (const { row } of person.positions) {
+      const { base, track } = row;
+      const key = base.tag + track;
+      const tags = ctx.tags[track] ?? {};
+      if (row.edited || blocked.has(key) || base.plural_conflict || base.parts.length !== 1 ||
+          base.names.length !== 1 || base.names[0] !== base.original || lookup(tags, base.tag)?.length !== 1) continue;
+      solo.set(key, row);
+      const value = variants.get(key);
+      if (value) spellings.add(value);
+      for (const existing of base.international) if (existing) spellings.add(existing);
+    }
+    if (spellings.size !== 1) continue;
+    const targets = new Map<string, number[]>();
+    for (const [key, { base, track }] of solo) {
+      const other = (base.tag === "ARTIST" ? "ALBUMARTIST" : "ARTIST") + track;
+      const tag = base.tag + "_INTL";
+      if (offered.has(key) || !variants.has(other) || solo.get(other)?.base.original !== base.original ||
+          base.international.some(Boolean) || lookup(ctx.tags[track] ?? {}, tag)?.some(Boolean) ||
+          ctx.removed?.[track]?.includes(tag)) continue;
+      if (!targets.has(base.tag)) targets.set(base.tag, []);
+      targets.get(base.tag)!.push(track);
+    }
+    for (const [tag, track_ids] of targets) result.push({ tag, track_ids, value: [...spellings][0]! });
+  }
+  return result;
 }
 
 // A saved confirmation of an already unambiguous solo name must not suppress a

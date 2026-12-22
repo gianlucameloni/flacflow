@@ -276,7 +276,8 @@ export function NamesReview({
 
   // Count each visible credit once, including rows shared across tags or tracks.
   // Offers can describe a whole credit. Only effectiveVariant can treat one as a solo spelling.
-  const soloVariants = new Map<string, string>();
+  const paired = new Map(editionReview.paired.flatMap(edit => edit.track_ids.map(id => [edit.tag + id, edit.value] as const)));
+  const soloVariants = new Map(paired);
   const replacedCredits = new Set<string>();
   for (const offer of editionReview.offers) {
     const variant = variantsByBase.get(`${offer.tag}:${offer.ids.join(",")}`);
@@ -305,7 +306,7 @@ export function NamesReview({
     return {
       group,
       check: !resolved(first) || missingVariant(first),
-      changed: first.edited || picks.some((pick) => pick.checked),
+      changed: first.edited || group.some(row => paired.has(row.base.tag + row.track)) || picks.some((pick) => pick.checked),
       manual: first.edited || picks.some((pick) => pick.manual),
     };
   });
@@ -782,11 +783,12 @@ export function NamesReview({
       : useOffer && !offerBasePick.manual ? "is-changed" : "is-manual";
     const composedIntl = compose(current, current.international);
     const creditHasIntl = composedIntl !== compose(current);
+    const pairedValue = paired.get(base.tag + first.track);
     const currentIntl = !edited && !offerOverridden && offerAltPick?.checked
       ? offerAltPick.value
       : creditHasIntl
         ? composedIntl
-        : "";
+        : pairedValue ?? "";
     const inputPrimary = artistDrafts[key] ?? currentPrimary;
 
     const personEntries = people(group);
@@ -934,10 +936,11 @@ export function NamesReview({
       </div>
     );
 
+    const isPaired = group.some(row => paired.has(row.base.tag + row.track));
     const statusControls = (
       <div className="norm-ng-status">
-        <Badge tone={pending || missing ? "warn" : edited || offerBasePick?.checked ? "ok" : undefined}>
-          {t(missing ? "credits.missing" : pending ? "credits.pending" : edited || offerBasePick?.checked ? "norm.namesConfirmed" : "norm.unchanged")}
+        <Badge tone={pending || missing ? "warn" : isPaired || edited || offerBasePick?.checked ? "ok" : undefined}>
+          {t(missing ? "credits.missing" : pending ? "credits.pending" : isPaired ? "norm.paired" : edited || offerBasePick?.checked ? "norm.namesConfirmed" : "norm.unchanged")}
         </Badge>
         <div className="flex flex-wrap gap-1">
           <Button
