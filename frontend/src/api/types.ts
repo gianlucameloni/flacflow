@@ -1713,7 +1713,15 @@ export interface CleanupPreview {
   uncopied_count: number;
   extra_files: string[];
   extra_files_more: number;
-  blocked: { album_id: number; name: string; reason: MsgText; files?: string[]; kind: "failed" | "modified" | "output_unavailable" }[];
+  blocked: {
+    album_id: number;
+    name: string;
+    reason: MsgText;
+    files?: string[];
+    kind: "failed" | "modified" | "output_unavailable";
+    export_verified?: boolean;
+    metadata_losses?: { path: string; tags: Record<string, number>; pictures: Record<string, number> }[];
+  }[];
   whole_folders: string[];
   files: string[];
   left: string[];

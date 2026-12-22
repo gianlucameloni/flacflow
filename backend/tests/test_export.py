@@ -1008,7 +1008,17 @@ def test_overwrite_only_replaces_confirmed_versions(client, library, settings, m
     assert not list(settings.export_flac.rglob(".fftmp-*"))
 
 
-def test_cleanup_after_retry_explains_reused_flacs_and_preserves_originals(client, library, settings, monkeypatch):
+def test_missing_original_metadata_reports_counts_without_tag_values_or_picture_bytes(tmp_path, make_flac):
+    from flacflow.core.cleanup import _missing_original_metadata
+
+    src = make_flac(tmp_path / "source.flac", [("Artist", "a"), ("ARTIST", "b"), ("LABEL", "c")], jpeg_bytes())
+    dest = make_flac(tmp_path / "copy.flac", [("artist", "a")])
+    assert _missing_original_metadata(src, dest) == {"tags": {"ARTIST": 1, "LABEL": 1}, "pictures": {"3": 1}}
+    assert not _missing_original_metadata(src, src)
+
+
+@pytest.mark.parametrize("reduce_tags", [False, True])
+def test_cleanup_after_retry_explains_reused_flacs_and_preserves_originals(client, library, settings, monkeypatch, reduce_tags):
     from sqlmodel import select
 
     from flacflow.db.models import ExportItem
@@ -1023,7 +1033,7 @@ def test_cleanup_after_retry_explains_reused_flacs_and_preserves_originals(clien
     ids = [t["id"] for a in client.get("/api/albums").json()
            for t in client.get(f"/api/albums/{a['id']}/tracks").json()["tracks"]]
     assert client.patch("/api/tracks/tags", json={
-        "track_ids": ids, "ops": [{"op": "set", "key": "TESTSOURCE", "values": ["one"]}],
+        "track_ids": ids, "ops": [{"op": "set", "key": "TESTSOURCE", "values": ["one"] if reduce_tags else ["one", "two"]}],
     }).is_success
     export_track = runner.ExportManager._export_track
     errors = []
@@ -1043,10 +1053,19 @@ def test_cleanup_after_retry_explains_reused_flacs_and_preserves_originals(clien
     assert final["totals"]["skipped"] == 20
     url = f"/api/export/runs/{final['id']}/cleanup"
 
+    if not reduce_tags:
+        assert not client.get(url).json(raw=True)["blocked"]
+        assert hash_tree(settings.source) == before
+        return
+
     def check(reason):
         preview = client.get(url).json(raw=True)
         assert not preview["delete_allowed"]
         assert len(preview["blocked"]) == 3
+        for block in preview["blocked"]:
+            assert block["export_verified"] is (reason == "cleanup.verified_metadata")
+            assert [loss["path"] for loss in block["metadata_losses"]] == block["files"]
+            assert all(loss["tags"]["TESTSOURCE"] == 1 for loss in block["metadata_losses"])
         assert {b["reason"]["code"] for b in preview["blocked"]} == {reason}
         assert hash_tree(settings.source) == before
 

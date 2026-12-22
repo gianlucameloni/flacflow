@@ -36,11 +36,29 @@ const metadataCodes = new Set(["cleanup.source_metadata", "cleanup.reused_metada
 
 function BlockDetails({ block }: { block: Block }) {
   const t = useT();
+  const detailed = new Set(block.metadata_losses?.map(loss => loss.path));
+  const otherFiles = block.files?.filter(path => !detailed.has(path)) ?? [];
   return (
     <div className="mt-1 [overflow-wrap:anywhere]">
       {t.msg(block.reason)}
-      {block.files && block.files.length > 1 && (
-        <ul className="ml-4 list-disc">{block.files.map((path) => <li key={path}>{path}</li>)}</ul>
+      {block.metadata_losses?.map(({ path, tags, pictures }) => (
+        <div key={path} className="mt-1">
+          {block.files?.length !== 1 && <div className="font-mono">{path}</div>}
+          <ul className="ml-4 list-disc">
+            {Object.entries(tags).map(([tag, n]) => (
+              <li key={tag}><code>{tag}</code> · {t("cleanup.missingValues", { n })}</li>
+            ))}
+            {Object.entries(pictures).map(([type, n]) => (
+              <li key={type}>
+                {type === "3" ? t("cleanup.frontCover") : type === "4" ? t("cleanup.backCover") : t("cleanup.pictureType", { type })}
+                {" · "}{t("cleanup.missingPictures", { n })}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {(block.files?.length ?? 0) > 1 && otherFiles.length > 0 && (
+        <ul className="ml-4 list-disc">{otherFiles.map((path) => <li key={path}>{path}</li>)}</ul>
       )}
     </div>
   );
@@ -49,13 +67,17 @@ function BlockDetails({ block }: { block: Block }) {
 function BlockStatus({ block }: { block: Block }) {
   const t = useT();
   return (
-    <details className="text-(--warning)">
-      <summary className="cursor-pointer">
-        {t(metadataCodes.has(msgCode(block.reason)) ? "cleanup.metadataMissing" : "cleanup.deleteBlockedLabel")}
-        <span className="ml-2 underline">{t("cleanup.detailsLabel")}</span>
-      </summary>
-      <BlockDetails block={block} />
-    </details>
+    <>
+      {block.export_verified && <span className="text-green-700 dark:text-green-400">{t("cleanup.statusReady")}</span>}
+      <details className="text-(--warning)">
+        <summary className="cursor-pointer">
+          {t("cleanup.deleteBlockedLabel")}
+          {metadataCodes.has(msgCode(block.reason)) && <> · {t("cleanup.metadataMissing")}</>}
+          <span className="ml-2 underline">{t("cleanup.detailsLabel")}</span>
+        </summary>
+        <BlockDetails block={block} />
+      </details>
+    </>
   );
 }
 
