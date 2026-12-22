@@ -48,7 +48,8 @@ test("review two stores, defer, then choose one copy for rules and export", asyn
     await page.getByRole("tab", { name: /^Review/ }).click();
     await page.getByTestId("review-versions").getByRole("button", { name: "Compare versions" }).click();
     await modal.getByRole("radio", { name: /Qobuz/ }).check();
-    await page.getByTestId("versions-choose").click();
+    await expect(page.getByTestId("versions-choose")).toBeEnabled();
+    await page.keyboard.press("Enter");
     await expect(page.getByTestId("review-versions")).toHaveCount(0);
     expect(listFiles(root)).toEqual(originals);
 
@@ -164,7 +165,7 @@ test("workspace and review continue through pending comparisons without reusing 
     expect(await columns()).toEqual(first);
     await modal.getByRole("radio", { name: /\/Tidal\// }).check();
     await expect(modal.getByRole("heading", { name: "Tracks" })).toBeVisible();
-    await choose.click();
+    await page.keyboard.press("Enter");
     await expect(groups).toHaveValue(next!);
     expect(await columns()).toEqual(first);
     await expect(separate).toBeEnabled();
@@ -183,7 +184,7 @@ test("workspace and review continue through pending comparisons without reusing 
     await expect(groups).toHaveCount(0);
     await expect(separate).toBeEnabled();
     await modal.getByRole("radio", { name: /Qobuz/ }).check();
-    await choose.click();
+    await page.keyboard.press("Enter");
     await expect(modal).toHaveCount(0);
     await expect(review).toHaveCount(0);
     expect(listFiles(root)).toEqual(originals);

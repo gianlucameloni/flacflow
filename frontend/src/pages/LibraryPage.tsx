@@ -1,4 +1,5 @@
 import "./library.css";
+import { LibraryMore, useLibraryPages } from "../components/LibraryPages";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChartNoAxesCombined, House, Disc3, Folder, Headphones, Music2, Tags, Users, FolderPlus, LayoutGrid, Library, Play, RefreshCw, Search, Table2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -31,7 +32,7 @@ import { PageHeader } from "../components/ui/PageHeader";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { fmtDateTime, useT } from "../i18n";
 
-const LIMIT = 36;
+
 const muted = "text-sm text-zinc-500 dark:text-zinc-400";
 
 const modeIcons = { albums: Disc3, tracks: Music2, artists: Users, tags: Tags, folders: Folder };
@@ -48,7 +49,6 @@ type BrowseView = {
   folder: string;
   filters: FilterValues;
   columns: TrackColumn[];
-  offset: number;
   artist?: DrillValue<LibraryArtistRole | CreditRole>;
   artistRole?: LibraryArtistRole;
   tagPath?: LibraryTagField[];
@@ -67,7 +67,7 @@ function playlistQuery(view: BrowseView): LibraryQuery {
   };
 }
 const defaultView: BrowseView = {
-  mode: "albums", layout: "grid", text: "", folder: "", filters: {}, offset: 0,
+  mode: "albums", layout: "grid", text: "", folder: "", filters: {},
   columns: ["album", "artist", "duration", "format", "resolution"],
 };
 
@@ -119,14 +119,14 @@ export function LibraryPage() {
     }
   }, [restore, entry.key, entry.libraryDiscography, entry.libraryFind, navigate, saveView]);
   const [search, setSearch] = useState(view.text.trim());
-  const { mode, text, filters, columns, offset } = view;
+  const { mode, text, filters, columns } = view;
   useEffect(() => {
     const timer = setTimeout(() => setSearch(text.trim()), 250);
     return () => clearTimeout(timer);
   }, [text]);
   function update(patch: Partial<BrowseView>, reset = false) {
     setPanel("browse");
-    saveView({ ...view, ...patch, ...(reset ? { offset: 0 } : {}) });
+    saveView({ ...view, ...patch });
     setSavedName("");
     if (reset) setSelected([]);
   }
@@ -173,22 +173,18 @@ export function LibraryPage() {
     void navigate({ to: "/library/album/$albumId", params: { albumId: String(album.id) },
       search: { track }, state: { libraryOrigin: home ? { query: {}, filtered: false } : { query, filtered } } });
   }
-  const queryPage = () => {
+  const queryPage = (offset: number, limit: number) => {
     const params = libraryParams(query);
     params.set("offset", String(offset));
-    params.set("limit", String(LIMIT));
+    params.set("limit", String(limit));
     return params;
   };
-  const albums = useQuery({
-    queryKey: ["library", "albums", query, offset],
-    queryFn: ({ signal }) => api.libraryAlbums(queryPage(), signal),
-    enabled: browsing && roots.length > 0 && mode === "albums",
-  });
-  const tracks = useQuery({
-    queryKey: ["library", "tracks", query, offset],
-    queryFn: ({ signal }) => api.libraryTracks(queryPage(), signal),
-    enabled: browsing && roots.length > 0 && mode === "tracks",
-  });
+  const albums = useLibraryPages(["albums", query],
+    (offset, limit, signal) => api.libraryAlbums(queryPage(offset, limit), signal),
+    browsing && roots.length > 0 && mode === "albums");
+  const tracks = useLibraryPages(["tracks", query],
+    (offset, limit, signal) => api.libraryTracks(queryPage(offset, limit), signal),
+    browsing && roots.length > 0 && mode === "tracks");
   const facets = useQuery({
     queryKey: ["library", "facets"], queryFn: ({ signal }) => api.libraryFacets(signal), enabled: browsing && roots.length > 0,
   });
@@ -202,10 +198,7 @@ export function LibraryPage() {
     });
     return () => cancelAnimationFrame(frame);
   }, [restore, results?.data, search]);
-  const total = results?.data?.total;
-  useEffect(() => {
-    if (total !== undefined && offset > 0 && offset >= total) saveView({ ...view, offset: 0 });
-  }, [total, offset, view, saveView]);
+  const total = results?.total;
   const playback = useMutation({
     meta: { inline: true },
     mutationFn: ({ params }: { params: LibraryQueueQuery; track?: number; action: "playNow" | "playNext" | "append" }) => api.libraryQueue(params),
@@ -361,7 +354,7 @@ export function LibraryPage() {
             onChange={(e) => {
               const found = saved.find((entry) => entry.name === e.target.value);
               if (!found) { setSavedName(""); return; }
-              saveView({ ...found.view, offset: 0 });
+              saveView(found.view);
               setSearch(found.view.text.trim());
               setSavedName(found.name);
               setSelected([]);
@@ -400,7 +393,7 @@ export function LibraryPage() {
       {results?.isPending && <div role="status">{t("common.loading")}</div>}
       {total === 0 && !running && <p role="status" className={muted}>{t(filtered ? "library.noResults" : "library.empty")}</p>}
       {total !== undefined && total > 0 && <div className="flex flex-wrap items-center gap-2">
-        <span className={`${muted} mr-2 tabular-nums`}>{offset + 1}–{Math.min(offset + LIMIT, total)} / {total}</span>
+        <span className={`${muted} mr-2 tabular-nums`}>{results?.items.length} / {total}</span>
         {selected.length > 0 && <>
           <span className="text-sm">{t("library.selected", { n: selected.length })}</span>
           <Button size="sm" variant="ghost" onClick={() => setSelected([])}>{t("library.clearSelection")}</Button>
@@ -420,13 +413,10 @@ export function LibraryPage() {
         play={album => {
           player.prepareAudio();
           playback.mutate({ params: { ...query, album_ids: [album.id], scope: "albums" }, action: "playNow" });
-        }} albums={albums.data?.items ?? []} grid={view.layout === "grid"}
+        }} albums={albums.items} grid={view.layout === "grid"}
         open={openAlbum} selected={selected} toggle={toggle} />}
-      {mode === "tracks" && <LibraryTrackResults tracks={tracks.data?.items ?? []} columns={columns} open={openAlbum} selected={selected} toggle={toggle} />}
-      {total !== undefined && total > LIMIT && <div className="flex justify-center gap-2">
-        <Button disabled={!offset} onClick={() => { saveView({ ...view, offset: offset - LIMIT }); window.scrollTo(0, 0); }}>{t("tools.previousPage")}</Button>
-        <Button disabled={offset + LIMIT >= total} onClick={() => { saveView({ ...view, offset: offset + LIMIT }); window.scrollTo(0, 0); }}>{t("tools.nextPage")}</Button>
-      </div>}
+      {mode === "tracks" && <LibraryTrackResults tracks={tracks.items} columns={columns} open={openAlbum} selected={selected} toggle={toggle} />}
+      {results && <LibraryMore results={results} />}
       </>}
         </div>
       </div>
@@ -460,7 +450,7 @@ export function LibraryPage() {
         e.preventDefault();
         const name = saveName.trim();
         if (!name || saved.some((entry) => entry.name === name)) return;
-        setSaved([...saved, { name, view: { ...view, offset: 0 } }]);
+        setSaved([...saved, { name, view }]);
         setSavedName(name);
         setSaveName(undefined);
       }}>

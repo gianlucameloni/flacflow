@@ -11,10 +11,13 @@ async function checkModeCards(page: Page) {
     const boxes = await cards.evaluateAll(nodes => nodes.map(card => {
       const title = card.querySelector("strong")!;
       const box = title.getBoundingClientRect();
-      return { top: box.top, lines: box.height / parseFloat(getComputedStyle(title).lineHeight),
+      const warning = card.querySelector(".norm-mode-warning");
+      const example = warning?.previousElementSibling;
+      const overlap = warning && example && warning.getBoundingClientRect().top < example.getBoundingClientRect().bottom;
+      return { overlap, top: box.top, lines: box.height / parseFloat(getComputedStyle(title).lineHeight),
         overflow: card.scrollWidth > card.clientWidth };
     }));
-    expect(boxes.every(box => box.lines === 1 && !box.overflow)).toBe(true);
+    expect(boxes.every(box => box.lines === 1 && !box.overflow && !box.overlap)).toBe(true);
     expect(new Set(boxes.map(box => box.top)).size).toBe(width >= 1024 ? 1 : 3);
   }
   await page.setViewportSize(viewport);
@@ -200,6 +203,10 @@ test("reverse internationalization pairs Latin purchase with Japanese edition at
     const prep = page.getByTestId("norm-edition-preparation");
     await expect(prep).toContainText("Internationalization active");
     await expect(prep.getByTestId("norm-prep-mode-pair")).toHaveAttribute("aria-checked", "true");
+    const warning = prep.getByTestId("norm-prep-mode-adopt").locator(".norm-mode-warning");
+    await expect(warning).toBeVisible();
+    await checkModeCards(page);
+    await warning.evaluate(el => { el.textContent += "ビリケン - Biriken ".repeat(12); });
     await checkModeCards(page);
     await expect(prep).toContainText("In exported file");
     await page.getByTestId("norm-edition-continue").click();
@@ -416,7 +423,7 @@ test("album fill, artist boundaries and per-section rule override stay consisten
   expect(adoptBorder).not.toBe(pairBorder);
   await pairCard.click();
   await expect(pairCard).toHaveAttribute("aria-checked", "true");
-  await page.getByTestId("norm-edition-continue").click();
+  await page.keyboard.press("Enter");
 
   // Fill ALBUMARTIST offer appears FIRST among artists with ALBUMART label and supports direct manual editing
   const fill = page.getByRole("checkbox", { name: /Fill ALBUMARTIST/ });
@@ -541,6 +548,8 @@ test("Pair both uses a unique Discogs album spelling for matching solo track cre
       expect(tags).toMatchObject({ ARTIST: [artist], ALBUMARTIST: [artist],
         ALBUMARTIST_INTL: ["Uchu-Conbini"], ARTIST_INTL: ["Uchu-Conbini"] });
     }
+    await dialog.getByRole("button", { name: "Return to workspace" }).click();
+    await expect(page).toHaveURL(/#\/$/);
   } finally {
     await api.json("put", settings, { discogs_token: "" });
   }

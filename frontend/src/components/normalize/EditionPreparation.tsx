@@ -309,7 +309,7 @@ export function EditionPreparation({ request, release, ctx, album, credits, init
                     </div>
                   )}
                   {lostScript && (
-                    <span className="text-xs text-amber-700 dark:text-amber-300">
+                    <span className="norm-mode-warning text-xs text-amber-700 dark:text-amber-300">
                       {t("norm.lostExample", { name: sampleTitle.current })}
                     </span>
                   )}
