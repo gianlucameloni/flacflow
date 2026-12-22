@@ -4,8 +4,8 @@ import { AppendSource } from "../components/AppendSource";
 import { RemoveAlbums } from "../components/RemoveAlbums";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Archive, ArrowRight, ChevronDown, Play, X } from "lucide-react";
-import { Suspense, lazy, memo, useMemo, useState } from "react";
+import { Archive, ArrowRight, ChevronDown, Eye, EyeOff, Play, X } from "lucide-react";
+import { type ReactNode, Suspense, lazy, memo, useMemo, useState } from "react";
 import { api, type WorkspacePreferences } from "../api/client";
 import type { WorkspaceArtistCredits } from "../api/artistCredits";
 import type { AlbumSummary, PipelineRequest, Progress as LoadProgress } from "../api/types";
@@ -150,7 +150,8 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
   );
 }
 
-function AlbumList({ hiddenAlbums, workspaceId, flowSlot, missing, onClearMissing, compare, artistCredits, onReviewCredits }: {
+function AlbumList({ asideToggle, hiddenAlbums, workspaceId, flowSlot, missing, onClearMissing, compare, artistCredits, onReviewCredits }: {
+  asideToggle: ReactNode;
   hiddenAlbums: ReadonlySet<number>;
   workspaceId: number | undefined; compare: Map<number, () => void>; flowSlot: HTMLElement | null;
   missing?: string; onClearMissing: () => void;
@@ -223,6 +224,7 @@ function AlbumList({ hiddenAlbums, workspaceId, flowSlot, missing, onClearMissin
   };
   return (
     <div className="space-y-3">
+      {!targets.length && asideToggle}
       {targets.length > 0 && <WorkspaceActionBar
         hiddenTrackIds={todo ? new Set(tracks.filter(track => !todo.has(track.album_id)).map(track => track.id)) : undefined}
         onVisibleOnly={() => setPicked(new Set(list.filter(album => picked.has(album.id)).map(album => album.id)))}
@@ -232,6 +234,7 @@ function AlbumList({ hiddenAlbums, workspaceId, flowSlot, missing, onClearMissin
             <span className="text-sm text-zinc-500 dark:text-zinc-400" data-testid="album-count">
               {t("count.album", { n: list.length })}
             </span>
+            {asideToggle}
             <ChangedLegend n={list.filter(album => album.tags_changed).length} />
           </>
         }
@@ -240,6 +243,7 @@ function AlbumList({ hiddenAlbums, workspaceId, flowSlot, missing, onClearMissin
         onClear={() => setPicked(new Set())}
         selectionExtra={
           <>
+            {asideToggle}
             <Button size="sm" disabled={assign.isPending} aria-haspopup="menu" data-testid="assign-provider" onClick={(e) => setAssignMenu(anchorOf(e.currentTarget))}>
               {t("workspace.assignProvider")} <ChevronDown size={14} aria-hidden />
             </Button>
@@ -528,6 +532,13 @@ export function WorkspacePage() {
   const reviewCount = review.block.length + review.decision.length + versionGroups.length;
   const artistCredits = credits.data?.workspace_id === w.id ? credits.data : undefined;
   const pendingCredits = artistCredits?.pending ?? [];
+  const asideToggle = excluded.size > 0 && (
+    <Button size="sm" variant={showingAside ? "secondary" : "ghost"} icon={showingAside ? EyeOff : Eye}
+      data-testid="toggle-set-aside" aria-pressed={showingAside}
+      onClick={() => setShownFor(showingAside ? null : workspaceId ?? null)}>
+      {t(showingAside ? "workspace.hideAside" : "workspace.showAside", { n: excluded.size })}
+    </Button>
+  );
 
   return (
     <div className="space-y-4">
@@ -629,16 +640,10 @@ export function WorkspacePage() {
             { value: "review", label: reviewCount > 0 ? t("workspaceReview.tabWithCount", { n: reviewCount }) : t("workspaceReview.tab") },
           ]}
         />
-        {view !== "review" && excluded.size > 0 && (
-          <Button size="sm" data-testid="toggle-set-aside" aria-pressed={showingAside}
-            onClick={() => setShownFor(showingAside ? null : workspaceId ?? null)}>
-            {t(showingAside ? "workspace.hideAside" : "workspace.showAside", { n: excluded.size })}
-          </Button>
-        )}
         <div className="min-w-0 max-w-full" ref={setFlowSlot} />
       </div>
       <TabPanel idPrefix="ws-view" value="albums" active={view === "albums"}>
-        <AlbumList hiddenAlbums={hiddenAlbums} key={w.id} workspaceId={w.id} compare={compare} flowSlot={flowSlot} missing={search.missing}
+        <AlbumList asideToggle={asideToggle} hiddenAlbums={hiddenAlbums} key={w.id} workspaceId={w.id} compare={compare} flowSlot={flowSlot} missing={search.missing}
           onClearMissing={() => setSearch({})} artistCredits={artistCredits}
           onReviewCredits={(albumId) => w.id != null && setCreditReview({ workspaceId: w.id, albumId })} />
       </TabPanel>
@@ -650,7 +655,7 @@ export function WorkspacePage() {
             </p>
           }
         >
-          <AllTracksView hiddenAlbums={hiddenAlbums} flowSlot={flowSlot} />
+          <AllTracksView asideToggle={asideToggle} hiddenAlbums={hiddenAlbums} flowSlot={flowSlot} />
         </Suspense>
       </TabPanel>
       <TabPanel idPrefix="ws-view" value="review" active={view === "review"}>
