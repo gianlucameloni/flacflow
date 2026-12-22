@@ -775,7 +775,11 @@ export function NamesReview({
           ? t("norm.rowAlbumArtist")
           : t("norm.rowArtist");
 
-    const currentPrimary = !edited && !offerOverridden && !isFillOffer && offerBasePick?.checked ? offerBasePick.value : compose(current);
+    const useOffer = !edited && !offerOverridden && !isFillOffer && offerBasePick?.checked;
+    const currentPrimary = useOffer ? offerBasePick.value : compose(current);
+    const primaryStyle = sameSpelling(currentPrimary, base.original)
+      ? isFillOffer ? "is-changed" : ""
+      : useOffer && !offerBasePick.manual ? "is-changed" : "is-manual";
     const composedIntl = compose(current, current.international);
     const creditHasIntl = composedIntl !== compose(current);
     const currentIntl = !edited && !offerOverridden && offerAltPick?.checked
@@ -984,7 +988,7 @@ export function NamesReview({
       </div>
     ) : (
       <div className="norm-cell-wrap">
-        <div className={`norm-cell-box ${!sameSpelling(currentPrimary, base.original) ? "is-manual" : isFillOffer ? "is-changed" : ""}`}>
+        <div className={`norm-cell-box ${primaryStyle}`}>
           <input
             className="norm-cell-input"
             aria-label={`${tags.join(" ")} ${base.original}`}
@@ -1090,7 +1094,7 @@ export function NamesReview({
       </div>
     ) : (
       <div className="norm-cell-wrap">
-        <div className={`norm-cell-box ${currentIntl ? "is-changed" : ""}`}>
+        <div className={`norm-cell-box ${offerAltPick?.manual && !edited ? "is-manual" : currentIntl ? "is-changed" : ""}`}>
           <input
             className="norm-cell-input"
             data-testid="credit-variant"

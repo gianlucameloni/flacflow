@@ -194,6 +194,18 @@ test("reverse internationalization pairs Latin purchase with Japanese edition at
     await expect(artistRow.locator(".norm-ng-export")).toContainText("Rokudenashi");
     await expect(artistRow.locator(".norm-ng-export")).toContainText("ロクデナシ");
 
+    const primaryBox = artistRow.locator(".norm-cell-box").first();
+    await expect(primaryBox).toHaveClass(/is-changed/);
+    await artistRow.getByTestId("credit-edit").click();
+    await page.getByTestId("credit-one").click();
+    await expect(artistRow.locator("input.norm-cell-input").first()).toHaveValue("ロクデナシ");
+    await expect(artistRow.getByTestId("credit-variant")).toHaveValue("Rokudenashi");
+    await expect(primaryBox).toHaveClass(/is-changed/);
+    await artistRow.locator("input.norm-cell-input").first().fill("My artist");
+    await expect(primaryBox).toHaveClass(/is-manual/);
+    await artistRow.getByRole("button", { name: "Reset" }).click();
+    await expect(primaryBox).toHaveClass(/is-changed/);
+
     const albumRow = dialog.locator('[data-testid="name-review"][data-tag="ALBUM"]');
     await expect(albumRow.locator("input.norm-cell-input").first()).toHaveValue("六花");
     await expect(albumRow.locator("input.norm-cell-input").last()).toHaveValue("Frozen Flower");

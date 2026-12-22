@@ -28,7 +28,7 @@ import { lookup as tagValues } from "../../grid/tags";
 import { MatrixReview, ruleImpact } from "./MatrixReview";
 import { NamesReview } from "./NamesReview";
 import { type Choices, compile, propose, selection, withNameEditors } from "./decisions";
-import { selectedCredits } from "./ArtistOffers";
+import { creditOverrides, selectedCredits } from "./ArtistOffers";
 import { applyNameMode, hasStoredOriginalTags, isIntlContext, isPendingNameProposal, recommendedMode } from "./nameMode";
 import { useSectionUndo } from "./useSectionUndo";
 import { guideStages, normalizeDraftStep, stageIndex } from "./stages";
@@ -208,7 +208,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
     siblingLookup: !!draft.sibling_lookup,
     found,
   };
-  const { fill, names } = useEditionData(editionRequest, reference, step >= 0 && remote && !revision && !invalid);
+  const { fill, names, artists } = useEditionData(editionRequest, reference, step >= 0 && remote && !revision && !invalid);
   const album = fill.data;
   const lang = names.data?.chosen === reference ? names.data : undefined;
   const active = album?.chosen === reference ? album : undefined;
@@ -224,7 +224,8 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
       return track_ids.length ? [{ ...c, track_ids }] : [];
     });
   };
-  const credits = availableCredits(draft.credits, selectedCredits(allProposals, choices));
+  const retainedCredits = creditOverrides(draft.credits, artists.data?.credits ?? [], allProposals, choices);
+  const credits = availableCredits(retainedCredits, selectedCredits(allProposals, choices));
   const overridden = new Set(
     allProposals
       .filter(
@@ -247,6 +248,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   const coverExpired = !!cover && cover.candidate_id === expired;
   const state: Draft = {
     ...draft,
+    credits: retainedCredits,
     cover,
     choices: {
       ...Object.fromEntries(proposals.filter((p) => p.selected).map((p) => [p.key, selection(p, {})])),
@@ -279,7 +281,8 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   const unresolved = Object.keys(choices).filter(
     (k) => choices[k]?.checked && !overridden.has(k) && !proposals.some((p) => p.key === k && selection(p, choices).checked),
   );
-  const busy = !!(lookup.isFetching || fill.isFetching || names.isFetching || parts.cover?.busy);
+  const busy = !!(lookup.isFetching || fill.isFetching || names.isFetching || parts.cover?.busy ||
+    (remote && draft.credits.length && artists.isFetching));
   const matrix = useQuery({
     queryKey: ["norm-matrix", id, body, refresh],
     queryFn: ({ signal }) => api.normalizationMatrix(id, body, signal),
