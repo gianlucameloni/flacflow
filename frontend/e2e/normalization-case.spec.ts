@@ -88,6 +88,7 @@ test("Latin edition spellings stay in monolingual mode, hold warnings, and suppo
   await expect(warningRow.locator("input.norm-cell-input")).toHaveValue("Midnight Walk");
 
   await checkMobileThemes(page, async () => {
+    await expect(warningRow).toHaveCSS("outline-style", "solid");
     const contrast = await dialog.locator(".norm-nav").evaluate(nav => {
       const ctx = document.createElement("canvas").getContext("2d")!;
       function luminance(color: string) {
@@ -108,6 +109,7 @@ test("Latin edition spellings stay in monolingual mode, hold warnings, and suppo
   await warningRow.getByRole("button", { name: "Use edition" }).click();
   await expect(warningRow.locator("input.norm-cell-input")).toHaveValue("Different song");
   await expect(warningRow).toContainText("Edition confirmed");
+  await expect(warningRow).toHaveCSS("outline-style", "none");
 
   // Opt-in toggle reveals _INTL columns cleanly on demand, and hides them again
   await page.getByTestId("norm-enable-intl").click();

@@ -27,7 +27,7 @@ import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
 import { ArtistOffers, type EditionReview, groupArtistOffers, selectedCredits } from "./ArtistOffers";
-import { type Choices, type Proposal, selection, sourceOf } from "./decisions";
+import { type Choices, type Proposal, keptArtist, selection, sourceOf } from "./decisions";
 import { numberOf } from "./MatrixReview";
 import {
   applyNameMode,
@@ -563,7 +563,9 @@ export function NamesReview({
       primary.tag === "ALBUM"
         ? t("norm.album")
         : primary.ids.map((id) => positions.get(id)).join(", ");
-    const rowTone = s.needsCheck ? "is-check" : "";
+    const unusedEdition = !s.dec && !s.manual && !!s.edVal.trim() &&
+      !sameSpelling(s.edVal, s.effectivePrimary) && !sameSpelling(s.edVal, s.effectiveIntl);
+    const rowTone = unusedEdition ? "norm-attention" : s.needsCheck ? "is-check" : "";
 
     // Build unused reference names so nothing disappears silently
     const shown = new Set([s.effectivePrimary, s.effectiveIntl].filter(Boolean));
@@ -789,6 +791,10 @@ export function NamesReview({
       : creditHasIntl
         ? composedIntl
         : pairedValue ?? "";
+    const unusedEdition = firstOffer && !isFillOffer && !edited && !offerOverridden &&
+      !offerBasePick?.manual && !offerBasePick?.[keptArtist] && !sameSpelling(firstOffer.value, currentPrimary) &&
+      !sameSpelling(firstOffer.value, currentIntl);
+    const rowTone = unusedEdition ? "norm-attention" : pending || missing ? "is-check" : "";
     const inputPrimary = artistDrafts[key] ?? currentPrimary;
 
     const personEntries = people(group);
@@ -827,7 +833,7 @@ export function NamesReview({
       }
       if (firstOffer && !offerOverridden && sameSpelling(val, base.original)) {
         const next = { ...choices };
-        for (const o of singleOffer!) next[o.key] = { ...selection(o, choices), checked: false };
+        for (const o of singleOffer!) next[o.key] = { ...selection(o, choices), checked: false, [keptArtist]: true };
         for (const v of offerVariants) {
           if (sameSpelling(selection(v, choices).value, val)) {
             next[v.key] = { ...selection(v, choices), checked: false };
@@ -1155,7 +1161,7 @@ export function NamesReview({
 
     if (!intlActive) {
       return (
-        <div key={key} className={`norm-ng-row ${pending || missing ? "is-check" : ""}`} data-testid="album-credit" data-original={base.original}>
+        <div key={key} className={`norm-ng-row ${rowTone}`} data-testid="album-credit" data-original={base.original}>
           <span className="norm-ng-num">{roleLabel}</span>
           <div className="norm-mono-local">{base.source_text || base.original}</div>
           {primaryInputBox}
@@ -1175,7 +1181,7 @@ export function NamesReview({
     }
 
     return (
-      <div key={key} className={`norm-ng-row ${pending || missing ? "is-check" : ""}`} data-testid="album-credit" data-original={base.original}>
+      <div key={key} className={`norm-ng-row ${rowTone}`} data-testid="album-credit" data-original={base.original}>
         <span className="norm-ng-num">{roleLabel}</span>
         {primaryInputBox}
         <button

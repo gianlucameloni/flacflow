@@ -4,7 +4,11 @@ import { hasCjk, hasNonLatin } from "../../grid/intl";
 import { lookup } from "../../grid/tags";
 import { recommendation, toEdit } from "../intlShared";
 
+// Mode presets can also leave artist offers unchecked. Keep the UI hint out of saved edits.
+export const keptArtist = Symbol("keptArtist");
+
 export interface PickValue {
+  [keptArtist]?: boolean;
   value: string;
   checked: boolean;
   manual?: boolean;
@@ -60,6 +64,12 @@ export function sourceOf(p: Proposal) {
 
 export function selectable(p: Proposal, pick: PickValue) {
   return p.ids.length > 0 && !!pick.value.trim() && pick.value.trim() !== p.current;
+}
+
+// An opt-out belongs to the proposal the user saw, not a later edition.
+export function unreviewedField(p: Proposal, choices: Choices) {
+  const pick = selection(p, choices);
+  return !pick.checked && !pick.manual && selectable(p, pick) && choices[p.key]?.sourceId !== pick.sourceId;
 }
 
 export function optionalOffers(rows: Proposal[], choices: Choices) {

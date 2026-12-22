@@ -265,3 +265,26 @@ test("partial cover can be extended to the full album", async ({ page, api }) =>
     return current.tracks.filter((track) => track.pictures.length > 0).length;
   }).toBe(tracks.length);
 });
+
+test("normalization highlights verified cover choices as a group until reviewed", async ({ page, api }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  await page.route("**/api/albums/*/cover-search?*", route => route.fulfill({ json: {
+    candidates: CANDIDATES, errors: [], query: "Night Signals", current: null, album_tracks: 6, review_revision: "test",
+  } }));
+  await artwork(page, async () => ({ width: 1400, height: 1400 }));
+  await page.goto("/#/album/" + album!.id + "?review=normalize");
+  const next = page.getByTestId("norm-next");
+  await next.click();
+  await next.click();
+  await next.click();
+  await page.getByTestId("norm-current-cover").locator("..").getByRole("button").click();
+  const card = page.getByTestId("cover-candidate").first();
+  const group = card.locator("../..");
+  await expect(group).toHaveCSS("outline-style", "solid");
+  await card.click();
+  await expect(group).toHaveCSS("outline-style", "none");
+  await card.click();
+  await expect(group).toHaveCSS("outline-style", "none");
+});

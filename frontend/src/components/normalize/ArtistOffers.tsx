@@ -5,7 +5,7 @@ import type { IntlEdit } from "../../api/types";
 import { lookup } from "../../grid/tags";
 import { occurrence, occurrences, people, type Occurrence } from "../albumCreditDraft";
 import { MatchReasons, SOURCE_NAME } from "../intlShared";
-import { selection, type Choices, type Proposal } from "./decisions";
+import { unreviewedField, selection, type Choices, type Proposal } from "./decisions";
 
 export interface EditionReview {
   offers: Proposal[];
@@ -146,7 +146,7 @@ export function ArtistOffers({ review, groups, trackNames }: {
       const count = offers.filter(p => selection(p, choices).checked).length;
       const blocked = overridden.has(first.key);
       const ids = offers.flatMap(p => p.ids);
-      return <div key={first.key} className="rounded-lg border border-current/15 p-3" data-testid="credit-offer">
+      return <div key={first.key} className={`rounded-lg border border-current/15 p-3 ${!blocked && offers.some(p => unreviewedField(p, choices)) ? "norm-attention" : ""}`} data-testid="credit-offer">
         {blocked ? <div className="text-xs">
           <p>{t("norm.creditWins")}</p>
           <p className="mt-1 opacity-75">{SOURCE_NAME[online.source]} · {first.tag} · {first.value}</p>
