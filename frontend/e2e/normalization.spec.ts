@@ -367,17 +367,19 @@ test("switching editions regenerates titles and keeps manual edits, with duratio
       const response = await route.fetch();
       const data = await response.json();
       data.release_candidates = [jp, us].map(id => ({
-        ...data.release_candidates[0], id, source: "itunes", title: id === jp ? "Japan edition" : "US edition",
+        ...data.release_candidates[0], id, source: "itunes", store: id === jp ? "JP" : "US", title: id === jp ? "Japan edition" : "US edition",
       }));
       return route.fulfill({ json: { ...data, chosen: jp, confirmed: true, errors: [
         {source: "musicbrainz", error: {code: "cover_search.http", params: {code: 503}}},
       ] } });
     }
+    expect(params.get("store")).toBe(params.get("release") === jp ? "JP" : "US");
     expect(params.get("selected_only")).toBe("true");
     await route.fulfill({ json: {chosen, confirmed: true, fields: [], differs: [], errors: [], release_candidates: []} });
   });
   await page.route("**/intl-titles?**", async route => {
     const params = new URL(route.request().url()).searchParams;
+    expect(params.get("store")).toBe(params.get("release") === jp ? "JP" : "US");
     expect(params.get("selected_only")).toBe("true");
     const chosen = params.get("release");
     const fields = [3, 4].map(i => {
@@ -402,6 +404,10 @@ test("switching editions regenerates titles and keeps manual edits, with duratio
     if (edition === "Japan edition") {
       await expect(page.locator('input[value="Hajimeteno Tokyo"]')).toBeVisible();
       await page.locator('input[value="Fifth"]').fill("My title");
+      await page.getByTestId("norm-save").click();
+      await expect(page.getByTestId("normalization")).toContainText("Draft saved");
+      const saved = await api.json<{ draft: { decisions: string } }>("get", url + "/normalization");
+      expect(JSON.parse(saved.draft.decisions)).toMatchObject({ reference: jp, store: "JP" });
       await page.getByTestId("norm-step-0").click();
     }
   }

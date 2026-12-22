@@ -6,7 +6,7 @@ import pytest
 from test_export import open_ws
 from test_intl_titles import _q, _quiet_network, album_id, field, japanese, use  # noqa: F401 - autouse fixture
 
-from flacflow.core import intl_titles, online_fill
+from flacflow.core import intl_titles, online_fill, tag_schema
 from flacflow.core.online import http, identity
 
 COLLECTION = {
@@ -251,3 +251,29 @@ def test_duration_options_require_compatible_positions_and_recordings(conflict):
     else:
         tracks[0].recording_id = "different"
     assert not intl_titles._duration_options(album, rel)
+
+
+def test_selected_itunes_collection_keeps_the_edition_store(monkeypatch):
+    def lookup(url):
+        jp = _q(url)["country"] == "jp"
+        artist = "ロクデナシ" if jp else "Rokudenashi"
+        record = {**COLLECTION, "collectionName": "ただ声一つ - Single", "artistName": artist,
+                  "collectionArtistName": artist, "trackCount": 1}
+        song = {"wrapperType": "track", "kind": "song", "collectionId": 12345, "trackName": "ただ声一つ",
+                "discNumber": 1, "trackNumber": 1, "artistName": artist, "trackTimeMillis": 161561}
+        return {"results": [record, song] if jp else [record]}
+
+    use(monkeypatch, lookup)
+    album = identity.AlbumIn("Rokudenashi", "Rokudenashi", "One Voice", "2021-12-22",
+                             [identity.TrackIn(1, 1, 1, 161.561, "One Voice")], declared_tracks=1,
+                             markets={"itunes": ["US", "JP"], "strict": True})
+    tags = {1: {"ARTIST": ["Rokudenashi"], "ALBUMARTIST": ["Rokudenashi"], "ALBUM": ["One Voice"], "TITLE": ["One Voice"]}}
+    opts = dict(release="itunes:12345", itunes=True, selected_only=True)
+    assert intl_titles.search(album, tags, "test", **opts)["release_candidates"][0]["store"] == "US"
+    result = intl_titles.search(album, tags, "test", storefront="JP", **opts)
+    assert result["release_candidates"][0]["store"] == "JP"
+    assert intl_titles.search(album, tags, "test", storefront="FR", **opts)["chosen"] is None
+    fill = online_fill.lookup(album, tags, "test", tag_schema.default_schema(), "day",
+                              validate=True, storefront="JP", **opts)
+    assert fill["release_candidates"][0]["store"] == "JP"
+    assert {"ALBUM", "ARTIST", "ALBUMARTIST", "TITLE"} <= {f["tag"] for f in fill["differs"]}

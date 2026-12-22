@@ -28,11 +28,11 @@ type Show = "all" | "modified" | "missing" | "problems" | "suspects";
 let shownChoice: { ws: string; value: Show } | null = null;
 
 /** "Tutte le tracce": one grid with every audio file of the workspace. */
-export function AllTracksView({ flowSlot }: { flowSlot?: HTMLElement | null }) {
+export function AllTracksView({ flowSlot, hiddenAlbums }: { hiddenAlbums: ReadonlySet<number>; flowSlot?: HTMLElement | null }) {
   const t = useT();
   const q = useQuery({ queryKey: ["all-tracks"], queryFn: api.allTracks });
   const [filter, setFilter] = useState("");
-  const [albumFilter, setAlbumFilter] = useState<number | "all">("all");
+  const [chosenAlbum, setAlbumFilter] = useState<number | "all">("all");
   const [group, setGroup] = usePersistentState("flacflow.groupByAlbum", true);
   const [headers, setHeaders] = usePersistentState("flacflow.showAlbumHeaders", true);
   const [selection, setSelection] = useState<ReadonlySet<number>>(new Set());
@@ -48,8 +48,9 @@ export function AllTracksView({ flowSlot }: { flowSlot?: HTMLElement | null }) {
   const onlyProblems = show === "problems";
   const onlySuspects = show === "suspects";
 
-  const all = q.data?.tracks;
-  const albums = q.data?.albums ?? [];
+  const all = useMemo(() => q.data?.tracks.filter(track => !hiddenAlbums.has(track.album_id)), [q.data, hiddenAlbums]);
+  const albums = (q.data?.albums ?? []).filter(album => !hiddenAlbums.has(album.id));
+  const albumFilter = chosenAlbum !== "all" && hiddenAlbums.has(chosenAlbum) ? "all" : chosenAlbum;
   const filtered = useMemo(() => {
     const needle = filter.trim().toLowerCase();
     return (all ?? []).filter(
@@ -147,12 +148,12 @@ export function AllTracksView({ flowSlot }: { flowSlot?: HTMLElement | null }) {
     </>
   );
 
-  const loading = q.isLoading ? (
+  const loading = q.isLoading || albumsQ.isLoading ? (
     <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
       <Spinner /> {t("workspace.loadingTracks")}
     </p>
-  ) : q.error ? (
-    <Alert tone="error">{q.error.message}</Alert>
+  ) : q.error || albumsQ.error ? (
+    <Alert tone="error">{(q.error ?? albumsQ.error)?.message}</Alert>
   ) : null;
 
   return (
@@ -175,7 +176,7 @@ export function AllTracksView({ flowSlot }: { flowSlot?: HTMLElement | null }) {
       {loading ?? (
         <TrackWorkbench
           tracks={filtered}
-          allTracks={all ?? []}
+          allTracks={q.data?.tracks ?? []}
           forceColumns={[...(onlyProblems ? ["_integrity"] : []), ...(onlySuspects ? ["_analysis"] : [])]}
           mode="all"
           groupByAlbum={group}
@@ -187,7 +188,7 @@ export function AllTracksView({ flowSlot }: { flowSlot?: HTMLElement | null }) {
           countLabel={`${filtered.length} / ${t("count.track", { n: all?.length ?? 0 })}`}
           view={{ group, setGroup, headers, setHeaders }}
           onRunPipeline={runRules}
-          checkRequest={(ids) => (ids.length > 0 ? { track_ids: ids } : { all: true })}
+          checkRequest={(ids) => (ids.length > 0 ? { track_ids: ids } : hiddenAlbums.size ? { album_ids: albums.map(a => a.id) } : { all: true })}
         />
       )}
       <PipelineDialog request={request} title={rulesTitle} onClose={() => setRequest(null)} />

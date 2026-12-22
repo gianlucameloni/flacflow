@@ -402,6 +402,7 @@ def lookup(
     validate: bool = False,
     edition: bool = False,
     selected_only: bool = False,
+    storefront: str = "",
     itunes: bool = False,
 ) -> dict[str, Any]:
     """Ask the sources (one after the other; a failing source only adds an entry to ``errors``). ``release``
@@ -409,7 +410,7 @@ def lookup(
     ua = cs_.user_agent(version)
     barcode = local_barcode(tags_by_track) or album.identifiers.get("BARCODE")
     if selected_only:
-        res = discovery.selected(album, release, token, ua, itunes, barcode)
+        res = discovery.selected(album, release, token, ua, itunes, barcode, storefront=storefront)
         by_barcode = False
     else:
         res, by_barcode = identify(album, barcode, release, query, token, ua, itunes=itunes)

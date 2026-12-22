@@ -10,6 +10,7 @@ from . import identity as ident
 
 def direct(
     album: ident.AlbumIn, ref: str, token: str, ua: str, enabled: bool, *, preview_language: bool = False,
+    storefront: str = "",
 ) -> list[ident.Release]:
     source, _, rid = ref.partition(":")
     if source == "musicbrainz" and edition._MB_ID.fullmatch(rid):
@@ -27,6 +28,8 @@ def direct(
         return ident.discogs_editions(album, [{"id": rid}], token, ua, direct=True)
     if source == "itunes" and enabled and itunes.ID.fullmatch(rid):
         for country in itunes.stores(album):
+            if storefront and storefront != country:
+                continue
             if preview_language:
                 # Match the language used by the edition tracklist preview.
                 record, songs = itunes._collection(rid, ua, country, itunes.STORES.get(country))
@@ -40,13 +43,15 @@ def direct(
 
 def selected(
     album: ident.AlbumIn, ref: str | None, token: str, ua: str, enabled: bool, barcode: str | None = None,
+    *, storefront: str = "",
 ) -> ident.IdentityResult:
     """Resolve just the chosen ID, including on failure or when the provider is disabled."""
     if not ref:
         return ident.IdentityResult(None, [], {}, [])
     source = ref.partition(":")[0]
     try:
-        found = [r for r in direct(album, ref, token, ua, enabled, preview_language=True) if r.ref == ref]
+        records = direct(album, ref, token, ua, enabled, preview_language=True, storefront=storefront)
+        found = [r for r in records if r.ref == ref]
         for r in found:
             r.date_checked = ident.has_date(album)
             r.date_matches = ident.date_matches(album.date, r.date)

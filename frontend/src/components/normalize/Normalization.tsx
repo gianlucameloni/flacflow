@@ -42,6 +42,7 @@ interface Draft {
   step: number;
   local_confirmed?: boolean;
   reference: string;
+  store?: string;
   choices: Choices;
   credits: CreditEdit[];
   visited: number[];
@@ -200,7 +201,12 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
     ...keep,
   });
   const found = lookup.data;
+  const selectedStore = selected.startsWith("itunes:")
+    ? found?.release_candidates.find((candidate) => candidate.id === selected)?.store || (selected === reference ? draft.store : undefined)
+    : undefined;
+  const editionChanged = selected !== reference || selectedStore !== draft.store;
   const editionRequest = {
+    store: draft.store,
     id,
     revision: ctx.review_revision,
     includeRules,
@@ -241,7 +247,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   const cover = parts.cover?.cover ?? draft.cover;
   const intlActive = isIntlContext(ctx, data.tracks, allProposals, choices, !!draft.force_intl);
   const needsConfirmation =
-    !invalid && !revision && (dirty || editing || cover?.candidate_id !== draft.cover?.candidate_id || selected !== reference);
+    !invalid && !revision && (dirty || editing || cover?.candidate_id !== draft.cover?.candidate_id || editionChanged);
   const exit = useReviewExit(needsConfirmation, "normalize", close);
   const modal = exit.pending ? "close" : prompt;
   const cancelModal = () => (exit.pending ? exit.stay() : setModal(null));
@@ -390,7 +396,8 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
     defaults: (edits: CreditEdit[]) => CreditEdit[] = (edits) => edits,
     chosenMode?: NameMode,
   ) => {
-    const replaced = ref !== reference;
+    const store = ref === "none" ? undefined : chosenMode ? selectedStore : draft.store;
+    const replaced = ref !== reference || store !== draft.store;
     if (replaced) {
       section.reset();
       setArt(false);
@@ -405,8 +412,8 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
       const nextScope = replaced ? {} : prev.scope ?? {};
       const nextDecisions = replaced ? {} : prev.decisions ?? {};
       // Apply the selected mode immediately if proposals are already hydrated in cache
-      const hydratedFill = qc.getQueryData<typeof album>(["normalize-release", id, ctx.review_revision, ref, refresh, includeRules]);
-      const hydratedIntl = qc.getQueryData<typeof lang>(["normalize-intl", id, ctx.review_revision, ref, refresh, includeRules, !!prev.sibling_lookup]);
+      const hydratedFill = qc.getQueryData<typeof album>(["normalize-release", id, ctx.review_revision, ref, refresh, includeRules, store]);
+      const hydratedIntl = qc.getQueryData<typeof lang>(["normalize-intl", id, ctx.review_revision, ref, refresh, includeRules, store, !replaced && !!prev.sibling_lookup]);
       const modeChoices =
         chosenMode && ref !== "none" && hydratedFill?.chosen === ref
           ? applyNameMode(
@@ -428,6 +435,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
         ...prev,
         step: next,
         reference: ref,
+        store,
         local_confirmed: acceptLocal || (!replaced && prev.local_confirmed),
         visited: replaced ? [0] : [...new Set([...prev.visited, step])],
         mode: effectiveMode,
@@ -525,7 +533,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
       return;
     }
     if (step === 0 && next === 0) return;
-    if (step === 0 && selected !== reference && next > 0) {
+    if (step === 0 && editionChanged && next > 0) {
       if (draft.visited.some((i) => i > 0) || credits.length || Object.keys(choices).length || cover || saved) {
         setTarget(next);
         setModal("change");
@@ -551,7 +559,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
     nextId
       ? void navigate({ to: "/album/$albumId", params: { albumId: String(nextId) }, search: { review: "normalize" } })
       : void navigate({ to: "/" });
-  const saveDisabled = locked || editing || busy || stale || invalid || selected !== reference;
+  const saveDisabled = locked || editing || busy || stale || invalid || editionChanged;
 
   // Mode / Scope / Swap handlers for Step 1 (NamesReview)
   const effectiveMode = draft.mode ?? recommendedMode(remote, allProposals, hasStoredOriginalTags(ctx, data.tracks));
@@ -1043,7 +1051,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
       </div>
       {modal === "prepare" && (
         <EditionPreparation
-          request={editionRequest}
+          request={{ ...editionRequest, store: selectedStore, siblingLookup: !editionChanged && !!draft.sibling_lookup }}
           release={selected}
           album={data}
           ctx={ctx}

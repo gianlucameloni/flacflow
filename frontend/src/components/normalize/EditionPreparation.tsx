@@ -33,6 +33,7 @@ interface Request {
   revision: string;
   includeRules: boolean;
   refresh: number;
+  store?: string;
   siblingLookup?: boolean;
   found?: OnlineFill;
 }
@@ -46,16 +47,16 @@ export function useEditionData(request: Request, release: string, enabled: boole
     staleTime: Infinity, gcTime: 0, retry: false,
     refetchOnWindowFocus: false, refetchOnReconnect: false,
   } as const;
-  const key = [id, revision, release, refresh, includeRules];
+  const key = [id, revision, release, refresh, includeRules, request.store];
   const fill = useQuery({
     ...options,
     queryKey: ["normalize-release", ...key],
-    queryFn: ({ signal }) => api.onlineFill(id, "", release, "validate", includeRules, signal, true),
+    queryFn: ({ signal }) => api.onlineFill(id, "", release, "validate", includeRules, signal, true, request.store),
   });
   const names = useQuery({
     ...options,
     queryKey: ["normalize-intl", ...key, siblingLookup],
-    queryFn: ({ signal }) => api.intlTitles(id, "", release, includeRules, signal, !siblingLookup),
+    queryFn: ({ signal }) => api.intlTitles(id, "", release, includeRules, signal, !siblingLookup, request.store),
   });
   const artists = useAlbumCredits(id, includeRules, enabled);
   return { fill, names, artists };

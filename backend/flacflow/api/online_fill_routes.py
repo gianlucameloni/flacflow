@@ -39,6 +39,7 @@ def lookup(
     release: str = "",
     include_rules: bool = False,
     selected_only: bool = False,
+    store: str = "",
     mode: str = "fill",
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
@@ -77,6 +78,7 @@ def lookup(
         validate=mode == "validate",
         edition=mode == "edition",
         selected_only=selected_only,
+        storefront=store,
         itunes=itunes,
     )
 

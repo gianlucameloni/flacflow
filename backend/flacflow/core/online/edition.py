@@ -36,7 +36,11 @@ def evidence(ref: str, version: str, token: str, *, itunes: bool = False, storef
             facts, tracks = _discogs(release_id, token, ua)
         else:
             facts = {}
-            tracks = store.album_tracks(album, release_id, ua, storefront) if album else store.tracks(release_id, ua, storefront)
+            if storefront and album:
+                tracks = (store._collection(release_id, ua, storefront, store.STORES.get(storefront))[1]
+                          if storefront in store.stores(album) else [])
+            else:
+                tracks = store.album_tracks(album, release_id, ua, "") if album else store.tracks(release_id, ua, storefront)
     except Exception as exc:  # noqa: BLE001 - failures are returned for the individual candidate
         return {"release": ref, "facts": {}, "tracks": [], "error": cover_search.provider_error(exc)}
     return {"release": ref, "facts": facts, "tracks": [asdict(track) for track in tracks], "error": None,
