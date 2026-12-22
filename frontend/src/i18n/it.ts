@@ -2994,6 +2994,8 @@ export const it = {
   "workspace.nextStep": "Prossimo passo",
   "workspace.profileNamed": "Profilo regole per {name}",
   "workspace.stillMissing": "Da completare · {tags}",
+  "workspace.showAside": "Mostra le versioni messe da parte ({n})",
+  "workspace.hideAside": "Nascondi le versioni messe da parte ({n})",
   "workspace.byAlbum": "Per album",
   "workspace.changeCase": "Maiuscole/minuscole…",
   "workspace.checkFailedOn": { one: "Controllo non riuscito su {n} traccia", other: "Controllo non riuscito su {n} tracce" },

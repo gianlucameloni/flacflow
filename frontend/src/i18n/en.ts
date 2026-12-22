@@ -2994,6 +2994,8 @@ export const en: Record<MessageKey, Message> = {
   "workspace.nextStep": "Next step",
   "workspace.profileNamed": "Rule profile for {name}",
   "workspace.stillMissing": "Still missing · {tags}",
+  "workspace.showAside": "Show set aside ({n})",
+  "workspace.hideAside": "Hide set aside ({n})",
   "workspace.byAlbum": "By album",
   "workspace.changeCase": "Change case…",
   "workspace.checkFailedOn": { one: "Check failed on {n} track", other: "Check failed on {n} tracks" },

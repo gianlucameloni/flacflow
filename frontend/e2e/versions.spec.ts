@@ -52,6 +52,24 @@ test("review two stores, defer, then choose one copy for rules and export", asyn
     await expect(page.getByTestId("review-versions")).toHaveCount(0);
     expect(listFiles(root)).toEqual(originals);
 
+    const toggle = page.getByTestId("toggle-set-aside");
+    await page.getByRole("tab", { name: "By album" }).click();
+    await expect(toggle).toHaveText("Show set aside (1)");
+    await expect(page.getByTestId("album-count")).toHaveText("1 album");
+    await page.getByRole("tab", { name: "All tracks" }).click();
+    const options = page.getByTestId("album-filter").locator("option");
+    await expect(options).toHaveCount(2);
+    await expect(page.getByTestId("show-all")).toContainText("6");
+    await toggle.click();
+    await expect(options).toHaveCount(3);
+    await expect(page.getByTestId("show-all")).toContainText("12");
+    await page.getByTestId("album-filter").selectOption(String(ototoy.id));
+    await page.getByRole("tab", { name: "By album" }).click();
+    await expect(toggle).toHaveText("Hide set aside (1)");
+    await expect(page.getByTestId("album-count")).toHaveText("2 albums");
+    await toggle.click();
+    await expect(page.getByTestId("album-count")).toHaveText("1 album");
+
     const plan = page.waitForRequest((r) => r.url().endsWith("/api/export/plan") && r.method() === "POST");
     await page.goto("/#/export");
     expect((await plan).postDataJSON().album_ids).toEqual([qobuz.id]);

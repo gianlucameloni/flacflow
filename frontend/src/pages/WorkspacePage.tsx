@@ -5,7 +5,7 @@ import { RemoveAlbums } from "../components/RemoveAlbums";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Archive, ArrowRight, ChevronDown, Play, X } from "lucide-react";
-import { Suspense, lazy, memo, useState } from "react";
+import { Suspense, lazy, memo, useMemo, useState } from "react";
 import { api, type WorkspacePreferences } from "../api/client";
 import type { WorkspaceArtistCredits } from "../api/artistCredits";
 import type { AlbumSummary, PipelineRequest, Progress as LoadProgress } from "../api/types";
@@ -150,7 +150,8 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
   );
 }
 
-function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, artistCredits, onReviewCredits }: {
+function AlbumList({ hiddenAlbums, workspaceId, flowSlot, missing, onClearMissing, compare, artistCredits, onReviewCredits }: {
+  hiddenAlbums: ReadonlySet<number>;
   workspaceId: number | undefined; compare: Map<number, () => void>; flowSlot: HTMLElement | null;
   missing?: string; onClearMissing: () => void;
   artistCredits?: WorkspaceArtistCredits; onReviewCredits: (albumId: number) => void;
@@ -189,14 +190,15 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
   if (all.length === 0) return <EmptyState title={t("workspace.noFlacFiles")} />;
   // ?missing=TAG: only the albums that miss it or have it on some tracks only (DESIGN 18.17)
   const row = missing ? coverage.data?.tags.find((r) => r.tag === missing) : undefined;
-  const todo = row ? new Set([...row.album_ids_missing, ...row.album_ids_partial]) : null;
+  const missingIds = row ? new Set([...row.album_ids_missing, ...row.album_ids_partial]) : null;
   if (missing && coverage.isLoading)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
         <Spinner /> {t("workspace.loadingAlbums")}
       </p>
     );
-  const list = todo ? all.filter((a) => todo.has(a.id)) : all;
+  const list = all.filter(a => !hiddenAlbums.has(a.id) && (!missingIds || missingIds.has(a.id)));
+  const todo = row || hiddenAlbums.size ? new Set(list.map(a => a.id)) : null;
   const multiple = new Set(artistCredits?.multiple_album_ids);
   const toReview = new Set(artistCredits?.pending.flatMap((credit) => credit.tracks.map((track) => track.album_id)));
   // Explicit selections may span the filter. With no selection, act on the displayed albums.
@@ -266,7 +268,7 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
       />}
       {targets.length > 0 && <AlbumWorkflow slot={flowSlot} flow={flow} workspaceId={workspaceId} selected={picked.size}
         filtered={!!todo} compareFirst={compareFirst} runRules={runRules} rulesDisabled={!ruleAlbums.length && !albumToReview} />}
-      {missing && todo && (
+      {missing && row && (
         <Alert tone="info" data-testid="missing-banner" data-tag={missing}>
           <span className="flex flex-wrap items-center justify-between gap-2">
             <span>{t("coverage.banner", { n: list.length, tag: missing })}</span>
@@ -421,6 +423,10 @@ export function WorkspacePage() {
     enabled: ws.data?.status === "loaded",
   });
   const [creditReview, setCreditReview] = useState<{ workspaceId: number; albumId?: number } | null>(null);
+  const [shownFor, setShownFor] = useState<number | null>(null);
+  const showingAside = workspaceId != null && shownFor === workspaceId;
+  const excluded = useMemo(() => new Set((albums.data ?? []).filter(a => a.version_status === "excluded").map(a => a.id)), [albums.data]);
+  const hiddenAlbums = useMemo(() => showingAside ? new Set<number>() : excluded, [showingAside, excluded]);
   const view = search.view ?? (workspaceId ? views[workspaceId] : undefined) ?? "albums";
   const setView = (value: View) => {
     if (workspaceId != null) saveViews({ ...views, [workspaceId]: value });
@@ -623,10 +629,16 @@ export function WorkspacePage() {
             { value: "review", label: reviewCount > 0 ? t("workspaceReview.tabWithCount", { n: reviewCount }) : t("workspaceReview.tab") },
           ]}
         />
+        {view !== "review" && excluded.size > 0 && (
+          <Button size="sm" data-testid="toggle-set-aside" aria-pressed={showingAside}
+            onClick={() => setShownFor(showingAside ? null : workspaceId ?? null)}>
+            {t(showingAside ? "workspace.hideAside" : "workspace.showAside", { n: excluded.size })}
+          </Button>
+        )}
         <div className="min-w-0 max-w-full" ref={setFlowSlot} />
       </div>
       <TabPanel idPrefix="ws-view" value="albums" active={view === "albums"}>
-        <AlbumList key={w.id} workspaceId={w.id} compare={compare} flowSlot={flowSlot} missing={search.missing}
+        <AlbumList hiddenAlbums={hiddenAlbums} key={w.id} workspaceId={w.id} compare={compare} flowSlot={flowSlot} missing={search.missing}
           onClearMissing={() => setSearch({})} artistCredits={artistCredits}
           onReviewCredits={(albumId) => w.id != null && setCreditReview({ workspaceId: w.id, albumId })} />
       </TabPanel>
@@ -638,7 +650,7 @@ export function WorkspacePage() {
             </p>
           }
         >
-          <AllTracksView flowSlot={flowSlot} />
+          <AllTracksView hiddenAlbums={hiddenAlbums} flowSlot={flowSlot} />
         </Suspense>
       </TabPanel>
       <TabPanel idPrefix="ws-view" value="review" active={view === "review"}>
