@@ -52,7 +52,7 @@ test("the Common rules follow the schema: a recommended tag missing is a note in
 
 test("Common rules: a rule that follows the tag schema shows the effective list, not its own", async ({ page }) => {
   await page.goto("/#/settings?tab=albums&section=rules");
-  const card = page.locator("div.rounded-md.border").filter({ hasText: "Tieni solo questi tag" }).first();
+  const card = page.getByTestId("rule-card").filter({ hasText: "Tieni solo questi tag" }).first();
   await expect(card.getByTestId("rule-schema-summary")).toContainText("Segue lo schema dei tag");
   await card.getByRole("button", { name: /Tieni solo questi tag/, expanded: false }).first().click();
   const eff = card.getByTestId("schema-effective");
@@ -76,7 +76,7 @@ test("Common rules: a rule that follows the tag schema shows the effective list,
 
 test("Common rules: the consistency rule follows the schema's album-wide tags, read-only, and prefills when switched off", async ({ page }) => {
   await page.goto("/#/settings?tab=albums&section=rules");
-  const card = page.locator("div.rounded-md.border").filter({ hasText: "Controlla coerenza dell'album" }).first();
+  const card = page.getByTestId("rule-card").filter({ hasText: "Controlla coerenza dell'album" }).first();
   await expect(card.getByTestId("rule-schema-summary")).toContainText("tag di album");
   await card.getByRole("button", { name: /Controlla coerenza dell'album/, expanded: false }).first().click();
   const eff = card.getByTestId("schema-effective");
@@ -111,7 +111,7 @@ test("Keep level: a tag kept when present is preserved by the whitelist and neve
     expect(schema.recommended).not.toContain("LABEL");
     // the whitelist rule lists them as kept, without making them recommended
     await page.goto("/#/settings?tab=albums&section=rules");
-    const rule = page.locator("div.rounded-md.border").filter({ hasText: "Tieni solo questi tag" }).first();
+    const rule = page.getByTestId("rule-card").filter({ hasText: "Tieni solo questi tag" }).first();
     await rule.getByRole("button", { name: /Tieni solo questi tag/, expanded: false }).first().click();
     await expect(rule.getByTestId("schema-effective-keep")).toContainText("ISRC");
     await expect(rule.getByTestId("schema-effective-keep")).toContainText("LABEL");

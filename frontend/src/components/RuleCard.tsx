@@ -73,6 +73,7 @@ export function RuleCard({ rule, draft, onChange, info, onTest, testing, testHin
   return (
     <div
       ref={sortable.setNodeRef}
+      data-testid="rule-card"
       style={style}
       className={`rounded-(--radius-control) border bg-white dark:bg-zinc-900 ${
         sortable.isDragging ? "z-10 shadow-lg" : ""

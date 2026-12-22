@@ -52,7 +52,7 @@ test("disabled actions and drag handles keep distinct cursors", async ({ page })
   const action = page.getByTestId("rule-test").first();
   await expect(action).toBeDisabled();
   await expect(action).toHaveCSS("cursor", "not-allowed");
-  await expect(page.locator(".cursor-grab").first()).toHaveCSS("cursor", "grab");
+  await expect(page.getByRole("button", { name: /Trascina per riordinare la regola/ }).first()).toHaveCSS("cursor", "grab");
 });
 
 test.describe("touch", () => {
