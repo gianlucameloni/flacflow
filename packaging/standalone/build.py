@@ -14,6 +14,8 @@ import tomllib
 import zipfile
 from pathlib import Path
 
+from readme_links import render_readme
+
 ROOT = Path(__file__).resolve().parents[2]
 TAG = "20261110"
 RUNTIMES = {
@@ -111,7 +113,8 @@ def build(args, work):
     mutagen = next(p["sdist"] for p in packages if p["name"] == "mutagen")
     sdist = download(cache, mutagen["url"].rsplit("/", 1)[1], mutagen["url"], mutagen["hash"].removeprefix("sha256:"))
     shutil.copy(sdist, notices)
-    shutil.copy(ROOT / "docs/standalone.md", app / "README.md")
+    revision = (app / "VERSION").read_text(encoding="utf-8").strip()
+    (app / "README.md").write_text(render_readme(ROOT / "docs/standalone.md", revision), encoding="utf-8")
     args.output.mkdir(parents=True, exist_ok=True)
     target = args.output / f"flacflow-{label}.zip"
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=5) as archive:

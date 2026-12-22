@@ -586,7 +586,7 @@ export function WorkspacePage() {
         <Alert tone="warn" title={`${w.source_kind === "zip" ? t("count.warning", { n: w.warnings.length }) : t("workspace.unreadableFilesN", { n: w.warnings.length })}:`}>
           <ul className="mt-1 list-disc pl-5">
             {w.warnings.slice(0, 5).map((m, i) => (
-              <li key={i}>{t.msg(m)}</li>
+              <li className="wrap-anywhere" key={i}>{t.msg(m)}</li>
             ))}
           </ul>
         </Alert>

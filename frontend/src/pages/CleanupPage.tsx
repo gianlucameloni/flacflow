@@ -448,6 +448,12 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
   const skippedAlbums = skippedGroups.flatMap((g) => g.albums).join(", ");
   const skippedPaths = skippedGroups.flatMap((g) => g.moves.map((m) => m.from));
   const extras = archive.extra_files.filter((file) => !skippedPaths.some((path) => file === path || file.startsWith(path + "/")));
+  const missingCopies = p.uncopied_count > 0 && (
+    <p className="font-medium text-(--warning)">
+      {t("cleanup.uncopied", { n: p.uncopied_count })}
+      {p.archive.configured && ` ${t("cleanup.archiveInstead")}`}
+    </p>
+  );
   const groupBusy = busy || archiveQ.isFetching;
   const pending = !running && (preview.isFetching || preview.isPlaceholderData || archiveQ.isFetching);
   const files = mode === "keep" ? rows.reduce((n, a) => n + a.files, 0) : mode === "archive" ? archive.file_count : p.file_count;
@@ -777,7 +783,7 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
               </div>
             )}
             {extras.length > 0 && (
-              <div data-testid="cleanup-extra">
+              <div className="wrap-anywhere" data-testid="cleanup-extra">
                 {t.rich("export.extraArchived", { list: <span className="font-mono">{extras.join(", ")}</span> })}
                 {!skippedAlbums && archive.extra_files_more > 0 && ` +${archive.extra_files_more}`}
               </div>
@@ -799,7 +805,14 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
                 {t.rich("export.leftUnexported", { n: p.left.length, list: <span className="font-mono">{p.left.join(", ")}</span> })}
               </div>
             )}
-            {p.extra_files.length > 0 && (
+            {missingCopies}
+            {p.uncopied_count > 0 && (
+              <div className="font-mono wrap-anywhere text-(--warning)" data-testid="cleanup-uncopied">
+                {p.uncopied_extras.join(", ")}
+                {p.uncopied_count > p.uncopied_extras.length && ` +${p.uncopied_count - p.uncopied_extras.length}`}
+              </div>
+            )}
+            {p.extra_files.length > 0 && p.uncopied_count < p.extra_files.length + p.extra_files_more && (
               <div data-testid="cleanup-extra">
                 {t.rich("export.extraDeleted", { list: <span className="font-mono">{p.extra_files.join(", ")}</span> })}
                 {p.extra_files_more > 0 && ` +${p.extra_files_more}`}
@@ -867,6 +880,7 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
         }
       >
         <div className="space-y-3 text-sm">
+          {missingCopies}
           <p>{t("export.deleteAlbumsMessage", { albums: t("count.album", { n: p.album_ids.length }), tracks: t("count.track", { n: p.track_count }) })}</p>
           <label className="block">
             {t.rich("export.confirmTypeNumber", { n: <strong>{p.file_count}</strong> })}

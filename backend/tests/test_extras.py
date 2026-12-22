@@ -504,3 +504,16 @@ def test_bandcamp_preview_is_explicit_bounded_and_read_only(client, library, mon
     assert client.post(url + "/bandcamp", json={"url": good}).status_code == 429
     assert not client.get(url).json()["text"]
     assert calls == [good]
+
+
+def test_cleanup_warns_only_for_extras_without_an_identical_copy(client, library, settings):
+    open_ws(client)
+    _, run = go(client, profile(client, extra_files=True, cover_jpg=True), names=["Blue"])
+    url = f"/api/export/runs/{run['id']}/cleanup"
+    preview = client.get(url).json()
+    assert preview["uncopied_count"] == 1
+    assert {Path(f).name for f in preview["uncopied_extras"]} == {"._cover.jpg"}
+    next(settings.export_flac.rglob("notes.pdf")).unlink()
+    changed = client.get(url).json()
+    assert changed["uncopied_count"] == 2
+    assert changed["delete_token"] != preview["delete_token"]

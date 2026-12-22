@@ -1709,6 +1709,8 @@ export interface CleanupPreview {
   mixed?: boolean;
   cue?: boolean;
   has_flac: boolean;
+  uncopied_extras: string[];
+  uncopied_count: number;
   extra_files: string[];
   extra_files_more: number;
   blocked: { album_id: number; name: string; reason: MsgText; files?: string[]; kind: "failed" | "modified" | "output_unavailable" }[];

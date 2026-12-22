@@ -598,7 +598,11 @@ class WorkspaceManager:
                     idx, info, st.st_size, st.st_mtime_ns, staged, converted.probes.get(idx), lp
                 )
             except Exception as exc:  # noqa: BLE001
-                return idx, Msg("workspace.read_failed", name=path.name, error=str(exc))
+                try:
+                    name = sources.source_rel(settings, path)
+                except (ValueError, OSError):
+                    name = path.name
+                return idx, Msg("workspace.read_failed", name=name, error=str(exc))
 
         with ThreadPoolExecutor(max_workers=4) as pool:
             for idx, res in pool.map(read_one, jobs):

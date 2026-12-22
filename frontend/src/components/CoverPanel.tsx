@@ -190,31 +190,32 @@ export function CoverPanel({ selected, actions, albumTracks }: { albumTracks?: T
         <FolderImages
           albumId={firstAlbum}
           onClose={() => setFolder(false)}
-          onPick={async (path, hash) => {
-            setFolder(false);
-            try {
-              const pic = await api.importPicture(path, hash);
-              await applyHash(pic.hash);
-            } catch (e) {
-              toast(e instanceof Error ? e.message : String(e), "error");
-            }
-          }}
+          onPick={(hash) => applyHash(hash)}
         />
       )}
     </div>
   );
 }
 
-function FolderImages({
+export function FolderImages({
   albumId,
   onClose,
   onPick,
 }: {
   albumId: number;
   onClose: () => void;
-  onPick: (path: string, hash: string) => void;
+  onPick: (hash: string) => void;
 }) {
   const t = useT();
+  const pick = async (path: string, hash: string) => {
+    onClose();
+    try {
+      const pic = await api.importPicture(path, hash);
+      onPick(pic.hash);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "error");
+    }
+  };
   const q = useQuery({ queryKey: ["album-images", albumId], queryFn: () => api.albumImages(albumId) });
   return (
     <Dialog open onClose={onClose} title={t("workspace.imagesInThe")} size="md" footer={<Button onClick={onClose}>{t("common.close")}</Button>}>
@@ -227,7 +228,7 @@ function FolderImages({
       {q.data && q.data.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("workspace.noJpegPng")}</p>}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {(q.data ?? []).map((img) => (
-          <FolderCard key={img.path} img={img} onPick={onPick} />
+          <FolderCard key={img.path} img={img} onPick={pick} />
         ))}
       </div>
     </Dialog>

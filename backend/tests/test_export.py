@@ -1085,3 +1085,25 @@ def test_dots_only_title_preview_and_export(client, settings, make_flac):
     assert run_export(client, preview)["totals"]["verified"] == 1
     assert FLAC(settings.export_flac / item["path"])["TITLE"] == ["..."]
     assert src.read_bytes() == original
+
+
+def test_folder_cover_decision_depends_on_destinations(client, library):
+    open_ws(client)
+    standard = std_profile(client)
+    body = {"name": "Folder artwork", "flac": {**standard["flac"], "cover_jpg": True}, "mp3": standard["mp3"]}
+    prof = client.post("/api/export-profiles", json=body).json()
+    single = plan(client, ("flac",), profile=prof, raw=True)
+    assert not any(w["code"] == "plan.folder_cover" for w in single["warnings"])
+    mixed = plan(client, profile=prof, raw=True)
+    warning, = [w for w in mixed["warnings"] if w["code"] == "plan.folder_cover"]
+    assert warning["params"]["album"] == "Blue"
+    assert warning["params"]["album_id"] in mixed["album_ids"]
+
+
+def test_read_failure_identifies_source_folder(client, library, settings):
+    (settings.source / "Acquisti/Nested/Rina/Blue/04.flac").touch()
+    open_ws(client)
+    warnings = client.get("/api/workspace").json(raw=True)["warnings"]
+    failed, = [w for w in warnings if w["code"] == "workspace.read_failed"]
+    assert failed["params"]["name"] == "Acquisti/Nested/Rina/Blue/04.flac"
+    assert failed["params"]["error"]
