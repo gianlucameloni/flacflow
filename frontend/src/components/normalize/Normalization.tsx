@@ -184,7 +184,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   const [expired, setExpired] = useState<string>();
   const [revision, setRevision] = useState<string>();
   const [refresh, setRefresh] = useState(0);
-  const [namesFilter, setNamesFilter] = useState<"all" | "check" | "changed" | "manual">("all");
+  const [namesFilter, setNamesFilter] = useState<"all" | "check" | "changed" | "manual">(start === "artists" ? "check" : "all");
   const root = useRef<HTMLDivElement>(null);
   const { step, reference, choices } = draft;
   const remote = reference !== "none";

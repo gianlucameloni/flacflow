@@ -177,3 +177,11 @@ body {
     @apply absolute inset-x-1 bottom-full flex-wrap items-center gap-1 rounded-lg border border-zinc-300 bg-white p-2 shadow-lg dark:border-zinc-700 dark:bg-zinc-900;
   }
 }
+
+tr[data-pending-credits] {
+  outline: 1px solid color-mix(in srgb, var(--warning) 60%, transparent);
+  outline-offset: -1px;
+}
+tr[data-pending-credits] > td:first-child {
+  box-shadow: inset 3px 0 var(--warning);
+}
