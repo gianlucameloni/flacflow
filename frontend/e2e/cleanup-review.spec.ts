@@ -356,7 +356,9 @@ test("cleanup groups reused FLAC warnings and keeps long paths behind Details af
     data.delete_allowed = false;
     data.blocked = data.albums.map(({ album_id, name }) => ({
       album_id, name, kind: "output_unavailable", files: [path],
-      reason: { code: "cleanup.reused_metadata", params: { path } },
+      export_verified: album_id === 1,
+      metadata_losses: [{ path, tags: { ARTIST: 1 }, pictures: { "3": 1 } }],
+      reason: { code: album_id === 1 ? "cleanup.verified_metadata" : "cleanup.reused_metadata", params: { path } },
     }));
     await route.fulfill({ response, json: data });
   });
@@ -379,7 +381,15 @@ test("cleanup groups reused FLAC warnings and keeps long paths behind Details af
   const row = table.getByTestId("cleanup-album-row").first();
   await expect(row.getByText(path, { exact: false })).toBeHidden();
   await row.getByText("Details", { exact: true }).click();
-  await expect(row).toContainText("reused from an earlier export");
+  await expect(row).toContainText("Exported and verified");
+  await expect(row).toContainText("Deletion blocked");
+  await expect(row).toContainText("ARTIST");
+  await expect(row).toContainText("1 missing value");
+  await expect(row).toContainText("Front cover");
+  const reused = table.getByTestId("cleanup-album-row").nth(1);
+  await expect(reused).not.toContainText("Exported and verified");
+  await reused.getByText("Details", { exact: true }).click();
+  await expect(reused).toContainText("reused from an earlier export");
   await expect(row.getByText(path, { exact: false })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await table.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);

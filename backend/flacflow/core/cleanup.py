@@ -252,7 +252,7 @@ def counts_as_exported(item: ExportItem) -> bool:
     return item.status == "written" and not item.verify_enabled
 
 
-def _missing_original_metadata(src: Path, dest: Path) -> bool:
+def _missing_original_metadata(src: Path, dest: Path) -> dict[str, dict[str, int]]:
     """A matching profile can still omit a source field or an embedded picture."""
     from mutagen.flac import FLAC
 
@@ -261,7 +261,12 @@ def _missing_original_metadata(src: Path, dest: Path) -> bool:
     fields.subtract(key.upper() for key, _ in copy.tags or [])
     pictures = Counter((pic.type, pic.desc, pic.data) for pic in original.pictures)
     pictures.subtract((pic.type, pic.desc, pic.data) for pic in copy.pictures)
-    return bool(+fields or +pictures)
+    missing_pictures: Counter[str] = Counter()
+    for (kind, _, _), count in (+pictures).items():
+        missing_pictures[str(kind)] += count
+    if not +fields and not missing_pictures:
+        return {}
+    return {"tags": dict(+fields), "pictures": dict(missing_pictures)}
 
 
 def _output_issue(settings: Settings, item: ExportItem, *, deleting: bool = True) -> Msg | None:
@@ -280,14 +285,16 @@ def _output_issue(settings: Settings, item: ExportItem, *, deleting: bool = True
         if item.output_sha256:
             if not dest.stat().st_size or _checked_digest(dest) != item.output_sha256:
                 return Msg("cleanup.output_changed", path=str(path))
-            if (deleting and item.status == "skipped" and item.destination == "flac"
-                    and _missing_original_metadata(sources.resolve_source(settings, item.src_rel), dest)):
-                origin = code_of(item.message)
-                if origin == "export.previously_verified":
-                    return Msg("cleanup.verified_metadata", path=item.src_rel)
-                if origin in ("export.retry_untouched", "export.recovery_kept"):
-                    return Msg("cleanup.reused_metadata", path=item.src_rel)
-                return Msg("cleanup.source_metadata", path=item.src_rel)
+            if deleting and item.status == "skipped" and item.destination == "flac":
+                loss = _missing_original_metadata(sources.resolve_source(settings, item.src_rel), dest)
+                if loss:
+                    origin = code_of(item.message)
+                    reason = "cleanup.source_metadata"
+                    if origin == "export.previously_verified":
+                        reason = "cleanup.verified_metadata"
+                    elif origin in ("export.retry_untouched", "export.recovery_kept"):
+                        reason = "cleanup.reused_metadata"
+                    return Msg(reason, path=item.src_rel, loss=loss)
             return None
         if item.status == "skipped" and item.destination == "flac":
             return Msg("cleanup.skipped_metadata", path=str(path))
@@ -378,16 +385,29 @@ def _unavailable_outputs(settings: Settings, items: list[ExportItem], album_ids:
     reasons: dict[int, Msg] = {}
     names: dict[int, str] = {}
     outputs = [i for i in items if i.kind == "track" and i.album_id is not None and i.album_id in album_ids]
+    losses: dict[int, list[dict[str, Any]]] = {}
+    unverified: set[int] = set()
     for index, item in enumerate(outputs):
         preview.advance("outputs", index, len(outputs))
+        if item.status != "verified" and not (
+            item.status == "skipped" and code_of(item.message) == "export.previously_verified"
+        ):
+            unverified.add(item.album_id)
         issue = _output_issue(settings, item)
         if issue is not None:
+            if loss := issue.params.pop("loss", None):
+                details = losses.setdefault(item.album_id, [])
+                if len(details) < 20:
+                    details.append({"path": issue.params["path"], **loss})
+            else:
+                unverified.add(item.album_id)
             reasons.setdefault(item.album_id, issue)
             missing.setdefault(item.album_id, []).append(issue.params["path"])
             names[item.album_id] = item.album_name
     return [
         {"album_id": aid, "name": names[aid], "kind": "output_unavailable",
-         "reason": reasons[aid], "files": paths[:20]}
+         "reason": reasons[aid], "files": paths[:20],
+         "export_verified": aid not in unverified, "metadata_losses": losses.get(aid, [])}
         for aid, paths in missing.items()
     ]
 
