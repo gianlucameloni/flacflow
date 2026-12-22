@@ -761,7 +761,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                 </Alert>
               )}
               {stale && <Alert tone="warn">{t("metadata.stale")}</Alert>}
-              {busy && (
+              {busy && !(step === 0 && lookup.isFetching) && (
                 <div role="status">
                   <Spinner /> {t("common.loading")}
                 </div>
@@ -877,6 +877,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                       required={required}
                       album={data}
                       busy={busy}
+                      searching={lookup.isFetching}
                       result={selected === "none" ? undefined : found ?? album}
                       selected={selected}
                       select={setSelected}

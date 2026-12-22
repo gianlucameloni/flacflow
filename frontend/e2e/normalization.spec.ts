@@ -478,3 +478,37 @@ test("late search results cannot replace an explicit local choice", async ({ pag
   await next.click();
   await expect(page.getByTestId("album-artists")).toBeVisible();
 });
+
+test("edition search shows progress on the active control until the catalog replies", async ({ api, page }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  await page.goto("/#/album/" + album!.id + "?review=normalize");
+  await page.getByTestId("norm-next").click();
+  const dialog = page.getByTestId("normalization");
+  const radio = page.getByTestId("norm-lookup");
+  const form = dialog.locator("details").filter({ hasText: "Advanced search" }).first();
+  for (const mode of ["online", "retry", "advanced"]) {
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    await page.route("**/online-fill?**", async route => {
+      await pending;
+      await route.fulfill({ json: { release_candidates: [], fields: [], differs: [], errors: [], asked: [] } });
+    }, { times: 1 });
+    if (mode === "advanced") {
+      await form.locator("summary").click();
+      await form.locator("input").first().fill("Rokudenashi");
+    }
+    const control = mode === "advanced" ? form.locator("button[type=submit]")
+      : mode === "retry" ? dialog.getByTestId("norm-search-retry") : radio.locator("..");
+    try {
+      await control.click();
+      await expect(control).toContainText("Searching for editions");
+      await expect(control.locator(".animate-spin")).toBeVisible();
+      await expect(dialog.getByRole("status").filter({hasText: "Searching for editions"})).toHaveCount(1);
+    } finally {
+      finish();
+    }
+    await expect(control.locator(".animate-spin")).toHaveCount(0);
+  }
+});

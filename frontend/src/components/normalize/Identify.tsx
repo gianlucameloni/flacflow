@@ -1,4 +1,5 @@
 import { useEditionMarkets } from "../EditionMarkets";
+import { Spinner } from "../ui/Spinner";
 import { Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AlbumTracks, IntlRelease, OnlineFill, TrackView } from "../../api/types";
@@ -68,6 +69,7 @@ interface Props {
   album: AlbumTracks;
   result?: OnlineFill;
   busy: boolean;
+  searching: boolean;
   selected: string;
   select: (ref: string) => void;
   search: (term: string) => void;
@@ -160,7 +162,12 @@ export function automaticReference(result: OnlineFill, count: number): string | 
   return candidate.id;
 }
 
-function ManualSearch({ search, busy }: Pick<Props, "search" | "busy">) {
+function SearchProgress() {
+  const t = useT();
+  return <span className="inline-flex items-center gap-2"><Spinner />{t("norm.searchingEditions")}</span>;
+}
+
+function ManualSearch({ search, busy, searching }: Pick<Props, "search" | "busy" | "searching">) {
   const t = useT();
   const [query, setQuery] = useState({ artist: "", album: "", tracks: "", id: "" });
   const [invalid, setInvalid] = useState(false);
@@ -200,7 +207,7 @@ function ManualSearch({ search, busy }: Pick<Props, "search" | "busy">) {
           </label>
         ))}
         <Button type="submit" disabled={busy}>
-          {t("metadata.lookup")}
+          {searching ? <SearchProgress /> : t("metadata.lookup")}
         </Button>
         {invalid && <p role="alert">{t("be.edition.invalid_release")}</p>}
       </form>
@@ -318,7 +325,7 @@ function Comparison({
   );
 }
 
-export function Identify({ album, result, busy, selected, select, search, required, includeRules }: Props) {
+export function Identify({ album, result, busy, searching, selected, select, search, required, includeRules }: Props) {
   const t = useT();
   const [comparison, setComparison] = useState<{ mode: EditionComparison; other?: string }>();
   const opener = useRef<HTMLElement | null>(null);
@@ -347,7 +354,9 @@ export function Identify({ album, result, busy, selected, select, search, requir
     explicit.current = true;
     select(ref);
   };
-  const lookup = (term: string) => {
+  const [origin, setOrigin] = useState<"online" | "retry" | "advanced">("online");
+  const lookup = (term: string, command: typeof origin) => {
+    setOrigin(command);
     explicit.current = false;
     automatic.current = !term;
     select("");
@@ -419,6 +428,7 @@ export function Identify({ album, result, busy, selected, select, search, requir
             {t("norm.suggestLookup")}
           </Alert>
         )}
+        <span className="sr-only" role="status">{searching ? t("norm.searchingEditions") : ""}</span>
         <fieldset className="flex flex-wrap items-center gap-2">
           <legend className="sr-only">{t("norm.referenceMode")}</legend>
           <label className="norm-card flex cursor-pointer items-center gap-2" data-active={local}>
@@ -429,15 +439,20 @@ export function Identify({ album, result, busy, selected, select, search, requir
           <label className="norm-card flex cursor-pointer items-center gap-2" data-active={!local}>
             <input type="radio" name="norm-reference" data-testid="norm-lookup" checked={!local}
               aria-describedby={missing.length ? "norm-missing" : undefined}
-              onChange={() => lookup("")} />
-            {t("metadata.lookup")}
+              onChange={() => lookup("", "online")} />
+            {searching && origin === "online" ? <SearchProgress /> : t("metadata.lookup")}
           </label>
-          {!local && <Button icon={Search} disabled={busy} onClick={() => lookup("")}>{t("norm.retry")}</Button>}
+          {!local && (
+            <Button data-testid="norm-search-retry" icon={searching && origin === "retry" ? undefined : Search}
+              disabled={busy} onClick={() => lookup("", "retry")}>
+              {searching && origin === "retry" ? <SearchProgress /> : t("norm.retry")}
+            </Button>
+          )}
           {!!options.length && <Button onClick={() => open("workspace")}>{t("norm.compare")}</Button>}
           {options.length > 1 && <Button onClick={() => open("online")}>{t("norm.compareTwo")}</Button>}
         </fieldset>
         {marketControls}
-        <ManualSearch busy={busy} search={lookup} />
+        <ManualSearch busy={busy} searching={searching && origin === "advanced"} search={term => lookup(term, "advanced")} />
         {result?.asked?.length ? (
           <small>
             {t("norm.source")} · {result.asked.join(" · ")}

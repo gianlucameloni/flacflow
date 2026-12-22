@@ -154,6 +154,7 @@ export const en: Record<MessageKey, Message> = {
   "norm.withoutRules": "Rules excluded. The next steps will use the current workspace values.",
   "norm.ruleUndo": "The workspace stays unchanged until final confirmation. Apply all changes together and reverse them with one Undo.",
   "norm.ruleDetails": "Compare before and after by field and track",
+  "norm.searchingEditions": "Searching for editions…",
   "norm.searchRisk": "These rules would remove identifiers used in online searches.",
   "norm.totalRisk": "Totals are based on local files. For a partial purchase, check the track and disc counts or exclude the rules.",
   "norm.combined": "The result includes the rules and your subsequent choices. Confirmation applies both in one undoable step.",

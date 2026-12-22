@@ -154,6 +154,7 @@ export const it = {
   "norm.withoutRules": "Regole escluse. Le prossime fasi useranno i valori attuali del workspace.",
   "norm.ruleUndo": "Il workspace resta invariato fino alla conferma finale. La conferma applica tutte le modifiche insieme. Usa Annulla una sola volta per tornare ai valori precedenti.",
   "norm.ruleDetails": "Confronta prima e dopo per campo e traccia",
+  "norm.searchingEditions": "Ricerca edizioni in corso…",
   "norm.searchRisk": "Le regole eliminerebbero identificativi utili alla ricerca online.",
   "norm.totalRisk": "I totali si basano sui file locali. Se hai acquistato solo parte della pubblicazione, verifica il numero di tracce e dischi o escludi le regole.",
   "norm.combined": "Il risultato include le regole e le tue scelte successive. Dopo la conferma, Annulla ripristina i valori precedenti in un solo passaggio.",
