@@ -169,7 +169,7 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
                     label={active && player.playing ? t("player.pause") : t("library.playTrack", { title: tr.title })}
                     disabled={!tr.available} onClick={() => active ? player.toggle() : play(matchesOnly ? matched : available, tr.id)} />
                   <div className="record-title">
-                    <button className="w-full text-left hover:underline" onClick={() => inspect(tr.id)}>{tr.title}</button>
+                    <button className="block max-w-full text-left hover:underline" onClick={() => inspect(tr.id)}>{tr.title}</button>
                     {tr.artist && tr.artist !== a.artist && <span className="record-muted block">
                       <Credits names={tr.tags.ARTIST ?? [tr.artist]} />
                     </span>}

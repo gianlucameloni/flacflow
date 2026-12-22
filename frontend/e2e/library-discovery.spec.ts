@@ -135,6 +135,29 @@ test("Library controls show pointer feedback across views and highlight artist c
     await audit("td [data-testid=library-album]");
     await page.getByTestId("library-album").click();
     await audit(".record-title button");
+    const row = page.locator(".record-row").first();
+    const title = row.locator(".record-title button");
+    const radio = row.locator("summary");
+    for (const theme of ["default", "vetro", "archivio", "console"]) {
+      await page.evaluate(theme => document.documentElement.setAttribute("data-theme", theme), theme);
+      await title.hover();
+      await expect(title).toHaveCSS("outline-style", "none");
+      await expect(title).toHaveCSS("text-decoration-line", "underline");
+      expect(await title.evaluate(el => el.clientWidth < el.parentElement!.clientWidth)).toBe(true);
+      await page.keyboard.press("Tab");
+      await title.focus();
+      await expect(title).toHaveCSS("outline-style", "solid");
+      await page.keyboard.press("Tab");
+    }
+    await title.evaluate(el => el.textContent = "Long track title ".repeat(20));
+    for (const expanded of [false, true]) {
+      if (expanded) await radio.click();
+      const centers = await row.locator(".record-line button svg, summary svg").evaluateAll(icons =>
+        icons.map(icon => { const r = icon.getBoundingClientRect(); return r.y + r.height / 2; }));
+      expect(centers.length).toBeGreaterThan(2);
+      expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
+    }
+    await expect(row.locator("details > div")).toBeVisible();
     await page.goBack();
     await click("Tracks");
     await audit("[data-testid=library-track]");
@@ -145,7 +168,7 @@ test("Library controls show pointer feedback across views and highlight artist c
       await page.evaluate(theme => document.documentElement.setAttribute("data-theme", theme), theme);
       await page.mouse.move(1, 1);
       await card.hover();
-      await expect(card).toHaveCSS("outline-style", "solid");
+      await expect(card).toHaveCSS("outline-style", "none");
       await expect(card.locator(".font-medium")).toHaveCSS("text-decoration-line", "underline");
     }
     await page.mouse.move(1, 1);

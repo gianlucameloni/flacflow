@@ -11,9 +11,9 @@ export function SimilarMusic({ trackId, artist, title, compact }: { compact?: bo
     retry: false,
   });
   const result = search.data;
-  return <details className={compact ? "min-w-0 text-xs open:px-2" : "min-w-0 px-2 py-1 text-xs"} data-testid="similar-music">
+  return <details className={compact ? "contents text-xs" : "min-w-0 px-2 py-1 text-xs"} data-testid="similar-music">
     <summary title={t("similar.open")} className={compact
-      ? "absolute top-1 right-0 cursor-pointer list-none rounded p-1.5 hover:bg-zinc-200 dark:hover:bg-zinc-800"
+      ? "cursor-pointer list-none rounded p-1.5 hover:bg-zinc-200 dark:hover:bg-zinc-800"
       : "link cursor-pointer"}>
       {compact ? <><Radio size={16} aria-hidden /><span className="sr-only">{t("similar.open")} · {title}</span></> : t("similar.open")}
     </summary>
