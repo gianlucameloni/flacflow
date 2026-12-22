@@ -5,6 +5,7 @@ For a bug in one of these workflows, first run the regression on the affected re
 | Scenario | What to check | Tests |
 | --- | --- | --- |
 | A Latin purchase and a Japanese edition share an iTunes ID across US and JP | Choose JP with US first in settings. Save and reopen the draft, apply, export with `intl_keep` and check all four primary and original tags. | [One Voice](one-voice.spec.ts), [store selection](../../backend/tests/test_itunes_metadata.py) |
+| Discogs lists the artist only at album level | Pair both fills the missing international role on tracks with the same solo artist. A manual choice, a conflicting spelling or a collaboration prevents automatic reuse. | [Discogs draft and apply](normalization-case.spec.ts), [matching rules](../tests/normalizationDecisions.test.mjs) |
 | The artist has a saved solo confirmation | Keep both names after confirming the credit. Preserve explicit edits and distinguish them from catalog suggestions. | [Names grid](normalization-case.spec.ts), [draft decisions](../tests/normalizationDecisions.test.mjs) |
 | A catalog takes time to respond | Show progress on the active control during automatic search, retry and advanced search. Remove it when the response arrives. | [Normalization](normalization.spec.ts) |
 | One copy is set aside | Check both views, hidden selections, rule scope and the albums in the export plan. | [Versions](versions.spec.ts), [selection scope](review-scope.spec.ts) |

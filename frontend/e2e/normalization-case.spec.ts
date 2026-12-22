@@ -472,3 +472,55 @@ test("album fill, artist boundaries and per-section rule override stay consisten
   await page.getByTestId("normalize-album").click();
   await expect(albumName.locator("input.norm-cell-input").first()).toHaveValue("My title");
 });
+
+test("Pair both uses a unique Discogs album spelling for matching solo track credits", async ({ api, page }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const url = "/api/albums/" + album!.id;
+  const read = async () => (await api.json<{ tracks: { id: number; tags: Record<string, string[]> }[] }>("get", url + "/tracks")).tracks;
+  const artist = "宇宙コンビニ";
+  await api.json("post", "/api/tracks/edit", { items: (await read()).map(track => ({
+    track_id: track.id, ops: [
+      ...["ARTIST", "ALBUMARTIST"].map(key => ({ op: "set", key, values: [artist] })),
+      { op: "set", key: "ALBUM", values: ["月の反射でみてた"] },
+    ],
+  })) });
+  const settings = "/api/settings/general";
+  await api.json("put", settings, { discogs_token: "solo-artist-test" });
+  try {
+    await page.goto("/#/album/" + album!.id);
+    const open = page.getByTestId("normalize-album");
+    const next = page.getByTestId("norm-next");
+    await open.click();
+    await next.click();
+    await page.getByTestId("norm-lookup").click();
+    await page.getByTestId("norm-candidate").filter({ hasText: "Uchu-Conbini" }).click();
+    await next.click();
+    await page.getByTestId("norm-prep-mode-pair").click();
+    await page.getByTestId("norm-edition-continue").click();
+    const dialog = page.getByTestId("normalization");
+    await expect(page.getByTestId("credit-variant")).toHaveValue("Uchu-Conbini");
+    await expect(dialog.getByText("Use in all matching credits")).toHaveCount(0);
+    await expect(page.getByTestId("album-credit")).toContainText("Paired");
+    await page.getByTestId("norm-save").click();
+    await expect(dialog).toContainText("Draft saved");
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await page.reload();
+    await open.click();
+    await expect(page.getByTestId("album-credit")).toContainText("Paired");
+    await next.click();
+    await next.click();
+    await next.click();
+    await page.getByTestId("norm-confirm-ok").click();
+    await expect(dialog.getByRole("button", { name: "Undo changes" })).toBeVisible();
+    const after = await read();
+    expect(after).toHaveLength(6);
+    for (const { tags } of after) {
+      expect(tags).toMatchObject({ ARTIST: [artist], ALBUMARTIST: [artist],
+        ALBUMARTIST_INTL: ["Uchu-Conbini"], ARTIST_INTL: ["Uchu-Conbini"] });
+    }
+  } finally {
+    await api.json("put", settings, { discogs_token: "" });
+  }
+});

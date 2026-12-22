@@ -1,4 +1,4 @@
-"""Isolate MusicBrainz and Apple catalog requests inside the Playwright server."""
+"""Isolate MusicBrainz, Discogs and Apple catalog requests inside the Playwright server."""
 import os
 
 from flacflow.core import intl_titles
@@ -31,3 +31,22 @@ def apple_catalog(ua, *, lookup=False, **params):
 
 
 http.itunes_json = apple_catalog
+
+
+def discogs_catalog(path, token, ua):
+    """The release lists the artist once and omits the track-level artist credits."""
+    if token != "solo-artist-test":
+        return {}
+    if path.startswith("/database/search"):
+        return {"results": [{"id": 38754273, "country": "Japan"}]}
+    if path == "/releases/38754273":
+        return {
+            "id": 38754273, "title": "I Looked By The Reflection Of The Moon", "country": "Japan",
+            "artists": [{"name": "Uchu-Conbini"}],
+            "tracklist": [{"position": f"{disc}-{n}", "title": f"Track {n}", "duration": "0:03"}
+                          for disc in (1, 2) for n in (1, 2, 3)],
+        }
+    return {}
+
+
+identity._discogs_json = discogs_catalog

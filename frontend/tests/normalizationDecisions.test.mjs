@@ -8,7 +8,7 @@ const server = await createServer({
 });
 const { propose, compile, selection, optionalOffers, plainDate, withNameEditors } = await server.ssrLoadModule("/src/components/normalize/decisions.ts");
 const { trackRows } = await server.ssrLoadModule("/src/components/normalize/FieldReview.tsx");
-const { creditOverrides } = await server.ssrLoadModule("/src/components/normalize/ArtistOffers.tsx");
+const { creditOverrides, pairSoloCredits } = await server.ssrLoadModule("/src/components/normalize/ArtistOffers.tsx");
 const {
   applyNameMode,
   availableModes,
@@ -368,4 +368,31 @@ test("a saved solo confirmation yields to a selected edition but protects explic
   }
   const mixed = [{ ...credit, track_ids: [1] }, { ...credit, track_ids: [2], names: ["Manual"] }];
   assert.deepEqual(keep(mixed), mixed);
+});
+
+test("pair solo roles only on the same track and never replace explicit or ambiguous credits", () => {
+  const name = "宇宙コンビニ", value = "Uchu-Conbini";
+  const ctx = { schema: { required: ["ARTIST"], recommended: ["ALBUMARTIST"] },
+    tags: { 1: { ARTIST: [name], ALBUMARTIST: [name] }, 2: { ARTIST: [name], ALBUMARTIST: [name] } } };
+  const credit = { index: 0, original: name, names: [name], joins: [], parts: [name], international: [""], track_ids: [1, 2] };
+  const album = { ...credit, tag: "ALBUMARTIST" };
+  const track = { ...credit, tag: "ARTIST" };
+  const offer = { key: "album", tag: "ALBUMARTIST_INTL", intl: { tag: album.tag, candidates: [], recommended: null },
+    scope: "artist", ids: [1, 2], value, selected: true };
+  const pair = (target = track, options = {}) => pairSoloCredits(options.ctx ?? ctx, [album, target],
+    options.edits ?? [], options.offers ?? [offer], options.choices ?? {});
+  assert.deepEqual(pair(), [{tag: "ARTIST", track_ids: [1, 2], value}]);
+  assert.deepEqual(pair(track, { offers: [{...offer, ids: [1]}] }), [{tag: "ARTIST", track_ids: [1], value}]);
+  assert.deepEqual(pair(track, { offers: [{...offer, intl: {...offer.intl, tag: track.tag}, tag: "ARTIST_INTL"}] }),
+    [{tag: "ALBUMARTIST", track_ids: [1, 2], value}]);
+  assert.deepEqual(pair(track, { ctx: {...ctx, removed: {1: ["ARTIST_INTL"]}} }), [{tag: "ARTIST", track_ids: [2], value}]);
+  for (const change of [{ ambiguous: true }, { plural_conflict: true }, { international: ["My spelling"] },
+    { names: [name, "Guest"], joins: [" & "] }, { original: "Guest", names: ["Guest"] }]) {
+    assert.deepEqual(pair({...track, ...change}), []);
+  }
+  assert.deepEqual(pair(track, {edits: [{...track, international: ["Manual"]}]}), []);
+  assert.deepEqual(pair(track, {choices: {album: {manual: true, checked: false, value}}}), []);
+  assert.deepEqual(pair(track, {offers: [offer, {...offer, key: "other", tag: "ARTIST_INTL",
+    intl: {...offer.intl, tag: "ARTIST"}, ids: [1], value: "Conflicting spelling"}]}), []);
+  assert.deepEqual(pair(track, {offers: [offer, {key:"warn",tag:"ARTIST",scope:"artist",ids:[1,2],online:{name_class:"warning"}}]}), []);
 });
