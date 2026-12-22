@@ -1,4 +1,4 @@
-"""Use the Playwright loopback catalog for MusicBrainz, without a production URL override."""
+"""Isolate MusicBrainz and Apple catalog requests inside the Playwright server."""
 import os
 
 from flacflow.core import intl_titles
@@ -8,3 +8,26 @@ from flacflow.main import create_app
 url = os.environ["FLACFLOW_LRCLIB_URL"] + "/ws/2"
 identity.MUSICBRAINZ_URL = http.MUSICBRAINZ_URL = intl_titles.MUSICBRAINZ_URL = url
 app = create_app()
+
+
+def apple_catalog(ua, *, lookup=False, **params):
+    """Both stores resolve the ID, but only JP lists this edition in search and has songs."""
+    jp = params.get("country") == "jp"
+    artist = "ロクデナシ" if jp else "Rokudenashi"
+    album = {
+        "wrapperType": "collection", "collectionId": 1599674591, "collectionName": "ただ声一つ - Single",
+        "artistName": artist, "collectionArtistName": artist, "trackCount": 1, "releaseDate": "2021-12-22",
+    }
+    if lookup and params.get("id") == "1599674591" and params.get("entity") == "song":
+        song = {
+            "wrapperType": "track", "kind": "song", "collectionId": 1599674591,
+            "trackName": "ただ声一つ", "artistName": artist, "discNumber": 1, "trackNumber": 1,
+            "trackTimeMillis": 2500,
+        }
+        return {"results": [album, song] if jp else [album]}
+    if jp and params.get("entity") == "album" and "One Voice" in params.get("term", ""):
+        return {"results": [album]}
+    return {"results": []}
+
+
+http.itunes_json = apple_catalog
