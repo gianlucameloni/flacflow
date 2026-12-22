@@ -1,0 +1,4 @@
+interface:
+  display_name: "FlacFlow UI review"
+  short_description: "Check FlacFlow themes, controls and keyboard access"
+  default_prompt: "Use $flacflow-ui-review to review the affected FlacFlow screens."
