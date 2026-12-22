@@ -645,6 +645,7 @@ def find_release(
     itunes: bool = False,
     extra_artist_names: Sequence[str] = (),
     verify_itunes_tracks: bool = False,
+    storefront: str = "",
     on_source: Callable[[str, list[Release], Release | None], None] | None = None,
 ) -> IdentityResult:
     """The shared "which release is this album" service: ask the sources (one after the other) which of their
@@ -678,10 +679,14 @@ def find_release(
             return None
 
     def pick(source: str, found: list[Release]) -> None:
+        pinned = source == "itunes" and storefront and release and release.startswith("itunes:")
+        if pinned:
+            found = [r for r in found if r.ref != release]
         if on_source and release and release.startswith(source + ":") and not any(r.ref == release for r in found):
             from .discovery import direct
 
-            raw = attempt(source, lambda: direct(album, release, token, ua, itunes))
+            raw = attempt(source, lambda: direct(album, release, token, ua, itunes,
+                                                 preview_language=bool(pinned), storefront=storefront))
             if raw:
                 found = [*raw, *found]
         unique: dict[str, Release] = {}

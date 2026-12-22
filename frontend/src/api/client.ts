@@ -488,14 +488,14 @@ export const api = {
     request(`api/albums/${album}/cover-search/candidates/${encodeURIComponent(id)}/pin?sha256=${hash}`, { method: "POST" }),
   coverProbe: (items: { provider: string; full_url: string }[]) =>
     request<{ results: CoverProbe[] }>("api/cover-search/probe", { method: "POST", ...json({ items }) }),
-  intlTitles: (albumId: number, q: string, release: string, includeRules = false, signal?: AbortSignal, selectedOnly = false) =>
-    request<IntlTitles>(`api/albums/${albumId}/intl-titles?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}${selectedOnly ? "&selected_only=true" : ""}${includeRules ? "&include_rules=true" : ""}`, { signal }),
+  intlTitles: (albumId: number, q: string, release: string, includeRules = false, signal?: AbortSignal, selectedOnly = false, store?: string) =>
+    request<IntlTitles>(`api/albums/${albumId}/intl-titles?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}${store ? "&store=" + encodeURIComponent(store) : ""}${selectedOnly ? "&selected_only=true" : ""}${includeRules ? "&include_rules=true" : ""}`, { signal }),
   intlExportPreview: (albumId: number, body: IntlExportPreviewRequest, signal: AbortSignal) =>
     request<IntlExportProjection>(`api/albums/${albumId}/intl-titles/export-preview`, { method: "POST", ...json(body), signal }),
   intlApply: (albumId: number, edits: (IntlEdit | IntlCreditEdit)[]) =>
     writeHistory<HistoryResult & { tags_written: number }>(`api/albums/${albumId}/intl-titles/apply`, { method: "POST", ...json({ edits }) }),
-  onlineFill: (albumId: number, q: string, release: string, mode: "fill" | "validate" | "edition" = "fill", includeRules = false, signal?: AbortSignal, selectedOnly = false) =>
-    request<OnlineFill>(`api/albums/${albumId}/online-fill?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}&mode=${mode}${selectedOnly ? "&selected_only=true" : ""}${includeRules ? "&include_rules=true" : ""}`, { signal }),
+  onlineFill: (albumId: number, q: string, release: string, mode: "fill" | "validate" | "edition" = "fill", includeRules = false, signal?: AbortSignal, selectedOnly = false, store?: string) =>
+    request<OnlineFill>(`api/albums/${albumId}/online-fill?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}&mode=${mode}${store ? "&store=" + encodeURIComponent(store) : ""}${selectedOnly ? "&selected_only=true" : ""}${includeRules ? "&include_rules=true" : ""}`, { signal }),
   editionEvidence: (albumId: number, release: string, store?: string, includeRules = false) =>
     request<EditionEvidence>(`api/albums/${albumId}/edition-evidence?${new URLSearchParams({ release, ...(store ? { store } : {}) })}${includeRules ? "&include_rules=true" : ""}`),
   onlineFillApply: (albumId: number, edits: OnlineFillEdit[], release?: string) =>

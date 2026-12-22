@@ -59,6 +59,7 @@ class Decisions(BaseModel, extra="forbid"):
     step: int = Field(ge=-1, le=5)
     local_confirmed: bool = False
     reference: str
+    store: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
     visited: list[int]
     choices: dict[str, Choice]
     credits: list[album_credits.CreditEdit]

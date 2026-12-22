@@ -677,6 +677,7 @@ def search(
     preference: IntlPreference = "automatic",
     itunes: bool = False,
     selected_only: bool = False,
+    storefront: str = "",
 ) -> dict[str, Any]:
     """Ask the sources (one after the other; a failing source only adds an entry to ``errors``).
 
@@ -745,7 +746,7 @@ def search(
     ]
     known_names = [*local_names, *aliases]
     if selected_only:
-        result = discovery.selected(album, release, token, ua, itunes)
+        result = discovery.selected(album, release, token, ua, itunes, storefront=storefront)
         if result.chosen:
             try:
                 enrich(result.chosen.source, result.releases, result.chosen)
@@ -754,7 +755,7 @@ def search(
     else:
         result = find_release(
             album, asked, release, query, token=token, ua=ua, itunes=itunes, extra_artist_names=aliases,
-            verify_itunes_tracks=True, on_source=enrich,
+            verify_itunes_tracks=True, on_source=enrich, storefront=storefront,
         )
     # an error of the artist search comes first, and a source reports only its first error
     errors += [e for e in result.errors if not any(x["source"] == e["source"] for x in errors)]
