@@ -467,10 +467,14 @@ The seeded `tag_whitelist` keeps `LYRICS` and `SYNCEDLYRICS` (see [Rules](rules.
 
 ## Multiple artists
 
-A comma can separate two artists or belong to one band. When a credit is ambiguous,
-open *Review artist credits* in the album list or the Review tab. Check the affected
-tracks before confirming. FlacFlow applies each decision to matching credits throughout
-the workspace. You can undo it.
+A comma can separate two artists or belong to one band. An amber outline marks
+albums with ambiguous credits. Select *Credits to review* under the album title
+to open *Normalize* for that album. The *Names* step shows the credits to check.
+Preview the changes alongside the other tags before applying them.
+
+The *Review* tab lists the affected albums. To make one decision for every matching
+credit in the workspace, choose *Review credits across albums*. Check the affected
+tracks before confirming. You can undo the change.
 
 For `Kazuma Jinnouchi, RADWIMPS`, select the comma and confirm the two names.
 For `Earth, Wind & Fire`, choose *Keep as one artist*. If the file already lists

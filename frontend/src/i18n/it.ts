@@ -5588,6 +5588,9 @@ export const it = {
   "be.zip.unsafe_name": "nome non sicuro nello ZIP: {name}",
   // END backend messages
   "artistCredits.multiple": "Più artisti",
+  "artistCredits.suggestion": "Crediti da verificare",
+  "artistCredits.normalize": "Controlla i crediti in Normalizzazione",
+  "artistCredits.bulk": "Controlla i crediti di più album insieme",
   "artistCredits.review": "Controlla i crediti degli artisti",
   "artistCredits.pending": { one: "{n} credito artista da controllare", other: "{n} crediti artista da controllare" },
   "artistCredits.help": "Scegli dove un credito passa da un artista all’altro. La scelta vale per i crediti corrispondenti in tutto il workspace.",

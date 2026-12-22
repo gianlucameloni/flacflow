@@ -4,7 +4,7 @@ import { AppendSource } from "../components/AppendSource";
 import { RemoveAlbums } from "../components/RemoveAlbums";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Archive, ArrowRight, ChevronDown, Eye, EyeOff, Play, X } from "lucide-react";
+import { Archive, ArrowRight, ChevronDown, Eye, EyeOff, Play, Users, X } from "lucide-react";
 import { type ReactNode, Suspense, lazy, memo, useMemo, useState } from "react";
 import { api, type WorkspacePreferences } from "../api/client";
 import type { WorkspaceArtistCredits } from "../api/artistCredits";
@@ -100,7 +100,7 @@ const AlbumDetails = memo(function AlbumDetails({ a }: { a: AlbumSummary }) {
 
 function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArtist, reviewCredits }: {
   remember: () => void; onListen: () => void; compare?: () => void; a: AlbumSummary; checked: boolean; onToggle: () => void;
-  multiArtist: boolean; reviewCredits?: () => void;
+  multiArtist: boolean; reviewCredits: boolean;
 }) {
   const t = useT();
   const subtitle = [
@@ -113,6 +113,7 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
   return (
     <tr
       className={`border-t border-zinc-100 dark:border-zinc-800 ${checked ? "bg-(--surface-selected)" : "hover:bg-zinc-50 dark:hover:bg-zinc-800/50"}`}
+      data-pending-credits={reviewCredits || undefined}
       data-album-id={a.id}
       data-album-status={albumStatus(a).level}
     >
@@ -138,9 +139,12 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
         {(multiArtist || reviewCredits) && (
           <div className="mt-1 flex flex-wrap items-center gap-2">
             {multiArtist && <Badge data-testid="workspace-multi-artist">{t("artistCredits.multiple")}</Badge>}
-            {reviewCredits && <button type="button" className="link text-xs" onClick={reviewCredits}>
-              {t("artistCredits.review")}
-            </button>}
+            {reviewCredits && (
+              <Link to="/album/$albumId" params={{ albumId: String(a.id) }} search={{ review: "normalize", field: "artists" }}
+                className="hover:underline" onClick={remember} title={t("artistCredits.normalize")}>
+                <Badge tone="warn"><Users size={13} aria-hidden /> {t("artistCredits.suggestion")}</Badge>
+              </Link>
+            )}
           </div>
         )}
       </td>
@@ -150,12 +154,12 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
   );
 }
 
-function AlbumList({ asideToggle, hiddenAlbums, workspaceId, flowSlot, missing, onClearMissing, compare, artistCredits, onReviewCredits }: {
+function AlbumList({ asideToggle, hiddenAlbums, workspaceId, flowSlot, missing, onClearMissing, compare, artistCredits }: {
   asideToggle: ReactNode;
   hiddenAlbums: ReadonlySet<number>;
   workspaceId: number | undefined; compare: Map<number, () => void>; flowSlot: HTMLElement | null;
   missing?: string; onClearMissing: () => void;
-  artistCredits?: WorkspaceArtistCredits; onReviewCredits: (albumId: number) => void;
+  artistCredits?: WorkspaceArtistCredits;
 }) {
   const t = useT();
   const qc = useQueryClient();
@@ -335,7 +339,7 @@ function AlbumList({ asideToggle, hiddenAlbums, workspaceId, flowSlot, missing, 
                 checked={picked.has(a.id)}
                 compare={compare.get(a.id)}
                 multiArtist={multiple.has(a.id)}
-                reviewCredits={toReview.has(a.id) ? () => onReviewCredits(a.id) : undefined}
+                reviewCredits={toReview.has(a.id)}
                 onListen={() => {
                   player.prepareAudio();
                   if (!listen.isPending) listen.mutate(a.id);
@@ -426,7 +430,7 @@ export function WorkspacePage() {
     queryFn: api.workspaceArtistCredits,
     enabled: ws.data?.status === "loaded",
   });
-  const [creditReview, setCreditReview] = useState<{ workspaceId: number; albumId?: number } | null>(null);
+  const [creditReview, setCreditReview] = useState<number | null>(null);
   const [shownFor, setShownFor] = useState<number | null>(null);
   const showingAside = workspaceId != null && shownFor === workspaceId;
   const excluded = useMemo(() => new Set((albums.data ?? []).filter(a => a.version_status === "excluded").map(a => a.id)), [albums.data]);
@@ -535,6 +539,8 @@ export function WorkspacePage() {
   const reviewCount = review.block.length + review.decision.length + versionGroups.length;
   const artistCredits = credits.data?.workspace_id === w.id ? credits.data : undefined;
   const pendingCredits = artistCredits?.pending ?? [];
+  const pendingAlbumIds = new Set(pendingCredits.flatMap(credit => credit.tracks.map(track => track.album_id)));
+  const creditAlbums = (albums.data ?? []).filter(album => pendingAlbumIds.has(album.id));
   const asideNotice = onlyAside && !showingAside ? (
     <div data-testid="only-set-aside">
       <EmptyState title={t("workspace.noActiveAlbums")} action={
@@ -663,8 +669,7 @@ export function WorkspacePage() {
       <TabPanel idPrefix="ws-view" value="albums" active={view === "albums"}>
         {asideNotice ?? (
           <AlbumList asideToggle={asideToggle} hiddenAlbums={hiddenAlbums} key={w.id} workspaceId={w.id} compare={compare} flowSlot={flowSlot} missing={search.missing}
-            onClearMissing={() => setSearch({})} artistCredits={artistCredits}
-            onReviewCredits={(albumId) => w.id != null && setCreditReview({ workspaceId: w.id, albumId })} />
+            onClearMissing={() => setSearch({})} artistCredits={artistCredits} />
         )}
       </TabPanel>
       <TabPanel idPrefix="ws-view" value="tracks" active={view === "tracks"}>
@@ -690,9 +695,19 @@ export function WorkspacePage() {
         ) : (
           <>
             {pendingCredits.length > 0 && w.id != null && (
-              <div className="card mb-4 flex flex-wrap items-center justify-between gap-2 p-3">
-                <span className="text-sm">{t("artistCredits.pending", { n: pendingCredits.length })}</span>
-                <Button size="sm" onClick={() => setCreditReview({ workspaceId: w.id! })}>{t("artistCredits.review")}</Button>
+              <div className="card mb-4 space-y-3 p-3 text-sm">
+                <p>{t("artistCredits.pending", { n: pendingCredits.length })}</p>
+                <ul className="max-h-48 space-y-1 overflow-auto">
+                  {creditAlbums.map(album => (
+                    <li key={album.id}>
+                      <Link className="link" to="/album/$albumId" params={{ albumId: String(album.id) }}
+                        search={{ review: "normalize", field: "artists" }} onClick={() => rememberAlbumOrder(w.id!, creditAlbums)}>
+                        {t("workspace.normalize")} · {albumTitle(album)} {album.artist && `· ${album.artist}`}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+                <Button size="sm" variant="ghost" onClick={() => setCreditReview(w.id!)}>{t("artistCredits.bulk")}</Button>
               </div>
             )}
             <WorkspaceReview workspaceId={w.id} flowSlot={flowSlot} albums={albums.data ?? []} review={review}
@@ -700,10 +715,9 @@ export function WorkspacePage() {
           </>
         )}
       </TabPanel>
-      {creditReview && creditReview.workspaceId === w.id && (
-        <Suspense fallback={null}><WorkspaceArtistCreditReview workspaceId={creditReview.workspaceId} albums={albums.data ?? []}
-          credits={pendingCredits.filter((credit) => creditReview.albumId === undefined
-            || credit.tracks.some((track) => track.album_id === creditReview.albumId))}
+      {creditReview != null && creditReview === w.id && (
+        <Suspense fallback={null}><WorkspaceArtistCreditReview workspaceId={creditReview} albums={albums.data ?? []}
+          credits={pendingCredits}
           onClose={() => setCreditReview(null)} /></Suspense>
       )}
       {dialog}

@@ -5588,6 +5588,9 @@ export const en: Record<MessageKey, Message> = {
   "be.zip.unsafe_name": "unsafe name in the ZIP: {name}",
   // END backend messages
   "artistCredits.multiple": "Multiple artists",
+  "artistCredits.suggestion": "Credits to review",
+  "artistCredits.normalize": "Review credits in Normalize",
+  "artistCredits.bulk": "Review credits across albums",
   "artistCredits.review": "Review artist credits",
   "artistCredits.pending": { one: "{n} artist credit to review", other: "{n} artist credits to review" },
   "artistCredits.help": "Choose where a credit changes artist. Your choice applies to matching credits throughout this workspace.",
