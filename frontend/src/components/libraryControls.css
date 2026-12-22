@@ -6,7 +6,7 @@
 
 :is(.library-page, .record-page) :is(button:enabled, a[href], summary, select:enabled,
   input:is([type=checkbox],[type=radio]):enabled
-):not([aria-disabled=true]):is(:hover, :focus-visible) {
+):not([aria-disabled=true]):focus-visible {
   outline: 2px solid var(--accent, currentColor);
   outline-offset: 1px;
 }
@@ -27,4 +27,8 @@
 }
 .library-page button.card:enabled:is(:hover, :focus-visible) > svg {
   color: var(--accent);
+}
+
+:is(.library-page, .record-page) :is(.btn-icon:enabled, .library-play:enabled, .record-row summary):not([aria-disabled=true]):hover {
+  background-color: color-mix(in srgb, var(--accent) 10%, var(--surface-raised));
 }
