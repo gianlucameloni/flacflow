@@ -183,7 +183,7 @@ function GuidedReview({ session, entries, onMove, onClose }: {
   });
 
   return (
-    <section className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 dark:border-indigo-900 dark:bg-indigo-950/25" data-testid="guided-review" aria-labelledby="guided-review-title">
+    <section className="space-y-3 rounded-panel border border-indigo-200 bg-indigo-50/50 p-4 dark:border-indigo-900 dark:bg-indigo-950/25" data-testid="guided-review" aria-labelledby="guided-review-title">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold focus-visible:outline focus-visible:outline-indigo-600" id="guided-review-title" ref={heading} tabIndex={-1}>
           {t("workspaceReview.guided")}

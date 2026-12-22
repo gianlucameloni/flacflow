@@ -20,11 +20,11 @@ import { useTheme } from "../theme";
 const NAV_LINK =
   "ff-nav-link inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm font-medium text-zinc-600 xl:px-3 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800";
 const NAV_ACTIVE = "ff-nav-active !bg-indigo-50 !text-indigo-700 dark:!bg-indigo-950 dark:!text-indigo-300";
-const PILL = "rounded-full bg-zinc-200 px-1.5 text-[11px] font-semibold leading-4 tabular-nums text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200";
+const PILL = "rounded-full bg-zinc-200 px-1.5 text-caption font-semibold leading-4 tabular-nums text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200";
 
 /** Small status badge inside a nav item: the number alone on narrow screens, the full label from lg up. */
 function NavBadge({ short, long, tone = "neutral", testId }: { short: string; long?: string; tone?: "neutral" | "warn"; testId: string }) {
-  const cls = tone === "warn" ? "rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold leading-4 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200" : PILL;
+  const cls = tone === "warn" ? "rounded-full bg-amber-100 px-1.5 text-caption font-semibold leading-4 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200" : PILL;
   return (
     <span className={cls} data-testid={testId}>
       {long ? (

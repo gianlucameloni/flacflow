@@ -50,7 +50,7 @@ export function TargetSettings({ value, onChange, ext }: Props) {
       change={(n) => onChange({ usb: { ...usb, [k]: n } })} />
   );
   return (
-    <div className={usb ? "space-y-3 rounded-lg bg-indigo-50 p-3 dark:bg-indigo-950/40" : ""}>
+    <div className={usb ? "space-y-3 rounded-panel bg-indigo-50 p-3 dark:bg-indigo-950/40" : ""}>
       <label className="flex items-center gap-2 text-sm font-medium">
         <input type="checkbox" checked={!!usb} data-testid={`usb-enable-${ext}`}
           onChange={(e) => onChange({ usb: e.target.checked ? defaults : null,

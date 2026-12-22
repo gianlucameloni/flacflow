@@ -8,6 +8,7 @@
 
 /* Semantic colors resolve against the active palette, including pinned themes. */
 :root {
+  --focus-color: light-dark(var(--color-indigo-600), var(--color-indigo-300));
   --surface: light-dark(var(--color-white), var(--color-zinc-900));
   --surface-raised: light-dark(var(--color-zinc-100), var(--color-zinc-800));
   --surface-selected: light-dark(#e2e4ff, #35345f);
@@ -44,6 +45,7 @@ html[data-theme="default"] {
    ========================================================================== */
 
 html[data-theme="archivio"] {
+  --font-editorial: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
   --radius-control: 2px;
   --radius-panel: 2px;
   --radius-dialog: 3px;
@@ -106,7 +108,7 @@ html[data-theme="archivio"] body {
 }
 
 html[data-theme="archivio"] h1 {
-  font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  font-family: var(--font-editorial);
   font-weight: 500;
   letter-spacing: -0.015em;
 }
@@ -119,7 +121,7 @@ html[data-theme="archivio"] .ff-header {
 }
 
 html[data-theme="archivio"] .ff-brand {
-  font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  font-family: var(--font-editorial);
   font-size: 1.25rem;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -1000,10 +1002,6 @@ html[data-theme] .ff-split .btn-primary .badge {
   color: inherit;
   padding: 2px 7px;
 }
-html[data-theme] :is(.input,.select,.btn):focus-visible {
-  outline: 2px solid light-dark(var(--color-indigo-600),var(--color-indigo-300));
-  outline-offset: 2px;
-}
 html[data-theme] :is(.input,.select):hover:not(:disabled) {
   border-color: light-dark(var(--color-indigo-600),var(--color-indigo-300));
 }
@@ -1128,4 +1126,7 @@ html[data-theme] .ff-player-inner .btn-ghost:is([data-active="true"], [aria-expa
 
 @media (prefers-reduced-motion: reduce) {
   .copied-cell { animation: none; }
+  :is(button, a, input, select, textarea, summary, .card, .btn) {
+    transition-duration: 0s !important;
+  }
 }

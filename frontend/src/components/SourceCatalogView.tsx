@@ -420,7 +420,7 @@ export function SourceCatalogView({
                           </Badge>}
                           <StateBadge state={album.state} />
                           {!album.from_tags && (
-                            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                            <span className="text-caption text-zinc-500 dark:text-zinc-400">
                               {t("picker.fromFolderName")}
                             </span>
                           )}
@@ -428,7 +428,7 @@ export function SourceCatalogView({
                         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-500 dark:text-zinc-400">
                           <span>{metaParts.join(" · ")}</span>
                           {album.parent_rel && (
-                            <span className="truncate font-mono text-[11px] text-zinc-600 dark:text-zinc-300" title={album.path}>
+                            <span className="truncate font-mono text-caption text-zinc-600 dark:text-zinc-300" title={album.path}>
                               {album.parent_rel}
                             </span>
                           )}
@@ -554,7 +554,7 @@ export function SourceCatalogView({
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-500 dark:text-zinc-400">
                       {subParts.length > 0 && <span>{subParts.join(" · ")}</span>}
                       {item.parent_rel && (
-                        <span className="truncate font-mono text-[11px] text-zinc-600 dark:text-zinc-300" title={item.path}>
+                        <span className="truncate font-mono text-caption text-zinc-600 dark:text-zinc-300" title={item.path}>
                           {item.parent_rel}
                         </span>
                       )}

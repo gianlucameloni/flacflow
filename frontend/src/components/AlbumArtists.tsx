@@ -31,7 +31,7 @@ interface Props {
 
 const modes = ["boundaries", "manual"] as const;
 const muted = "text-xs text-zinc-600 dark:text-zinc-400";
-const card = "divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-zinc-50 px-4 dark:divide-zinc-700 dark:border-zinc-700 dark:bg-zinc-800/50";
+const card = "divide-y divide-zinc-200 rounded-panel border border-zinc-200 bg-zinc-50 px-4 dark:divide-zinc-700 dark:border-zinc-700 dark:bg-zinc-800/50";
 
 export function Names({ names }: { names: string[] }) {
   return <div className="flex flex-wrap gap-1">{names.map((name, i) =>
@@ -93,7 +93,7 @@ export function EditCredit({ group, label, onConfirm, onCancel, previewVariants 
     [names[from], names[to]] = [names[to]!, names[from]!];
     changeManual({ ...manual, names });
   };
-  return <div tabIndex={-1} ref={editor} data-testid="credit-editor" className="mt-3 space-y-4 rounded-lg border border-indigo-300 bg-white p-3 text-sm focus:outline-none dark:border-indigo-800 dark:bg-zinc-900">
+  return <div tabIndex={-1} ref={editor} data-testid="credit-editor" className="mt-3 space-y-4 rounded-panel border border-indigo-300 bg-white p-3 text-sm focus:outline-none dark:border-indigo-800 dark:bg-zinc-900">
     <div className="flex flex-wrap gap-1">
       {modes.map((item) => <Button key={item} size="sm" aria-pressed={mode === item} variant={mode === item ? "secondary" : "ghost"}
         data-testid={`credit-${item}`} onClick={() => {

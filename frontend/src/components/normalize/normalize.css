@@ -57,8 +57,6 @@ dialog.norm-edition-dialog{width:min(96vw,82rem);max-width:none}
   .norm-mode-grid:has(.norm-mode-warning) .norm-mode-card{grid-row:span 4}
   .norm-mode-card>span:first-child{align-content:start}
 }
-.norm-mode-card{padding:16px;cursor:pointer;transition:border-color .14s ease,background .14s ease,box-shadow .14s ease}
-.norm-mode-card:hover{border-color:var(--modified)}
 .norm-mode-radio{flex:none;width:15px;height:15px;border-radius:999px;border:1.5px solid #8888;display:inline-grid;place-items:center;transition:border-color .14s ease}
 .norm-mode-card[data-active="true"] .norm-mode-radio{border-color:var(--modified)}
 .norm-mode-card[data-active="true"] .norm-mode-radio::after{content:"";width:7px;height:7px;border-radius:999px;background:var(--modified)}
@@ -100,7 +98,6 @@ html[data-theme="vetro"] .norm-ng,
 html[data-theme="vetro"] .norm-card{background:rgba(255,255,255,0.045);border-color:rgba(255,255,255,0.14)}
 html[data-theme="vetro"] .norm-card[data-active="true"],
 .norm-card[data-active="true"]{border-color:var(--modified);background:var(--surface-selected);box-shadow:0 0 0 1px var(--modified)}
-html[data-theme="vetro"] .norm-mode-card:hover:not([data-active="true"]){border-color:color-mix(in srgb,var(--modified) 70%,transparent);background:rgba(255,255,255,0.08)}
 html[data-theme="vetro"] .norm-cell-box{background:rgba(9,13,24,0.58);border-color:rgba(193,207,255,0.24)}
 html[data-theme="vetro"] .norm-ng-row.norm-ng-head{background:rgba(20,27,44,0.92)}
 

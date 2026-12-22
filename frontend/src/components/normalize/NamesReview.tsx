@@ -1406,7 +1406,7 @@ export function NamesReview({
       )}
 
       {translations.length > 0 && (
-        <section className="norm-ng-split-members rounded-xl" data-testid="artist-translations">
+        <section className="norm-ng-split-members rounded-panel" data-testid="artist-translations">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <strong className="text-sm">{t("credits.variants")}</strong>
             {translations.some(({ optional }) => optional) && (

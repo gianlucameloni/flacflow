@@ -1,7 +1,7 @@
 import { DiscoverySettings } from "./DiscoverySettings";
 import { useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
-import { type KeyboardEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { ExportRoot } from "../api/types";
 import { setLangChoice, useLangChoice, useT, type LangChoice, type MessageKey } from "../i18n";
@@ -9,6 +9,7 @@ import { THEMES, type ThemeId, useTheme } from "../theme";
 import { toast } from "./Toast";
 import { ReleaseCheck } from "./ReleaseCheck";
 import { Loading, SectionShell, useGeneral, useGeneralForm } from "./SettingsShell";
+import { SelectableCard } from "./ui/SelectableCard";
 import { Alert } from "./ui/Alert";
 import { Field } from "./ui/Field";
 
@@ -150,53 +151,37 @@ export function AppearanceSection() {
   const menuBar = useMenuBarPlayback();
   const t = useT();
   const [theme, setTheme] = useTheme();
-  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-    if (!step) return;
-    e.preventDefault();
-    const next = THEMES[(index + step + THEMES.length) % THEMES.length]!;
-    setTheme(next);
-    const group = e.currentTarget.closest('[role="radiogroup"]');
-    group?.querySelector<HTMLButtonElement>(`[data-theme-card="${next}"]`)?.focus();
-  };
   return (
     <SectionShell testId="section-appearance" title={t("settingsNav.appearance")} intro={t("settingsSec.appearanceIntro")} effect={t("settingsSec.appearanceEffect")}>
       <div className="card space-y-3 p-4" data-testid="appearance-settings">
         <div className="text-sm font-medium">{t("settings.interfaceTheme")}</div>
         <div role="radiogroup" aria-label={t("settings.interfaceTheme")} className="grid gap-3 sm:grid-cols-2">
-          {THEMES.map((id, index) => {
+          {THEMES.map((id) => {
             const active = theme === id;
             const copy = THEME_COPY[id];
             return (
-              <button
+              <SelectableCard
                 key={id}
-                type="button"
-                role="radio"
-                aria-checked={active}
                 data-testid={`theme-option-${id}`}
                 data-theme-card={id}
-                onClick={() => setTheme(id)}
-                onKeyDown={(e) => onKeyDown(e, index)}
-                className={`flex flex-col gap-2.5 rounded-lg border p-3 text-left transition ${
-                  active
-                    ? "border-indigo-500 bg-indigo-50/40 ring-2 ring-indigo-500/20 dark:border-indigo-400 dark:bg-indigo-950/30"
-                    : "border-zinc-200 hover:border-zinc-300 hover:bg-zinc-50/60 dark:border-zinc-800 dark:hover:border-zinc-700 dark:hover:bg-zinc-900/60"
-                }`}
+                checked={active}
+                onSelect={() => setTheme(id)}
+                className="flex flex-col gap-2.5"
               >
                 <ThemePreview id={id} />
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-semibold">{t(copy.name)}</span>
                     {active && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2 py-0.5 text-caption font-medium text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200">
                         <Check size={12} aria-hidden />
                         {t("theme.active")}
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">{t(copy.desc)}</p>
+                  <p className="text-xs text-zinc-600 dark:text-zinc-300">{t(copy.desc)}</p>
                 </div>
-              </button>
+              </SelectableCard>
             );
           })}
         </div>

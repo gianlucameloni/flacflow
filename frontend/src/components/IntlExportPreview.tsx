@@ -106,7 +106,7 @@ function DestinationTags({ destinations, tag, trackLabel }: {
                     <dl className={`grid grid-cols-1 gap-x-3 gap-y-1 text-zinc-800 dark:text-zinc-200 ${keys.length === 4 ? "@lg:grid-cols-2 @3xl:grid-cols-4" : "@lg:grid-cols-3"}`}>
                       {keys.map((tag) => (
                         <div className="min-w-0" key={tag}>
-                          <dt className="mb-0.5 font-mono text-[11px] text-zinc-600 [overflow-wrap:anywhere] dark:text-zinc-400">{tag}</dt>
+                          <dt className="mb-0.5 font-mono text-caption text-zinc-600 [overflow-wrap:anywhere] dark:text-zinc-400">{tag}</dt>
                           <dd className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]" data-testid={`intl-export-${tag}`}>
                             {tags[tag] ? tags[tag].map((value, i) => <div key={i}>{value}</div>)
                               : <span className="text-zinc-500 dark:text-zinc-400">{t("intlReview.exportOmitted")}</span>}

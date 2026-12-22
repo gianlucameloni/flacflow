@@ -19,7 +19,7 @@ export function MetadataPreview({ albumId, body }: { albumId: number; body: Revi
   });
   const result = query.data;
   return (
-    <details className="my-2 rounded-lg border p-3 text-sm" onToggle={(e) => setOpen(e.currentTarget.open)} data-testid="metadata-preview">
+    <details className="my-2 rounded-panel border p-3 text-sm" onToggle={(e) => setOpen(e.currentTarget.open)} data-testid="metadata-preview">
       <summary className="cursor-pointer font-medium">{t("reviewPlan.preview")}</summary>
       {query.isLoading && <p role="status">{t("common.loading")}</p>}
       {query.error && <p role="alert">{query.error.message}</p>}

@@ -256,7 +256,7 @@ function SchemaList({ level, tags, album, move, toKeep, remove, add, toggleAlbum
       <ul className="space-y-1" data-testid={`schema-${level}-list`}>
         {tags.map((k) => (
           <li key={k} className="grid grid-cols-[minmax(0,1fr)_auto_repeat(3,1.75rem)] items-center gap-1" data-testid="schema-item" data-key={k}>
-            <code className="min-w-0 wrap-anywhere rounded-md bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-800">{k}</code>
+            <code className="min-w-0 wrap-anywhere rounded-(--radius-control) bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-800">{k}</code>
             {level !== "keep" && (
               <label className="flex items-center gap-1 text-xs text-zinc-600 dark:text-zinc-400" title={t("settings.albumWideHint")}>
                 <input type="checkbox" checked={album.includes(k)} onChange={() => toggleAlbum(k)} data-testid="schema-album-toggle" aria-label={t("settings.albumWideToggle", { name: k })} />
@@ -357,7 +357,7 @@ function TagsForm({ d }: { d: GeneralSettings }) {
         <ol className="space-y-1" data-testid="album-field-list">
           {schema.album.map((k, i) => (
             <li key={k} className="flex items-center gap-1" data-testid="album-field-item" data-key={k}>
-              <code className="min-w-0 flex-1 wrap-anywhere rounded-md bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-800">{k}</code>
+              <code className="min-w-0 flex-1 wrap-anywhere rounded-(--radius-control) bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-800">{k}</code>
               <Button size="sm" variant="ghost" iconOnly icon={ArrowUp} label={t("settings.albumFieldUp", { name: k })} disabled={i === 0} onClick={() => moveAlbum(i, -1)} />
               <Button size="sm" variant="ghost" iconOnly icon={ArrowDown} label={t("settings.albumFieldDown", { name: k })} disabled={i === schema.album.length - 1} onClick={() => moveAlbum(i, 1)} />
               <Button size="sm" variant="ghost" iconOnly icon={X} label={t("settings.albumFieldRemove", { name: k })} data-testid="album-field-remove" onClick={() => toggleAlbum(k)} />
@@ -806,8 +806,8 @@ function ArchiveForm({ d }: { d: GeneralSettings }) {
           ))}
           {d.archive_error && <Alert tone="error" data-testid="archive-error">{t("settings.archiveFolderUnusable", { error: t.msg(d.archive_error) })}</Alert>}
           <Field label={t("settings.archiveFolder")} hint={t("settings.emptyArchivingNot")}>
-            <div className="flex gap-2">
-              <input className="input font-mono" spellCheck={false} value={archiveDir} data-testid="archive-dir" aria-label={t("settings.archiveFolder")} placeholder={t("settings.notConfigured")} onChange={(e) => setArchiveDir(e.target.value)} />
+            <div className="flex flex-wrap gap-2 sm:flex-nowrap">
+              <input className="input min-w-0 font-mono" spellCheck={false} value={archiveDir} data-testid="archive-dir" aria-label={t("settings.archiveFolder")} placeholder={t("settings.notConfigured")} onChange={(e) => setArchiveDir(e.target.value)} />
               <Button className="whitespace-nowrap" icon={Folder} data-testid="pick-archive" onClick={() => setPicking(true)}>
                 {t("common.browse")}
               </Button>

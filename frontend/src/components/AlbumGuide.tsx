@@ -52,7 +52,7 @@ export function AlbumGuide({ album, state, selectionActive, hiddenTracks, onFocu
   const reached = new Set(draft ? [...(draft.visited ?? []), ...(draft.step >= 0 ? [draft.step] : [])] : []);
 
   return (
-    <section data-testid="flow-buttons" className={`space-y-2 rounded-(--radius-panel) border px-3 sm:px-4 ${ready
+    <section data-testid="flow-buttons" className={`space-y-2 rounded-panel border px-3 sm:px-4 ${ready
       ? "border-emerald-300 bg-emerald-50/50 py-2 dark:border-emerald-800 dark:bg-emerald-950/30"
       : "border-indigo-200 bg-indigo-50/50 py-3 dark:border-indigo-400/30 dark:bg-indigo-950/25"}`}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3" data-testid="guided-summary">

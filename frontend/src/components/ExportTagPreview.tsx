@@ -55,7 +55,7 @@ export function ExportTagPreview({
 
   return (
     <div
-      className="space-y-2.5 rounded-lg border border-zinc-200/80 bg-zinc-50/80 p-3 text-xs dark:border-zinc-700/80 dark:bg-zinc-900/50"
+      className="space-y-2.5 rounded-panel border border-zinc-200/80 bg-zinc-50/80 p-3 text-xs dark:border-zinc-700/80 dark:bg-zinc-900/50"
       data-testid={`intl-example-${ext}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -71,7 +71,7 @@ export function ExportTagPreview({
               data-testid={`export-preview-sample-${ext}-${id}`}
               aria-pressed={sampleId === id}
               onClick={() => setSampleId(id)}
-              className={`rounded-full border px-2 py-0.5 text-[11px] font-medium transition ${
+              className={`rounded-full border px-2 py-0.5 text-caption font-medium transition ${
                 sampleId === id
                   ? "border-indigo-500/50 bg-indigo-500/15 text-indigo-700 dark:text-indigo-200"
                   : "border-zinc-300/70 text-zinc-600 hover:border-zinc-400 dark:border-zinc-700 dark:text-zinc-300"

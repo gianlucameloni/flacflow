@@ -1,16 +1,3 @@
-:is(.library-page, .record-page) :is(button:enabled, a[href], summary, select:enabled,
-  input:is([type=checkbox],[type=radio]):enabled, label:has(input:is([type=checkbox],[type=radio]):enabled)
-):not([aria-disabled=true]) {
-  cursor: pointer;
-}
-
-:is(.library-page, .record-page) :is(button:enabled, a[href], summary, select:enabled,
-  input:is([type=checkbox],[type=radio]):enabled
-):not([aria-disabled=true]):focus-visible {
-  outline: 2px solid var(--accent, currentColor);
-  outline-offset: 1px;
-}
-
 :is(.library-page, .record-page) :is(a[href], summary, button:enabled:not(.btn, .card, .library-play),
   label:has(input:is([type=checkbox],[type=radio]):enabled)
 ):not([aria-disabled=true]):is(:hover, :focus-visible) {
@@ -18,9 +5,6 @@
   text-underline-offset: .18em;
 }
 
-.library-page button.card:enabled:is(:hover, :focus-visible) {
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface-raised));
-}
 .library-page button.card:enabled:is(:hover, :focus-visible) .font-medium {
   text-decoration: underline;
   text-underline-offset: .18em;

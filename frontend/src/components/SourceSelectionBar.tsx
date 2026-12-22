@@ -62,7 +62,7 @@ export function SourceSelectionBar({
 
   return (
     <div
-      className="sticky bottom-[calc(0.75rem+var(--player-h,0px))] z-20 mx-auto max-w-5xl rounded-lg border border-indigo-200 bg-white/95 shadow-lg backdrop-blur dark:border-indigo-900/70 dark:bg-zinc-900/95"
+      className="sticky bottom-[calc(0.75rem+var(--player-h,0px))] z-20 mx-auto max-w-5xl rounded-panel border border-indigo-200 bg-white/95 shadow-lg backdrop-blur dark:border-indigo-900/70 dark:bg-zinc-900/95"
       data-testid="selection-bar"
     >
       {expanded && !selectedStandalone && (
@@ -85,7 +85,7 @@ export function SourceSelectionBar({
                 <li key={p} className="flex items-center justify-between gap-2 rounded px-1.5 py-1 hover:bg-zinc-50 dark:hover:bg-zinc-800/60">
                   <div className="min-w-0">
                     <div className="truncate font-medium">{label}</div>
-                    {alb && <div className="truncate font-mono text-[11px] text-zinc-400">{p}</div>}
+                    {alb && <div className="truncate font-mono text-caption text-zinc-400">{p}</div>}
                   </div>
                   <button
                     type="button"

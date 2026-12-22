@@ -167,7 +167,7 @@ function AlbumDraft({ albumId, kind, onClose, release: initialRelease, field, mo
           return <div key={key} inert={editing} hidden={!visible || (nested && !parts[key]?.nested)}>
             {ready ? <Body albumId={albumId} onClose={onClose} mode={mode} field={field} release={release} choose={choose}
               setParts={setParts} changed={changed} filter={filter} otherEdits={!!creditEdits.length || values.some((part) => part !== parts[key] && (part.edited || part.edits?.length || part.cover))} />
-              : <div className="space-y-2 rounded-lg border border-zinc-200 p-4 text-sm dark:border-zinc-700">
+              : <div className="space-y-2 rounded-panel border border-zinc-200 p-4 text-sm dark:border-zinc-700">
                 <p>{t("metadata.load")}</p>
                 <Button data-testid={`review-load-${key}`} onClick={() => setLoaded((prev) => [...prev, key])}>
                   {t("metadata.lookup")} · {t(key === "online_fill" ? "metadata.identity" : key === "cover" ? "metadata.art" : "metadata.international")}

@@ -277,7 +277,7 @@ export function MatrixReview({
         </div>
       )}
       {!dest && !!rules.length && (
-        <div className="space-y-1 rounded-lg border border-zinc-500/30 p-3 text-sm" data-testid="norm-rule-impact">
+        <div className="space-y-1 rounded-panel border border-zinc-500/30 p-3 text-sm" data-testid="norm-rule-impact">
           {!!overlap.length && <p className="font-semibold text-amber-800 dark:text-amber-300">{t("guide.overlap", { tags: overlap.join(", ") })}</p>}
           <details>
             <summary className="cursor-pointer">

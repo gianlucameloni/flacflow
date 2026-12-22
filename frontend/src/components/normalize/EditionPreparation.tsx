@@ -13,6 +13,7 @@ import { releaseLabel } from "../intlShared";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
+import { SelectableCard } from "../ui/SelectableCard";
 import { Spinner } from "../ui/Spinner";
 import { propose, withNameEditors } from "./decisions";
 import {
@@ -253,15 +254,13 @@ export function EditionPreparation({ request, release, ctx, album, credits, init
                 hasNonLatin(exPrimary) !== hasNonLatin(sampleTitle.current);
 
               return (
-                <button
+                <SelectableCard
                   key={m}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
                   data-testid={`norm-prep-mode-${m}`}
-                  className="norm-card norm-mode-card flex flex-col gap-1.5 text-left"
                   data-active={selected}
-                  onClick={() => setPickedMode(m)}
+                  checked={selected}
+                  onSelect={() => setPickedMode(m)}
+                  className="norm-mode-card flex flex-col gap-1.5 p-4 wrap-anywhere"
                 >
                   <span className="flex flex-wrap items-center justify-between gap-2">
                     <span className="flex items-center gap-2">
@@ -313,12 +312,12 @@ export function EditionPreparation({ request, release, ctx, album, credits, init
                       {t("norm.lostExample", { name: sampleTitle.current })}
                     </span>
                   )}
-                </button>
+                </SelectableCard>
               );
             })}
           </div>
           {intlActive && (
-            <details className="rounded-lg border border-zinc-500/25 p-2.5 text-xs">
+            <details className="rounded-panel border border-zinc-500/25 p-2.5 text-xs">
               <summary className="cursor-pointer font-medium">{t("norm.whereOriginalGoes")}</summary>
               <p className="mt-1.5 opacity-85">{t("norm.whereOriginalGoesHelp")}</p>
             </details>
