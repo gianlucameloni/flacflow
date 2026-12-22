@@ -9,7 +9,6 @@
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
-.record-page button:not(:disabled), .record-page summary { cursor:pointer }
 .record-muted, .record-key { font-size:13px; font-weight:400; color:light-dark(var(--color-zinc-600),var(--color-zinc-400)) }
 .record-key { font-size:12px; font-family:ui-monospace,monospace }
 .record-hero { display:grid; grid-template-columns:clamp(190px,19vw,246px) 1fr; gap:18px 34px; align-items:center }

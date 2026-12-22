@@ -10,7 +10,7 @@ export interface CatalogFilters {
   search: string;
   status: CatalogStatusFilter;
   format: CatalogFormatFilter;
-  genre: string;
+  genre: string[];
 }
 
 export interface AlbumGroup {
@@ -56,9 +56,9 @@ export function artistInitial(item: CatalogItem): string {
 }
 
 export interface CatalogDetails {
-  store: string;
-  year: string;
-  codec: string;
+  store: string[];
+  year: string[];
+  codec: string[];
   initials: string[];
 }
 
@@ -77,9 +77,9 @@ export function catalogOptions(albums: SourceAlbum[], standalone: SourceStandalo
 }
 
 export function matchesDetails(item: CatalogItem, filters: Omit<CatalogDetails, "initials">): boolean {
-  if (filters.store && filters.store !== (storeOf(item) || "/")) return false;
-  if (filters.year && filters.year !== String(item.year ?? "unknown")) return false;
-  return !filters.codec || ("codec" in item && filters.codec === item.codec);
+  if (filters.store.length && !filters.store.includes(storeOf(item) || "/")) return false;
+  if (filters.year.length && !filters.year.includes(String(item.year ?? "unknown"))) return false;
+  return !filters.codec.length || ("codec" in item && filters.codec.includes(item.codec));
 }
 
 export function filterInitials<T extends CatalogItem>(items: T[], initials: string[]): T[] {
@@ -88,12 +88,13 @@ export function filterInitials<T extends CatalogItem>(items: T[], initials: stri
 
 export function filterCatalogAlbums(albums: SourceAlbum[], filters: CatalogFilters): SourceAlbum[] {
   const q = filters.search.trim().toLowerCase();
+  const genres = new Set(filters.genre.map(g => g.toLowerCase()));
   return albums.filter((a) => {
     if (!matchesStatus(a.state, filters.status)) return false;
     if (filters.format === "lossless" && a.source_kind !== "lossless") return false;
     if (filters.format === "hires" && !a.hi_res) return false;
     if (filters.format === "lossy" && a.source_kind !== "lossy") return false;
-    if (filters.genre && !a.genres.some((g) => g.toLowerCase() === filters.genre.toLowerCase())) return false;
+    if (genres.size && !a.genres.some(g => genres.has(g.toLowerCase()))) return false;
     if (q) {
       const hay = `${a.artist} ${a.album} ${a.path} ${a.date} ${a.format_label} ${a.genres.join(" ")}`.toLowerCase();
       if (!hay.includes(q)) return false;

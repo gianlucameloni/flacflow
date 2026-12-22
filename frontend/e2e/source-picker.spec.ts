@@ -155,6 +155,18 @@ test("album actions and opening an album do not download the full track grid", a
 test("artist initials combine with other filters and preserve hidden selections", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
   await page.setViewportSize({ width: 1591, height: 900 });
+  // The demo collection lives under a single folder and has no indexed genres.
+  await page.route("**/api/source/catalog?**", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.genres = ["Ambient", "Rock"];
+    for (const album of data.albums) {
+      const match = album.path.includes("Spectrum");
+      album.genres = [match ? "Ambient" : "Rock"];
+      album.store = match ? "HDtracks" : "Other";
+    }
+    await route.fulfill({ response, json: data });
+  });
   await page.goto("/#/");
   const group = page.getByTestId("catalog-group-by");
   const sort = page.getByTestId("catalog-sort-by");
@@ -183,8 +195,27 @@ test("artist initials combine with other filters and preserve hidden selections"
   await panel.getByText("Clear").click();
   await expect(letter("A")).not.toBeChecked();
   await page.keyboard.press("Escape");
-  await page.getByTestId("year-filter").selectOption("2024");
-  await page.getByTestId("codec-filter").selectOption({ label: "FLAC" });
+  for (const [id, title] of [["genre", "Genres"], ["store", "Folders"], ["year", "Years"], ["codec", "Codecs"]]) {
+    const trigger = page.getByTestId(id + "-filter");
+    await trigger.click();
+    const dialog = page.getByRole("dialog", { name: title, exact: true });
+    const boxes = dialog.getByRole("checkbox");
+    await boxes.first().check();
+    if (id === "genre" || id === "store") {
+      await expect(spectrum).toBeVisible();
+      await expect(tidal).toHaveCount(0);
+    }
+    await boxes.nth(1).check();
+    await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(2);
+    await dialog.getByText("Select all").click();
+    await expect(dialog.getByRole("checkbox", { checked: false })).toHaveCount(0);
+    await dialog.getByText("Clear").click();
+    await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(0);
+    if (id === "year") await dialog.getByRole("checkbox", { name: "2024" }).check();
+    if (id === "codec") await dialog.getByRole("checkbox", { name: "FLAC", exact: true }).check();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  }
   await expect(spectrum).toBeVisible();
   await expect(page.getByTestId("catalog-album").filter({ hasText: "Paper Boats" })).toHaveCount(0);
   await page.setViewportSize({ width: 375, height: 760 });

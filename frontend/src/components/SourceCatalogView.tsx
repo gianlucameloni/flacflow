@@ -114,14 +114,11 @@ export interface SourceCatalogViewProps extends CatalogFilterProps {
   groups: AlbumGroup[];
   visibleAlbums: SourceAlbum[];
   standalone: SourceStandaloneItem[];
-  genres: string[];
   counts: { active: number; attention: number; held: number; total: number };
   statusFilter: CatalogStatusFilter;
   onStatusFilter: (v: CatalogStatusFilter) => void;
   formatFilter: CatalogFormatFilter;
   onFormatFilter: (v: CatalogFormatFilter) => void;
-  genreFilter: string;
-  onGenreFilter: (v: string) => void;
   groupBy: CatalogGroupBy;
   onGroupBy: (v: CatalogGroupBy) => void;
   sortBy: CatalogSortBy;
@@ -264,24 +261,8 @@ export function SourceCatalogView({
 
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {genres.length > 0 && (
-            <select
-              className="input h-7 w-auto max-w-48 py-0 text-xs"
-              aria-label={t("picker.filterGenreLabel")}
-              data-testid="genre-filter"
-              value={genreFilter}
-              onChange={(e) => onGenreFilter(e.target.value)}
-            >
-              <option value="">{t("picker.genreAll")}</option>
-              {genres.map((g) => (
-                <option key={g} value={g}>
-                  {g}
-                </option>
-              ))}
-            </select>
-          )}
-
-          <CatalogFilters options={options} available={available} details={details} onDetails={onDetails} />
+          <CatalogFilters options={options} available={available} details={details} onDetails={onDetails}
+            genres={genres} genreFilter={genreFilter} onGenreFilter={onGenreFilter} />
           <div className="ml-auto flex w-full flex-nowrap items-center gap-2 whitespace-nowrap sm:w-auto">
             <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-zinc-600 sm:flex-none dark:text-zinc-400">
               <span>{t("picker.groupBy")}</span>
