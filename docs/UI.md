@@ -6,6 +6,8 @@ written. Cleanup names the originals at risk and asks for confirmation.
 Keep the safe action focused in destructive dialogs. Pair color with text,
 a checkmark or another visible cue.
 
+Follow the [product voice](PRODUCT.md#voice) when naming actions and explaining results.
+
 ## Choose a control
 
 | Intent | Implementation | Feedback |

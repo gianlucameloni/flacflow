@@ -4,7 +4,9 @@
 
 For a bug report, reproduce the failure yourself on the unchanged code. Record the steps, inputs, expected result and what actually happened. Use disposable copies of audio files. If you can't reproduce the bug, explain what you tried and ask for the missing details before attempting a fix.
 
-For a feature request, review the current workflow, relevant code, tests and documentation. Explain who would benefit and how the change would affect the rest of FlacFlow. Consider how it fits the project's goals, especially the ability to preview edits and keep original files safe. Where useful, compare similar tools or cite community requests. Recommend a smaller change or explain why you'd leave things as they are if that better serves users.
+Before proposing or implementing a feature or changing a workflow, read [PRODUCT.md](docs/PRODUCT.md). Check the current flow, code, tests and guide. Identify the collector's task, where it belongs and the smallest useful change. Consider the cost to first-time users, what happens to files and what data leaves the device. Recommend leaving the flow alone when that serves collectors better.
+
+Keep routine checks brief. Surface trade-offs and changes to product boundaries in the plan. Document agreed exceptions in PRODUCT.md. Use `$flacflow-product-review` for a product audit or a proposal that needs closer review.
 
 For every implementation request, including documentation and maintenance, summarize your findings and propose a plan. Describe the scope, the steps and how you'll verify the result. Wait for the user's confirmation before creating a branch or making changes. If the scope changes materially, get approval for the revised plan.
 

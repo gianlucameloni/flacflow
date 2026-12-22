@@ -2,7 +2,9 @@
 
 ## 1. Goal
 
-FlacFlow prepares purchased albums for a music library. A workspace reads a folder of originals, holds proposed changes to tags and covers, and exports copies under the user's naming and encoding rules. Cleanup is a separate operation. For a first purchase, follow [Getting started](guide/getting-started.md).
+FlacFlow prepares purchased albums for a music library. The Library also lets collectors browse and play existing copies. A workspace reads a folder of originals, holds proposed changes to tags and covers, and exports copies under the user's naming and encoding rules. Cleanup is a separate operation. For a first purchase, follow [Getting started](guide/getting-started.md).
+
+See [product principles](PRODUCT.md) for the decisions this architecture supports.
 
 | To understand | Start here |
 | --- | --- |
