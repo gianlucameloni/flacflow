@@ -14,12 +14,6 @@ permissions:
   contents: read
 
 jobs:
-  # Docs-only changes (markdown, docs/, compose.yaml) skip the test jobs. A skipped job counts as passed for the
-  # required status checks, so such a PR can merge without running the suite (a path filter on the trigger would
-  # leave the required checks pending forever).
-  #
-  # macOS runners are few and shared, and their queue held whole runs for up to an hour: a pull request builds the
-  # macOS bundle only when it touches packaging or dependencies, or carries the full-ci label.
   changes:
     permissions:
       contents: read
@@ -29,7 +23,14 @@ jobs:
     outputs:
       backend_image: ${{ steps.toolchain.outputs.backend_image }}
       e2e_image: ${{ steps.toolchain.outputs.e2e_image }}
-      code: ${{ steps.diff.outputs.code }}
+      tree: ${{ steps.diff.outputs.tree }}
+      backend: ${{ steps.diff.outputs.backend }}
+      frontend: ${{ steps.diff.outputs.frontend }}
+      e2e: ${{ steps.diff.outputs.e2e }}
+      container: ${{ steps.diff.outputs.container }}
+      local: ${{ steps.diff.outputs.local }}
+      standalone: ${{ steps.diff.outputs.standalone }}
+      groups: ${{ steps.diff.outputs.groups }}
       macos: ${{ steps.diff.outputs.macos }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -51,42 +52,23 @@ jobs:
           desktop=$(awk -F'"' '/^  version "/ {print $2}' Casks/flacflow-desktop.rb)
           test -n "$desktop"
           echo "Homebrew Cask **v$desktop** · Compose and Unraid **v${image##*:}**" >> "$GITHUB_STEP_SUMMARY"
-      - name: Compare planned checks with the full run
+      - id: diff
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
           FULL_CI: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
         run: |
           flags=()
           if [ "$FULL_CI" = true ]; then flags+=(--full); fi
-          python3 scripts/ci/classify.py --observe --base "$BASE" --head "$GITHUB_SHA" "${flags[@]}"
-      - id: diff
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          FULL_CI: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
-        run: |
-          if [ "$FULL_CI" = true ] || [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            echo "code=true" >> "$GITHUB_OUTPUT"; echo "macos=true" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          files="$(git diff --name-only "$BASE" "$GITHUB_SHA")"
-          if grep -qvE '^(docs/|.*\.md$|compose\.yaml$)' <<< "$files"; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "code=false" >> "$GITHUB_OUTPUT"
-          fi
-          if [ "$FULL_CI" = true ] || grep -qE '^(packaging/|backend/(pyproject\.toml|uv\.lock|flacflow/__main__\.py)$|frontend/package(-lock)?\.json$|scripts/make_samples\.py$|\.github/workflows/standalone\.yml$)' <<< "$files"; then
-            echo "macos=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "macos=false" >> "$GITHUB_OUTPUT"
-          fi
+          python3 scripts/ci/classify.py --base "$BASE" --head "$GITHUB_SHA" "${flags[@]}"
+          echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
 
-  # Balance whole test files using timings from prior runs.
   backend-shards:
     permissions:
       contents: read
       packages: read
     name: Backend (pytest ${{ matrix.shard }}/3)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.backend == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -127,7 +109,7 @@ jobs:
           setpriv --reuid=1001 --regid=1001 --init-groups env HOME=/home/ci sh -euc '
             uv sync --frozen
             if [ "$SHARD" = 1 ]; then uv run ruff check; fi
-            files="$(python3 ../scripts/ci/shards.py backend --index "$SHARD" --count 3)"
+            files="$(python3 ../scripts/ci/shards.py backend --index "$SHARD" --count 3 --groups "${{ needs.changes.outputs.groups }}")"
             [ -n "$files" ] || exit 0
             echo "$(echo "$files" | wc -l) test files in this shard"
             uv run pytest -o addopts="" -q -n 4 $files
@@ -150,7 +132,7 @@ jobs:
   frontend:
     name: Frontend (tsc + vite build)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-24.04   # pinned: the 26.04 image hit a very slow apt mirror
     defaults:
       run:
@@ -179,7 +161,8 @@ jobs:
 
   local:
     name: Local demo (${{ matrix.os }})
-    needs: frontend
+    needs: [changes, frontend]
+    if: needs.changes.outputs.local == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -216,7 +199,7 @@ jobs:
       - run: python packaging/smoke.py
 
   standalone:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && needs.changes.outputs.standalone == 'true'
     needs: [changes, frontend]
     uses: ./.github/workflows/standalone.yml
     with:
@@ -231,7 +214,7 @@ jobs:
       packages: read
     name: End-to-end (Playwright ${{ matrix.shard }}/4)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.e2e == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -286,7 +269,7 @@ jobs:
         run: |
           setpriv --reuid=1001 --regid=1001 --init-groups env HOME=/home/ci sh -euc '
             npm run build
-            files="$(python3 ../scripts/ci/shards.py e2e --index ${{ matrix.shard }} --count 4)"
+            files="$(python3 ../scripts/ci/shards.py e2e --index ${{ matrix.shard }} --count 4 --groups "${{ needs.changes.outputs.groups }}")"
             [ -n "$files" ] || exit 0
             npm run e2e -- $files
           '
@@ -304,7 +287,7 @@ jobs:
   container:
     name: Container build (amd64, no push)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.container == 'true'
     runs-on: ubuntu-24.04   # pinned: the 26.04 image hit a very slow apt mirror
     steps:
       - uses: actions/checkout@v7.0.1
@@ -331,3 +314,14 @@ jobs:
 
       - name: Import WAV and ALAC in the final image
         run: docker run --rm -i flacflow:smoke python - < container/smoke.py
+
+  proof:
+    name: Tested tree ${{ needs.changes.outputs.tree }}
+    needs: [changes, backend, frontend, e2e, local, standalone, container]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      needs.changes.result == 'success' && needs.backend.result == 'success' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "All applicable checks passed for $GITHUB_SHA"

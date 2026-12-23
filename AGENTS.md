@@ -35,7 +35,7 @@ Once the user approves the plan, handle implementation, review follow-up, merge 
 
 ## Follow Edge after a merge
 
-Follow **Docker Edge** (`edge.yml`) on `main`. Check the image verification summary for both Linux architectures and report the revision tag, digest and run link. If a newer merge supersedes the run, verify the replacement includes the tested revision before reporting it. Notify the user as soon as both Docker architectures are verified. Flag failures and say what remains unverified if you lose access.
+Follow **Docker Edge** (`edge.yml`) on `main`. If no image inputs changed, report the skip and the existing Edge revision. Otherwise check the image verification summary for both Linux architectures and report the revision tag, digest and run link. If a newer merge supersedes the run, verify the replacement includes the tested revision before reporting it. Notify the user as soon as both Docker architectures are verified. Flag failures and say what remains unverified if you lose access.
 
 ## Publish Stable on explicit request
 
