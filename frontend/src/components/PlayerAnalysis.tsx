@@ -73,7 +73,7 @@ export function PlayerAnalysis({ item, tab, onTab, onClose }: Props) {
     testId={tab === "spectrum" ? "player-spectrum-dialog" : "player-eq"}
     headerAside={<>
       <Button className="absolute right-3 top-2" variant="ghost" icon={X} iconOnly label={t("common.close")} onClick={onClose} />
-      <div className="flex items-center gap-3 py-2">
+      <div className="analysis-track flex items-center gap-3 py-2">
         {item.coverUrl && <img alt="" className="size-12 rounded-md object-cover" src={item.coverUrl} />}
         <div className="min-w-0">
           <div className="truncate font-semibold text-zinc-900 dark:text-zinc-100">{item.title}</div>

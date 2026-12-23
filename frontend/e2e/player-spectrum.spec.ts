@@ -246,6 +246,14 @@ test("a restored Library track shows its spectrum before the first Play", async 
     await expect(dialog.getByTestId("spectrum-plot")).toHaveCount(1);
     await expect(dialog.getByRole("button", { name: "Play", exact: true })).toBeVisible();
     await expect(dialog).toContainText("0:00 / 2:13");
+    await dialog.getByRole("tab", { name: "Equalizer" }).click();
+    const editor = page.getByTestId("player-eq");
+    await editor.getByRole("combobox", { name: "Preset", exact: true }).selectOption("rock");
+    await editor.getByRole("tab", { name: "A/B & ABX" }).click();
+    await expect(editor.getByTestId("comparison-levels")).toContainText("Rock");
+    await editor.getByRole("button", { name: "Edit EQ" }).click();
+    await expect(editor.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+    await expect(editor.getByRole("checkbox", { name: "Enable equalizer" })).not.toBeChecked();
   } finally {
     await api.json("delete", `/api/library/folders/${scan.folder_id}`);
   }

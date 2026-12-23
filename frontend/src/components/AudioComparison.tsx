@@ -221,6 +221,7 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
   }
 
   function startTest() {
+    section.current?.closest("[data-dialog-body]")?.scrollTo(0, 0);
     section.current?.focus({ preventScroll: true });
     select("A");
     setHeardX(false);
@@ -235,24 +236,50 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
     setTest({ ...test, answered: test.answered + 1, correct: test.correct + Number(test.trials[test.answered] === guess) });
   }
 
+  const listening = info && <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("comparison.listen")}>
+    <Button icon={playing ? Pause : Play} onClick={toggle}>{t(playing ? "comparison.pause" : "comparison.play")}</Button>
+    <Button className={referenceStyle} aria-pressed={selected === "A"} onClick={() => select("A")}>{t("comparison.a")}</Button>
+    <Button className={referenceStyle} aria-pressed={selected === "B"} onClick={() => select("B")}>
+      {t(eq ? "comparison.bEq" : "comparison.bEncoded", { codec: info.codec ?? "" })}
+    </Button>
+    {runningTest && <Button className={referenceStyle} aria-pressed={selected === "X"} onClick={() => select("X")}>X</Button>}
+  </div>;
+
+  const trials = info && <div className="space-y-2 border-t border-zinc-200 pt-3 dark:border-zinc-700">
+    {runningTest ? <>
+      <p role="status" className="text-sm">{t("comparison.trial", { trial: test.answered + 1, total: ABX_TRIALS })}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={!heardX} onClick={() => answer(0)}>{t("comparison.isA")}</Button>
+        <Button disabled={!heardX} onClick={() => answer(1)}>{t("comparison.isB")}</Button>
+        <Button variant="ghost" onClick={endTest}>{t("comparison.endTest")}</Button>
+      </div>
+    </> : <>
+      {test && <p role="status" className="text-sm font-semibold">{t("comparison.score", { correct: test.correct, total: ABX_TRIALS })}</p>}
+      <Button onClick={startTest}>{t("comparison.startTest", { n: ABX_TRIALS })}</Button>
+      <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400">{t("comparison.testHelp")}</p>
+    </>}
+  </div>;
+
   const body = <>
-    {embedded && <div className="flex flex-wrap items-center gap-2">
-      <Button disabled={!valid || blind || Number(start) <= 0} onClick={() => move(-1)}>{t("comparison.previous")}</Button>
-      <Button disabled={!valid || blind || Number(start) >= tenth(duration - Number(length))} onClick={() => move(1)}>{t("comparison.next")}</Button>
-      {!blind && onEditEq && <Button onClick={onEditEq}>{t("comparison.edit")}</Button>}
+    {embedded && listening}
+    {embedded && trials}
+    {embedded && !blind && <div className="flex flex-wrap items-center gap-2">
+      <Button disabled={!valid || Number(start) <= 0} onClick={() => move(-1)}>{t("comparison.previous")}</Button>
+      <Button disabled={!valid || Number(start) >= tenth(duration - Number(length))} onClick={() => move(1)}>{t("comparison.next")}</Button>
+      {onEditEq && <Button onClick={onEditEq}>{t("comparison.edit")}</Button>}
     </div>}
     <form className="space-y-2" onSubmit={event => { event.preventDefault(); if (!loading && !info) void prepare(); }}>
-      <div className={eq ? "grid items-end gap-2 sm:grid-cols-[1fr_1fr_auto_auto]" : "flex flex-wrap items-end gap-2"}>
-        <label className="grid gap-1 text-sm">{t("comparison.start")}
+      <div className={eq ? "grid grid-cols-2 items-end gap-2 md:grid-cols-[1fr_1fr_auto_auto]" : "flex flex-wrap items-end gap-2"}>
+        <label className="grid min-w-0 wrap-anywhere gap-1 text-sm">{t("comparison.start")}
           <input type="number" className={eq ? "input min-w-0" : "input w-32"} min={0} step="any" value={start} disabled={!!runningTest}
             onChange={(e) => { clearPassage(); setStart(e.target.value); }} />
         </label>
-        <label className="grid gap-1 text-sm">{t("comparison.length")}
+        <label className="grid min-w-0 wrap-anywhere gap-1 text-sm">{t("comparison.length")}
           <input type="number" className={eq ? "input min-w-0" : "input w-32"} min={MIN_PASSAGE_SECONDS} max={MAX_PASSAGE_SECONDS} step="any"
             value={length} disabled={!!runningTest} onChange={(e) => { clearPassage(); setLength(e.target.value); }} />
         </label>
-        {eq && <label className="grid gap-1 text-sm">{t("comparison.matchMode")}
-          <select className="select h-[34px] py-0" value={mode} disabled={!!runningTest || loading}
+        {eq && <label className="grid min-w-0 wrap-anywhere gap-1 text-sm">{t("comparison.matchMode")}
+          <select className="select h-[34px] min-w-0 py-0" value={mode} disabled={!!runningTest || loading}
             onChange={e => {
               const value = e.target.value as MatchMode;
               clearPassage();
@@ -265,21 +292,14 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
           </select>
         </label>}
         {loading ? <Button onClick={() => { clearPassage(); releasePlayer(); }}>{t("comparison.cancel")}</Button>
-          : <Button type="submit" variant={info ? "secondary" : "primary"} disabled={!valid || !!runningTest || !!info}>{t("comparison.prepare")}</Button>}
+          : <Button type="submit" className="whitespace-normal" variant={info ? "secondary" : "primary"} disabled={!valid || !!runningTest || !!info}>{t("comparison.prepare")}</Button>}
       </div>
       {!valid && <p className="text-sm text-amber-700 dark:text-amber-300">{t("comparison.range", { max: fmtNumber(maxLength, 1) })}</p>}
     </form>
     {loading && <p role="status" className="text-sm">{t("comparison.loading")}</p>}
     {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
     {info && <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("comparison.listen")}>
-        <Button icon={playing ? Pause : Play} onClick={toggle}>{t(playing ? "comparison.pause" : "comparison.play")}</Button>
-        <Button className={referenceStyle} aria-pressed={selected === "A"} onClick={() => select("A")}>{t("comparison.a")}</Button>
-        <Button className={referenceStyle} aria-pressed={selected === "B"} onClick={() => select("B")}>
-          {t(eq ? "comparison.bEq" : "comparison.bEncoded", { codec: info.codec ?? "" })}
-        </Button>
-        {runningTest && <Button className={referenceStyle} aria-pressed={selected === "X"} onClick={() => select("X")}>X</Button>}
-      </div>
+      {!embedded && listening}
       {embedded && !blind && <div className="space-y-1 text-sm" data-testid="comparison-levels">
         <p className="text-xs text-zinc-600 dark:text-zinc-400">{t("comparison.levels")}</p>
         {info.levels.map(({ lufs, gainDb }, i) => <div key={i} className="flex flex-wrap justify-between gap-x-3">
@@ -288,20 +308,7 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
         </div>)}
       </div>}
       <p className="text-xs text-zinc-600 dark:text-zinc-400">{t(info.mode === "off" ? "comparison.raw" : !info.matched ? "comparison.unmatched" : info.mode === "lufs" ? "comparison.lufs" : "comparison.matched")}</p>
-      <div className="space-y-2 border-t border-zinc-200 pt-3 dark:border-zinc-700">
-        {runningTest ? <>
-          <p role="status" className="text-sm">{t("comparison.trial", { trial: test.answered + 1, total: ABX_TRIALS })}</p>
-          <div className="flex flex-wrap gap-2">
-            <Button disabled={!heardX} onClick={() => answer(0)}>{t("comparison.isA")}</Button>
-            <Button disabled={!heardX} onClick={() => answer(1)}>{t("comparison.isB")}</Button>
-            <Button variant="ghost" onClick={endTest}>{t("comparison.endTest")}</Button>
-          </div>
-        </> : <>
-          {test && <p role="status" className="text-sm font-semibold">{t("comparison.score", { correct: test.correct, total: ABX_TRIALS })}</p>}
-          <Button onClick={startTest}>{t("comparison.startTest", { n: ABX_TRIALS })}</Button>
-          <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400">{t("comparison.testHelp")}</p>
-        </>}
-      </div>
+      {!embedded && trials}
     </div>}
   </>;
 
