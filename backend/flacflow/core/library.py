@@ -10,6 +10,7 @@ import re
 import stat
 import threading
 import time
+import uuid
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -17,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import mutagen
-from sqlalchemy import Engine, delete, insert
+from sqlalchemy import Engine, delete, func, insert
 from sqlmodel import Session, col, select
 
 from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack, LibraryTrackValue, utcnow
@@ -120,6 +121,18 @@ def folder_view(folder: LibraryFolder, access: Access) -> dict[str, Any]:
             "albums": folder.album_count, "tracks": folder.track_count}
 
 
+def artist_counts(session: Session) -> dict[str, Any]:
+    """Count indexed main artists, including offline copies, independently of browse filters."""
+    count = func.count(func.distinct(LibraryTrackValue.key))
+    by_folder = session.exec(
+        select(LibraryAlbum.folder_id, count).select_from(LibraryTrackValue)
+        .join(LibraryTrack).join(LibraryAlbum)
+        .where(LibraryTrackValue.field == "main_artist").group_by(LibraryAlbum.folder_id)
+    ).all()
+    total = session.exec(select(count).where(LibraryTrackValue.field == "main_artist")).one()
+    return {"total": total, "folders": dict(by_folder)}
+
+
 def album_view(album: LibraryAlbum, folder: LibraryFolder, available: bool) -> dict[str, Any]:
     return {"id": album.id, "folder_id": folder.id, "folder": album.folder, "kind": folder.kind,
             "artist": album.artist, "title": album.title, "edition": album.edition, "provider": album.provider,
@@ -143,6 +156,7 @@ class Progress:
     albums: int = 0
     skipped: int = 0
     error: Msg | None = None
+    scan_id: str | None = None
 
 
 def _alive(cancel: threading.Event) -> None:
@@ -391,7 +405,7 @@ class LibraryIndex:
                 if str(folder_path) != folder.path:
                     raise LibraryError(Msg("library.folder_unavailable"), 404)
             assert folder.id is not None
-            self._state = Progress("running", folder.id, str(folder_path))
+            self._state = Progress("running", folder.id, str(folder_path), scan_id=uuid.uuid4().hex)
             self._cancel = threading.Event()
             self._last_emit = 0.0
             state = self.state()

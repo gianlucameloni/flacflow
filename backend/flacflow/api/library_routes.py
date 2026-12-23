@@ -58,6 +58,11 @@ def list_folders(session: Session = Depends(get_session), settings: Settings = D
     return [library.folder_view(folder, access) for folder in folders]
 
 
+@router.get("/folders/artists")
+def folder_artists(session: Session = Depends(get_session)) -> dict[str, Any]:
+    return library.artist_counts(session)
+
+
 class FolderRequest(BaseModel):
     path: str = Field(min_length=1, max_length=4096)
 

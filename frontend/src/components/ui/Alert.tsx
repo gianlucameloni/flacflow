@@ -1,5 +1,6 @@
-import { AlertTriangle, Info, XCircle } from "lucide-react";
+import { AlertTriangle, Info, X, XCircle } from "lucide-react";
 import type { ReactNode } from "react";
+import { Button } from "./Button";
 
 export type AlertTone = "info" | "warn" | "error";
 
@@ -10,7 +11,13 @@ const STYLE: Record<AlertTone, { box: string; icon: typeof Info }> = {
 };
 
 /** Inline message box (validation errors, section errors, notes). */
-export function Alert({ tone = "info", title, children, className = "", ...rest }: { tone?: AlertTone; title?: ReactNode; children?: ReactNode; className?: string } & Record<string, unknown>) {
+export function Alert({ tone = "info", title, children, className = "", dismiss, ...rest }: {
+  tone?: AlertTone;
+  title?: ReactNode;
+  children?: ReactNode;
+  className?: string;
+  dismiss?: { label: string; onClick: () => void };
+} & Record<string, unknown>) {
   const { box, icon: Icon } = STYLE[tone];
   return (
     <div role={tone === "error" ? "alert" : "status"} className={`flex gap-2 rounded-(--radius-control) border p-3 text-sm ${box} ${className}`} {...rest}>
@@ -19,6 +26,8 @@ export function Alert({ tone = "info", title, children, className = "", ...rest 
         {title && <div className="font-semibold">{title}</div>}
         {children}
       </div>
+      {dismiss && <Button icon={X} iconOnly size="sm" variant="ghost" className="shrink-0 self-start"
+        label={dismiss.label} onClick={dismiss.onClick} />}
     </div>
   );
 }

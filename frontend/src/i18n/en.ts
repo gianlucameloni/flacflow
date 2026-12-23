@@ -1121,6 +1121,7 @@ export const en: Record<MessageKey, Message> = {
   "confidence.medium": "medium",
 
   // count
+  "count.artist": { one: "{n} artist", other: "{n} artists" },
   "count.album": { one: "{n} album", other: "{n} albums" },
   "count.difference": { one: "{n} difference", other: "{n} differences" },
   "count.error": { one: "{n} error", other: "{n} errors" },
@@ -1728,7 +1729,8 @@ export const en: Record<MessageKey, Message> = {
   "listening.oldFavorites": "Rediscover old shared favorites",
   "library.help": "Choose an export or reference folder. FlacFlow reads the albums and saves a local index. Your music files stay untouched.",
   "library.add": "Add folder",
-  "library.manageFolders": "Manage folders",
+  "library.indexTotal": "Total",
+  "library.stopped": "Scan stopped.",
   "library.reviewMissing": "Review missing files",
   "library.missingCount": "Missing tracks ({n} of {checked} checked) · Albums affected ({albums}). Only the paths below will be removed from the index.",
   "library.noneMissing": "No confirmed missing files. Refresh the index if the files have changed.",

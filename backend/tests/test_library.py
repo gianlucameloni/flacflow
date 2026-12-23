@@ -191,6 +191,20 @@ def test_refresh_honors_the_current_disc_folder_setting(client, settings, make_f
     assert after == dict.fromkeys(before)
 
 
+def test_folder_artist_counts_include_shared_artists_once_in_total(client, settings, make_flac):
+    root = settings.export_flac
+    tagged(make_flac, root / "One/01.flac")
+    tagged(make_flac, root / "One/02.flac", TRACKNUMBER="2")
+    tagged(make_flac, root / "Two/01.flac")
+    tagged(make_flac, root / "Two/Other/01.flac", ARTIST="Other", ALBUMARTIST="Other")
+    one = add(client, root / "One")
+    two = add(client, root / "Two")
+    url = "/api/library/folders/artists"
+    assert client.get(url).json() == {"total": 2, "folders": {str(one): 1, str(two): 2}}
+    assert client.delete(f"/api/library/folders/{two}").status_code == 204
+    assert client.get(url).json() == {"total": 1, "folders": {str(one): 1}}
+
+
 def test_library_scan_cancellation_preserves_completed_index(client, settings, make_flac, monkeypatch):
     root = settings.export_flac / "Index"
     tagged(make_flac, root / "01.flac")
@@ -206,11 +220,15 @@ def test_library_scan_cancellation_preserves_completed_index(client, settings, m
         return original(*args)
 
     monkeypatch.setattr(library, "_scan", block)
-    assert client.post(f"/api/library/folders/{folder_id}/refresh").status_code == 202
+    previous = client.get("/api/library/scan").json()["scan_id"]
+    started = client.post(f"/api/library/folders/{folder_id}/refresh")
+    assert started.status_code == 202
+    assert started.json()["scan_id"] and started.json()["scan_id"] != previous
     assert entered.wait(5)
     assert client.delete(f"/api/library/folders/{folder_id}").status_code == 409
     assert client.post("/api/library/scan/cancel").status_code == 200
     assert done(client)["status"] == "cancelled" and index(client) == before
+    assert client.get("/api/library/scan").json()["scan_id"] == started.json()["scan_id"]
     shutil.move(root, settings.export_flac / "Offline")
     assert client.post(f"/api/library/folders/{folder_id}/refresh").status_code == 404
     assert index(client)["items"][0]["available"] is False
