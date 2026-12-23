@@ -1,0 +1,158 @@
+name: Desktop release
+run-name: Desktop ${{ inputs.platform }} v${{ inputs.version }} @ ${{ inputs.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version (X.Y.Z)
+        required: true
+        type: string
+      sha:
+        description: Full commit SHA of the release tag
+        required: true
+        type: string
+      platform:
+        description: Package to publish
+        required: true
+        type: choice
+        options: [portable, linux, windows, macos]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-${{ inputs.platform }}-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ inputs.platform == 'macos' && 'macos-15' || inputs.platform == 'windows' && 'windows-2022' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: '1'
+      VERSION: ${{ inputs.version }}
+      REVISION: ${{ inputs.sha }}
+      PLATFORM: ${{ inputs.platform }}
+      LABEL: ${{ inputs.platform == 'macos' && 'macos-arm64' || format('{0}-x64', inputs.platform) }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Verify the release and recover any published archives
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp packaging/release_assets.py .git/release_assets.py
+          python .git/release_assets.py prepare
+          if [[ ! -f flacflow.zip && ! -f "standalone-artifacts/flacflow-$LABEL.zip" ]]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            if [[ "$PLATFORM" != portable ]]; then echo "native=true" >> "$GITHUB_OUTPUT"; fi
+          fi
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: false
+      - uses: actions/setup-node@v7.2.0
+        if: steps.source.outputs.build == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build the versioned ZIP
+        if: steps.source.outputs.build == 'true'
+        run: |
+          npm ci --prefix frontend
+          npm run build --prefix frontend
+          python packaging/bundle.py "$VERSION"
+      - name: Test the portable ZIP and prepare the stable channel patch
+        if: inputs.platform == 'portable'
+        run: |
+          sudo apt-get update -qq -o Acquire::Retries=3
+          sudo apt-get install -y --no-install-recommends ffmpeg flac lame
+          python packaging/smoke.py
+          python packaging/channels.py --version "$VERSION" --archive flacflow.zip
+          python packaging/channels.py
+          git diff --check
+          git diff -- README.md compose.yaml container/unraid/my-FlacFlow.xml docs/guide/deploy.md > stable-channels.patch
+          test -s stable-channels.patch
+      - uses: actions/upload-artifact@v7.0.2
+        if: inputs.platform == 'portable'
+        with:
+          name: stable-channels-${{ inputs.version }}
+          path: stable-channels.patch
+          retention-days: 14
+          overwrite: true
+      - uses: actions/cache@v6.1.0
+        if: steps.source.outputs.native == 'true'
+        id: audio
+        with:
+          path: audio
+          key: release-audio-v1-${{ inputs.platform }}-${{ hashFiles('packaging/standalone/build-audio.sh', 'packaging/standalone/audio-sources.txt') }}
+      - if: steps.source.outputs.native == 'true' && runner.os == 'Windows' && steps.audio.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2.35.0
+        with:
+          msystem: UCRT64
+          install: make tar diffutils perl mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf
+      - if: steps.source.outputs.native == 'true' && runner.os == 'Windows' && steps.audio.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: bash packaging/standalone/build-audio.sh audio
+      - if: steps.source.outputs.native == 'true' && runner.os != 'Windows' && steps.audio.outputs.cache-hit != 'true'
+        run: bash packaging/standalone/build-audio.sh audio
+      - if: inputs.platform == 'linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev xvfb xauth openbox wmctrl squashfs-tools
+      - name: Build with the Visual Studio x64 tools
+        if: steps.source.outputs.native == 'true' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'Visual Studio x64 tools are missing' }
+          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          python packaging/standalone/build.py
+      - if: steps.source.outputs.native == 'true' && runner.os != 'Windows'
+        run: python packaging/standalone/build.py
+      - name: Launch and export from the standalone archive
+        if: inputs.platform != 'portable'
+        run: python packaging/smoke.py "standalone-artifacts/flacflow-$LABEL.zip"
+      - name: Build and verify the macOS app
+        if: inputs.platform == 'macos'
+        run: |
+          if [[ ! -f standalone-artifacts/FlacFlow-macos-arm64.dmg ]]; then
+            bash packaging/macos/build.sh "$VERSION"
+          fi
+          bash packaging/macos/check.sh "$VERSION"
+          python packaging/macos/cask.py "$VERSION" > flacflow-desktop.rb
+          ruby -c flacflow-desktop.rb
+      - uses: actions/upload-artifact@v7.0.2
+        if: inputs.platform == 'macos'
+        with:
+          name: homebrew-cask-${{ inputs.version }}
+          path: flacflow-desktop.rb
+          retention-days: 14
+          overwrite: true
+      - name: Test the native Linux window and AppImage
+        if: inputs.platform == 'linux'
+        run: |
+          xvfb-run -a sh -ec 'openbox >/dev/null 2>&1 & python packaging/window/smoke.py standalone-artifacts/flacflow-linux-x64.zip'
+          if [[ ! -f flacflow-x86_64.AppImage ]]; then
+            bash packaging/appimage/build.sh standalone-artifacts/flacflow-linux-x64.zip flacflow-x86_64.AppImage
+          fi
+          chmod +x flacflow-x86_64.AppImage
+          ./flacflow-x86_64.AppImage --appimage-extract-and-run --version | grep -Fx "FlacFlow $VERSION"
+          python packaging/smoke.py flacflow-x86_64.AppImage
+      - name: Validate the Scoop manifest against the packaged launchers
+        if: inputs.platform == 'windows'
+        run: python packaging/scoop.py standalone-artifacts/flacflow-windows-x64.zip "$GITHUB_REPOSITORY" "$VERSION"
+      - name: Attach missing files and verify release digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .git/release_assets.py publish
