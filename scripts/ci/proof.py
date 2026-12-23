@@ -37,16 +37,18 @@ def tested(repo, sha, tree):
         run["conclusion"] != "success"
         or run["head_sha"] != head
         or run["head_repository"]["full_name"] != repo
-        or not any(p["number"] == pr["number"] for p in run["pull_requests"])
+        or (
+            run["pull_requests"]
+            and not any(p["number"] == pr["number"] for p in run["pull_requests"])
+        )
     ):
         return False
     jobs = api(
         f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100"
     )["jobs"]
-    return any(
-        j["name"] == f"Tested tree {tree}" and j["conclusion"] == "success"
-        for j in jobs
-    )
+    # The runs endpoint can lose its PR list after the head branch is deleted.
+    expected = f"Tested tree {tree} for PR {pr['number']}"
+    return any(j["name"] == expected and j["conclusion"] == "success" for j in jobs)
 
 
 def main():

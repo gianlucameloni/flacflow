@@ -316,7 +316,7 @@ jobs:
         run: docker run --rm -i flacflow:smoke python - < container/smoke.py
 
   proof:
-    name: Tested tree ${{ needs.changes.outputs.tree }}
+    name: Tested tree ${{ needs.changes.outputs.tree }} for PR ${{ github.event.pull_request.number }}
     needs: [changes, backend, frontend, e2e, local, standalone, container]
     if: >-
       !cancelled() && github.event_name == 'pull_request' &&

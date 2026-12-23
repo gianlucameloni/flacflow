@@ -22,7 +22,7 @@ class Proof(unittest.TestCase):
             "conclusion": "success",
             "pull_requests": [self.pr],
         }
-        self.jobs = [{"name": "Tested tree t", "conclusion": "success"}]
+        self.jobs = [{"name": "Tested tree t for PR 4", "conclusion": "success"}]
 
     def check_tree(self, tree="t"):
         with patch(
@@ -35,6 +35,14 @@ class Proof(unittest.TestCase):
         self.assertTrue(self.check_tree())
         self.assertFalse(self.check_tree("new-tree"))
         self.jobs[0]["conclusion"] = "skipped"
+        self.assertFalse(self.check_tree())
+
+    def test_merged_run_with_empty_pr_list(self):
+        self.run["pull_requests"] = []
+        self.assertTrue(self.check_tree())
+        self.jobs[0]["name"] = "Tested tree t for PR 5"
+        self.assertFalse(self.check_tree())
+        self.jobs[0]["name"] = "Tested tree t"
         self.assertFalse(self.check_tree())
 
     def test_failure(self):
