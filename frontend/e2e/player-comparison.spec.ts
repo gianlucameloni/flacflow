@@ -50,7 +50,12 @@ test("EQ comparison keeps both loops aligned, matches levels and scores blind tr
   const heading = eq.locator("[data-dialog-header] h2");
   await expect(heading).toBeFocused();
   await expect(heading).toHaveCSS("outline-style", "none");
-  await page.keyboard.press(browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab");
+  const tab = browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+  await page.keyboard.press(tab);
+  await expect(eq.getByRole("button", { name: "Close", exact: true })).toBeFocused();
+  await page.keyboard.press(tab);
+  await expect(eq.getByRole("tab", { name: "Equalizer" })).toBeFocused();
+  await page.keyboard.press(tab);
   await expect(eq.getByRole("checkbox").first()).toBeFocused();
   await eq.getByRole("spinbutton", { name: "Preamp (dB)" }).fill("-6");
   await eq.getByRole("spinbutton", { name: "Preamp (dB)" }).press("Tab");

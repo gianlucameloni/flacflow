@@ -53,7 +53,8 @@ function EqNumber({ label, value, limits, step, onChange, disabled }: {
   );
 }
 
-export function PlayerEqualizer({ sampleRate, onAdvanced, settings, onChange, volume, onVolume, available, onClose, editing = false, initialName = "" }: {
+export function PlayerEqualizer({ embedded, sampleRate, onAdvanced, settings, onChange, available, onClose, editing = false, initialName = "" }: {
+  embedded?: boolean;
   onAdvanced?: () => void;
   sampleRate?: number | null;
   editing?: boolean;
@@ -130,11 +131,7 @@ export function PlayerEqualizer({ sampleRate, onAdvanced, settings, onChange, vo
   if (onAdvanced) return <div className="space-y-4">{controls}
     <Button onClick={onAdvanced} aria-haspopup="dialog">{t("player.advanced")}</Button>
   </div>;
-  return (
-    <Dialog
-      open busy={store.pending} onClose={onClose} title={t("player.eqTitle")} size="lg" testId="player-eq"
-      footer={<Button disabled={store.pending} onClick={onClose}>{t("common.close")}</Button>}
-    >
+  const body = <div className="space-y-3">
       {controls}
       <ol className="space-y-2">
         {settings.bands.map((b, index) => (
@@ -204,10 +201,14 @@ export function PlayerEqualizer({ sampleRate, onAdvanced, settings, onChange, vo
           }
         },
       }} />
-      {!editing && <Field label={t("player.eqVolume", { n: Math.round(volume * 100) })}>
-        <input type="range" className="w-full max-w-64 accent-indigo-600" min={0} max={100} step={1}
-          value={Math.round(volume * 100)} onChange={(e) => onVolume(Number(e.target.value) / 100)} />
-      </Field>}
+    </div>;
+  if (embedded) return body;
+  return (
+    <Dialog
+      open busy={store.pending} onClose={onClose} title={t("player.eqTitle")} size="lg" testId="player-eq"
+      footer={<Button disabled={store.pending} onClick={onClose}>{t("common.close")}</Button>}
+    >
+      {body}
     </Dialog>
   );
 }

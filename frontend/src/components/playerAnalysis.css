@@ -1,0 +1,40 @@
+.player-analysis {
+  height: min(52rem, 92dvh);
+}
+.player-analysis > [data-dialog-header] {
+  position: relative;
+  padding-bottom: 0;
+}
+.player-analysis > [data-dialog-header] > h2 {
+  padding-inline-end: 2rem;
+}
+.player-analysis .analysis-tabs {
+  flex-wrap: wrap;
+  border: none;
+}
+.analysis-transport {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(6rem, 9rem);
+  gap: 1rem;
+  align-items: center;
+  width: 100%;
+}
+@media (max-width: 40rem) {
+  .player-analysis[open] {
+    max-height: 100dvh;
+    height: 100dvh;
+  }
+  .player-analysis .analysis-tabs button {
+    flex: 1 1 40%;
+    justify-content: center;
+    padding-inline: .25rem;
+  }
+  .analysis-transport {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: .5rem 1rem;
+  }
+  .analysis-position {
+    grid-row: 1;
+    grid-column: 1 / -1;
+  }
+}

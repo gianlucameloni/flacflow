@@ -135,8 +135,8 @@ test("compare and audition the signals with EQ on, then bypass and restore the s
   await expect(preset).toHaveValue("rock");
   await enabled.check();
   await expect(enabled).toBeChecked();
+  await eq.getByRole("tab", { name: "Spectrogram" }).click();
   await expect(dialog.getByTestId("spectrum-plot")).toHaveCount(3);
-  await closeEq.click();
   await expect(equalized).toBeEnabled();
   await expect(difference).toBeEnabled();
   await expect(equalized).toHaveAttribute("aria-pressed", "true");

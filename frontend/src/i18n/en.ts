@@ -1976,6 +1976,7 @@ export const en: Record<MessageKey, Message> = {
   "eqFile.too-many-presets": "Save up to 100 presets. Remove some before importing.",
   "eqFile.too-many-bands": "The player supports up to 12 bands per preset.",
   "eqFile.empty": "The file contains no presets.",
+  "player.analysis": "Equalizer & analysis",
   "player.eqTitle": "Equalizer",
   "player.eqEnabled": "Enable equalizer",
   "player.eqPreset": "Preset",

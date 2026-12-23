@@ -1,6 +1,5 @@
-import { PlayerSeek } from "./PlayerSeek";
-import { Pause, Play, RotateCw } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { RotateCw } from "lucide-react";
+import { type Ref, useImperativeHandle, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { effectiveListenMode, type EqSettings, type ListenMode } from "../audio/equalizer";
 import { frequencyAt, HIGH_DB, LOW_DB, type SpectrumGrid } from "../audio/spectrum";
 import { analyzePlayerSpectra, loadSpectrumSource, SpectrumPreviewTooLarge, spectrumWindow, type PlayerSpectra, type SpectrumSource } from "../audio/spectrumSource";
@@ -9,7 +8,6 @@ import { formatDuration } from "../lib";
 import type { PlayItem } from "./Player";
 import { SpectrumDetails } from "./SpectrumDetails";
 import { Button } from "./ui/Button";
-import { Dialog } from "./ui/Dialog";
 
 type Panel = Exclude<ListenMode, "normal">;
 const PANELS: Panel[] = ["original", "equalized", "difference"];
@@ -50,10 +48,10 @@ interface Props {
   time: number;
   duration: number;
   openEq: () => void;
-  onClose: () => void;
+  seekRef: Ref<(at: number) => void>;
 }
 
-export function PlayerSpectrumDialog({ item, url, playback, time, duration, openEq, onClose }: Props) {
+export function PlayerSpectrum({ item, url, playback, time, duration, openEq, seekRef }: Props) {
   const t = useT();
   const { audioReady, audioUnavailable, eqSettings, seek, now, setListenMode, listenMode, playing, toggle } = playback;
   // A restored queue has no live audio context until the first Play.
@@ -131,7 +129,6 @@ export function PlayerSpectrumDialog({ item, url, playback, time, duration, open
   const error = audioUnavailable ? t("player.eqUnavailable")
     : loadError === "large" ? t("spectrum.previewTooLarge")
       : loadError || analysisError ? t("spectrum.failed") : null;
-  const seekMax = Math.max(duration || trackDuration, 0.1);
   const listen = (mode: Panel) => {
     setListenMode(mode);
     if (!playing) toggle();
@@ -145,23 +142,9 @@ export function PlayerSpectrumDialog({ item, url, playback, time, duration, open
     if (!coversTime(range, at)) setRequest({ at });
   };
 
+  useImperativeHandle(seekRef, () => seekTo);
   return (
-    <Dialog
-      open
-      onClose={onClose}
-      size="lg"
-      title={t(eqSettings.enabled ? "spectrum.compare" : "workspace.spectrogram")}
-      subtitle={item.title}
-      testId="player-spectrum-dialog"
-      footer={<Button onClick={onClose}>{t("common.close")}</Button>}
-    >
-      <div className="flex items-center gap-2">
-        <Button size="sm" icon={playing ? Pause : Play} iconOnly label={t(playing ? "player.pause" : "player.play")} onClick={toggle} />
-        <PlayerSeek time={time} duration={seekMax} step={0.05} onSeek={seekTo} className="min-w-0" testId="spectrum-seek" />
-        <span className="text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
-          {formatDuration(time)} / {formatDuration(seekMax)}
-        </span>
-      </div>
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("spectrum.listen")}>
         {PANELS.map((mode) => (
           <Button
@@ -178,7 +161,7 @@ export function PlayerSpectrumDialog({ item, url, playback, time, duration, open
         ))}
         {!audioUnavailable && !eqSettings.enabled && <>
           <span role="status" className="text-xs text-zinc-500 dark:text-zinc-400">{t("spectrum.eqBypassed")}</span>
-          <button type="button" className="text-xs underline underline-offset-2" aria-haspopup="dialog" onClick={openEq}>{t("player.enableEq")}</button>
+          <button type="button" className="text-xs underline underline-offset-2" onClick={openEq}>{t("player.enableEq")}</button>
         </>}
         {active === "difference" && <span className="text-xs text-zinc-500 dark:text-zinc-400">{t("spectrum.differenceMonitor")}</span>}
       </div>
@@ -222,7 +205,7 @@ export function PlayerSpectrumDialog({ item, url, playback, time, duration, open
           <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("player.seekHint")}</p>
         </>
       )}
-    </Dialog>
+    </div>
   );
 }
 

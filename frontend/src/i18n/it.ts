@@ -1976,6 +1976,7 @@ export const it = {
   "eqFile.too-many-presets": "Puoi salvare fino a 100 preset. Rimuovine alcuni prima di importare.",
   "eqFile.too-many-bands": "Il lettore supporta fino a 12 bande per preset.",
   "eqFile.empty": "Il file non contiene preset.",
+  "player.analysis": "Equalizzatore e analisi",
   "player.eqTitle": "Equalizzatore",
   "player.eqEnabled": "Attiva equalizzatore",
   "player.eqPreset": "Preset",
