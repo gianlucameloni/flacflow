@@ -12,7 +12,6 @@ import { ReplayGainSetting } from "./ReplayGainSetting";
 import { useT } from "../i18n";
 import { formatDuration } from "../lib";
 import { playItemAudioUrl, usePlayer, usePlayerClock } from "./Player";
-import { AudioComparison } from "./AudioComparison";
 import { PlayerLyrics } from "./PlayerLyrics";
 import { PlayerSignalPath } from "./PlayerSignalPath";
 import { PlayerCollections, PlayerFavoriteButton } from "./PlayerCollections";
@@ -20,7 +19,7 @@ import { SharedFavoriteButton } from "./SharedLibraryCollections";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 
-export function PlayerDetails({ openEq, openSpectrum }: { openEq: () => void; openSpectrum: () => void }) {
+export function PlayerDetails({ openEq, openSpectrum, openCompare }: { openCompare: () => void; openEq: () => void; openSpectrum: () => void }) {
   const t = useT();
   const p = usePlayer();
   const { time, duration } = usePlayerClock();
@@ -29,7 +28,6 @@ export function PlayerDetails({ openEq, openSpectrum }: { openEq: () => void; op
   const [compact, setCompact] = useState(false);
   const [visual, setVisual] = useState(false);
   const view = useListeningView(p.playing);
-  const [comparisonUrl, setComparisonUrl] = useState<string | null>(null);
   const [failedCover, setFailedCover] = useState<string>();
   const libraryActive = !!p.current?.libraryId;
   const cover = p.current?.coverUrl;
@@ -41,7 +39,7 @@ export function PlayerDetails({ openEq, openSpectrum }: { openEq: () => void; op
     ["eq", SlidersHorizontal, "player.eqTab"], ["signal", Activity, "player.audioTab"],
   ] as const;
   const art = cover && cover !== failedCover ? cover : undefined;
-  return <><Dialog open size="full" title={t("player.nowPlaying")} onClose={p.closeDetails} testId="player-details"
+  return <Dialog open size="full" title={t("player.nowPlaying")} onClose={p.closeDetails} testId="player-details"
     className={["np-dialog", view.full && "np-full", view.idle && "np-idle"].filter(Boolean).join(" ")}
     headerAside={<div className="flex items-center gap-1">
       {song && <>
@@ -86,7 +84,7 @@ export function PlayerDetails({ openEq, openSpectrum }: { openEq: () => void; op
             <Button icon={ChartNoAxesCombined} size="sm" aria-haspopup="dialog" onClick={openSpectrum}>{t(p.eqSettings.enabled ? "spectrum.compare" : "workspace.spectrogram")}</Button>
             {!song.previewKey && duration >= MIN_PASSAGE_SECONDS && !p.audioUnavailable &&
               <>
-                <Button size="sm" disabled={!p.eqSettings.enabled} aria-haspopup="dialog" onClick={() => setComparisonUrl(url)}>{t("comparison.eq")}</Button>
+                <Button size="sm" disabled={!p.eqSettings.enabled} aria-haspopup="dialog" onClick={openCompare}>{t("comparison.eq")}</Button>
                 {!p.eqSettings.enabled && <button type="button" className="text-xs underline underline-offset-2" onClick={() => {
                   setCompact(false);
                   setPanel("eq");
@@ -114,11 +112,7 @@ export function PlayerDetails({ openEq, openSpectrum }: { openEq: () => void; op
         </div>
       </aside>
     </div>
-  </Dialog>
-    {p.current && comparisonUrl && comparisonUrl === url &&
-      <AudioComparison url={comparisonUrl} title={p.current.title} duration={duration} channels={p.current.channels ?? 0}
-        initialStart={p.now()} source={{ eq: p.eqSettings }} onClose={() => setComparisonUrl(null)} />}
-  </>;
+  </Dialog>;
 }
 
 // The clock ticks several times per second, even for long queues.

@@ -1,5 +1,7 @@
-import { Activity, ChartNoAxesCombined, Pause, Play, SkipBack, SkipForward, SlidersHorizontal, Volume2, X } from "lucide-react";
-import { useEffect, useId, useRef } from "react";
+import { Activity, AudioLines, ChartNoAxesCombined, Pause, Play, SkipBack, SkipForward, SlidersHorizontal, Volume2, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { MIN_PASSAGE_SECONDS } from "../audio/comparePlayback";
+import { AudioComparison } from "./AudioComparison";
 import { useT } from "../i18n";
 import { formatDuration } from "../lib";
 import { playItemAudioUrl, type PlayItem, usePlayer, usePlayerClock } from "./Player";
@@ -12,7 +14,7 @@ import { Dialog } from "./ui/Dialog";
 import { TabPanel, Tabs } from "./ui/Tabs";
 import "./playerAnalysis.css";
 
-export type AnalysisTab = "eq" | "spectrum" | "signal";
+export type AnalysisTab = "eq" | "compare" | "spectrum" | "signal";
 
 interface Props {
   item: PlayItem;
@@ -29,11 +31,22 @@ export function PlayerAnalysis({ item, tab, onTab, onClose }: Props) {
   const id = useId();
   const spectrumSeek = useRef<(at: number) => void>(null);
   const url = playItemAudioUrl(item);
+  const [blind, setBlind] = useState(false);
+  const [profile, setProfile] = useState("");
+  const [entry, setEntry] = useState(p.queue.active);
+  const canCompare = !item.previewKey && !p.audioUnavailable && length >= MIN_PASSAGE_SECONDS;
+  const comparing = tab === "compare" && canCompare && entry === p.queue.active;
+  // A queue change ends the loop without starting one on the next track.
+  useEffect(() => {
+    if (tab === "compare" && !comparing) onTab("eq");
+  }, [tab, comparing, onTab]);
+
   const { setListenMode } = p;
   useEffect(() => {
     if (tab === "eq") return () => setListenMode("normal");
   }, [tab, setListenMode]);
   const change = (next: AnalysisTab) => {
+    if (next === "compare") setEntry(p.queue.active);
     onTab(next);
     const button = document.getElementById(id + "-tab-" + next);
     button?.focus({ preventScroll: true });
@@ -70,19 +83,25 @@ export function PlayerAnalysis({ item, tab, onTab, onClose }: Props) {
           {[item.format, item.sampleRate && item.sampleRate / 1000 + " kHz", item.bitDepth && item.bitDepth + " bit"].filter(Boolean).join(" · ")}
         </span>
       </div>
-      <Tabs<AnalysisTab> idPrefix={id} label={t("player.analysis")} value={tab} onChange={change}
+      <Tabs<AnalysisTab> manual idPrefix={id} label={t("player.analysis")} value={tab} onChange={change}
         className="analysis-tabs" items={[
-          { value: "eq", label: <><SlidersHorizontal size={15} aria-hidden />{t("player.eqTitle")}</> },
-          { value: "spectrum", label: <><ChartNoAxesCombined size={15} aria-hidden />{t("workspace.spectrogram")}</> },
-          { value: "signal", label: <><Activity size={15} aria-hidden />{t("signal.title")}</> },
+          { value: "eq", disabled: blind, label: <><SlidersHorizontal size={15} aria-hidden />{t("player.eqTitle")}</> },
+          { value: "compare", disabled: !canCompare, label: <><AudioLines size={15} aria-hidden />{t("comparison.tab")}</> },
+          { value: "spectrum", disabled: blind, label: <><ChartNoAxesCombined size={15} aria-hidden />{t("workspace.spectrogram")}</> },
+          { value: "signal", disabled: blind, label: <><Activity size={15} aria-hidden />{t("signal.title")}</> },
         ]} />
-    </>} footer={transport}>
+    </>} footer={tab === "compare" ? null : transport}>
     {/* Keep draft fields alive across tab changes. Mount expensive analysis only on demand. */}
     <div hidden={tab !== "eq"} id={id + "-panel-eq"} aria-labelledby={id + "-tab-eq"} role="tabpanel">
-      <PlayerEqualizer embedded bypass={p.listenMode === "original"}
-        onBypass={original => setListenMode(original ? "original" : "normal")} sampleRate={p.sampleRate} settings={p.eqSettings} onChange={p.setEqSettings}
-        available={!p.audioUnavailable} onClose={onClose} />
+      <PlayerEqualizer embedded onCompare={canCompare ? () => change("compare") : undefined}
+        onProfileChange={setProfile} sampleRate={p.sampleRate} settings={p.eqSettings} onChange={p.setEqSettings}
+        bypass={p.listenMode === "original"} onBypass={original => setListenMode(original ? "original" : "normal")} available={!p.audioUnavailable} onClose={onClose} />
     </div>
+    <TabPanel idPrefix={id} value="compare" active={comparing}>
+      <AudioComparison embedded url={url} title={item.title} duration={length} channels={item.channels ?? 0}
+        initialStart={p.now()} source={{ eq: p.eqSettings }} profileName={profile} onBlindChange={setBlind}
+        onEditEq={() => change("eq")} onClose={() => change("eq")} />
+    </TabPanel>
     <TabPanel idPrefix={id} value="spectrum" active={tab === "spectrum"}>
       <PlayerSpectrum key={url} item={item} url={url} playback={p} time={time} duration={duration}
         openEq={() => change("eq")} seekRef={spectrumSeek} />

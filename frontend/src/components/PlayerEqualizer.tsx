@@ -27,8 +27,10 @@ const PRESETS = {
   classical: { preampDb: -4, bands: [band("lowshelf", 140, 1.5), band("peaking", 650, -1.5, 0.8), band("highshelf", 6000, 2)] },
 } satisfies Record<string, Preset>;
 
-export function PlayerEqualizer({ embedded, bypass, onBypass, sampleRate, onAdvanced, settings, onChange, available, onClose, editing = false, initialName = "" }: {
+export function PlayerEqualizer({ embedded, onCompare, onProfileChange, bypass, onBypass, sampleRate, onAdvanced, settings, onChange, available, onClose, editing = false, initialName = "" }: {
   embedded?: boolean;
+  onCompare?: () => void;
+  onProfileChange?: (name: string) => void;
   onAdvanced?: () => void;
   sampleRate?: number | null;
   editing?: boolean;
@@ -86,6 +88,8 @@ export function PlayerEqualizer({ embedded, bypass, onBypass, sampleRate, onAdva
     name: source?.name || presetName || (builtin ? names[builtin as keyof typeof names] : t("player.eqModified")),
     bands: settings.bands, preampDb: settings.preampDb,
   };
+  const profileName = matches(baseline) ? current.name : t("player.eqModified");
+  useEffect(() => onProfileChange?.(profileName), [profileName, onProfileChange]);
   const applyPreset = (value: string) => {
     const saved = value.startsWith("saved:") ? presets.find((p) => p.name === value.slice(6)) : undefined;
     const preset = saved ?? PRESETS[value as keyof typeof PRESETS];
@@ -154,6 +158,7 @@ export function PlayerEqualizer({ embedded, bypass, onBypass, sampleRate, onAdva
           <Button size="sm" variant={bypass ? "primary" : "secondary"} aria-pressed={!!bypass} onClick={() => onBypass(true)}>{t("spectrumSignal.original")}</Button>
           <Button size="sm" variant={!bypass ? "primary" : "secondary"} aria-pressed={!bypass} onClick={() => onBypass(false)}>{t("spectrumSignal.equalized")}</Button>
         </>}
+        {onCompare && <Button size="sm" onClick={onCompare}>{t("comparison.eq")}</Button>}
       </div>}
       <FilterSettings key={profileLoadKey} settings={settings} rate={sampleRate} onChange={onChange} compact={!!onAdvanced} />
     </>;

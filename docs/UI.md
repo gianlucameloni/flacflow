@@ -33,8 +33,13 @@ Hover must leave focus, selection and data unchanged. Keyboard focus uses
 a 2 px outline with a 2 px gap. Inset the outline in clipped menus. Editable
 grids and compound fields may indicate focus on their container. Tab enters
 a radio group at the checked choice. Arrows select and focus the next enabled
-choice. Tab then leaves the group. Make hover actions available to touch and
-keyboard users. Respect reduced motion.
+choice. Tab then leaves the group.
+
+Use manual activation for tabs that start playback, as in Equalizer & analysis.
+Arrows, Home and End move focus. Enter or Space opens the focused tab.
+
+Make hover actions available to touch and keyboard users. Respect reduced
+motion.
 
 ## Theme and layout
 

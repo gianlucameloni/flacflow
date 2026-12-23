@@ -16,7 +16,8 @@ type Window = { start: number; length: number; rate: number };
 type EncodedAudio = (window: Window, signal: AbortSignal) => Promise<Response>;
 type ComparisonSource = { eq: EqSettings } | { encoded: EncodedAudio };
 export type MatchMode = "lufs" | "rms" | "off";
-export type ComparisonAudio = { matched: boolean; mode: MatchMode; codec?: string; loop: ReturnType<typeof createLoop> };
+export type PassageLevel = { lufs: number | null; gainDb: number };
+export type ComparisonAudio = { levels: Pair<PassageLevel>; matched: boolean; mode: MatchMode; codec?: string; loop: ReturnType<typeof createLoop> };
 
 export function passageLimit(channels: number, rate: number, eq: boolean) {
   const maxFrames = PCM_LIMIT / (Math.max(1, Math.min(8, channels || 8)) * 4);
@@ -60,9 +61,9 @@ export function loadComparison(
     const buffers: Pair<AudioBuffer> = [original, other];
     const stats = buffers.map((buffer) => measurePassage(buffer, first, frames)) as Pair<ReturnType<typeof measurePassage>>;
     const mode = requested === "lufs" && buffers.some(b => b.numberOfChannels > 2) ? "rms" : requested;
-    const db = buffers.map((buffer, i) => {
-      if (mode === "lufs") return passageLufs(buffer, first, frames);
-      const rms = stats[i]!.rms;
+    const lufs = buffers.map(buffer => "eq" in source && buffer.numberOfChannels <= 2 ? passageLufs(buffer, first, frames) : null);
+    const db = stats.map(({ rms }, i) => {
+      if (mode === "lufs") return lufs[i]!;
       return mode === "rms" && rms >= 0.0001 ? 20 * Math.log10(rms) : null;
     });
     const matched = db.every(level => level !== null);
@@ -72,6 +73,11 @@ export function loadComparison(
     const headroom = highest > 0 ? Math.min(1, gainFromDb(-1) / highest) : 1;
     return {
       matched, codec, mode,
+      // Include peak protection, but exclude the listener's master volume.
+      levels: [
+        { lufs: lufs[0]!, gainDb: 20 * Math.log10(levels[0] * headroom) },
+        { lufs: lufs[1]!, gainDb: 20 * Math.log10(levels[1] * headroom) },
+      ],
       loop: createLoop(context, buffers, first / rate, frames / rate, [levels[0] * headroom * volume, levels[1] * headroom * volume]),
     };
   });

@@ -823,7 +823,7 @@ export function PlayerBar() {
     setLyricsOpen(false);
     (lyricsButton.current?.offsetWidth ? lyricsButton : moreButton).current?.focus();
   };
-  const details = p.detailsOpen && <PlayerDetails openEq={() => setAnalysis("eq")} openSpectrum={() => setAnalysis("spectrum")} />;
+  const details = p.detailsOpen && <PlayerDetails openEq={() => setAnalysis("eq")} openCompare={() => setAnalysis("compare")} openSpectrum={() => setAnalysis("spectrum")} />;
   if (!p.current) return details || null;
   // Dialogs should restore focus to the visible trigger after the mobile controls close.
   const prepareDialog = (trigger: HTMLButtonElement) => {

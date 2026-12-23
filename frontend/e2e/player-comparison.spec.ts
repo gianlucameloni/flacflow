@@ -62,7 +62,7 @@ test("EQ comparison keeps both loops aligned, matches levels and scores blind tr
   await eq.getByRole("button", { name: "Close", exact: true }).click();
   await page.getByTestId("player-title").click();
   const details = page.getByTestId("player-details");
-  const compareButton = details.getByRole("button", { name: "Compare EQ", exact: true });
+  const compareButton = details.getByRole("button", { name: "Compare A/B", exact: true });
   await expect(compareButton).toBeDisabled();
   await details.getByRole("button", { name: "Enable EQ", exact: true }).click();
   const enabled = details.getByLabel("Enable equalizer");
@@ -70,7 +70,12 @@ test("EQ comparison keeps both loops aligned, matches levels and scores blind tr
   await enabled.check();
   await compareButton.click();
   const compare = page.getByTestId("audio-comparison");
-  await expect(compare).toBeVisible();
+  await expect(compare).toBeFocused();
+  await expect(eq.getByRole("tab", { name: "A/B & ABX" })).toHaveAttribute("aria-selected", "true");
+  await expect(eq.getByTestId("analysis-seek")).toHaveCount(0);
+  const levels = compare.getByTestId("comparison-levels");
+  await expect(levels).toContainText("-6.0 dB");
+  await expect(levels).toContainText("LUFS");
   const controls = await compare.locator("form input, form select, form button").evaluateAll(items =>
     items.map(item => [item.getBoundingClientRect().top, item.getBoundingClientRect().height]));
   expect(controls).toHaveLength(4);
@@ -90,14 +95,21 @@ test("EQ comparison keeps both loops aligned, matches levels and scores blind tr
     return { starts: starts.map(({ when, offset, gain }) => ({ when, offset, level: gain.gain.value })), stops };
   });
   const first = await snapshot();
+  // The initial passage was replaced when we entered the shorter one.
+  expect(first.stops).toBe(2);
+  first.starts = first.starts.slice(2);
   expect(first.starts).toHaveLength(2);
   expect(first.starts[0]!.when).toBe(first.starts[1]!.when);
   expect(first.starts[0]!.offset).toBeCloseTo(1.1);
   expect(first.starts[0]!.offset).toBe(first.starts[1]!.offset);
   expect(first.starts[0]!.level).toBeCloseTo(10 ** (-6 / 20));
   await compare.getByRole("button", { name: "B · Equalized" }).click();
-  await expect.poll(async () => (await snapshot()).starts.map(({ level }) => Math.round(level * 100))).toEqual([0, 100]);
+  await expect.poll(async () => (await snapshot()).starts.slice(-2).map(({ level }) => Math.round(level * 100))).toEqual([0, 100]);
   await compare.getByRole("button", { name: "Start ABX (10 trials)" }).click();
+  for (const name of ["Equalizer", "Spectrogram", "Signal path"]) {
+    await expect(eq.getByRole("tab", { name, exact: true })).toBeDisabled();
+  }
+  await expect(compare.getByRole("button", { name: "Edit EQ" })).toHaveCount(0);
   const mode = compare.getByLabel("Level matching");
   await expect(mode).toHaveValue("lufs");
   await expect(mode).toBeDisabled();
@@ -109,21 +121,21 @@ test("EQ comparison keeps both loops aligned, matches levels and scores blind tr
     await expect(compare.getByRole("button", { name: "A · Original" })).toHaveAttribute("aria-pressed", "false");
     await expect(compare.getByRole("button", { name: "B · Equalized" })).toHaveAttribute("aria-pressed", "false");
     await expect(compare.getByRole("status")).not.toContainText("Score");
+    await expect(compare.getByTestId("comparison-levels")).toHaveCount(0);
     await compare.getByRole("button", { name: trial % 2 ? "X is B" : "X is A" }).click();
   }
   await expect(compare.getByRole("status")).toHaveText("Score 10 out of 10");
-  expect((await snapshot()).starts).toHaveLength(2);
+  expect((await snapshot()).starts).toHaveLength(4);
   for (const [value, message] of [["rms", "Passage levels matched by RMS."], ["off", "Original level difference."]] as const) {
     await mode.selectOption(value);
-    await compare.getByRole("button", { name: "Prepare passage" }).click();
     await expect(compare).toContainText(message);
     expect((await snapshot()).starts.at(-2)!.level).toBeCloseTo(value === "off" ? 1 : 10 ** (-6 / 20));
   }
-  await compare.getByRole("button", { name: "Close", exact: true }).click();
+  await eq.getByRole("button", { name: "Close", exact: true }).click();
   await expect(compare).toHaveCount(0);
   await expect(page.getByTestId("player-details")).toBeVisible();
   await expect(player).toHaveAttribute("aria-label", "Pause");
-  expect((await snapshot()).stops).toBe(6);
+  expect((await snapshot()).stops).toBe(8);
 });
 
 test("export compares a bounded encoder preview and cancels an in-flight passage", async ({ api, page, state }) => {
@@ -161,8 +173,13 @@ test("export compares a bounded encoder preview and cancels an in-flight passage
   await requested;
   await compare.getByRole("button", { name: "Cancel preparation" }).click();
   await aborted;
+  await page.unroute("**/api/export/plan/audio");
+  await compare.getByRole("spinbutton", { name: "Length (seconds)" }).fill("1");
+  await compare.getByRole("button", { name: "Prepare passage" }).click();
+  await expect(compare.getByRole("button", { name: "Pause loop" })).toBeVisible();
   release();
   await expect(compare.getByRole("alert")).toHaveCount(0);
+  await expect(compare.getByRole("button", { name: "Pause loop" })).toBeVisible();
   await compare.getByRole("button", { name: "Close", exact: true }).click();
   expect(listFiles(state.exportMp3)).toEqual([]);
   expect(listFiles(state.exportFlac)).toEqual([]);
