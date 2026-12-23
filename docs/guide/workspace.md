@@ -596,11 +596,15 @@ switching on the EQ. Saving a preset leaves your audio files untouched.
 
 ### Comparing by ear
 
-In *Equalizer*, choose *Compare A/B* or open the *A/B & ABX* tab. You can also reach the comparison from *Now playing*. The player pauses the track and loops up to ten seconds around the current position. A plays the original. B applies the current bands and preamp, even if EQ is off in the player. Both versions stay in sync. The highlighted button and the line below it show which version you hear. B shows the EQ preset or custom settings. The bar tracks your position in the loop. Switching versions keeps your place, even when paused. Choose *Edit EQ* to return to the curve. Leaving the comparison resumes the track if it was playing.
+Open *A/B & ABX* in the player, or choose *Compare A/B* in *Equalizer* or *Now playing*. The track keeps playing if it was playing. *Start* remembers where you opened the tab. Choose *Use current position* to move it to the point you hear now. Near the end of the track the passage shortens to fit, with a minimum of half a second.
 
-Use *Previous passage* and *Next passage* to move by one loop, or set a start and length and choose *Prepare passage*. With the comparison focused, A and B switch versions, Space pauses or resumes the loop and the arrow keys change passages. During a blind test, X plays the sample. Escape ends the test first.
+A plays the original. B previews the current bands and preamp even with EQ off. Choose *Enable EQ* only if you want to apply those settings to normal playback too. With a flat curve and zero preamp, both versions sound the same. Choose *Edit EQ* to change the curve.
 
-For mono and stereo, *Level matching* defaults to integrated loudness (LUFS). FlacFlow measures the passage and attenuates the louder version. Choose *RMS* to match average signal levels or *Off* to hear the original difference. Multichannel audio defaults to RMS. All modes leave headroom for sample peaks. Very quiet passages may be too quiet to match. End an ABX test before changing modes, then prepare the passage again. The comparison uses the player’s volume setting and pauses regular playback until you close it.
+Set the start, length and level matching, then choose *Start A/B loop*. The player pauses the track and repeats up to ten seconds. The highlighted button and the line below it show which version you hear. Switching versions keeps your place. *Pause loop* holds that position. *Stop loop*, changing tabs or closing the dialog restores the previous playback state.
+
+Use *Previous passage* and *Next passage* to move by one loop. Before you start, these only adjust the selection. With the comparison focused, A and B switch versions, Space pauses or resumes the loop and the arrow keys change passages. During a blind test, X plays the sample. Escape ends the test first.
+
+For mono and stereo, *Level matching* defaults to integrated loudness (LUFS). FlacFlow measures the passage and attenuates the louder version. Choose *RMS* to match average signal levels or *Off* to hear the original difference. Multichannel audio defaults to RMS. All modes leave headroom for sample peaks. Very quiet passages may be too quiet to match. End an ABX test before changing modes. The comparison uses the player’s volume setting and pauses regular playback until you close it.
 
 Choose *Start ABX* for ten blind trials. Listen to A and B, then switch to X and identify which one it matches. FlacFlow independently chooses A or B for X in each trial and shows your score after the tenth answer. Passages are between half a second and ten seconds long. High sample rates and multichannel audio can shorten the maximum to fit the memory limit.
 
