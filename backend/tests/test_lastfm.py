@@ -232,3 +232,35 @@ def test_failed_now_playing_is_dropped_and_leaves_scrobbling_alone(fake, client,
     report(client, song, config, 150)
     assert flush(client) and len(fake.sent) == 1 and len(fake.calls) == count + 1
     assert client.get(URL).json()["error"] is None
+
+
+@pytest.mark.parametrize(("credits", "artist", "album_artist"), [
+    ([("ARTIST", "RADWIMPS"), ("ALBUMARTIST", "RADWIMPS"), ("ALBUMARTIST", "Kazuma Jinnouchi")], "RADWIMPS", "RADWIMPS"),
+    ([("ARTIST", "RADWIMPS"), ("ARTIST", "Kazuma Jinnouchi"), ("ALBUMARTIST", "RADWIMPS")], "RADWIMPS", "RADWIMPS"),
+    # One written credit is a name chosen in the tags: never split it.
+    ([("ARTIST", "Kazuma Jinnouchi, RADWIMPS"), ("ALBUMARTIST", "Kazuma Jinnouchi, RADWIMPS")],
+     "Kazuma Jinnouchi, RADWIMPS", "Kazuma Jinnouchi, RADWIMPS"),
+    ([("ARTIST", "RADWIMPS"), ("ARTIST", "Kazuma Jinnouchi")], "RADWIMPS", "RADWIMPS"),
+])
+def test_separate_artists_send_the_first_name_like_other_players(
+    fake, client, settings, make_flac, credits, artist, album_artist,
+):
+    root = settings.export_flac / "Suzume"
+    make_flac(root / "01.flac", [("TITLE", "Tamaki"), ("ALBUM", "Suzume"), ("TRACKNUMBER", "1"), *credits])
+    add(client, root)
+    row = indexed(client)[0]
+    with Session(client.app.state.engine) as session:
+        track = session.get(LibraryTrack, row["id"])
+        track.duration = 200
+        session.add(track)
+        session.commit()
+    config = turn_on(client)
+    fake.calls.clear()
+    announce(client, row["id"], config)
+    report(client, row["id"], config, 150)
+    assert flush(client)
+    now, sent = fake.calls
+    assert (now["artist"], now["albumArtist"]) == (artist, album_artist)
+    assert (sent["artist[0]"], sent["albumArtist[0]"]) == (artist, album_artist)
+    # The Library still shows every credit.
+    assert row["artist"] == " · ".join(value for key, value in credits if key == "ARTIST")

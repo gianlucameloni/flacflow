@@ -243,6 +243,12 @@ artist, track number, duration and start time. File names and paths stay on your
 device. Names come from the file tags, so an exported title such as `風 (Wind)` may
 appear as a separate track on Last.fm.
 
+If `ARTIST` or `ALBUMARTIST` has several values, FlacFlow sends the first one. Many
+players do the same, so plays of the same file can end up under one album. A credit
+written as a single value, such as “Kazuma Jinnouchi, RADWIMPS”, is sent whole. To
+change which artist Last.fm receives, reorder the names in the tags and export the
+album again.
+
 The profile belongs to the whole installation. Everyone who plays music there
 scrobbles to it. *Exclude this browser* under *Listening privacy* applies to Last.fm
 too. Plays from Subsonic clients are not sent, because many of those players
