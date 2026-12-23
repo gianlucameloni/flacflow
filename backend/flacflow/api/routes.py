@@ -57,6 +57,7 @@ from .deps import (
 from .schemas import (
     EditTagsRequest,
     IntlImportRequest,
+    ManualComparisonRequest,
     OpenWorkspaceRequest,
     RemoveAlbumsRequest,
     RestoreRequest,
@@ -854,6 +855,20 @@ def workspace_versions(
     return versions.comparison(session, ws)
 
 
+@router.post("/workspace/versions/compare")
+def compare_selected_versions(
+    body: ManualComparisonRequest,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    if ws.id != body.workspace_id:
+        raise fail(409, "versions.changed")
+    try:
+        return versions.comparison(session, ws, body.album_ids)
+    except versions.VersionError as exc:
+        raise HTTPException(409, detail(exc)) from exc
+
+
 @router.post("/workspace/versions", status_code=204)
 def resolve_workspace_versions(
     body: VersionReviewRequest,
@@ -869,7 +884,7 @@ def resolve_workspace_versions(
         if request.app.state.exporter.is_running() or request.app.state.cleanup.is_running():
             raise fail(409, "versions.busy")
         try:
-            versions.resolve(session, ws, body.action, body.token, body.album_id)
+            versions.resolve(session, ws, body.action, body.token, body.album_id, body.manual_ids)
         except versions.VersionError as exc:
             raise HTTPException(409, detail(exc)) from exc
     bus.publish("workspace.changed", {"status": "loaded"})

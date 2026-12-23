@@ -177,6 +177,7 @@ function AlbumList({ asideToggle, hiddenAlbums, workspaceId, flowSlot, missing, 
       if (queue[0]) player.play(queue[0], queue, 0);
     },
   });
+  const manual = useMutation({ mutationFn: api.compareSelectedVersions });
   const [selection, setPicked] = useState<Set<number>>(new Set());
   const [grouping, setGrouping] = useState(false);
   const [assignMenu, setAssignMenu] = useState<Anchor | null>(null);
@@ -228,6 +229,11 @@ function AlbumList({ asideToggle, hiddenAlbums, workspaceId, flowSlot, missing, 
   };
   return (
     <div className="space-y-3">
+      {manual.error && <Alert tone="error">{manual.error.message}</Alert>}
+      {manual.data && <Suspense fallback={null}>
+        <VersionComparison albums={all} data={manual.data} initial={0}
+          onApplied={() => setPicked(new Set())} onClose={() => manual.reset()} />
+      </Suspense>}
       {!targets.length && asideToggle}
       {targets.length > 0 && <WorkspaceActionBar
         hiddenTrackIds={todo ? new Set(tracks.filter(track => !todo.has(track.album_id)).map(track => track.id)) : undefined}
@@ -248,6 +254,12 @@ function AlbumList({ asideToggle, hiddenAlbums, workspaceId, flowSlot, missing, 
         selectionExtra={
           <>
             {asideToggle}
+            {workspaceId != null && selected.length >= 2 && selected.every(a => a.version_status !== "excluded") && (
+              <Button size="sm" data-testid="compare-selected" disabled={manual.isPending} aria-busy={manual.isPending}
+                onClick={() => manual.mutate({ workspace_id: workspaceId, album_ids: [...picked] })}>
+                {manual.isPending && <Spinner />} {t("versions.compareSelected")}
+              </Button>
+            )}
             <Button size="sm" disabled={assign.isPending} aria-haspopup="menu" data-testid="assign-provider" onClick={(e) => setAssignMenu(anchorOf(e.currentTarget))}>
               {t("workspace.assignProvider")} <ChevronDown size={14} aria-hidden />
             </Button>

@@ -83,9 +83,10 @@ function FieldReview({ track, fields, onChange }: {
   );
 }
 
-export function VersionIntegration({ workspaceId, group, audio, alternatives, onBack, onApply }: {
+export function VersionIntegration({ workspaceId, group, manualIds, audio, alternatives, onBack, onApply }: {
   workspaceId: number;
   group: string;
+  manualIds?: number[];
   audio: AlbumSummary;
   alternatives: AlbumSummary[];
   onBack: () => void;
@@ -98,7 +99,7 @@ export function VersionIntegration({ workspaceId, group, audio, alternatives, on
   const [fields, setFields] = useState<VersionIntegrationInput["fields"]>({});
   const [takeCover, setTakeCover] = useState(false);
   const input = {
-    workspace_id: workspaceId, group, audio_album_id: audio.id, donor_album_id: donor, mapping, fields, take_cover: takeCover,
+    workspace_id: workspaceId, group, manual_ids: manualIds, audio_album_id: audio.id, donor_album_id: donor, mapping, fields, take_cover: takeCover,
   };
   const query = useQuery({
     queryKey: ["version-integration", input],

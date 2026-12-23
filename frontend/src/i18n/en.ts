@@ -648,6 +648,8 @@ export const en: Record<MessageKey, Message> = {
   "versions.titlesNowMatch": "The album titles now match after your edits.",
   "versions.notice": "{n} albums have possible matches in this workspace.",
   "versions.compare": "Compare versions",
+  "versions.compareSelected": "Compare selected versions",
+  "versions.manualHelp": "You selected these albums manually. Choose one for rules and export. The others will be set aside in this workspace. The original files stay in place.",
   "versions.help": "Choose a copy for rules and export, or keep these versions separate. The source files stay in place.",
   "versions.group": "Album group",
   "versions.later": "Decide later",

@@ -34,7 +34,13 @@ class IntlImportRequest(BaseModel):
     token: str | None = Field(default=None, min_length=64, max_length=64)
 
 
+class ManualComparisonRequest(BaseModel):
+    workspace_id: int = Field(gt=0)
+    album_ids: list[int] = Field(min_length=2)
+
+
 class VersionReviewRequest(BaseModel):
+    manual_ids: list[int] | None = None
     workspace_id: int = Field(gt=0)
     action: Literal["choose", "distinct", "restore"]
     token: str | None = Field(default=None, min_length=64, max_length=64)

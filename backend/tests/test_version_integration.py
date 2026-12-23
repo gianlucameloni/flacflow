@@ -1,3 +1,4 @@
+import pytest
 from conftest import hash_tree, jpeg_bytes
 from test_export import open_ws, std_profile
 
@@ -40,7 +41,8 @@ def test_matches_require_unique_title_and_nearby_duration():
     assert _automatic_pairs(targets, donors, {1: None, 2: 15}) == {6: 18}
 
 
-def test_integration_preview_apply_and_undo(client, settings, make_flac):
+@pytest.mark.parametrize("manual", [False, True])
+def test_integration_preview_apply_and_undo(client, settings, make_flac, manual):
     root = settings.source / "Acquisti"
     audio = root / "Audio"
     donor = root / "Metadata"
@@ -78,7 +80,12 @@ def test_integration_preview_apply_and_undo(client, settings, make_flac):
     albums = {album["folder_rel"]: album["id"] for album in client.get("/api/albums").json()}
     selected, alternate = albums["Acquisti/Audio"], albums["Acquisti/Metadata"]
     version = client.get("/api/workspace/versions").json()
+    if manual:
+        version = client.post("/api/workspace/versions/compare", json={
+            "workspace_id": version["workspace_id"], "album_ids": [selected, alternate],
+        }).json()
     base = dict(
+        manual_ids=[selected, alternate] if manual else None,
         workspace_id=version["workspace_id"],
         group=version["groups"][0]["token"],
         audio_album_id=selected,

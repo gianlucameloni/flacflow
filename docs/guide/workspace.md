@@ -211,6 +211,13 @@ albums stay in place. Removing every album closes the workspace.
 ## Compare versions
 
 Bought the same album from two stores? Open the folder that contains both purchases.
+In *By album*, tick two or more albums and choose **Compare selected versions**.
+This works even when the titles or track counts differ, as with a standard
+album and a deluxe edition with bonus tracks. Choose **Use selected copy**
+to set aside the other albums in your selection for rules and export.
+**Cancel** leaves them unchanged. If a copy is already set aside, choose
+**Review this copy again** before including it in a new comparison.
+
 If FlacFlow finds a possible match, choose **Compare versions**. The labels above
 the table tell you why the albums came up together. A shared artist and title
 can mean two different masters. The **Tracks** section below the tags shows

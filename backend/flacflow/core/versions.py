@@ -131,6 +131,20 @@ class Review:
 
     pending: set[int]
 
+    def manual_group(self, ids: list[int]) -> dict[str, Any]:
+        selected = set(ids)
+        if len(ids) < 2 or len(selected) != len(ids) or not selected <= self.members.keys() - self.excluded:
+            raise VersionError(Msg("versions.changed"))
+        token = _token(["manual", *(self.members[aid] for aid in ids)])
+        return {"album_ids": ids, "reasons": [], "manual": True, "token": token}
+
+    def checked_group(self, token: str | None, manual_ids: list[int] | None) -> dict[str, Any]:
+        groups = self.matches if manual_ids is None else [self.manual_group(manual_ids)]
+        for group in groups:
+            if group["token"] == token:
+                return group
+        raise VersionError(Msg("versions.changed"))
+
     def status(self, aid: int) -> str | None:
         return "excluded" if aid in self.excluded else "pending" if aid in self.pending else None
 
@@ -198,7 +212,10 @@ def review(
 
 def resolve(
     session: Session, ws: Workspace, action: str, token: str | None, album_id: int | None,
+    manual_ids: list[int] | None = None,
 ) -> None:
+    if manual_ids is not None and action != "choose":
+        raise VersionError(Msg("versions.changed"))
     current = review(session, ws)
     state = ws.version_review
     if action == "restore":
@@ -207,8 +224,8 @@ def resolve(
         excluded = set(state.get("excluded", [])) - {current.members[album_id]}
         ws.version_review = {**state, "excluded": sorted(excluded)}
     else:
-        match = next((match for match in current.matches if match["token"] == token), None)
-        if match is None or (action == "choose" and album_id not in match["album_ids"]):
+        match = current.checked_group(token, manual_ids)
+        if action == "choose" and album_id not in match["album_ids"]:
             raise VersionError(Msg("versions.changed"))
         members = [current.members[aid] for aid in match["album_ids"]]
         if action == "choose":
@@ -220,9 +237,10 @@ def resolve(
     session.commit()
 
 
-def comparison(session: Session, ws: Workspace) -> dict[str, Any]:
+def comparison(session: Session, ws: Workspace, manual_ids: list[int] | None = None) -> dict[str, Any]:
     albums = tracks_by_album(session, ws)
-    matches = review(session, ws, albums).matches
+    current_review = review(session, ws, albums)
+    matches = current_review.matches if manual_ids is None else [current_review.manual_group(manual_ids)]
     for match in matches:
         copies = [albums[aid] for aid in match["album_ids"]]
         original = {_common(items, "ALBUM", original=True) for items in copies}

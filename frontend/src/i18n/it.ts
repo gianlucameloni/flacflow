@@ -648,6 +648,8 @@ export const it = {
   "versions.titlesNowMatch": "Dopo le modifiche, i titoli ora coincidono.",
   "versions.notice": "Ci sono {n} album con possibili corrispondenze nel workspace.",
   "versions.compare": "Confronta versioni",
+  "versions.compareSelected": "Confronta versioni selezionate",
+  "versions.manualHelp": "Hai selezionato questi album manualmente. Scegli quale usare per le regole e l’export. Gli altri verranno messi da parte nel workspace. I file originali resteranno al loro posto.",
   "versions.help": "Scegli una copia per le regole e l’export oppure mantieni queste versioni separate. I file sorgente restano al loro posto.",
   "versions.group": "Gruppo di album",
   "versions.later": "Decidi più tardi",

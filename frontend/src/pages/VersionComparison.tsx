@@ -52,11 +52,12 @@ export function RestoreVersion({ workspaceId, albumId }: { workspaceId: number; 
   );
 }
 
-export function VersionComparison({ albums, data, initial, continueReview = false, onClose }: {
+export function VersionComparison({ albums, data, initial, continueReview = false, onApplied, onClose }: {
   albums: AlbumSummary[];
   data: WorkspaceVersions;
   initial: number;
   continueReview?: boolean;
+  onApplied?: () => void;
   onClose: () => void;
 }) {
   const t = useT();
@@ -66,10 +67,14 @@ export function VersionComparison({ albums, data, initial, continueReview = fals
   // The refreshed groups can render before the mutation finishes. The next group
   // takes the resolved group's slot, wrapping to the first after the last.
   const group = data.groups.find((item) => item.token === cursor.token) ?? data.groups[cursor.index] ?? data.groups[0]!;
+  const finish = () => {
+    onApplied?.();
+    onClose();
+  };
   const resolution = useVersionDecision((remaining) => {
     const next = remaining[cursor.index] ?? remaining[0];
     if (!continueReview || !next) {
-      onClose();
+      finish();
       return;
     }
     setPicked(null);
@@ -79,6 +84,7 @@ export function VersionComparison({ albums, data, initial, continueReview = fals
   const list = group.album_ids.flatMap((id) => byId.get(id) ?? []);
   const selected = picked?.token === group.token ? list.find((a) => a.id === picked.id) : undefined;
   const valid = list.length === group.album_ids.length;
+  const manualIds = group.manual ? group.album_ids : undefined;
   const context = { workspace_id: data.workspace_id, token: group.token };
   const cell = "border-b border-zinc-200 p-2 text-left align-top dark:border-zinc-700";
   const row = (label: string, value: (a: AlbumSummary) => ReactNode, highlight = false) => (
@@ -89,23 +95,23 @@ export function VersionComparison({ albums, data, initial, continueReview = fals
   );
   const tags = Object.keys(data.albums[group.album_ids[0]!]!.tags);
   if (integration && selected && valid) {
-    return <VersionIntegration workspaceId={data.workspace_id} group={group.token} audio={selected}
+    return <VersionIntegration workspaceId={data.workspace_id} group={group.token} manualIds={manualIds} audio={selected}
       alternatives={list.filter((album) => album.id !== selected.id)}
-      onBack={() => setIntegration(false)} onApply={onClose} />;
+      onBack={() => setIntegration(false)} onApply={finish} />;
   }
   return (
     <Dialog enterPrimary open size="full" busy={resolution.isPending} testId="version-comparison" onClose={onClose} title={t("versions.compare")}
-      subtitle={t("versions.help")}
+      subtitle={t(group.manual ? "versions.manualHelp" : "versions.help")}
       footer={<>
-        <Button disabled={resolution.isPending} onClick={onClose}>{t("versions.later")}</Button>
-        <Button disabled={!valid || resolution.isPending} onClick={() => resolution.mutate({ ...context, action: "distinct" })}>
+        <Button disabled={resolution.isPending} onClick={onClose}>{t(group.manual ? "common.cancel" : "versions.later")}</Button>
+        {!group.manual && <Button disabled={!valid || resolution.isPending} onClick={() => resolution.mutate({ ...context, action: "distinct" })}>
           {t("versions.distinct")}
-        </Button>
+        </Button>}
         <Button disabled={!selected || !valid || resolution.isPending} onClick={() => setIntegration(true)}>
           {t("versionIntegration.open")}
         </Button>
         <Button variant="primary" data-testid="versions-choose" disabled={!selected || !valid || resolution.isPending}
-          onClick={() => selected && resolution.mutate({ ...context, action: "choose", album_id: selected.id })}>
+          onClick={() => selected && resolution.mutate({ ...context, action: "choose", manual_ids: manualIds, album_id: selected.id })}>
           {t("versions.choose")}
         </Button>
       </>}>

@@ -2388,17 +2388,18 @@ export interface EditionTrack {
 }
 export interface WorkspaceVersions {
   workspace_id: number;
-  groups: { album_ids: number[]; reasons: VersionEvidence[]; titles_now_match: boolean; token: string }[];
+  groups: { album_ids: number[]; manual?: boolean; reasons: VersionEvidence[]; titles_now_match: boolean; token: string }[];
   albums: Record<number, { bytes: number; cover: [number, number] | null; tags: Record<string, string[]>; tracks: EditionTrack[] }>;
 }
 
 export type VersionReviewRequest = { workspace_id: number } & (
-  | { action: "choose"; token: string; album_id: number }
+  | { action: "choose"; manual_ids?: number[]; token: string; album_id: number }
   | { action: "distinct"; token: string }
   | { action: "restore"; album_id: number }
 );
 
 export interface VersionIntegrationInput {
+  manual_ids?: number[];
   workspace_id: number;
   group: string;
   audio_album_id: number;

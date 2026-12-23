@@ -68,6 +68,7 @@ _DURATION_TOLERANCE = 2.0
 class Selection(BaseModel):
     workspace_id: int
     group: str
+    manual_ids: list[int] | None = None
     audio_album_id: int
     donor_album_id: int
     # A null explicitly keeps an unmatched track's metadata.
@@ -244,10 +245,9 @@ def _donor_cover(
 def preview(session: Session, settings: Settings, ws: Workspace, sel: Selection) -> Integration:
     albums = versions.tracks_by_album(session, ws)
     review = versions.review(session, ws, albums)
-    match = next((g for g in review.matches if g["token"] == sel.group), None)
+    match = review.checked_group(sel.group, sel.manual_ids)
     if (
         sel.workspace_id != ws.id
-        or match is None
         or sel.audio_album_id == sel.donor_album_id
         or not {sel.audio_album_id, sel.donor_album_id}.issubset(match["album_ids"])
     ):
