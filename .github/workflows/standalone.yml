@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(inputs.macos
-          && '[{"runner":"macos-15","label":"macos-arm64"},{"runner":"windows-2022","label":"windows-x64"},{"runner":"ubuntu-24.04","label":"linux-x64"}]'
+          && '[{"runner":"macos-26","label":"macos-arm64"},{"runner":"windows-2022","label":"windows-x64"},{"runner":"ubuntu-24.04","label":"linux-x64"}]'
           || '[{"runner":"windows-2022","label":"windows-x64"},{"runner":"ubuntu-24.04","label":"linux-x64"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.label == 'macos-arm64' && 60 || 45 }}
