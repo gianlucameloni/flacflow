@@ -1,0 +1,69 @@
+import fs from "node:fs";
+import path from "node:path";
+import { expect, test } from "./fixtures";
+import type { LastfmState, LibraryScan, ListeningOptions } from "../src/api/types";
+
+test.use({ locale: "en-US" });
+
+test("save a key, authorize in the browser and turn scrobbling on", async ({ page }) => {
+  let state: LastfmState = { api_key: "none", secret: "none", user: null, enabled: false, error: null, pending: 0 };
+  let approved = false;
+  // The test must never contact Last.fm.
+  await page.route("**/api/lastfm**", (route) => route.fulfill({ json: state }));
+  await page.route("**/api/lastfm/credentials", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ api_key: "key123", secret: "secret123" });
+    state = { ...state, api_key: "setting", secret: "setting" };
+    await route.fulfill({ json: state });
+  });
+  await page.route("**/api/lastfm/connect", (route) => route.fulfill({ json: { url: "https://www.last.fm/api/auth/?token=t" } }));
+  await page.route("**/api/lastfm/complete", async (route) => {
+    if (!approved) return route.fulfill({ status: 400, json: { detail: { code: "lastfm.unauthorized", params: {} } } });
+    state = { ...state, user: "listener" };
+    await route.fulfill({ json: state });
+  });
+  await page.route("**/api/lastfm/enabled", async (route) => {
+    state = { ...state, enabled: route.request().postDataJSON().enabled, pending: 2 };
+    await route.fulfill({ json: state });
+  });
+  await page.goto("/#/settings?tab=albums&section=online");
+  const card = page.getByTestId("lastfm-settings");
+  await expect(card.getByRole("button", { name: "Connect Last.fm" })).toBeDisabled();
+  await card.getByLabel("API key").fill("key123");
+  await card.getByLabel("Shared secret").fill("secret123");
+  await card.getByRole("button", { name: "Save key" }).click();
+  await expect(card.getByLabel("Shared secret")).toHaveValue("");
+  await card.getByRole("button", { name: "Connect Last.fm" }).click();
+  await expect(card.getByRole("link", { name: "Open Last.fm to allow access" })).toHaveAttribute("href", /last\.fm\/api\/auth/);
+  await card.getByRole("button", { name: "Complete connection" }).click();
+  await expect(card.getByText("Allow access on Last.fm, then complete the connection.")).toBeVisible();
+  approved = true;
+  await card.getByRole("button", { name: "Complete connection" }).click();
+  await expect(card.getByText("Connected as listener")).toBeVisible();
+  const send = card.getByLabel("Send plays to Last.fm");
+  await expect(send).not.toBeChecked();
+  await send.click();
+  await expect(send).toBeChecked();
+  await expect(card.getByText("2 plays waiting to be sent")).toBeVisible();
+});
+
+test("scrobbling measures playback while shared history is off", async ({ api, page, state }) => {
+  const root = path.join(state.exportFlac, "Scrobble");
+  fs.cpSync(path.join(state.source, "Acquisti/2026-12 OTOTOY/Night Signals"), root, { recursive: true });
+  const scan = await api.json<LibraryScan>("post", "/api/library/folders", { path: root });
+  try {
+    await expect.poll(async () => (await api.json<LibraryScan>("get", "/api/library/scan")).status).toBe("done");
+    const options = await api.json<ListeningOptions>("get", "/api/library/listening/options");
+    expect(options).toMatchObject({ enabled: false, scrobbling: false });
+    await page.route("**/api/library/listening/options", (route) => route.fulfill({ json: { ...options, scrobbling: true } }));
+    const reported = page.waitForRequest((request) => request.url().endsWith("/api/library/listening/report"));
+    await page.goto("/#/library");
+    await page.getByTestId("library-album").click();
+    await page.getByTestId("library-detail").getByRole("button", { name: "Play album", exact: true }).click();
+    const player = page.getByTestId("player-bar");
+    await expect(player.getByTestId("player-time")).not.toHaveText("0:00");
+    await player.getByRole("button", { name: "Pause", exact: true }).click();
+    expect((await reported).postDataJSON().seconds).toBeGreaterThan(0.25);
+  } finally {
+    await api.json("delete", `/api/library/folders/${scan.folder_id}`);
+  }
+});

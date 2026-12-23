@@ -15,7 +15,7 @@ from sqlmodel import Session, SQLModel, col, create_engine, select
 from ..db.models import AppSetting
 from ..i18n import Msg
 from ..settings import Settings
-from . import backup, general, providers, settings_io
+from . import backup, general, lastfm, providers, settings_io
 from .export import profiles
 from .subsonic_devices import Devices
 
@@ -25,6 +25,7 @@ EXTRA = (
     "itunes_metadata", "itunes_covers", "auto_analyze", general.SETTING_ACCURATERIP_ENABLED,
     general.SETTING_FANART_KEY, general.SETTING_DISCOGS_TOKEN, "folder_check_schedule",
     general.SETTING_ALBUM_FIELDS, general.SETTING_MAX_ENCODERS,
+    general.SETTING_LASTFM_KEY, general.SETTING_LASTFM_SECRET, lastfm.SETTING_ACCOUNT,
 )
 
 

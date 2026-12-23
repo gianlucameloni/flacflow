@@ -60,6 +60,7 @@ For reference folders see [Tools](tools.md#reference-folders).
 | `FLACFLOW_DISC_REGEX` | regex `CD1`/`Disc 2`/… | Initial value of the disc regex (then changed in Settings › Albums and tags › Reading the source) |
 | `FLACFLOW_FANART_API_KEY` | empty | Optional [personal fanart.tv key](https://fanart.tv/get-an-api-key/) for extra album covers. A nonempty environment variable overrides the key in Online services. |
 | `FLACFLOW_DISCOGS_TOKEN` | empty | Optional Discogs personal access token for the [international titles](workspace.md#international-titles) lookup. Wins over the token saved in Settings › Albums and tags › Online services; without any token Discogs is not asked |
+| `FLACFLOW_LASTFM_API_KEY` / `FLACFLOW_LASTFM_SECRET` | empty | API key and shared secret of your own Last.fm application for [scrobbling](tools.md#scrobble-to-lastfm). Nonempty values override the ones saved in Online services. Connect the profile in Settings afterwards |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Comma-separated addresses of trusted reverse proxies whose forwarding headers Uvicorn should use |
 | `FLACFLOW_ALLOWED_HOSTS` | `*` | Comma-separated list of accepted `Host` headers: protection against DNS rebinding. **Always set it**, e.g. `flacflow.home.lan,192.168.1.10` (the name on the Caddy proxy + the LAN IP/name you open the UI with); `*` = no check. `127.0.0.1`, `localhost` and `::1` are always accepted, so the container healthcheck works |
 
@@ -141,10 +142,10 @@ If Caddy serves the app under a subpath, set `ROOT_PATH`. Event streaming
 
 - Copy `/config` (in the example `/mnt/user/appdata/flacflow`): it contains the database (settings,
   providers, history, the current workspace with its edits), covers and thumbnails.
-  Keep database backups private. A database backup includes any Discogs token or fanart.tv key you saved in Settings.
+  Keep database backups private. A database backup includes any Discogs token, fanart.tv key or Last.fm credentials you saved in Settings, along with the Last.fm connection.
 - In addition, Settings › System › Import/export › *Download settings (JSON)* produces a portable JSON file
   with the configuration only (providers, rules, profiles, sanitization, general settings): useful for
-  restoring it on a new installation. The JSON omits the current workspace, the Discogs token and the fanart.tv key.
+  restoring it on a new installation. The JSON omits the current workspace, the Discogs token, the fanart.tv key and the Last.fm credentials and connection.
   Check for other credentials before sharing an export, especially if you selected *Include secrets*.
 
 Restoring the configuration and the database from a backup is described in [Configuration backup](settings.md#configuration-backup).

@@ -556,6 +556,20 @@ class LibraryListen(SQLModel, table=True):
     coverage: float | None = None
 
 
+class LastfmPlay(SQLModel, table=True):
+    """A play for Last.fm. Finished rows stay for a while so that a repeated report is not sent twice."""
+
+    id: str = Field(primary_key=True)
+    played_at: int = Field(sa_type=BigInteger, index=True)
+    title: str
+    artist: str
+    album: str
+    album_artist: str
+    duration: float
+    track: int | None = None
+    status: str = "pending"  # pending | done
+
+
 class LibrarySharedPlaylist(SQLModel, table=True):
     __table_args__ = {"sqlite_autoincrement": True}
 

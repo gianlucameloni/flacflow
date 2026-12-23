@@ -68,6 +68,7 @@ import type {
   IntlTitles,
   IntlTitleMode,
   IntlPreference,
+  LastfmState,
   ScrobbleCheck,
   EditionEvidence,
   OnlineFill,
@@ -635,6 +636,13 @@ export const api = {
   deleteMediaServer: (id: number) => request<void>(`api/media-servers/${id}`, { method: "DELETE" }),
   testMediaServer: (id: number) =>
     request<{ ok: boolean; message: MsgText; server: MediaServer | null }>(`api/media-servers/${id}/test`, { method: "POST" }),
+  lastfm: () => request<LastfmState>("api/lastfm"),
+  saveLastfmCredentials: (body: { api_key?: string; secret?: string }) =>
+    request<LastfmState>("api/lastfm/credentials", { method: "PUT", ...json(body) }),
+  connectLastfm: () => request<{ url: string }>("api/lastfm/connect", { method: "POST" }),
+  completeLastfm: () => request<LastfmState>("api/lastfm/complete", { method: "POST" }),
+  setLastfmEnabled: (enabled: boolean) => request<LastfmState>("api/lastfm/enabled", { method: "PUT", ...json({ enabled }) }),
+  disconnectLastfm: () => request<LastfmState>("api/lastfm", { method: "DELETE" }),
   subsonicSettings: () => request<SubsonicSettings>("api/subsonic"),
   setSubsonicEnabled: (enabled: boolean) => request<SubsonicSettings>("api/subsonic", { method: "PUT", ...json({ enabled }) }),
   createSubsonicDevice: (device: SubsonicDeviceInput) =>

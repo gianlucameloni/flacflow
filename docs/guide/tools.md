@@ -216,6 +216,38 @@ Subsonic clients can report plays with a scrobble submission. FlacFlow counts
 these plays with unknown time and completion. Now-playing notices, stream
 requests and downloads alone do not contribute a play.
 
+### Scrobble to Last.fm
+
+FlacFlow can send music played in its own player to one Last.fm profile. Scrobbling
+starts off and works with or without shared listening history.
+
+1. Find the API key and shared secret of an application registered to your Last.fm
+   account. You can reuse the pair from another player, such as Navidrome. Since
+   1 December 2026, [Last.fm requires Pro](https://support.last.fm/t/api-update-pro-will-not-be-required-to-use-scrobbling-methods/121188)
+   to create a key. The key keeps scrobbling after the subscription ends. The
+   callback URL can stay empty.
+2. Open *Settings → Albums and tags → Online services*. Enter both values under
+   *Last.fm scrobbling* and choose *Save key*. On a server you can set
+   [environment variables](deploy.md) instead.
+3. Choose *Connect Last.fm*, open the link and allow access. Return to FlacFlow
+   and choose *Complete connection*.
+4. Turn on *Send plays to Last.fm*.
+
+A track counts when it is longer than 30 seconds and you have heard half of it or
+4 minutes, whichever comes first. FlacFlow sends the artist, title, album, album
+artist, track number, duration and start time. File names and paths stay on your
+device. Names come from the file tags, so an exported title such as `風 (Wind)` may
+appear as a separate track on Last.fm.
+
+The profile belongs to the whole installation. Everyone who plays music there
+scrobbles to it. *Exclude this browser* under *Listening privacy* applies to Last.fm
+too. Plays from Subsonic clients are not sent, because many of those players
+scrobble on their own.
+
+If Last.fm is unavailable, plays wait in the database for up to 14 days. Turning
+scrobbling off, disconnecting or clearing the listening history discards plays that
+are still waiting. Plays already on Last.fm must be removed there.
+
 ### Listen with a Subsonic client
 
 Add your export folders to Library, then open *Settings → System → Subsonic server*.

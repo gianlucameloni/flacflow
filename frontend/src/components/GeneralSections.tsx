@@ -1,3 +1,4 @@
+import { LastfmSettings } from "./LastfmSettings";
 import { MarketEditor } from "./EditionMarkets";
 import { ManagedTags } from "./ManagedTags";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -676,6 +677,7 @@ export function OnlineSection() {
       effect={t.rich("settingsSec.onlineEffect", { link: <PageLink to="/">{t("common.workspace")}</PageLink> })}
     >
       <WithGeneral>{(d) => <OnlineForm d={d} />}</WithGeneral>
+      <LastfmSettings />
     </SectionShell>
   );
 }

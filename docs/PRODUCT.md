@@ -61,6 +61,13 @@ a different audience and operating model. Leave recording and mastering
 to audio editors. File operations need a music-specific purpose. Before
 adding another tool, explain why the existing workflow cannot do the job.
 
+Last.fm scrobbling sends listening data to an outside service. It serves
+collectors who already keep their listening record there. It starts off and needs
+the installation owner's own API key and an authorized profile. Only plays that
+start after it is turned on are sent, with track details and never paths. No
+files change. Turning it off discards plays that are still waiting. FlacFlow ships
+no Last.fm key and reads nothing back for recommendations.
+
 Two cases qualify the usual review path.
 
 - [Automatic mode](guide/automation.md#automatic-mode) lets a collector

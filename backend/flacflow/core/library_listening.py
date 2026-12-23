@@ -20,6 +20,7 @@ from ..db.models import (
 )
 from ..db.session import begin_write
 from . import (
+    lastfm,
     library,
     library_discovery,
     library_formats,
@@ -89,6 +90,7 @@ def purge(session: Session, event_id: str | None = None) -> None:
     config.generation += 1
     config.accept_since = now_ms()
     rows = delete(LibraryListen)
+    lastfm.forget(session, event_id)
     if event_id is None:
         config.started_at = config.accept_since if config.enabled else None
     else:
@@ -123,14 +125,17 @@ def _entry(event_id: str, played_at: int, track: LibraryTrack, album: LibraryAlb
 def browser_report(
     session: Session, access: library.Access, event_id: str, track_id: int, generation: int, started_at: int,
     seconds: float, coverage: float,
-) -> None:
+) -> bool:
+    """Save a report in the shared history and queue it for Last.fm, each only if enabled. ``True``: play queued."""
     begin_write(session)
     config = options(session)
     now = now_ms()
-    if not config.enabled or config.generation != generation:
-        return
-    if started_at < now - config.retention_days * DAY_MS or started_at > now + 30_000:
-        return
+    if config.generation != generation or started_at > now + 30_000:
+        return False
+    history = config.enabled and started_at >= now - config.retention_days * DAY_MS
+    scrobbling = lastfm.accepts(session, started_at, now)
+    if not history and not scrobbling:
+        return False
     track, album = _indexed_song(session, access, track_id, exports_only=False)
     event = session.get(LibraryListen, event_id)
     if event is not None and (event.track_id != track_id or event.seconds is None):
@@ -139,8 +144,11 @@ def browser_report(
     # Reports accumulate over a visit and can arrive twice or out of order.
     event.seconds = max(event.seconds or 0, seconds)
     event.coverage = max(event.coverage or 0, coverage)
-    session.add(event)
+    queued = scrobbling and lastfm.queue(session, event, event.seconds)
+    if history:
+        session.add(event)
     session.commit()
+    return queued
 
 
 def scrobble(

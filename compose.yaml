@@ -53,6 +53,8 @@ services:
       # Optional. Set these in .env or enter them in Settings. Nonempty environment values win.
       FLACFLOW_FANART_API_KEY: "${FLACFLOW_FANART_API_KEY:-}"
       FLACFLOW_DISCOGS_TOKEN: "${FLACFLOW_DISCOGS_TOKEN:-}"
+      FLACFLOW_LASTFM_API_KEY: "${FLACFLOW_LASTFM_API_KEY:-}"
+      FLACFLOW_LASTFM_SECRET: "${FLACFLOW_LASTFM_SECRET:-}"
 
       # Set this to the hostnames and IP addresses you use to reach FlacFlow.
       # An unset value accepts any Host header and leaves DNS rebinding protection off.
