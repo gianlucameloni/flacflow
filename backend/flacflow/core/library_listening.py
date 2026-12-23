@@ -144,7 +144,7 @@ def browser_report(
     # Reports accumulate over a visit and can arrive twice or out of order.
     event.seconds = max(event.seconds or 0, seconds)
     event.coverage = max(event.coverage or 0, coverage)
-    queued = scrobbling and lastfm.queue(session, event, event.seconds)
+    queued = scrobbling and lastfm.queue(session, lastfm.play_of(event, track, album), event.seconds)
     if history:
         session.add(event)
     session.commit()
@@ -156,7 +156,7 @@ def now_playing(session: Session, access: library.Access, track_id: int, generat
     if not lastfm.active(session) or options(session).generation != generation:
         return None
     track, album = _indexed_song(session, access, track_id, exports_only=False)
-    return lastfm.details(_entry("", now_ms(), track, album))
+    return lastfm.details(lastfm.play_of(_entry("", now_ms(), track, album), track, album))
 
 
 def scrobble(

@@ -20,7 +20,7 @@ from typing import Any
 from sqlalchemy import Engine, delete
 from sqlmodel import Session, col, select
 
-from ..db.models import LastfmPlay, LibraryListen
+from ..db.models import LastfmPlay, LibraryAlbum, LibraryListen, LibraryTrack
 from ..db.session import begin_write
 from ..i18n import LocalizedError, Msg
 from . import cover_search, general, http_policy
@@ -193,20 +193,34 @@ def accepts(session: Session, started_at: int, now: int) -> bool:
     return active(session) and started_at >= max(account(session).get("since") or 0, now - KEEP_MS)
 
 
-def queue(session: Session, event: LibraryListen, seconds: float) -> bool:
+def play_of(event: LibraryListen, track: LibraryTrack, album: LibraryAlbum) -> LastfmPlay:
+    """The play as Last.fm should see it. Last.fm takes one name per field, so separate artist values send the
+    first, like other players. The Library joins them for display, which would create an artist that does not exist."""
+    tags = {**track.album_tags, **(track.browse_tags or {})}
+
+    def first(key: str) -> str:
+        return next((value for value in tags.get(key, []) if value.strip()), "")
+
+    artist = first("ARTIST") or event.artist
+    # Without the tag, use the track artist only if the whole album shares it.
+    album_artist = first("ALBUMARTIST") or (artist if album.artist else "")
+    return LastfmPlay(
+        id=event.id, played_at=event.played_at, title=event.title, artist=artist, album=event.album,
+        album_artist=album_artist, duration=event.duration, track=event.track,
+    )
+
+
+def queue(session: Session, play: LastfmPlay, seconds: float) -> bool:
     """Queue one play when it reaches the Last.fm threshold (the caller commits). Reports repeat: the id is unique."""
-    if event.duration <= MIN_DURATION or seconds < min(event.duration / 2, MAX_WAIT_S):
+    if play.duration <= MIN_DURATION or seconds < min(play.duration / 2, MAX_WAIT_S):
         return False
-    if not event.artist.strip() or not event.title.strip() or session.get(LastfmPlay, event.id) is not None:
+    if not play.artist.strip() or not play.title.strip() or session.get(LastfmPlay, play.id) is not None:
         return False
-    session.add(LastfmPlay(
-        id=event.id, played_at=event.played_at, title=event.title, artist=event.artist, album=event.album,
-        album_artist=event.album_artist, duration=event.duration, track=event.track,
-    ))
+    session.add(play)
     return True
 
 
-def details(play: LastfmPlay | LibraryListen) -> dict[str, str]:
+def details(play: LastfmPlay) -> dict[str, str]:
     values = {
         "artist": play.artist, "track": play.title, "album": play.album, "albumArtist": play.album_artist,
         "duration": str(round(play.duration)), "trackNumber": str(play.track) if play.track else "",
