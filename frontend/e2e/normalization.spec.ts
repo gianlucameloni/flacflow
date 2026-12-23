@@ -524,6 +524,7 @@ test("edition search shows progress on the active control until the catalog repl
   await page.getByTestId("norm-next").click();
   const dialog = page.getByTestId("normalization");
   const radio = page.getByTestId("norm-lookup");
+  const retry = dialog.getByTestId("norm-search-retry");
   const form = dialog.locator("details").filter({ hasText: "Advanced search" }).first();
   for (const mode of ["online", "retry", "advanced"]) {
     let finish!: () => void;
@@ -537,15 +538,17 @@ test("edition search shows progress on the active control until the catalog repl
       await form.locator("input").first().fill("Rokudenashi");
     }
     const control = mode === "advanced" ? form.locator("button[type=submit]")
-      : mode === "retry" ? dialog.getByTestId("norm-search-retry") : radio.locator("..");
+      : mode === "retry" ? retry : radio.locator("..");
     try {
       await control.click();
       await expect(control).toContainText("Searching for editions");
       await expect(control.locator(".animate-spin")).toBeVisible();
       await expect(dialog.getByRole("status").filter({hasText: "Searching for editions"})).toHaveCount(1);
+      if (mode === "online") await expect(retry).toHaveCount(0);
     } finally {
       finish();
     }
     await expect(control.locator(".animate-spin")).toHaveCount(0);
+    await expect(retry).toBeEnabled();
   }
 });

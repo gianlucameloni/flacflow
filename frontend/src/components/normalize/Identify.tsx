@@ -355,6 +355,7 @@ export function Identify({ album, result, busy, searching, selected, select, sea
     select(ref);
   };
   const [origin, setOrigin] = useState<"online" | "retry" | "advanced">("online");
+  const searchingOnline = searching && origin === "online";
   const lookup = (term: string, command: typeof origin) => {
     setOrigin(command);
     explicit.current = false;
@@ -440,9 +441,9 @@ export function Identify({ album, result, busy, searching, selected, select, sea
             <input type="radio" name="norm-reference" data-testid="norm-lookup" checked={!local}
               aria-describedby={missing.length ? "norm-missing" : undefined}
               onChange={() => lookup("", "online")} />
-            {searching && origin === "online" ? <SearchProgress /> : t("metadata.lookup")}
+            {searchingOnline ? <SearchProgress /> : t("metadata.lookup")}
           </label>
-          {!local && (
+          {!local && !searchingOnline && (
             <Button data-testid="norm-search-retry" icon={searching && origin === "retry" ? undefined : Search}
               disabled={busy} onClick={() => lookup("", "retry")}>
               {searching && origin === "retry" ? <SearchProgress /> : t("norm.retry")}
