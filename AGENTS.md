@@ -12,10 +12,11 @@ For every implementation request, including documentation and maintenance, summa
 
 ## Work in a dedicated directory
 
-Keep the primary checkout on `main`. Resolve both paths below from that checkout, even when working in a linked worktree.
+Keep the primary checkout on `main`. Resolve all paths below from that checkout, even when working in a linked worktree. End each new folder name with the local date you created it, in `YYYY-MM-DD` format. For example, use `.local/reviews/album-quality-2026-12-23/`.
 
-- After approval, create a dedicated branch from the latest `main` in a new Git worktree at `.local/worktree/<task>/`. Make all changes and run checks there. Leave other people's work untouched.
-- For a UI/UX prototype, use a separate folder at `.local/prototypes/<prototype>/`. Keep the prototype local and tell the user how to open it. If the user wants to ship the design, plan the implementation separately and use a worktree.
+- After approval, create a dedicated branch from the latest `main` in a new Git worktree at `.local/worktree/<task>-YYYY-MM-DD/`. Make all changes and run checks there. Leave other people's work untouched.
+- For a UI/UX prototype, use a separate folder at `.local/prototypes/<prototype>-YYYY-MM-DD/`. Keep the prototype local and tell the user how to open it. If the user wants to ship the design, plan the implementation separately and use a worktree.
+- Save review and audit reports, screenshots and other supporting files together in `.local/reviews/<review>-YYYY-MM-DD/`. Keep them out of Git and tell the user where to find them.
 
 ## Write for the reader
 
