@@ -1265,7 +1265,17 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
                   <ul className="space-y-0.5 text-amber-800 dark:text-amber-300" data-testid="plan-warnings">
                     {decisionWarns.map((w, i) => (
                       <li key={i} className="flex flex-wrap items-center gap-1">
-                        <AlertTriangle size={14} aria-hidden className="shrink-0" /> {t.msg(w)}
+                        <AlertTriangle size={14} aria-hidden className="shrink-0" />
+                        {typeof w === "object" && w?.code === "plan.previous_intl_path" && Array.isArray(w.params?.files) ? (
+                          <details className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                            <summary className="cursor-pointer">{t.msg(w)}</summary>
+                            <ul className="mt-1 space-y-2 font-mono text-xs">
+                              {w.params.files.map(({ old, new: next }) => (
+                                <li key={next}>{old} → {next}</li>
+                              ))}
+                            </ul>
+                          </details>
+                        ) : t.msg(w)}
                         {typeof w === "object" && w?.code === "plan.folder_cover" && (
                           <Link className="link" to="/album/$albumId" params={{ albumId: String(w.params?.album_id) }} search={{ review: "folder-cover" }}>
                             {t("export.chooseCover")}

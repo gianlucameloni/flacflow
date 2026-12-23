@@ -23,10 +23,12 @@ Deleting asks for a final confirmation in a small dialog (type the number of fil
 
 ### Missing metadata after a retry
 
-*Retry* runs only the failed jobs. Cleanup also checks the FLAC copies that the
-retry reused. A copy can pass export verification and still lack a tag or an
-embedded picture from the original. For example, an edit may have removed one
-of several values for the same tag.
+Before you delete originals, Cleanup checks both newly written FLACs and
+copies reused after a retry. If you removed an entire tag in the workspace
+before export, a verified copy can omit it. Archive the originals if you
+want to keep that tag. A missing field that was still in the workspace,
+fewer values for a retained field or a missing original picture will block
+deletion even if the export passed verification.
 
 Open *Details* in the album row to see which file triggered the warning. In
 *Archive originals*, expand *Affected albums* in the warning instead. Older
@@ -86,7 +88,7 @@ Safety rules:
   counts, and blocks the album even for *Remove from workspace*). Files *skipped* because they were already
   present at the destination count only for FLAC, and only if the existing FLAC has the same audio MD5
   (STREAMINFO, non-null) as the source.
-  After a retry, *Archive originals* compares untouched audio files, including MP3s, with the SHA-256 fingerprints recorded by the earlier export.
+  After a retry, Cleanup checks reused copies against their recorded SHA-256 fingerprints. An unchanged MP3 verified in the earlier run counts toward the requested outputs. A lossless original still needs a full-quality copy.
   If a copy is missing, has changed or lacks a fingerprint, check the destination. You can select *Archive originals* and explicitly include albums with unverified skipped files, even when this applies to every album.
   They can also be removed from the workspace. They cannot be deleted.
 - If tags, covers, album grouping or the source file were modified after the export,

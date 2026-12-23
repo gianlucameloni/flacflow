@@ -533,17 +533,18 @@ def _digest(obj: Any) -> str:
 
 
 def _previous_paths(
-    session: Session, tracks: list[Track], items: list[PlanItem], bases: dict[str, Path],
+    session: Session, tracks: list[Track], plan: ExportPlan,
 ) -> list[Msg]:
-    """One example per album and destination when translated names could create a second copy."""
+    """Group confirmed path changes by album and destination, counting each planned file once."""
+    items, bases = plan.items, plan.bases
     translated = {t.rel_path: t.size for t in tracks if any(T.is_intl_key(k) for k in t.current_tags)}
     planned = {(i.src_rel, i.destination): i for i in items
                if i.src_rel in translated and i.path and not i.exists and not i.errors and i.destination in bases}
     sources = sorted({src for src, _ in planned})
-    warnings: dict[tuple[int, str], Msg] = {}
+    groups: dict[tuple[int, str], list[dict[str, str]]] = {}
     for old in history.previous_exports(session, sources):
         item = planned.get((old.src_rel, old.destination))
-        if not item or (item.album_id, item.destination) in warnings or old.src_size != translated[old.src_rel]:
+        if not item or old.src_size != translated[old.src_rel]:
             continue
         base = bases[item.destination]
         if str(base) != old.base_path or _norm_key(str(base / item.path)) == _norm_key(old.dest_path):
@@ -554,10 +555,20 @@ def _previous_paths(
         except (OSError, ValueError, UnsafePathError, RuntimeError):
             continue
         if (stat.st_size, stat.st_mtime_ns) == (old.size, old.mtime_ns):
-            warnings[item.album_id, item.destination] = Msg(
-                "plan.previous_intl_path", old=old.dest_path, new=str(base / item.path),
+            groups.setdefault((item.album_id, item.destination), []).append(
+                {"old": old.dest_path, "new": str(base / item.path)}
             )
-    return list(warnings.values())
+            del planned[old.src_rel, old.destination]
+    warnings = []
+    for (_, destination), files in groups.items():
+        files.sort(key=lambda pair: pair["new"])
+        warnings.append(Msg(
+            "plan.previous_intl_path", destination=plan.labels[destination], n=len(files),
+            old=os.path.commonpath([str(Path(pair["old"]).parent) for pair in files]),
+            new=os.path.commonpath([str(Path(pair["new"]).parent) for pair in files]),
+            files=files,
+        ))
+    return warnings
 
 
 class _OutputPaths:
@@ -659,7 +670,7 @@ def _check_folders(
             ))
         elif (example := _unplanned_audio(folder, existing_tracks)) is not None:
             folder_warnings.append(Msg("plan.unplanned_folder_audio", path=folder, file=example))
-    folder_warnings.extend(_previous_paths(session, all_tracks, plan.items, plan.bases))
+    folder_warnings.extend(_previous_paths(session, all_tracks, plan))
     plan.warnings.extend(folder_warnings)
     return folder_warnings
 

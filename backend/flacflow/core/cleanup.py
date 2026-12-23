@@ -252,12 +252,18 @@ def counts_as_exported(item: ExportItem) -> bool:
     return item.status == "written" and not item.verify_enabled
 
 
-def _missing_original_metadata(src: Path, dest: Path) -> dict[str, dict[str, int]]:
+def _missing_original_metadata(src: Path, dest: Path, edited: Track | None = None) -> dict[str, dict[str, int]]:
     """A matching profile can still omit a source field or an embedded picture."""
     from mutagen.flac import FLAC
 
     original, copy = FLAC(src), FLAC(dest)
     fields = Counter(key.upper() for key, _ in original.tags or [])
+    if edited is not None:
+        # A whole field removed in the applied workspace edits is absent by design.
+        # Keep checking partial losses, embedded pictures and profile omissions.
+        removed = {key.upper() for key in edited.original_tags} - {key.upper() for key in edited.current_tags}
+        for key in removed:
+            fields.pop(key, None)
     fields.subtract(key.upper() for key, _ in copy.tags or [])
     pictures = Counter((pic.type, pic.desc, pic.data) for pic in original.pictures)
     pictures.subtract((pic.type, pic.desc, pic.data) for pic in copy.pictures)
@@ -269,7 +275,7 @@ def _missing_original_metadata(src: Path, dest: Path) -> dict[str, dict[str, int
     return {"tags": dict(+fields), "pictures": dict(missing_pictures)}
 
 
-def _output_issue(settings: Settings, item: ExportItem, *, deleting: bool = True) -> Msg | None:
+def _output_issue(settings: Settings, item: ExportItem, *, deleting: bool = True, track: Track | None = None) -> Msg | None:
     """Check the current bytes at the original destination and explain any deletion block."""
     from mutagen import MutagenError
 
@@ -285,12 +291,14 @@ def _output_issue(settings: Settings, item: ExportItem, *, deleting: bool = True
         if item.output_sha256:
             if not dest.stat().st_size or _checked_digest(dest) != item.output_sha256:
                 return Msg("cleanup.output_changed", path=str(path))
-            if deleting and item.status == "skipped" and item.destination == "flac":
-                loss = _missing_original_metadata(sources.resolve_source(settings, item.src_rel), dest)
+            if deleting and item.destination == "flac" and not (track and track.lossy):
+                origin = code_of(item.message)
+                verified = item.status == "verified" or (item.status == "skipped" and origin == "export.previously_verified")
+                edited = track if verified and track and overlay.track_digest(track) == item.track_digest else None
+                loss = _missing_original_metadata(sources.resolve_source(settings, item.src_rel), dest, edited)
                 if loss:
-                    origin = code_of(item.message)
                     reason = "cleanup.source_metadata"
-                    if origin == "export.previously_verified":
+                    if verified:
                         reason = "cleanup.verified_metadata"
                     elif origin in ("export.retry_untouched", "export.recovery_kept"):
                         reason = "cleanup.reused_metadata"
@@ -380,20 +388,21 @@ def _quality_blocks(session: Session, settings: Settings, ws: Workspace, items: 
             for aid, paths in blocked.items() if aid not in changed]
 
 
-def _unavailable_outputs(settings: Settings, items: list[ExportItem], album_ids: set[int]) -> list[dict[str, Any]]:
+def _unavailable_outputs(session: Session, settings: Settings, items: list[ExportItem], album_ids: set[int]) -> list[dict[str, Any]]:
     missing: dict[int, list[str]] = {}
     reasons: dict[int, Msg] = {}
     names: dict[int, str] = {}
     outputs = [i for i in items if i.kind == "track" and i.album_id is not None and i.album_id in album_ids]
     losses: dict[int, list[dict[str, Any]]] = {}
     unverified: set[int] = set()
+    tracks = {t.id: t for t in session.exec(select(Track).where(col(Track.album_id).in_(album_ids)))}
     for index, item in enumerate(outputs):
         preview.advance("outputs", index, len(outputs))
         if item.status != "verified" and not (
             item.status == "skipped" and code_of(item.message) == "export.previously_verified"
         ):
             unverified.add(item.album_id)
-        issue = _output_issue(settings, item)
+        issue = _output_issue(settings, item, track=tracks.get(item.track_id))
         if issue is not None:
             if loss := issue.params.pop("loss", None):
                 details = losses.setdefault(item.album_id, [])
@@ -450,7 +459,10 @@ def classify_albums(
         skipped = [
             r for r in track_rows
             if r.status == "skipped" and not (
-                _output_issue(settings, r, deleting=False) is None if archive and r.output_sha256
+                _output_issue(settings, r, deleting=False) is None
+                if r.output_sha256 and (archive or (
+                    r.destination != "flac" and code_of(r.message) == "export.previously_verified"
+                ))
                 else _skipped_verified(settings, r, r.src_rel)
             )
         ]
@@ -563,7 +575,7 @@ def _archive_only_candidates(
     if not counterparts:
         return {}
     needed = {aid for matches in counterparts.values() for aid in matches}
-    unavailable = {b["album_id"] for b in _unavailable_outputs(settings, items, needed)}
+    unavailable = {b["album_id"] for b in _unavailable_outputs(session, settings, items, needed)}
     excluded = {aid for aid, matches in counterparts.items() if matches - unavailable}
     if not excluded:
         return {}
@@ -636,7 +648,7 @@ def plan_cleanup(
     forced_rows = [item for item in items if item.forced]
     forced_ids = {r.album_id for r in forced_rows if r.album_id is not None}
     candidates = {*ok, *(u["album_id"] for u in unverified)}
-    unavailable = _unavailable_outputs(settings, items, candidates - forced_ids) if mode == "delete" else []
+    unavailable = _unavailable_outputs(session, settings, items, candidates - forced_ids) if mode == "delete" else []
     if mode == "delete":
         unavailable.extend(_quality_blocks(session, settings, ws, items,
                                            candidates - forced_ids - {row["album_id"] for row in unavailable}))

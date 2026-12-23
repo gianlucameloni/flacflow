@@ -224,3 +224,41 @@ test("album bars show each outcome while the export is still running", async ({ 
     await expect(bars.nth(i).locator("div")).toHaveClass(new RegExp(`bg-${color}-`));
   }
 });
+
+test.describe("previous export folders", () => {
+  test.use({ hasTouch: true });
+  test("one expandable warning per destination lists the affected paths", async ({ page, api }) => {
+    await prepareAlbum(api);
+    const old = "/export/flac/[2022] Suzume";
+    const next = old + " (Motion Picture Soundtrack)";
+    const files = Array.from({ length: 29 }, (_, i) => ({ old: old + "/" + i + ".flac", new: next + "/" + i + ".flac" }));
+    await page.route("**/api/export/plan", async route => {
+      const response = await route.fetch();
+      const plan = await response.json();
+      plan.warnings.push({ code: "plan.previous_intl_path", params: { destination: "FLAC", n: files.length, old, new: next, files } });
+      plan.warning_tiers.push("decision");
+      await route.fulfill({ response, json: plan });
+    });
+    await page.goto("/#/export");
+    const warning = page.getByTestId("plan-warnings").locator("details");
+    const summary = warning.locator("summary");
+    await expect(summary).toContainText("FLAC");
+    await expect(summary).toContainText("29");
+    await expect(summary).toContainText(next);
+    for (const theme of ["default", "default", "archivio", "console", "vetro"].entries()) {
+      await page.emulateMedia({ colorScheme: theme[0] === 1 ? "dark" : "light" });
+      await page.evaluate(id => document.documentElement.dataset.theme = id, theme[1]);
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        if (width === 390) await summary.tap();
+        else await summary.click();
+        await expect(warning.locator("li")).toHaveCount(29);
+        await expect(warning.locator("li").last()).toBeVisible();
+        expect(await warning.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await summary.focus();
+        await page.keyboard.press("Enter");
+        await expect(warning.locator("li").first()).toBeHidden();
+      }
+    }
+  });
+});
