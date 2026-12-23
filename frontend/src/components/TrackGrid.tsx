@@ -419,7 +419,7 @@ export function TrackGrid({
         m.set(d.id, { kind: "tag", tagKey: d.key, label: FIXED_LABELS[d.key.toUpperCase()] ?? d.key });
       else if (d.id === "_cover") m.set(d.id, { kind: "cover", label: t("common.cover") });
       else if (d.id === "_file") m.set(d.id, { kind: "file", label: t("common.file") });
-      else if (d.id === "_album") m.set(d.id, { kind: "album", label: t("common.album") });
+      else if (d.id === "_album") m.set(d.id, { kind: "album", label: t("columnName._album") });
       else if (d.id === "_integrity") m.set(d.id, { kind: "integrity", label: t("workspace.integrity") });
       else if (d.id === "_analysis") m.set(d.id, { kind: "analysis", label: t("common.analysis") });
       else m.set(d.id, { kind: "path", label: t("common.path") });

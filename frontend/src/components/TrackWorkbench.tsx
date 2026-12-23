@@ -1,5 +1,6 @@
 import { originalColumns } from "../grid/originals";
-import { ArrowDown, ArrowUp, ChevronDown, Columns3, Layers, PanelRight, X } from "lucide-react";
+import { ColumnOrder } from "./ColumnOrder";
+import { ChevronDown, Columns3, Layers, PanelRight, X } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -281,14 +282,8 @@ export function TrackWorkbench({
     }
     setLayout(next);
   };
-  const shift = (id: string, dir: -1 | 1) => {
-    const i = order.indexOf(id);
-    const j = i + dir;
-    if (i < 0 || j < 0 || j >= order.length) return;
-    const next = [...order];
-    [next[i], next[j]] = [next[j] as string, next[i] as string];
-    setLayout({ ...savedLayout, order: next });
-  };
+  const [draggingColumn, setDraggingColumn] = useState(false);
+  const multidisc = menu?.kind === "columns" && isMultiDisc(tracks);
 
   const addColumn = () => {
     const key = newCol.trim();
@@ -465,25 +460,22 @@ export function TrackWorkbench({
       <SpectrogramDialog track={allTracks.find((t) => t.id === spectroId) ?? null} onClose={() => setSpectroId(null)} onPlay={onPlay} />
 
       {menu?.kind === "columns" && (
-        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="w-64 py-1" label={t("workspace.columns")}>
+        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="w-72 py-1" suspendKeys={draggingColumn} label={t("workspace.columns")}>
           <MenuItem data-testid="show-all-tags" onClick={() => { setAllTags(!allTags); setMenu(null); }}>
             {t(allTags ? "advanced.restore" : "advanced.allTags")}
           </MenuItem>
           <MenuSep />
-          {order.map((id) => {
-            const d = defById.get(id);
-            const hidden = isColumnHidden(layout, id, isMultiDisc(tracks));
-            return (
-              <div key={id} className="flex items-center gap-2 px-3 py-1">
-                <label className="flex min-w-0 flex-1 items-center gap-2">
-                  <input type="checkbox" checked={!hidden} disabled={forceColumns?.includes(id)} onChange={(e) => setHidden(id, !e.target.checked)} />
-                  <span className="truncate">{columnLabel(id, d?.key)}</span>
-                </label>
-                <Button variant="ghost" size="sm" iconOnly icon={ArrowUp} label={t("workspace.moveLeftNamed", { name: columnLabel(id, d?.key) })} onClick={() => shift(id, -1)} />
-                <Button variant="ghost" size="sm" iconOnly icon={ArrowDown} label={t("workspace.moveRightNamed", { name: columnLabel(id, d?.key) })} onClick={() => shift(id, 1)} />
-              </div>
-            );
-          })}
+          <ColumnOrder
+            columns={order.map(id => ({
+              id,
+              name: columnLabel(id, defById.get(id)?.key),
+              hidden: isColumnHidden(layout, id, multidisc),
+              forced: !!forceColumns?.includes(id),
+            }))}
+            setHidden={setHidden}
+            setDragging={setDraggingColumn}
+            onOrder={order => setLayout({ ...savedLayout, order })}
+          />
           <MenuSep />
           <MenuItem onClick={() => {
             setMenu(null);

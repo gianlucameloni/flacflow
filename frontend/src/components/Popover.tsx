@@ -21,8 +21,11 @@ export function Popover({
   className = "",
   label,
   role = "menu",
+  suspendKeys = false,
 }: {
   role?: "menu" | "dialog";
+  /** A nested interaction such as sorting currently owns the arrows and Escape. */
+  suspendKeys?: boolean;
   anchor: Anchor;
   onClose: () => void;
   children: ReactNode;
@@ -53,7 +56,7 @@ export function Popover({
     };
   }, []);
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    if (suspendKeys || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
     const items = [...(ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])];
     if (items.length === 0) return;
     const i = items.indexOf(document.activeElement as HTMLElement);
@@ -70,7 +73,7 @@ export function Popover({
       if (ref.current && !ref.current.contains(e.target as Node)) onClose();
     };
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (!suspendKeys && e.key === "Escape") {
         e.stopPropagation();
         onClose();
       }
@@ -81,7 +84,7 @@ export function Popover({
       document.removeEventListener("mousedown", down, true);
       document.removeEventListener("keydown", key, true);
     };
-  }, [onClose]);
+  }, [onClose, suspendKeys]);
   return createPortal(
     <div
       ref={ref}

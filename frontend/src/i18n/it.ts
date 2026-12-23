@@ -841,7 +841,7 @@ export const it = {
   "cmpTag.only_ref": "solo riferimento",
 
   // columnName
-  "columnName._album": "Album",
+  "columnName._album": "Album nel workspace",
   "columnName._analysis": "Analisi spettrale",
   "columnName._cover": "Copertina",
   "columnName._file": "File",
@@ -3136,10 +3136,12 @@ export const it = {
   "albumGrouping.applied": "Raggruppamento degli album applicato",
   "workspace.mergeN": "Unisci {n} album",
   "workspace.moveLeft": "Sposta a sinistra",
-  "workspace.moveLeftNamed": "Sposta {name} a sinistra",
+  "workspace.moveColumn": "Sposta la colonna {name}",
+  "workspace.moveColumnHelp": "Trascina per spostare. Da tastiera premi Spazio, usa le frecce su e giù e premi di nuovo Spazio per confermare. Esc annulla.",
+  "workspace.columnPosition": "{name}, posizione {position} di {total}",
+  "workspace.columnCancelled": "Spostamento annullato",
   "workspace.moveN": { one: "Sposta {n} traccia", other: "Sposta {n} tracce" },
   "workspace.moveRight": "Sposta a destra",
-  "workspace.moveRightNamed": "Sposta {name} a destra",
   "workspace.moveToAnother": "Sposta in un altro album…",
   "workspace.moveTracks": "Sposta tracce…",
   "workspace.multiTitle": "Più valori: editor dei valori di {key}",
