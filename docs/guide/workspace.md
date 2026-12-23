@@ -73,9 +73,19 @@ mentre si caricano le indicazioni.
 
 ## Column layouts
 
+Open *Columns* and drag the six dots beside a column to change its position. The checkbox controls visibility.
+With the handle focused, press Space, move with ↑ or ↓ and press Space again to drop. Esc cancels the move.
+In *All tracks*, *Workspace album* shows the album name for the group. The editable `ALBUM` tag belongs to
+each track and can differ from the group name.
+
 Open *Columns › Column layouts* to name the current arrangement of columns. A layout keeps the order, visibility, widths and custom tag columns. Column changes are saved in the layout in use. Apply *Working layout* to return to the original arrangement. The album grid and *All tracks* keep their own layouts in this browser.
 
-In italiano, apri *Colonne › Layout delle colonne* per salvare con un nome l'ordine, la visibilità, la larghezza e le colonne personalizzate. Le modifiche vengono salvate nel layout in uso. Applica *Layout di lavoro* per tornare alla disposizione iniziale. La griglia dell'album e *Tutte le tracce* hanno layout distinti, salvati nel browser.
+In *Colonne*, trascina i sei punti per cambiare posizione. La casella mostra o nasconde la colonna.
+Da tastiera, porta il focus sui sei punti, premi Spazio, sposta la colonna con ↑ o ↓ e premi di nuovo Spazio.
+Esc annulla lo spostamento. In *Tutte le tracce*, *Album nel workspace* mostra il nome del gruppo,
+mentre `ALBUM` è il tag modificabile della singola traccia.
+
+Apri *Colonne › Layout delle colonne* per salvare con un nome l'ordine, la visibilità, la larghezza e le colonne personalizzate. Le modifiche vengono salvate nel layout in uso. Applica *Layout di lavoro* per tornare alla disposizione iniziale. La griglia dell'album e *Tutte le tracce* hanno layout distinti, salvati nel browser.
 
 ## Edit timeline
 

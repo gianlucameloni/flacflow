@@ -841,7 +841,7 @@ export const en: Record<MessageKey, Message> = {
   "cmpTag.only_ref": "reference only",
 
   // columnName
-  "columnName._album": "Album",
+  "columnName._album": "Workspace album",
   "columnName._analysis": "Spectral analysis",
   "columnName._cover": "Cover",
   "columnName._file": "File",
@@ -3136,10 +3136,12 @@ export const en: Record<MessageKey, Message> = {
   "albumGrouping.applied": "Album grouping applied",
   "workspace.mergeN": "Merge {n} albums",
   "workspace.moveLeft": "Move left",
-  "workspace.moveLeftNamed": "Move {name} left",
+  "workspace.moveColumn": "Move column {name}",
+  "workspace.moveColumnHelp": "Drag to move. With the keyboard, press Space, use the up and down arrows, then press Space to drop. Escape cancels.",
+  "workspace.columnPosition": "{name}, position {position} of {total}",
+  "workspace.columnCancelled": "Move cancelled",
   "workspace.moveN": { one: "Move {n} track", other: "Move {n} tracks" },
   "workspace.moveRight": "Move right",
-  "workspace.moveRightNamed": "Move {name} right",
   "workspace.moveToAnother": "Move to another album…",
   "workspace.moveTracks": "Move tracks…",
   "workspace.multiTitle": "Multiple values: editor for the values of {key}",
