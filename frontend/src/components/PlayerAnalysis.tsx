@@ -31,6 +31,7 @@ export function PlayerAnalysis({ item, tab, onTab, onClose }: Props) {
   const id = useId();
   const spectrumSeek = useRef<(at: number) => void>(null);
   const url = playItemAudioUrl(item);
+  const [loopActive, setLoopActive] = useState(false);
   const [blind, setBlind] = useState(false);
   const [profile, setProfile] = useState("");
   const [entry, setEntry] = useState(p.queue.active);
@@ -42,9 +43,10 @@ export function PlayerAnalysis({ item, tab, onTab, onClose }: Props) {
   }, [tab, comparing, onTab]);
 
   const { setListenMode } = p;
+  const auditioning = tab === "eq" || tab === "compare";
   useEffect(() => {
-    if (tab === "eq") return () => setListenMode("normal");
-  }, [tab, setListenMode]);
+    if (auditioning) return () => setListenMode("normal");
+  }, [auditioning, setListenMode]);
   const change = (next: AnalysisTab) => {
     if (next === "compare") setEntry(p.queue.active);
     onTab(next);
@@ -90,7 +92,7 @@ export function PlayerAnalysis({ item, tab, onTab, onClose }: Props) {
           { value: "spectrum", disabled: blind, label: <><ChartNoAxesCombined size={15} aria-hidden />{t("workspace.spectrogram")}</> },
           { value: "signal", disabled: blind, label: <><Activity size={15} aria-hidden />{t("signal.title")}</> },
         ]} />
-    </>} footer={tab === "compare" ? null : transport}>
+    </>} footer={comparing && loopActive ? null : transport}>
     {/* Keep draft fields alive across tab changes. Mount expensive analysis only on demand. */}
     <div hidden={tab !== "eq"} id={id + "-panel-eq"} aria-labelledby={id + "-tab-eq"} role="tabpanel">
       <PlayerEqualizer embedded onCompare={canCompare ? () => change("compare") : undefined}
@@ -99,7 +101,7 @@ export function PlayerAnalysis({ item, tab, onTab, onClose }: Props) {
     </div>
     <TabPanel idPrefix={id} value="compare" active={comparing}>
       <AudioComparison embedded url={url} title={item.title} duration={length} channels={item.channels ?? 0}
-        initialStart={p.now()} source={{ eq: p.eqSettings }} profileName={profile} onBlindChange={setBlind}
+        initialStart={p.now()} source={{ eq: p.eqSettings }} profileName={profile} onBlindChange={setBlind} onLoopChange={setLoopActive}
         onEditEq={() => change("eq")} onClose={() => change("eq")} />
     </TabPanel>
     <TabPanel idPrefix={id} value="spectrum" active={tab === "spectrum"}>

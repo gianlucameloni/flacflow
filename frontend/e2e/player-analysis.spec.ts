@@ -53,6 +53,11 @@ test("comparison only starts on activation and respects paused playback", async 
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Enter");
   await expect(compare).toBeFocused();
+  const launch = compare.getByRole("button", { name: "Start A/B loop" });
+  await expect(compare).toContainText("The EQ curve is flat");
+  await expect(dialog.getByTestId("analysis-seek")).toBeVisible();
+  await expect(player).toHaveAccessibleName("Play");
+  await launch.click();
   const levels = compare.getByTestId("comparison-levels");
   await expect(levels).toBeVisible();
   const progress = compare.getByRole("progressbar", { name: "Loop position" });
@@ -71,7 +76,7 @@ test("comparison only starts on activation and respects paused playback", async 
   await page.keyboard.press("Space");
   await compare.getByRole("spinbutton", { name: "Length (seconds)" }).fill("1");
   await compare.getByRole("spinbutton", { name: "Start (seconds)" }).fill("0");
-  await compare.getByRole("button", { name: "Prepare passage" }).click();
+  await launch.click();
   await expect(levels).toBeVisible();
   await compare.focus();
   await page.keyboard.press("ArrowRight");
@@ -93,6 +98,10 @@ test("comparison only starts on activation and respects paused playback", async 
   await expect(eq).toHaveAttribute("aria-selected", "true");
   await expect(player).toHaveAccessibleName("Play");
   await dialog.getByRole("button", { name: "Compare A/B" }).click();
+  await expect(levels).toHaveCount(0);
+  await compare.getByRole("button", { name: "Enable EQ" }).click();
+  await expect(compare).not.toContainText("EQ is off");
+  await launch.click();
   await expect(levels).toBeVisible();
   await compare.getByRole("button", { name: "Edit EQ" }).click();
   await expect(eq).toBeFocused();
@@ -114,6 +123,7 @@ test.describe("touch", () => {
     await page.getByTestId("player-eq-open").tap();
     const dialog = page.getByTestId("player-eq");
     await dialog.getByRole("tab", { name: "A/B & ABX" }).tap();
+    await dialog.getByRole("button", { name: "Start A/B loop" }).tap();
     await expect(dialog.getByTestId("comparison-levels")).toBeVisible();
     const group = dialog.getByRole("group", { name: "Loop and references" });
     const a = group.getByRole("button", { name: "A · Original" });
@@ -156,6 +166,8 @@ test("Italian analysis controls fit a short or narrow screen with larger text", 
     expect(await body.evaluate(el => el.clientHeight)).toBeGreaterThan(140);
     expect(await body.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await dialog.getByRole("tab", { name: "A/B & ABX" }).click();
+    expect(await body.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await dialog.getByRole("button", { name: "Avvia loop A/B" }).click();
     await expect(dialog.getByRole("button", { name: "B · Equalizzato" })).toBeInViewport({ ratio: 1 });
     expect(await body.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   }

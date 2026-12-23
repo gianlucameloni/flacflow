@@ -61,6 +61,38 @@ async function openPlayer(page: Page, api: Api, {
   await expect(page.getByTestId("player-toggle")).toHaveAccessibleName("Pause");
 }
 
+test("A/B setup keeps playback running and captures the playhead only on request", async ({ api, page }) => {
+  await openPlayer(page, api, { playbackRate: 0.5 });
+  await page.getByTestId("player-eq-open").click();
+  const dialog = page.getByTestId("player-eq");
+  const seek = dialog.getByTestId("analysis-seek");
+  const compare = dialog.getByTestId("audio-comparison");
+  const start = compare.getByLabel("Start (seconds)");
+  const requests: string[] = [];
+  page.on("request", r => { if (r.url().includes("window_length=")) requests.push(r.url()); });
+  await dialog.getByRole("tab", { name: "A/B & ABX" }).click();
+  const captured = await start.inputValue();
+  const time = await seek.inputValue();
+  await expect.poll(() => seek.inputValue()).not.toBe(time);
+  await expect(start).toHaveValue(captured);
+  await dialog.getByRole("button", { name: "Pause", exact: true }).click();
+  await seek.fill("1");
+  await expect(start).toHaveValue(captured);
+  await compare.getByRole("button", { name: "Use current position" }).click();
+  await expect(start).toHaveValue("1");
+  await compare.getByLabel("Length (seconds)").fill("0.5");
+  await compare.getByRole("button", { name: "Next passage" }).click();
+  await expect(start).toHaveValue("1.5");
+  await compare.getByLabel("Level matching").selectOption("rms");
+  await expect(compare.getByTestId("comparison-levels")).toHaveCount(0);
+  expect(requests).toEqual([]);
+  await compare.getByRole("button", { name: "Start A/B loop" }).click();
+  await compare.getByRole("button", { name: "Pause loop" }).click();
+  await compare.getByRole("button", { name: "Stop loop" }).click();
+  await expect(dialog.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  await expect(seek).toHaveValue("1");
+});
+
 async function enableRockEq(page: Page) {
   await page.getByTestId("player-eq-open").click();
   const eq = page.getByTestId("player-eq");
@@ -250,6 +282,8 @@ test("a restored Library track shows its spectrum before the first Play", async 
     const editor = page.getByTestId("player-eq");
     await editor.getByRole("combobox", { name: "Preset", exact: true }).selectOption("rock");
     await editor.getByRole("tab", { name: "A/B & ABX" }).click();
+    await expect(editor.getByTestId("audio-comparison")).toContainText("Rock");
+    await editor.getByRole("button", { name: "Start A/B loop" }).click();
     await expect(editor.getByTestId("comparison-levels")).toContainText("Rock");
     await editor.getByRole("button", { name: "Edit EQ" }).click();
     await expect(editor.getByRole("button", { name: "Play", exact: true })).toBeVisible();

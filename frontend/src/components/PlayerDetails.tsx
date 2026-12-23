@@ -84,7 +84,7 @@ export function PlayerDetails({ openEq, openSpectrum, openCompare }: { openCompa
             <Button icon={ChartNoAxesCombined} size="sm" aria-haspopup="dialog" onClick={openSpectrum}>{t(p.eqSettings.enabled ? "spectrum.compare" : "workspace.spectrogram")}</Button>
             {!song.previewKey && duration >= MIN_PASSAGE_SECONDS && !p.audioUnavailable &&
               <>
-                <Button size="sm" disabled={!p.eqSettings.enabled} aria-haspopup="dialog" onClick={openCompare}>{t("comparison.eq")}</Button>
+                <Button size="sm" aria-haspopup="dialog" onClick={openCompare}>{t("comparison.eq")}</Button>
                 {!p.eqSettings.enabled && <button type="button" className="text-xs underline underline-offset-2" onClick={() => {
                   setCompact(false);
                   setPanel("eq");

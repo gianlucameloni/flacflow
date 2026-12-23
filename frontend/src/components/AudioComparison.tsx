@@ -1,4 +1,4 @@
-import { Pause, Play } from "lucide-react";
+import { Pause, Play, Square } from "lucide-react";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ABX_TRIALS, type ComparisonAudio, type MatchMode, drawTrials, loadComparison, MAX_PASSAGE_SECONDS,
@@ -23,6 +23,8 @@ type Props = {
   embedded?: boolean;
   profileName?: string;
   onEditEq?: () => void;
+  /** The player tab keeps the main transport available until the listener starts a loop. */
+  onLoopChange?: (active: boolean) => void;
   onBlindChange?: (active: boolean) => void;
 };
 
@@ -30,7 +32,7 @@ const tenth = (seconds: number) => Math.floor(seconds * 10) / 10;
 function LoopProgress({ loop, playing }: { loop: ComparisonAudio["loop"]; playing: boolean }) {
   const t = useT();
   const [position, setPosition] = useState(loop.position);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const update = () => setPosition(loop.position());
     update();
     if (!playing) return;
@@ -43,20 +45,26 @@ function LoopProgress({ loop, playing }: { loop: ComparisonAudio["loop"]; playin
     className="[&_[role=progressbar]>div]:transition-none" />;
 }
 
-export function AudioComparison({ url, title, duration, channels, initialStart = 0, source, onClose, embedded = false, profileName, onEditEq, onBlindChange }: Props) {
+export function AudioComparison({ url, title, duration, channels, initialStart = 0, source, onClose, embedded = false, profileName, onEditEq, onBlindChange, onLoopChange }: Props) {
   const t = useT();
-  const { sampleRate, holdForComparison, volume } = usePlayer();
+  const { sampleRate, holdForComparison, volume, now, setEqSettings, setListenMode } = usePlayer();
+  const manual = !!onLoopChange;
   const eq = "eq" in source;
   const [mode, setMode] = useState<MatchMode>(eq && channels <= 2 ? "lufs" : "rms");
   const [rate, setRate] = useState(sampleRate ?? 48_000);
   const maxLength = Math.min(tenth(duration), passageLimit(channels, rate, eq));
-  const [length, setLength] = useState(String(Math.min(maxLength, embedded ? MAX_PASSAGE_SECONDS : 6)));
-  const [start, setStart] = useState(String(tenth(Math.min(initialStart, Math.max(0, duration - Number(length))))));
+  const clampStart = (at: number) => tenth(Math.max(0, Math.min(at, duration - MIN_PASSAGE_SECONDS)));
+  const defaultLength = Math.min(maxLength, embedded ? MAX_PASSAGE_SECONDS : 6);
+  const remainingAt = (at: number) => tenth(duration - at + 0.000001);
+  const [start, setStart] = useState(() => String(manual ? clampStart(initialStart)
+    : tenth(Math.min(initialStart, Math.max(0, duration - defaultLength)))));
+  const [length, setLength] = useState(() => String(manual ? Math.min(defaultLength, remainingAt(Number(start))) : defaultLength));
   const valid = start !== "" && Number(start) >= 0 && length !== "" && Number(length) >= MIN_PASSAGE_SECONDS
     && Number(length) <= maxLength && Number(start) + Number(length) <= duration + 0.000001;
   const [selected, setSelected] = useState<Side>("A");
   const [playing, setPlaying] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [preparing, setPreparing] = useState<"play" | "pause" | null>(null);
+  const loading = preparing !== null;
   const [info, setInfo] = useState<ComparisonAudio | null>(null);
   const [error, setError] = useState("");
   const [test, setTest] = useState<Test | null>(null);
@@ -64,6 +72,12 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
   const runningTest = test && test.answered < ABX_TRIALS;
   const section = useRef<HTMLElement>(null);
   const blind = !!runningTest;
+  const active = loading || !!info;
+  useLayoutEffect(() => {
+    if (!active || !onLoopChange) return;
+    onLoopChange(true);
+    return () => onLoopChange(false);
+  }, [active, onLoopChange]);
   useLayoutEffect(() => {
     if (!blind || !onBlindChange) return;
     onBlindChange(true);
@@ -80,12 +94,11 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
   }
 
   function interrupt() {
-    pending.current?.abort();
-    pending.current = null;
+    release.current = null;
+    if (manual) return clearPassage();
+    interruptRequest();
     prepared.current?.loop.pause();
     setPlaying(false);
-    setLoading(false);
-    release.current = null;
   }
 
   function holdPlayer() {
@@ -118,7 +131,8 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
       return;
     }
     section.current?.focus({ preventScroll: true });
-    if (valid) void prepare();
+    if (manual) stopLoop();
+    else if (valid) void prepare();
     return interruptRequest;
   }, [embedded, url, settings]);
 
@@ -136,10 +150,26 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
     setError("");
   }
 
+  function editPassage() {
+    clearPassage();
+    if (manual) releasePlayer();
+  }
+
+  function stopLoop() {
+    clearPassage();
+    releasePlayer();
+  }
+
+  function capturePosition() {
+    const at = clampStart(now());
+    setStart(String(at));
+    if (Number(length) > remainingAt(at)) setLength(String(remainingAt(at)));
+  }
+
   function interruptRequest() {
     pending.current?.abort();
     pending.current = null;
-    setLoading(false);
+    setPreparing(null);
   }
 
   async function prepare(at = Number(start), match = mode) {
@@ -147,7 +177,8 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
     clearPassage();
     const controller = new AbortController();
     pending.current = controller;
-    setLoading(true);
+    const play = !manual || (loading ? preparing === "play" : !info || playing);
+    setPreparing(play ? "play" : "pause");
     holdPlayer();
     try {
       const context = ctx.current ?? new AudioContext(rate === 48_000 && sampleRate == null ? undefined : { sampleRate: rate });
@@ -162,10 +193,10 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
       if (controller.signal.aborted) return;
       const audio = await loadComparison(context, url, at, Number(length), volume, source, controller.signal, match);
       if (controller.signal.aborted) return;
-      audio.loop.start(0);
+      if (play) audio.loop.start(0);
       prepared.current = audio;
       setInfo(audio);
-      setPlaying(true);
+      setPlaying(play);
     } catch (reason) {
       if (!controller.signal.aborted) {
         setError(reason instanceof ComparisonError ? reason.message : t("comparison.failed"));
@@ -173,7 +204,7 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
     } finally {
       if (pending.current === controller) {
         pending.current = null;
-        setLoading(false);
+        setPreparing(null);
         if (!prepared.current) releasePlayer();
       }
     }
@@ -209,7 +240,7 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
     if (at === Number(start)) return;
     section.current?.focus({ preventScroll: true });
     setStart(String(at));
-    void prepare(at);
+    if (!manual || active) void prepare(at);
   }
 
   function endTest() {
@@ -260,6 +291,7 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
   const listening = info && <div className="space-y-2" role="group" aria-label={t("comparison.listen")}>
     <div className="flex flex-wrap items-center gap-2">
       <Button icon={playing ? Pause : Play} onClick={toggle}>{t(playing ? "comparison.pause" : "comparison.play")}</Button>
+      {manual && <Button icon={Square} onClick={() => { stopLoop(); section.current?.focus(); }}>{t("comparison.stop")}</Button>}
       {(["A", "B", "X"] as const).map(side => (side !== "X" || blind) &&
         <Button key={side} variant={selected === side ? "primary" : "secondary"}
           className="max-w-full whitespace-normal! wrap-anywhere font-semibold!"
@@ -286,23 +318,47 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
     </>}
   </div>;
 
+  const setup = manual && !active;
   const body = <>
+    {setup && eq && <div className="space-y-2 text-sm wrap-anywhere">
+      <div className="flex flex-wrap gap-x-6 gap-y-1 font-medium">
+        <span>{labels.A}</span><span>{labels.B}</span>
+      </div>
+      {!source.eq.enabled && <div className="flex flex-wrap items-center gap-2">
+        <span>{t("comparison.preview")}</span>
+        <Button size="sm" onClick={() => {
+          setListenMode("normal");
+          setEqSettings({ ...source.eq, enabled: true });
+        }}>{t("player.enableEq")}</Button>
+      </div>}
+      {source.eq.preampDb === 0 && source.eq.bands.every(band => band.gain === 0) &&
+        <p className="text-sm font-medium">{t("comparison.flat")}</p>}
+    </div>}
     {embedded && listening}
     {embedded && trials}
     {embedded && !blind && <div className="flex flex-wrap items-center gap-2">
+      {setup && <Button onClick={capturePosition}>{t("comparison.current")}</Button>}
       <Button disabled={!valid || Number(start) <= 0} onClick={() => move(-1)}>{t("comparison.previous")}</Button>
       <Button disabled={!valid || Number(start) >= tenth(duration - Number(length))} onClick={() => move(1)}>{t("comparison.next")}</Button>
       {onEditEq && <Button onClick={onEditEq}>{t("comparison.edit")}</Button>}
     </div>}
-    <form className="space-y-2" onSubmit={event => { event.preventDefault(); if (!loading && !info) void prepare(); }}>
+    <form className="space-y-2" onSubmit={event => {
+      event.preventDefault();
+      if (loading || info) return;
+      if (manual) {
+        section.current?.focus({ preventScroll: true });
+        section.current?.closest("[data-dialog-body]")?.scrollTo(0, 0);
+      }
+      void prepare();
+    }}>
       <div className={eq ? "grid grid-cols-2 items-end gap-2 md:grid-cols-[1fr_1fr_auto_auto]" : "flex flex-wrap items-end gap-2"}>
         <label className="grid min-w-0 wrap-anywhere gap-1 text-sm">{t("comparison.start")}
           <input type="number" className={eq ? "input min-w-0" : "input w-32"} min={0} step="any" value={start} disabled={!!runningTest}
-            onChange={(e) => { clearPassage(); setStart(e.target.value); }} />
+            onChange={(e) => { editPassage(); setStart(e.target.value); }} />
         </label>
         <label className="grid min-w-0 wrap-anywhere gap-1 text-sm">{t("comparison.length")}
           <input type="number" className={eq ? "input min-w-0" : "input w-32"} min={MIN_PASSAGE_SECONDS} max={MAX_PASSAGE_SECONDS} step="any"
-            value={length} disabled={!!runningTest} onChange={(e) => { clearPassage(); setLength(e.target.value); }} />
+            value={length} disabled={!!runningTest} onChange={(e) => { editPassage(); setLength(e.target.value); }} />
         </label>
         {eq && <label className="grid min-w-0 wrap-anywhere gap-1 text-sm">{t("comparison.matchMode")}
           <select className="select h-[34px] min-w-0 py-0" value={mode} disabled={!!runningTest || loading}
@@ -310,15 +366,18 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
               const value = e.target.value as MatchMode;
               clearPassage();
               setMode(value);
-              if (embedded && valid) void prepare(Number(start), value);
+              if (embedded && valid && (!manual || info)) void prepare(Number(start), value);
+              else if (manual) releasePlayer();
             }}>
             <option value="lufs" disabled={channels > 2}>{t("comparison.unitLufs")}</option>
             <option value="rms">{t("comparison.unitRms")}</option>
             <option value="off">{t("player.modeOff")}</option>
           </select>
         </label>}
-        {loading ? <Button onClick={() => { clearPassage(); releasePlayer(); }}>{t("comparison.cancel")}</Button>
-          : <Button type="submit" className="whitespace-normal" variant={info ? "secondary" : "primary"} disabled={!valid || !!runningTest || !!info}>{t("comparison.prepare")}</Button>}
+        {loading ? <Button onClick={stopLoop}>{t("comparison.cancel")}</Button>
+          : (!manual || !info) && <Button type="submit" icon={manual ? Play : undefined} className="whitespace-normal" variant={info ? "secondary" : "primary"} disabled={!valid || !!runningTest || !!info}>
+            {t(manual ? "comparison.startLoop" : "comparison.prepare")}
+          </Button>}
       </div>
       {!valid && <p className="text-sm text-amber-700 dark:text-amber-300">{t("comparison.range", { max: fmtNumber(maxLength, 1) })}</p>}
     </form>
@@ -341,7 +400,7 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
   if (embedded) return <section ref={section} tabIndex={-1} data-dialog-focus aria-label={t("comparison.eq")} data-testid="audio-comparison"
     className="min-w-0 space-y-3" onKeyDown={shortcut}>
     {body}
-    <p className="text-xs text-zinc-600 dark:text-zinc-400">{t("comparison.keys")}</p>
+    {info && <p className="text-xs text-zinc-600 dark:text-zinc-400">{t("comparison.keys")}</p>}
   </section>;
 
   return <Dialog open className={eq ? "max-w-2xl!" : ""} title={t(eq ? "comparison.eq" : "comparison.export")} subtitle={title} testId="audio-comparison"
