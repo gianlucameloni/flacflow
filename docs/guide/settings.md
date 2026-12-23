@@ -148,7 +148,7 @@ For TXT and PEQ, the preview suggests the filename without its extension and
 shortens it to 80 characters. Edit the name before saving. If the name already
 exists, the preview suggests a copy such as *Headphones (2)*.
 
-Choose *Import EQ file* to review the curve before saving. FlacFlow keeps existing
+Choose *Import EQ file* to review the curve before saving. To [hear the preset first](workspace.md#comparing-by-ear), open *Import EQ file* from the player’s equalizer with a track selected. FlacFlow keeps existing
 presets by default. Choose *Replace presets with the same name* to update them.
 The limit is 100 presets, 12 bands per preset and 1 MiB per file.
 

@@ -581,27 +581,33 @@ The panel shows the applied ReplayGain, the current EQ mode and preamp, and play
 
 ### Equalizer
 
-Open *Equalizer* in the player bar and switch on *Enable equalizer*. Choose Rock, Jazz, Pop or Classical as a starting point, or start with Flat and add bands. You can use up to 12 bands and edit the filter type, frequency and gain of each. For a peak filter, higher Q narrows the band. Switch EQ off to hear the original without restarting the track.
+In Library or Workspace, open *Equalizer* from the player bar. Choose a preset and switch on *Enable equalizer* to hear it. Use *Original* and *Equalized* to switch at the current position. This quick check leaves the levels as they are. Leaving the tab restores the usual EQ setting.
 
-Boosts can clip loud tracks. Lower the preamp to leave headroom and use the playback volume to compare at a similar listening level. To keep a setup, give it a name and choose *Save preset*. Saved presets appear in [Settings › System › Playback](settings.md#eq-presets) on every browser connected to this installation. EQ starts off when you reload the app and applies only during playback.
+Drag a numbered point to adjust frequency and gain. With a point focused, use Left and Right to move by a semitone or Up and Down to change gain by 0.5 dB. Open *Filter settings* for exact values, filter type and individual band resets. A higher Q narrows a peak filter. You can add up to 12 bands. *Reset changes* restores the starting curve and preamp.
+
+If the graph suggests a lower preamp, reduce it to leave room for boosts. Adjust listening volume at the bottom of the panel. You can explore *Spectrogram* and *Signal path* without losing edits. To keep a setup, give it a name and choose *Save preset*. Saved presets appear in [Settings › System › Playback](settings.md#eq-presets) on every browser connected to this installation. EQ starts off when you reload the app and applies only during playback.
 
 After editing a saved preset, choose *Save changes* to update it. To keep both versions, enter a different name and choose *Save as new*. Built-in presets can only be copied.
 
 Choose *Import EQ file* to [review a JSON, TXT or PEQ profile](settings.md#eq-presets).
-While a track plays, choose *Listen with this preset*. Closing the preview restores
+While a track plays, choose *Listen with this preset* or use *Compare A/B* to test it against the original before saving. *Back to preview* keeps the name you typed. Closing the preview restores
 your previous sound. *Load into editor with EQ off* lets you adjust the bands before
 switching on the EQ. Saving a preset leaves your audio files untouched.
 
 ### Comparing by ear
 
-Select the track title in the player bar. If EQ is off, choose *Enable EQ* and turn on the equalizer. Then choose *Compare EQ*. Set the start and length of a passage, then choose *Prepare passage*. A plays the original and B applies the current EQ bands and preamp. The two versions loop at the same position, so you can switch at any point in the passage. For mono and stereo, *Level matching* defaults to integrated loudness (LUFS). FlacFlow measures the passage and attenuates the louder version. Choose *RMS* to match average signal levels or *Off* to hear the original difference. Multichannel audio defaults to RMS. All modes leave headroom for sample peaks. Very quiet passages may be too quiet to match. End an ABX test before changing modes, then prepare the passage again. The comparison uses the player’s volume setting and pauses regular playback until you close it.
+In *Equalizer*, choose *Compare A/B* or open the *A/B & ABX* tab. You can also reach the comparison from *Now playing*. The player pauses the track and loops up to ten seconds around the current position. A plays the original. B applies the current bands and preamp, even if EQ is off in the player. Both versions stay in sync. Choose *Edit EQ* to return to the curve. Leaving the comparison resumes the track if it was playing.
+
+Use *Previous passage* and *Next passage* to move by one loop, or set a start and length and choose *Prepare passage*. With the comparison focused, A and B switch versions, Space pauses or resumes the loop and the arrow keys change passages. During a blind test, X plays the sample. Escape ends the test first.
+
+For mono and stereo, *Level matching* defaults to integrated loudness (LUFS). FlacFlow measures the passage and attenuates the louder version. Choose *RMS* to match average signal levels or *Off* to hear the original difference. Multichannel audio defaults to RMS. All modes leave headroom for sample peaks. Very quiet passages may be too quiet to match. End an ABX test before changing modes, then prepare the passage again. The comparison uses the player’s volume setting and pauses regular playback until you close it.
 
 Choose *Start ABX* for ten blind trials. Listen to A and B, then switch to X and identify which one it matches. FlacFlow independently chooses A or B for X in each trial and shows your score after the tenth answer. Passages are between half a second and ten seconds long. High sample rates and multichannel audio can shorten the maximum to fit the memory limit.
 
 ### Comparing spectrograms
 
 With EQ off, open *Spectrogram* to see the original track, even before you start playback.
-Choose *Enable EQ* to open the equalizer. Turn it on and close the equalizer to see all three plots.
+Choose *Enable EQ* to open the equalizer. Turn it on and select *Spectrogram* again to see all three plots.
 With EQ on, the player bar calls this view *Compare spectrograms*. *Original*, *Equalized* and *Difference* share the
 same time axis, frequency axis and color scale. Click any plot to seek all three, or use the position
 slider. Use the listening buttons to switch the player at its current position. Closing the comparison

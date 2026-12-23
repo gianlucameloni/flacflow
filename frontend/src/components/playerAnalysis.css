@@ -38,3 +38,49 @@
     grid-column: 1 / -1;
   }
 }
+.player-analysis > [data-dialog-header] {
+  flex-shrink: 0;
+}
+@media (max-width: 30rem) {
+  .player-analysis > [data-dialog-header],
+  .player-analysis > [data-dialog-body],
+  .player-analysis > [data-dialog-footer] {
+    padding-inline: .75rem;
+  }
+  .player-analysis .analysis-tabs button {
+    min-height: 2.5rem;
+    padding-inline: 0;
+  }
+  .player-analysis .analysis-tabs button svg {
+    display: none;
+  }
+}
+@media (max-height: 32rem), (max-width: 22rem) {
+  .player-analysis[open] {
+    height: 100dvh;
+    max-height: 100dvh;
+  }
+  .player-analysis .analysis-track {
+    display: none;
+  }
+  .player-analysis > [data-dialog-header] > h2 {
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+  .player-analysis > [data-dialog-footer] {
+    padding-block: .375rem;
+  }
+  .player-analysis .analysis-tabs button {
+    padding-inline: .25rem;
+    font-size: .75rem;
+  }
+}
+@media (max-height: 26rem) {
+  .player-analysis .analysis-tabs button {
+    flex: 1 1 auto;
+    min-height: 2rem;
+  }
+  .player-analysis .analysis-tabs button svg {
+    display: none;
+  }
+}

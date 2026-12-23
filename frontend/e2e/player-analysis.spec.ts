@@ -117,3 +117,25 @@ test.describe("touch", () => {
     await expect(player).toHaveAccessibleName("Pause");
   });
 });
+
+test("Italian analysis controls fit a short or narrow screen with larger text", async ({ api, page }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "it"));
+  await api.openWorkspace("Acquisti/HDtracks");
+  await page.goto("/#/");
+  await page.addStyleTag({ content: "html {font-size:125%!important}" });
+  await page.getByTestId("workspace-play").click();
+  await page.getByTestId("player-toggle").click();
+  await page.getByTestId("player-eq-open").click();
+  const dialog = page.getByTestId("player-eq");
+  for (const [width, height] of [[320, 568], [740, 340]] as const) {
+    await page.setViewportSize({ width, height });
+    await dialog.getByRole("tab").first().click();
+    await expect(dialog.getByTestId("analysis-seek")).toBeInViewport({ ratio: 1 });
+    const body = dialog.locator(":scope > [data-dialog-body]");
+    expect(await body.evaluate(el => el.clientHeight)).toBeGreaterThan(140);
+    expect(await body.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await dialog.getByRole("tab", { name: "A/B & ABX" }).click();
+    await expect(dialog.getByRole("button", { name: "B · Equalizzato" })).toBeInViewport({ ratio: 1 });
+    expect(await body.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+});
