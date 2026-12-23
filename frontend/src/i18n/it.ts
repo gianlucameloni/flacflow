@@ -1650,7 +1650,7 @@ export const it = {
   "listening.privacy": "Privacy degli ascolti",
   "listening.openPrivacy": "Attiva cronologia di ascolto…",
   "lastfm.title": "Scrobbling su Last.fm",
-  "lastfm.help": "Invia a un profilo Last.fm la musica ascoltata nel player di FlacFlow. FlacFlow invia artista, titolo, album, artista dell'album, numero di traccia, durata e ora di inizio. Un brano conta se dura più di 30 secondi e ne ascolti metà o 4 minuti.",
+  "lastfm.help": "Invia a un profilo Last.fm la musica ascoltata nel player di FlacFlow. FlacFlow invia artista, titolo, album, artista dell'album, numero di traccia, durata e ora di inizio. Dopo qualche secondo il brano in corso appare sul profilo, anche se poi lo salti. Conta come ascolto se dura più di 30 secondi e ne senti metà o 4 minuti.",
   "lastfm.keyHelp": "Inserisci la chiave API e lo shared secret di un'applicazione che hai registrato su Last.fm. Puoi riusare quelli di un altro player. Per crearne di nuovi serve Last.fm Pro. {link}",
   "lastfm.keyLink": "Apri le tue applicazioni Last.fm",
   "lastfm.fromEnv": "La chiave API e lo shared secret provengono dalle variabili d'ambiente.",

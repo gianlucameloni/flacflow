@@ -311,6 +311,8 @@ export const api = {
     request<ListeningOptions>(`api/library/listening/devices/${encodeURIComponent(username)}`, { method: "PUT", ...json({ excluded }) }),
   libraryListeningReport: (body: ListeningReport) =>
     request<void>("api/library/listening/report", { method: "POST", ...json(body), keepalive: true }),
+  libraryNowPlaying: (body: Pick<ListeningReport, "track_id" | "generation">) =>
+    request<void>("api/library/listening/now-playing", { method: "POST", ...json(body) }),
   libraryListening: (days: number, page: number, signal: AbortSignal) =>
     request<ListeningDashboard>(`api/library/listening?days=${days}&page=${page}`, { signal, cache: "no-store" }),
   clearLibraryListening: (id?: string) =>

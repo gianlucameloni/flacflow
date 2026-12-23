@@ -173,6 +173,15 @@ def active(session: Session) -> bool:
     return bool(state.get("session_key")) and state.get("enabled") is True
 
 
+def _ready(session: Session) -> tuple[str, str, str] | None:
+    """``(key, secret, session key)`` when plays can be sent now."""
+    (key, _), (secret, _) = general.lastfm_credentials(session)
+    state = account(session)
+    if not active(session) or state.get("error") or state.get("app") != _app(key, secret):
+        return None
+    return key, secret, state["session_key"]
+
+
 def forget(session: Session, event_id: str | None = None) -> None:
     """Drop plays not sent yet (the caller commits)."""
     rows = delete(LastfmPlay).where(col(LastfmPlay.status) == "pending")
@@ -197,16 +206,19 @@ def queue(session: Session, event: LibraryListen, seconds: float) -> bool:
     return True
 
 
+def details(play: LastfmPlay | LibraryListen) -> dict[str, str]:
+    values = {
+        "artist": play.artist, "track": play.title, "album": play.album, "albumArtist": play.album_artist,
+        "duration": str(round(play.duration)), "trackNumber": str(play.track) if play.track else "",
+    }
+    return {name: value for name, value in values.items() if value.strip()}
+
+
 def _form(plays: list[LastfmPlay]) -> dict[str, str]:
-    out: dict[str, str] = {}
-    for i, play in enumerate(plays):
-        values = {
-            "artist": play.artist, "track": play.title, "timestamp": str(play.played_at // 1000), "album": play.album,
-            "albumArtist": play.album_artist, "duration": str(round(play.duration)),
-            "trackNumber": str(play.track) if play.track else "",
-        }
-        out.update({f"{name}[{i}]": value for name, value in values.items() if value})
-    return out
+    return {
+        f"{name}[{i}]": value for i, play in enumerate(plays)
+        for name, value in {**details(play), "timestamp": str(play.played_at // 1000)}.items()
+    }
 
 
 class LastfmScrobbler:
@@ -218,6 +230,8 @@ class LastfmScrobbler:
         self._lock = threading.Lock()
         self._token: tuple[str, str, float] | None = None
         self._thread: threading.Thread | None = None
+        self._now: dict[str, str] | None = None
+        self._now_thread: threading.Thread | None = None
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._loop, name="lastfm", daemon=True)
@@ -231,6 +245,34 @@ class LastfmScrobbler:
 
     def poke(self) -> None:
         self._wake.set()
+
+    def now_playing(self, track: dict[str, str]) -> None:
+        """Announce the current track without blocking. Only the latest one matters and it is never retried."""
+        if "artist" not in track or "track" not in track:
+            return
+        with self._lock:
+            self._now = track
+            if self._now_thread is None:
+                self._now_thread = threading.Thread(target=self._announce, name="lastfm-now", daemon=True)
+                self._now_thread.start()
+
+    def _announce(self) -> None:
+        while True:
+            with self._lock:
+                track, self._now = self._now, None
+                if track is None or self._stop.is_set():
+                    self._now_thread = None
+                    return
+            try:
+                with Session(self.engine) as session:
+                    ready = _ready(session)
+                if ready is not None:
+                    key, secret, session_key = ready
+                    call("track.updateNowPlaying", {**track, "sk": session_key}, key, secret, self.version)
+            except LastfmError as exc:  # the scrobble reports a lasting problem
+                log.info("Now playing not sent to Last.fm (error %s)", exc.code)
+            except Exception:  # noqa: BLE001 - scrobbling never breaks playback
+                log.exception("Now playing not sent to Last.fm")
 
     def _credentials(self) -> tuple[str, str]:
         with Session(self.engine) as session:
@@ -292,10 +334,10 @@ class LastfmScrobbler:
                 cutoff = time.time_ns() // 1_000_000 - KEEP_MS
                 session.exec(delete(LastfmPlay).where(col(LastfmPlay.played_at) < cutoff))
                 session.commit()
-                (key, _), (secret, _) = general.lastfm_credentials(session)
-                state = account(session)
-                if not active(session) or state.get("error") or state.get("app") != _app(key, secret):
+                ready = _ready(session)
+                if ready is None:
                     return True
+                key, secret, session_key = ready
                 plays = list(session.exec(
                     select(LastfmPlay).where(LastfmPlay.status == "pending")
                     .order_by(col(LastfmPlay.played_at), col(LastfmPlay.id)).limit(BATCH)
@@ -304,11 +346,11 @@ class LastfmScrobbler:
             if not plays:
                 return True
             try:
-                self._send(plays, state["session_key"], key, secret)
+                self._send(plays, session_key, key, secret)
             except LastfmError as exc:
                 if exc.transient:
                     return False
-                self._block(state["session_key"], "credentials" if exc.code in CREDENTIALS else "reconnect")
+                self._block(session_key, "credentials" if exc.code in CREDENTIALS else "reconnect")
                 return True
         return True
 
