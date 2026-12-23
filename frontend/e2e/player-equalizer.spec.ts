@@ -55,8 +55,14 @@ test("equalizer switches without restarting the track and remembers custom prese
   await expect(bands).toHaveCount(3);
   await enabled.check();
   await expectMix(0, 100);
+  await dialog.getByRole("button", { name: "Original", exact: true }).click();
+  await expectMix(100, 0);
+  await expect(enabled).toBeChecked();
+  await dialog.getByRole("button", { name: "Equalized", exact: true }).click();
+  await expectMix(0, 100);
   await dialog.getByRole("button", { name: "Add band" }).click();
   const added = bands.last();
+  await expect(added.getByRole("combobox")).toBeFocused();
   const hz = added.getByRole("spinbutton", { name: "Frequency (Hz)" });
   await hz.fill("1800");
   await hz.press("Tab");
@@ -80,6 +86,7 @@ test("equalizer switches without restarting the track and remembers custom prese
   await page.getByTestId("track-play").first().click();
   await page.getByTestId("player-eq-open").click();
   await preset.selectOption({ label: "My headphones" });
+  await dialog.getByRole("button", { name: /Filter settings/ }).click();
   await expect(bands).toHaveCount(4);
   await expect(bands.last().getByRole("spinbutton", { name: "Frequency (Hz)" })).toHaveValue("1800");
   await expect(bands.last().getByRole("spinbutton", { name: "Gain (dB)" })).toHaveValue("-6");

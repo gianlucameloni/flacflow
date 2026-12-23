@@ -1,5 +1,5 @@
 import { Activity, ChartNoAxesCombined, Pause, Play, SkipBack, SkipForward, SlidersHorizontal, Volume2, X } from "lucide-react";
-import { useId, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { useT } from "../i18n";
 import { formatDuration } from "../lib";
 import { playItemAudioUrl, type PlayItem, usePlayer, usePlayerClock } from "./Player";
@@ -29,6 +29,10 @@ export function PlayerAnalysis({ item, tab, onTab, onClose }: Props) {
   const id = useId();
   const spectrumSeek = useRef<(at: number) => void>(null);
   const url = playItemAudioUrl(item);
+  const { setListenMode } = p;
+  useEffect(() => {
+    if (tab === "eq") return () => setListenMode("normal");
+  }, [tab, setListenMode]);
   const change = (next: AnalysisTab) => {
     onTab(next);
     const button = document.getElementById(id + "-tab-" + next);
@@ -75,8 +79,9 @@ export function PlayerAnalysis({ item, tab, onTab, onClose }: Props) {
     </>} footer={transport}>
     {/* Keep draft fields alive across tab changes. Mount expensive analysis only on demand. */}
     <div hidden={tab !== "eq"} id={id + "-panel-eq"} aria-labelledby={id + "-tab-eq"} role="tabpanel">
-      <PlayerEqualizer embedded sampleRate={p.sampleRate} settings={p.eqSettings} onChange={p.setEqSettings}
-        volume={p.volume} onVolume={p.setVolume} available={!p.audioUnavailable} onClose={onClose} />
+      <PlayerEqualizer embedded bypass={p.listenMode === "original"}
+        onBypass={original => setListenMode(original ? "original" : "normal")} sampleRate={p.sampleRate} settings={p.eqSettings} onChange={p.setEqSettings}
+        available={!p.audioUnavailable} onClose={onClose} />
     </div>
     <TabPanel idPrefix={id} value="spectrum" active={tab === "spectrum"}>
       <PlayerSpectrum key={url} item={item} url={url} playback={p} time={time} duration={duration}
