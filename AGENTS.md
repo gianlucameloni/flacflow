@@ -33,8 +33,14 @@ Once the user approves the plan, handle implementation, review follow-up, merge 
 5. Once all applicable checks pass, squash-merge the PR automatically if there are no conflicts, pending review requests, outstanding change requests or unresolved review threads. Use `gh pr merge <number> --squash --match-head-commit <tested-sha>`. If the PR head changes, verify the new commit before retrying.
 6. Confirm that GitHub merged the tested revision. From the primary checkout, remove the task worktree and then delete its local branch. First verify that the worktree is clean and the branch still points to the tested commit. If either check fails, preserve the work and explain what remains.
 
-## Follow the release
+## Follow Edge after a merge
 
-After the merge, follow the `CI & release` workflow on `main` and any publication jobs it starts. Verify that the published GitHub release includes the change, then report the version and release link. Flag any failed uploads.
+Follow **Docker Edge** (`edge.yml`) on `main`. Check the image verification summary for both Linux architectures and report the revision tag, digest and run link. If a newer merge supersedes the run, verify the replacement includes the tested revision before reporting it. Notify the user as soon as both Docker architectures are verified. Flag failures and say what remains unverified if you lose access.
 
-If semantic-release skips publication, tell the user that no new version was released. If you lose access or can't keep monitoring, share the last verified status and what remains pending.
+## Publish Stable on explicit request
+
+A normal merge ends with Edge. Only publish Stable when the user requests it. Follow the [release guide](docs/guide/development.md#releases). Preview **Publish stable release** (`release.yml`) on `main` with the full verified Edge commit in `expected_sha`, then use that same commit for publication. If the candidate changes, verify the new Edge build before retrying.
+
+If semantic-release skips publication, report that no new version was released. Otherwise check the GitHub release tag, both container architectures and any **Desktop release** runs (`desktop.yml`) it dispatches. Report the version, release link and any missing, pending or failed uploads.
+
+For macOS, let GitHub try first. Once the Mac workflow starts queuing, run `make release-macos VERSION=X.Y.Z` from the Mac checkout and follow it to completion. The monitor waits five minutes for a runner, confirms cancellation of the isolated Mac run before local recovery and stops on build or signing errors. If local recovery is unavailable, report the missing requirements and release files. Notify the user as soon as both Docker architectures are verified, even if desktop jobs are still running.

@@ -106,4 +106,6 @@ The interface is available in Italian and English, chosen under *Settings › Sy
 
 ## Versions and images
 
-Images are published to GHCR on every release, for `linux/amd64` and `linux/arm64`. Pin an exact version in deployments (for example `ghcr.io/gianlucameloni/flacflow:0.210.2`) and update it after reading the release notes. The tags `0.210`, `0` and `latest` are also published. Open [Settings › System › Info](docs/guide/settings.md#check-for-updates) to check for a release on GitHub. See [Deploy](docs/guide/deploy.md#image-and-versions) for image details.
+For regular use, pin a Stable image such as `ghcr.io/gianlucameloni/flacflow:0.210.2`. Read the release notes before upgrading. The tags `0.210`, `0` and `latest` follow Stable releases. Open [Settings › System › Info](docs/guide/settings.md#check-for-updates) to check for a release on GitHub.
+
+To test a change before release, use `edge` with a separate configuration folder. Both channels support Linux on x86-64 and ARM64. See [Deploy](docs/guide/deploy.md#image-and-versions) for revision tags, backups and rollback.
