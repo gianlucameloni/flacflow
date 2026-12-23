@@ -596,7 +596,7 @@ switching on the EQ. Saving a preset leaves your audio files untouched.
 
 ### Comparing by ear
 
-In *Equalizer*, choose *Compare A/B* or open the *A/B & ABX* tab. You can also reach the comparison from *Now playing*. The player pauses the track and loops up to ten seconds around the current position. A plays the original. B applies the current bands and preamp, even if EQ is off in the player. Both versions stay in sync. Choose *Edit EQ* to return to the curve. Leaving the comparison resumes the track if it was playing.
+In *Equalizer*, choose *Compare A/B* or open the *A/B & ABX* tab. You can also reach the comparison from *Now playing*. The player pauses the track and loops up to ten seconds around the current position. A plays the original. B applies the current bands and preamp, even if EQ is off in the player. Both versions stay in sync. The highlighted button and the line below it show which version you hear. B shows the EQ preset or custom settings. The bar tracks your position in the loop. Switching versions keeps your place, even when paused. Choose *Edit EQ* to return to the curve. Leaving the comparison resumes the track if it was playing.
 
 Use *Previous passage* and *Next passage* to move by one loop, or set a start and length and choose *Prepare passage*. With the comparison focused, A and B switch versions, Space pauses or resumes the loop and the arrow keys change passages. During a blind test, X plays the sample. Escape ends the test first.
 

@@ -115,7 +115,7 @@ test("compare a PEQ draft without saving or changing the current sound", async (
   await button.click();
   const comparison = preview.getByTestId("audio-comparison");
   await expect(comparison.getByTestId("comparison-levels")).toContainText("Studio trial");
-  await comparison.getByRole("button", { name: "B · Equalized" }).click();
+  await comparison.getByRole("button", { name: "B · Equalized · Studio trial" }).click();
   await comparison.getByRole("button", { name: /Start ABX/ }).click();
   await expect(preview.getByText(/Studio trial/)).toHaveCount(0);
   await page.keyboard.press("Escape");

@@ -7,6 +7,7 @@ import {
 import { fmtNumber, useT } from "../i18n";
 import { usePlayer } from "./Player";
 import { Button } from "./ui/Button";
+import { Progress } from "./ui/Progress";
 import { Dialog } from "./ui/Dialog";
 
 type Side = "A" | "B" | "X";
@@ -26,7 +27,21 @@ type Props = {
 };
 
 const tenth = (seconds: number) => Math.floor(seconds * 10) / 10;
-const referenceStyle = "aria-pressed:border-indigo-500 aria-pressed:bg-indigo-100 dark:aria-pressed:bg-indigo-950";
+function LoopProgress({ loop, playing }: { loop: ComparisonAudio["loop"]; playing: boolean }) {
+  const t = useT();
+  const [position, setPosition] = useState(loop.position);
+  useEffect(() => {
+    const update = () => setPosition(loop.position());
+    update();
+    if (!playing) return;
+    const timer = window.setInterval(update, 50);
+    return () => window.clearInterval(timer);
+  }, [loop, playing]);
+
+  return <Progress size="sm" label={t("comparison.position")} done={position} total={loop.duration}
+    detail={fmtNumber(position, 1) + " / " + fmtNumber(loop.duration, 1) + " s"}
+    className="[&_[role=progressbar]>div]:transition-none" />;
+}
 
 export function AudioComparison({ url, title, duration, channels, initialStart = 0, source, onClose, embedded = false, profileName, onEditEq, onBlindChange }: Props) {
   const t = useT();
@@ -42,7 +57,7 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
   const [selected, setSelected] = useState<Side>("A");
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [info, setInfo] = useState<Pick<ComparisonAudio, "matched" | "codec" | "mode" | "levels"> | null>(null);
+  const [info, setInfo] = useState<ComparisonAudio | null>(null);
   const [error, setError] = useState("");
   const [test, setTest] = useState<Test | null>(null);
   const [heardX, setHeardX] = useState(false);
@@ -149,7 +164,7 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
       if (controller.signal.aborted) return;
       audio.loop.start(0);
       prepared.current = audio;
-      setInfo({ mode: audio.mode, matched: audio.matched, codec: audio.codec, levels: audio.levels });
+      setInfo(audio);
       setPlaying(true);
     } catch (reason) {
       if (!controller.signal.aborted) {
@@ -236,13 +251,24 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
     setTest({ ...test, answered: test.answered + 1, correct: test.correct + Number(test.trials[test.answered] === guess) });
   }
 
-  const listening = info && <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("comparison.listen")}>
-    <Button icon={playing ? Pause : Play} onClick={toggle}>{t(playing ? "comparison.pause" : "comparison.play")}</Button>
-    <Button className={referenceStyle} aria-pressed={selected === "A"} onClick={() => select("A")}>{t("comparison.a")}</Button>
-    <Button className={referenceStyle} aria-pressed={selected === "B"} onClick={() => select("B")}>
-      {t(eq ? "comparison.bEq" : "comparison.bEncoded", { codec: info.codec ?? "" })}
-    </Button>
-    {runningTest && <Button className={referenceStyle} aria-pressed={selected === "X"} onClick={() => select("X")}>X</Button>}
+  const labels = {
+    A: t("comparison.a"),
+    B: eq ? t("comparison.bEq") + (!blind && profileName ? " · " + profileName : "")
+      : t("comparison.bEncoded", { codec: info?.codec ?? "" }),
+    X: "X",
+  };
+  const listening = info && <div className="space-y-2" role="group" aria-label={t("comparison.listen")}>
+    <div className="flex flex-wrap items-center gap-2">
+      <Button icon={playing ? Pause : Play} onClick={toggle}>{t(playing ? "comparison.pause" : "comparison.play")}</Button>
+      {(["A", "B", "X"] as const).map(side => (side !== "X" || blind) &&
+        <Button key={side} variant={selected === side ? "primary" : "secondary"}
+          className="max-w-full whitespace-normal! wrap-anywhere font-semibold!"
+          aria-pressed={selected === side} onClick={() => select(side)}>{labels[side]}</Button>)}
+    </div>
+    <p aria-live="polite" aria-atomic="true" className="text-sm font-medium wrap-anywhere">
+      {t(playing ? "comparison.playing" : "comparison.paused", { side: labels[selected] })}
+    </p>
+    <LoopProgress loop={info.loop} playing={playing} />
   </div>;
 
   const trials = info && <div className="space-y-2 border-t border-zinc-200 pt-3 dark:border-zinc-700">

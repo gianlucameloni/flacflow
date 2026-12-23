@@ -108,7 +108,12 @@ function createLoop(context: AudioContext, buffers: Pair<AudioBuffer>, start: nu
   let phase = 0;
   let startedAt = 0;
   let lanes: { source: AudioBufferSourceNode; gain: GainNode }[] = [];
+  function position() {
+    return lanes.length ? (phase + Math.max(0, context.currentTime - startedAt)) % duration : phase;
+  }
   return {
+    position,
+    duration,
     start(side: Reference) {
       if (lanes.length) return;
       startedAt = context.currentTime + 0.015;
@@ -140,7 +145,7 @@ function createLoop(context: AudioContext, buffers: Pair<AudioBuffer>, start: nu
     },
     pause() {
       if (!lanes.length) return;
-      phase = (phase + Math.max(0, context.currentTime - startedAt)) % duration;
+      phase = position();
       for (const { source, gain } of lanes) {
         source.stop();
         source.disconnect();
