@@ -1,0 +1,21 @@
+# python:3.12-trixie, matching the CI fallback. Keep the system libraries current by rebuilding.
+FROM mirror.gcr.io/library/python@sha256:6a5147c10864953ec4f0bfb231392018cf6eef451f6226a1355f8009864d4a31 AS backend
+COPY --from=ghcr.io/astral-sh/uv@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af /uv /usr/local/bin/uv
+RUN apt-get update -o Acquire::Retries=3 \
+    && apt-get install -y --no-install-recommends -o Acquire::Retries=3 ffmpeg lame flac \
+    && rm -rf /var/lib/apt/lists/* \
+    && uv --version && ffmpeg -version && lame --version && flac --version
+
+FROM backend AS e2e
+ARG PLAYWRIGHT_VERSION
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-browsers
+RUN apt-get update -o Acquire::Retries=3 \
+    && apt-get install -y --no-install-recommends -o Acquire::Retries=3 curl ca-certificates \
+    && curl -fsSL --retry 3 https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.gz -o /tmp/node.tar.gz \
+    && echo '9d942932535988091034dc94cc5f42b6dc8784d6366df3a36c4c9ccb3996f0c2  /tmp/node.tar.gz' | sha256sum -c - \
+    && tar -xzf /tmp/node.tar.gz --strip-components=1 -C /usr/local \
+    && rm /tmp/node.tar.gz \
+    && npx --yes "playwright@${PLAYWRIGHT_VERSION}" install --with-deps chromium \
+    && chmod -R a+rX "$PLAYWRIGHT_BROWSERS_PATH" \
+    && rm -rf /var/lib/apt/lists/* /root/.npm \
+    && node --version && npm --version

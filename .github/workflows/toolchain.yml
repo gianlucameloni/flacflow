@@ -1,0 +1,41 @@
+name: Rebuild CI toolchain
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency: ci-toolchain
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        target: [backend, e2e]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - id: tags
+        run: python3 scripts/ci/toolchain.py --tags
+      - uses: docker/setup-buildx-action@v4.4.1
+      - uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@v7.4.0
+        with:
+          context: scripts/ci/toolchain
+          file: scripts/ci/toolchain/Containerfile
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          build-args: PLAYWRIGHT_VERSION=${{ steps.tags.outputs.playwright }}
+          tags: ${{ steps.tags.outputs[matrix.target] }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          push: true
+          no-cache: true

@@ -18,6 +18,7 @@ concurrency:
   cancel-in-progress: false
 permissions:
   contents: read
+  packages: read
 jobs:
   candidate:
     if: github.ref == 'refs/heads/main'
