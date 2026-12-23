@@ -69,8 +69,7 @@ jobs:
             echo "macos=false" >> "$GITHUB_OUTPUT"
           fi
 
-  # pytest saturates the runner's 4 cores for about 6 minutes, spread evenly over ~2000 tests: the test files are
-  # dealt round-robin to three jobs (about the same time each). `backend` below keeps the required check's name.
+  # Balance whole test files using timings from prior runs.
   backend-shards:
     name: Backend (pytest ${{ matrix.shard }}/3)
     needs: changes
@@ -112,7 +111,8 @@ jobs:
           setpriv --reuid=1001 --regid=1001 --init-groups env HOME=/home/ci sh -euc '
             uv sync --frozen
             if [ "$SHARD" = 1 ]; then uv run ruff check; fi
-            files="$(ls tests/test_*.py | LC_ALL=C sort | awk -v n=3 -v i="$SHARD" "(NR - 1) % n == i - 1")"
+            files="$(python3 ../scripts/ci/shards.py backend --index "$SHARD" --count 3)"
+            [ -n "$files" ] || exit 0
             echo "$(echo "$files" | wc -l) test files in this shard"
             uv run pytest -o addopts="" -q -n 4 $files
           '
@@ -261,7 +261,9 @@ jobs:
         run: |
           setpriv --reuid=1001 --regid=1001 --init-groups env HOME=/home/ci sh -euc '
             npm run build
-            npm run e2e -- --shard=${{ matrix.shard }}/4
+            files="$(python3 ../scripts/ci/shards.py e2e --index ${{ matrix.shard }} --count 4)"
+            [ -n "$files" ] || exit 0
+            npm run e2e -- $files
           '
       - name: Playwright report and traces
         if: failure()
