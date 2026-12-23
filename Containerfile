@@ -10,7 +10,9 @@ FROM docker.io/library/node@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c4
 WORKDIR /web
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
-COPY frontend/ ./
+COPY frontend/index.html frontend/tsconfig.json frontend/vite.config.ts ./
+COPY frontend/scripts ./scripts
+COPY frontend/src ./src
 RUN npm run build
 
 # ---- python environment (uv stays in this stage, not in the final image) ---
