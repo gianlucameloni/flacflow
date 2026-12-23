@@ -62,6 +62,7 @@ test("equalizer switches without restarting the track and remembers custom prese
   await expectMix(0, 100);
   await dialog.getByRole("button", { name: "Add band" }).click();
   const added = bands.last();
+  await expect(added.getByRole("combobox")).toBeFocused();
   const hz = added.getByRole("spinbutton", { name: "Frequency (Hz)" });
   await hz.fill("1800");
   await hz.press("Tab");

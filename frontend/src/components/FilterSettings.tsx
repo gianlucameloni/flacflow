@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, Plus, RotateCcw, X } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import {
   DEFAULT_BAND, EQ_LIMITS, FILTER_TYPES, MAX_EQ_BANDS, limitEq, type EqBand, type EqSettings,
 } from "../audio/equalizer";
@@ -36,23 +36,28 @@ export function EqNumber({ label, value, limits, step, onChange, disabled }: {
 }
 
 /** Remount on preset load so each band can return to its own starting values. */
-export function FilterSettings({ settings, rate, onChange, compact = false, initialOpen = false, baseline, onBaselineChange }: {
+export function FilterSettings({ settings, rate, onChange, compact = false }: {
   settings: EqSettings;
   rate?: number | null;
   onChange: (settings: EqSettings) => void;
   compact?: boolean;
-  initialOpen?: boolean;
-  baseline?: readonly EqBand[];
-  onBaselineChange?: (bands: readonly EqBand[]) => void;
 }) {
   const t = useT();
   const id = useId();
-  const [open, setOpen] = useState(initialOpen);
+  const [open, setOpen] = useState(false);
   const [selected, select] = useState(0);
   const { bands } = settings;
-  const originals = useRef(baseline ?? bands);
+  const originals = useRef(bands);
   const addButton = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLOListElement>(null);
+  const pendingFocus = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const index = pendingFocus.current;
+    if (index === null) return;
+    pendingFocus.current = null;
+    const field = list.current?.children[index]?.querySelector("select");
+    (field ?? addButton.current)?.focus();
+  }, [bands.length]);
   const filterLabels = {
     peaking: t("player.eqPeaking"), lowshelf: t("player.eqLowShelf"), highshelf: t("player.eqHighShelf"),
   };
@@ -61,14 +66,10 @@ export function FilterSettings({ settings, rate, onChange, compact = false, init
   };
   const updateRows = (next: EqBand[], initial: EqBand[], focus: number) => {
     originals.current = initial;
-    onBaselineChange?.(initial);
+    pendingFocus.current = focus;
     onChange({ ...settings, bands: next });
     select(focus);
     setOpen(next.length > 0);
-    requestAnimationFrame(() => {
-      const field = list.current?.children[focus]?.querySelector("select");
-      (field ?? addButton.current)?.focus();
-    });
   };
   const remove = (index: number) => updateRows(
     bands.filter((_, i) => i !== index), originals.current.filter((_, i) => i !== index),
