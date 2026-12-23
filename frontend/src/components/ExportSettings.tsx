@@ -1,3 +1,4 @@
+import { useSearch } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ChevronRight, Copy, Folder, Lock, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -219,7 +220,14 @@ function DestinationEditor<T extends DestinationConfig>({
   const key = comparablePath(base);
   const inRoot = roots.map(comparablePath).some((root) => key === root || key.startsWith(root + "/"));
   const baseError = !isAbsolutePath(base) ? t("exportSettings.anAbsolutePath") : !inRoot ? t("exportSettings.outsideTheAllowed") : null;
+  const { focus } = useSearch({ strict: false });
   const [advOpen, setAdvOpen] = usePersistentState<boolean>(`flacflow.exportAdvanced.${ext}`, false);
+  useEffect(() => {
+    if (focus?.split("-")[1] !== ext) return;
+    const target = document.getElementById(`destination-${ext}`);
+    if (target?.querySelector("details")) setAdvOpen(true);
+    target?.scrollIntoView({ block: "start" });
+  }, [focus, ext]);
   const phone = ext === "opus" || ext === "m4a";
   // a disabled destination is one line: its fields are not needed until it is turned on
   if (!value.enabled)
@@ -234,7 +242,7 @@ function DestinationEditor<T extends DestinationConfig>({
       </fieldset>
     );
   return (
-    <fieldset className="card min-w-0 space-y-3 p-4" data-testid={`dest-${ext}`}>
+    <fieldset id={`destination-${ext}`} className="card min-w-0 space-y-3 p-4" data-testid={`dest-${ext}`}>
       <legend className="sr-only">{title}</legend>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={value.enabled} onChange={(e) => set({ enabled: e.target.checked })} data-testid={`dest-enable-${ext}`} aria-label={t("exportSettings.enabledByDefaultNamed", { title })} />
@@ -777,7 +785,8 @@ function ExportProfiles() {
   const profiles = useQuery({ queryKey: ["export-profiles"], queryFn: api.exportProfiles });
   const encoders = useQuery({ queryKey: ["encoder-profiles"], queryFn: api.encoderProfiles });
   const settings = useQuery({ queryKey: ["export-settings"], queryFn: api.exportSettings });
-  const [sel, setSel] = useState<number | null>(null);
+  const { focus } = useSearch({ strict: false });
+  const [sel, setSel] = useState<number | null>(() => Number(focus?.split("-")[0]) || null);
   const list = profiles.data ?? [];
   const current = list.find((p) => p.id === sel) ?? list[0];
   const onCreated = (profile: ExportProfile) => {
@@ -950,7 +959,8 @@ function EncoderProfiles() {
   const qc = useQueryClient();
   const encoders = useQuery({ queryKey: ["encoder-profiles"], queryFn: api.encoderProfiles });
   const settings = useQuery({ queryKey: ["export-settings"], queryFn: api.exportSettings });
-  const [sel, setSel] = useState<number | null>(null);
+  const { focus } = useSearch({ strict: false });
+  const [sel, setSel] = useState<number | null>(() => Number(focus?.split("-")[0]) || null);
   const list = encoders.data ?? [];
   const current = list.find((p) => p.id === sel) ?? list[0];
   const create = useMutation({

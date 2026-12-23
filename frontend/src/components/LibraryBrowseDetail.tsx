@@ -102,7 +102,9 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
   const artists = names?.join(" · ") === a.artist ? names : [a.artist];
   const genres = albumGenres(data.rows);
   return <article className="record-page" data-testid="library-detail">
-    <div className="mb-4 flex flex-wrap items-center gap-2">{back}<span className="record-muted">{a.artist}</span></div>
+    <div className="mb-4 flex flex-wrap items-center gap-2">{back}<span className="record-muted">{a.artist}</span>
+      {a.available && <Link className="link text-sm" to="/tools/folder-check" state={{ checkFolder: a.folder }}>{t("cons.title")}</Link>}
+    </div>
     <div className="record-hero">
       <button className="record-art" disabled={!a.cover || !a.available} onClick={() => setCover(true)} aria-label={t("library.art")}>
         <LibraryCover album={a} />

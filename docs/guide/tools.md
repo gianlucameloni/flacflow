@@ -349,9 +349,31 @@ Each track gets two separate judgments, so a tag difference never hides how the 
 
 ## Folder check
 
+Choose **File integrity** to check decoding and checksums, or **Library consistency** to compare the files with your current settings. Both modes read files under the export and reference roots. The next check, including a scheduled integrity check, replaces the previous report on the server.
+
+### Library consistency
+
+Open *Tools › Folder check › Library consistency*. You can also follow *Library consistency* from an indexed folder or an album. Check the path before starting. The scan includes all supported audio in that folder and its subfolders, even when several albums share a directory.
+
+1. Choose an export profile. If you use separate profiles for AAC, Opus or other formats, choose a profile for each format under *Choose a different profile by format*. Only enabled destinations apply. FlacFlow reads the codec inside M4A files. When both FLAC destinations are active you can pick one, or let the folder decide. An ambiguous match leaves destination checks undetermined.
+2. Select the checks you want. Open *Rules and settings used* to see their sources. Links open the relevant common rule, profile, encoder or settings section. If the configuration changes before you start, review the refreshed settings and try again.
+3. Start the check. You can leave the page and follow progress in the jobs bar. Stopping discards partial results. The scan reads metadata and artwork without decoding the music, editing files, updating the index, applying workspace changes or sending notifications. It works without the original purchase or an open workspace.
+
+The percentage counts files with no findings among all scanned files. Files with only inapplicable checks do not count as passing. Each file has one summary status. A read error takes priority over a difference, then an undetermined result, then a review suggestion. Use *Summary by format* to see coverage. Filter by format, status, field or path and expand a file to see the values. A file can appear under several findings.
+
+- **Names and folders** use the destination template and filename sanitisation with tags read from each copy. Paths are relative to the destination base when possible. Otherwise the chosen folder is the base. Choose the top of a collection outside the configured bases to avoid missing parent folders. Conflicts cover proposed names within this scan.
+- **Tags** use the enabled common required, allowlist and exclusion rules. Rules linked to the schema use its current fields. Without a required rule, the defaults are TITLE, ARTIST and ALBUM. Optional fields need no value. Extra personal tags can warrant review. The format checks use tag formats, date precision and enabled common Unicode, number padding and genre rules. These are individual checks. Provider-specific transformations and the original order of manual edits cannot be inferred.
+- **Multiple artists** uses the destination’s credit mode, MP3 encoder version and separator. Expand a track to inspect the stored values. A name such as AC/DC alone cannot establish where two names should split. A missing original credit or translation cannot be reconstructed reliably.
+- **Albums** use the folder, disc folder pattern, format, destination and MusicBrainz release ID when present. Mixed editions in a single directory can require review. The common consistency rule selects album fields, falling back to the schema. The report includes duplicate numbers and numbers above declared totals.
+- **Covers and gain** check embedded images, configured cover.jpg files, dimensions, portable size limits, ReplayGain and Opus R128 fields. Missing artwork or gain values can need review. The scan does not measure loudness or infer an original image’s quality.
+
+Anyone using this installation can see the temporary report. Download JSON for the settings snapshot and full results or CSV for a list of findings and files. Settings links always open the current configuration. The report itself offers no write operation.
+
+### File integrity
+
 During the initial scan the jobs bar shows how many audio files have been found. You can stop the job during this step too. If a folder is empty or unreadable, check the report for the reason.
 
-Tools › *Folder check* checks a folder inside the export roots (you choose it with the same folder picker as the
+Tools › *Folder check › File integrity* checks a folder inside the export roots (you choose it with the same folder picker as the
 exports, limited to the roots; folders inside `FLACFLOW_REFERENCE_ROOTS` are accepted too). It does not use the history and changes nothing. For each audio file (`.flac`, `.mp3`, `.opus`, `.m4a`):
 
 - decoding: `flac -t` for FLACs (which also compares the STREAMINFO MD5; without an MD5 it is a warning), full decode with ffmpeg

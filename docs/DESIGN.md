@@ -231,6 +231,8 @@ A FLAC profile can write `flacflow.json` with source and provider details, expor
 
 ### 13.9 Checking existing exports
 
+Library consistency shares the Folder check job slot and cancellation path. It reads a frozen selection of settings, compares metadata and paths without the workspace or export history, and keeps one temporary server report. Only integrity checks support schedules and notifications.
+
 Folder check reads the selected folder and verifies the files and any accompanying manifest or checksum files (§14.4). This also works for files imported from a different library.
 
 ### 13.10 Duplicate audio

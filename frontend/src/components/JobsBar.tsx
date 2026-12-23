@@ -222,7 +222,7 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
   if (folderCheck.data?.running)
     jobs.push({
       key: "folder-check",
-      label: t("common.folderCheck"),
+      label: t(folderCheck.data.consistency ? "cons.title" : "common.folderCheck"),
       plain: !folderCheck.data.total,
       detail: !folderCheck.data.total ? t("ui.inventory", { n: folderCheck.data.counts.found ?? 0 }) : undefined,
       done: folderCheck.data.done,
