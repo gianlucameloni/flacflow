@@ -1953,6 +1953,7 @@ export const en: Record<MessageKey, Message> = {
   "eqFile.what": "JSON keeps all parameters. TXT uses the filters you hear in the player, with fixed shelf slopes.",
   "eqFile.badFile": "Choose a JSON or parametric TXT or PEQ file up to 1 MiB.",
   "eqFile.read": "Could not read the file.",
+  "eqFile.back": "Back to preview",
   "eqFile.preview": "Review EQ presets",
   "eqFile.count": "Presets in this file · {n}",
   "eqFile.conflicts": "Names already in settings · {names}",

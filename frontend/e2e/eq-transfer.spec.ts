@@ -99,3 +99,30 @@ test("PEQ preview suggests a copy and replaces only on request", async ({ api, p
     await api.json("put", url, { presets: initial.presets, revision: current.revision });
   }
 });
+
+test("compare a PEQ draft without saving or changing the current sound", async ({ api, page }) => {
+  const url = "/api/settings/eq-presets";
+  const initial = await api.json<PresetCollection>("get", url);
+  await api.openWorkspace("Acquisti/HDtracks");
+  await page.goto("/#/");
+  await page.getByTestId("workspace-play").click();
+  await page.getByTestId("player-eq-open").click();
+  const editor = page.getByTestId("player-eq");
+  await editor.getByTestId("eq-file").setInputFiles(file("Trial.peq", txt));
+  const preview = page.getByTestId("eq-import");
+  await preview.getByRole("textbox").fill("Studio trial");
+  const button = preview.getByRole("button", { name: "Compare A/B" });
+  await button.click();
+  const comparison = preview.getByTestId("audio-comparison");
+  await expect(comparison.getByTestId("comparison-levels")).toContainText("Studio trial");
+  await comparison.getByRole("button", { name: "B · Equalized" }).click();
+  await comparison.getByRole("button", { name: /Start ABX/ }).click();
+  await expect(preview.getByText(/Studio trial/)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await preview.getByRole("button", { name: "Back to preview" }).click();
+  await expect(button).toBeFocused();
+  await expect(preview.getByRole("textbox")).toHaveValue("Studio trial");
+  await preview.getByRole("button", { name: "Cancel" }).click();
+  await expect(editor.getByRole("checkbox")).not.toBeChecked();
+  expect(await api.json<PresetCollection>("get", url)).toEqual(initial);
+});

@@ -1953,6 +1953,7 @@ export const it = {
   "eqFile.what": "Il JSON conserva tutti i parametri. Il TXT usa i filtri che senti nel lettore, con pendenza fissa per i filtri shelf.",
   "eqFile.badFile": "Scegli un file JSON o un file parametrico TXT o PEQ fino a 1 MiB.",
   "eqFile.read": "Impossibile leggere il file.",
+  "eqFile.back": "Torna all’anteprima",
   "eqFile.preview": "Verifica i preset EQ",
   "eqFile.count": "Preset nel file · {n}",
   "eqFile.conflicts": "Nomi già presenti nelle impostazioni · {names}",

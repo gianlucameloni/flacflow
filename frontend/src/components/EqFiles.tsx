@@ -1,5 +1,7 @@
 import { Download, Ellipsis, FileUp } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { AudioComparison } from "./AudioComparison";
+import { playItemAudioUrl, usePlayer } from "./Player";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   EqFileError, eqPresetNameKey, formatEqJson, formatEqText, parseEqJson, parseEqText, responseCurve,
   MAX_EQ_PRESETS, MAX_EQ_PRESET_NAME, suggestPresetName, WEB_AUDIO_SHELF_Q, type SavedPreset,
@@ -68,6 +70,18 @@ function EqCurve({ preset, rate, warn }: { preset: SavedPreset; rate: number; wa
 export function EqFiles({ editor }: { editor?: Editor }) {
   const t = useT();
   const store = useEqPresets();
+  const player = usePlayer();
+  const [entry, setEntry] = useState<number | null>(null);
+  const [blind, setBlind] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const comparing = entry !== null && entry === player.queue.active && !!player.current;
+  const back = () => {
+    setEntry(null);
+    requestAnimationFrame(() => trigger.current?.focus());
+  };
+  useEffect(() => {
+    if (entry !== null && !comparing) back();
+  }, [entry, comparing]);
   const file = useRef<HTMLInputElement>(null);
   const [textName, setTextName] = useState<string | null>(null);
   const [revision, setRevision] = useState<string>();
@@ -124,14 +138,15 @@ export function EqFiles({ editor }: { editor?: Editor }) {
   const originalConflict = textName !== null && source && conflicts.has(eqPresetNameKey(source.name));
   return <div className="space-y-2">
     <div className="flex flex-wrap gap-2">
-      <input type="file" accept=".json,.txt,.peq" ref={file} hidden data-testid="eq-file"
-        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void read(f); }} />
+      {!store.busy && <input type="file" accept=".json,.txt,.peq" ref={file} hidden data-testid="eq-file"
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void read(f); }} />}
       <Button size="sm" disabled={store.busy} icon={FileUp} onClick={() => file.current?.click()}>{t("eqFile.import")}</Button>
       {!editor && store.presets.length > 0 && <Button size="sm" icon={Download} onClick={saveCollection}>{t("eqFile.all")}</Button>}
     </div>
     {error && <Alert tone="error">{error}</Alert>}
-    {pick && <Dialog enterPrimary open size="lg" testId="eq-import" title={t("eqFile.preview")} busy={store.pending} onClose={close}
-      footer={<>
+    {pick && <Dialog enterPrimary={!comparing} open size="lg" testId="eq-import"
+      title={t(comparing ? "comparison.eq" : "eqFile.preview")} busy={store.pending || blind} onClose={comparing ? back : close}
+      footer={comparing ? !blind && <Button onClick={back}>{t("eqFile.back")}</Button> : <>
         <Button disabled={store.pending} onClick={close}>{t("common.cancel")}</Button>
         {editor && <Button disabled={!allowed || store.pending} onClick={() => { close(); editor.load(effective(pick)); }}>{t("eqFile.load")}</Button>}
         <Button variant="primary" disabled={stale || !allowed || store.busy || !additions.length || merged.length > MAX_EQ_PRESETS}
@@ -140,6 +155,10 @@ export function EqFiles({ editor }: { editor?: Editor }) {
           {t("eqFile.apply", { n: additions.length })}
         </Button>
       </>}>
+      {comparing && player.current ? <AudioComparison embedded url={playItemAudioUrl(player.current)}
+        title={player.current.title} duration={player.current.duration} channels={player.current.channels ?? 0}
+        initialStart={player.now()} source={{ eq: { ...effective(pick), enabled: true } }}
+        profileName={pick.name} onBlindChange={setBlind} onClose={back} /> : <>
       {textName !== null ? <>
         <Field label={t("player.eqPresetName")} error={[...pick.name].length > MAX_EQ_PRESET_NAME ? t("eqStore.length") : undefined}>
           <input className="input w-full" value={textName} onChange={e => { setTextName(e.target.value); setReplace(false); }} />
@@ -161,6 +180,10 @@ export function EqFiles({ editor }: { editor?: Editor }) {
           editor.monitor?.(monitoring ? null : { bands: effective(pick).bands, preampDb: pick.preampDb, enabled: true });
           setMonitoring(!monitoring);
         }}>{t(monitoring ? "eqFile.restore" : "eqFile.audition")}</Button>}
+        {editor?.monitor && player.current && !player.current.previewKey && <Button ref={trigger} size="sm" disabled={!allowed} onClick={() => {
+          trigger.current?.closest("[data-dialog-body]")?.scrollTo(0, 0);
+          setEntry(player.queue.active);
+        }}>{t("comparison.eq")}</Button>}
       </div>
       <EqCurve preset={pick} rate={rate} warn={warning} />
       {warning && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={accepted}
@@ -175,6 +198,7 @@ export function EqFiles({ editor }: { editor?: Editor }) {
       {merged.length > MAX_EQ_PRESETS && <Alert tone="error">{t("eqFile.too-many-presets")}</Alert>}
       <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("eqStore.shared")}</p>
       {store.error && <Alert tone="error">{store.error.message}</Alert>}
+      </>}
     </Dialog>}
   </div>;
 }
