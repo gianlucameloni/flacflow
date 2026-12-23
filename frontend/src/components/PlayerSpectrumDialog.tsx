@@ -159,6 +159,7 @@ export function PlayerSpectrum({ item, url, playback, time, duration, openEq, se
             {NAMES[mode]}
           </Button>
         ))}
+        {eqSettings.enabled && <Button size="sm" onClick={openEq}>{t("comparison.edit")}</Button>}
         {!audioUnavailable && !eqSettings.enabled && <>
           <span role="status" className="text-xs text-zinc-500 dark:text-zinc-400">{t("spectrum.eqBypassed")}</span>
           <button type="button" className="text-xs underline underline-offset-2" onClick={openEq}>{t("player.enableEq")}</button>
