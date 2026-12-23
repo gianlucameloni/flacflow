@@ -1,3 +1,4 @@
+import { checkMobileThemes } from "./mobileThemes";
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "./fixtures";
@@ -93,6 +94,8 @@ test("Library appends results, retries a failed batch and preserves the selectio
     await expect(albums).toHaveCount(41);
     await expect(first).toBeChecked();
     await albums.last().scrollIntoViewIfNeeded();
+    const bar = page.getByTestId("library-selection");
+    await expect(bar.getByRole("button", { name: "Play selection" })).toBeInViewport();
     const scroll = await page.evaluate(() => window.scrollY);
     await albums.last().click();
     await expect(page.getByTestId("library-detail")).toBeVisible();
@@ -189,4 +192,91 @@ test("Library controls show pointer feedback across views and highlight artist c
   } finally {
     await api.json("delete", "/api/library/folders/" + scan.folder_id);
   }
+});
+
+test("manage indexed folders and review only missing tracks before forgetting an album", async ({ api, page, state }) => {
+  const root = path.join(state.exportFlac, "Review missing");
+  const source = path.join(root, "Old");
+  fs.cpSync(path.join(state.source, "Acquisti/2026-12 OTOTOY/Night Signals"), source, { recursive: true });
+  const scan = await api.json<LibraryScan>("post", "/api/library/folders", { path: root });
+  try {
+    await expect.poll(async () => (await api.json<LibraryScan>("get", "/api/library/scan")).status).toBe("done");
+    await page.goto("/#/library");
+    const folders = page.getByTestId("library-roots");
+    await expect(folders.getByTestId("library-add")).toBeVisible();
+    await expect(folders.getByRole("button", { name: "Refresh index" })).toBeVisible();
+    const check = folders.getByRole("button", { name: "Check indexed files" });
+    await expect(check).toBeVisible();
+    const save = page.getByRole("button", { name: "Save view", exact: true });
+    const filters = page.getByTestId("library-filters");
+    await expect(save).toBeVisible();
+    expect(Math.abs((await save.boundingBox())!.y - (await filters.boundingBox())!.y)).toBeLessThan(15);
+    const card = page.getByTestId("library-album");
+    await card.click();
+    await expect(page.locator(".record-actions").getByRole("button", { name: "Play next", exact: true })).toHaveText("Play next");
+    await page.getByTestId("library-back").click();
+    await expect(card).toBeVisible();
+    fs.renameSync(source, path.join(root, "New"));
+    await page.reload();
+    await expect(card).toContainText("Unavailable");
+    const review = "Review missing files";
+    await card.click();
+    await expect(page.getByRole("button", { name: review })).toBeVisible();
+    await page.getByTestId("library-back").click();
+    await check.click();
+    await page.getByRole("button", { name: review }).click();
+    await expect(page.getByRole("dialog").last()).toContainText("1_01_Opening.flac");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.getByLabel("Select Night Signals", { exact: true }).check();
+    await page.getByTestId("library-selection").getByRole("button", { name: review }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await dialog.getByRole("button", { name: "Remove from index" }).click();
+    await expect(card).toHaveCount(0);
+    await expect(folders).toContainText("0 albums");
+    expect(fs.existsSync(path.join(root, "New/1_01_Opening.flac"))).toBe(true);
+  } finally {
+    await api.json("delete", "/api/library/folders/" + scan.folder_id);
+  }
+});
+
+test.describe("selection above the player", () => {
+  test.use({ hasTouch: true });
+  test("album and track actions remain reachable while browsing", async ({ api, page, state }) => {
+    const root = path.join(state.exportFlac, "Selection");
+    fs.cpSync(path.join(state.source, "Acquisti/2026-12 OTOTOY/Night Signals"), root, { recursive: true });
+    const scan = await api.json<LibraryScan>("post", "/api/library/folders", { path: root });
+    try {
+      await expect.poll(async () => (await api.json<LibraryScan>("get", "/api/library/scan")).status).toBe("done");
+      await page.goto("/#/library");
+      const folders = page.getByTestId("library-roots");
+      await folders.locator("summary").focus();
+      await page.keyboard.press("Enter");
+      await expect(folders.getByRole("button", { name: "Refresh index" })).toHaveCount(1);
+      await folders.locator("summary").tap();
+      await page.getByRole("button", { name: "Album table" }).tap();
+      await page.getByLabel("Select Night Signals", { exact: true }).check();
+      const bar = page.getByTestId("library-selection");
+      await bar.getByRole("button", { name: "Play selection" }).tap();
+      const player = page.getByTestId("player-bar");
+      await expect(player).toBeVisible();
+      await bar.getByRole("button", { name: "Clear selection" }).tap();
+      await expect(bar).toHaveCount(0);
+      await page.getByRole("button", { name: "Tracks", exact: true }).tap();
+      await page.getByTestId("library-track").last().getByRole("checkbox").check();
+      await checkMobileThemes(page, async () => {
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+        await expect(bar.getByRole("button", { name: "Play next" })).toBeInViewport();
+        const box = (await bar.boundingBox())!;
+        expect(box.y + box.height).toBeLessThanOrEqual((await player.boundingBox())!.y);
+        expect(await bar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.locator(".library-views > summary").tap();
+      await expect(page.getByRole("button", { name: "Save view" })).toBeVisible();
+    } finally {
+      await api.json("delete", "/api/library/folders/" + scan.folder_id);
+    }
+  });
 });

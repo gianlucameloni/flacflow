@@ -1,3 +1,4 @@
+import { LibraryMissing } from "./LibraryMissing";
 import { useMemo, useRef, useState, useEffect } from "react";
 import { api } from "../api/client";
 import { useT } from "../i18n";
@@ -64,6 +65,7 @@ export function LibraryInspection() {
       {error && <p role="alert">{error}</p>}
       {!running && !error && <div className="space-y-2 break-all text-sm">
         <h3 className="font-semibold">{t("inspection.offline", { n: missing.length })}</h3>
+        {!!missing.length && <LibraryMissing scope="tracks" ids={missing.map(row => row.id)} onRemoved={() => void check()} />}
         {missing.slice(0, limit).map(row => <p key={row.id}>{row.path}</p>)}
         <h3 className="font-semibold">{t("inspection.copies", { n: groups.length })}</h3>
         {groups.slice(0, limit).map(group => <div key={group[0]} className="card p-2">
