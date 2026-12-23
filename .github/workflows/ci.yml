@@ -34,7 +34,7 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts/ci -p 'test_*.py'
           python3 packaging/channels.py
-          python3 -m unittest discover -s packaging -p 'test_release*.py'
+          if compgen -G 'packaging/test_release*.py' >/dev/null; then python3 -m unittest discover -s packaging -p 'test_release*.py'; fi
           python3 packaging/test_channels.py
           python3 packaging/test_readme_links.py
           image=$(awk '/^    image: / {print $2}' compose.yaml)
