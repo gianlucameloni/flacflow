@@ -1,0 +1,95 @@
+name: Publish stable release
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview without creating a release
+        type: boolean
+        default: true
+      expected_sha:
+        description: Optional full SHA of the approved Edge build
+        type: string
+      desktop:
+        description: Dispatch portable, Linux, Windows and macOS packages
+        type: boolean
+        default: true
+concurrency:
+  group: stable-release
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  candidate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - env:
+          EXPECTED: ${{ inputs.expected_sha }}
+        run: |
+          test -z "$EXPECTED" || test "$EXPECTED" = "$GITHUB_SHA"
+          python3 scripts/ci/channel.py candidate
+  checks:
+    needs: candidate
+    uses: ./.github/workflows/ci.yml
+  release:
+    name: Release (semantic-release)
+    needs: checks
+    runs-on: ubuntu-24.04   # pinned: the 26.04 image hit a very slow apt mirror
+    permissions:
+      contents: write        # tags + GitHub Releases
+      issues: write          # release comments on referenced issues
+      pull-requests: write   # release comments on merged PRs
+    outputs:
+      published: ${{ steps.semrel.outputs.new_release_published }}
+      version: ${{ steps.semrel.outputs.new_release_version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0   # semantic-release needs the full history and tags
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 22
+      - run: python3 scripts/ci/channel.py candidate
+      - id: semrel
+        uses: cycjimmy/semantic-release-action@v8.1.4
+        with:
+          dry_run: ${{ inputs.dry_run }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Report release decision
+        env:
+          VERSION: ${{ steps.semrel.outputs.new_release_version }}
+          PUBLISHED: ${{ steps.semrel.outputs.new_release_published }}
+        run: echo "Version $VERSION (published $PUBLISHED)" >> "$GITHUB_STEP_SUMMARY"
+
+  images:
+    needs: release
+    if: "!inputs.dry_run && needs.release.outputs.published == 'true'"
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/images.yml
+    with:
+      version: ${{ needs.release.outputs.version }}
+
+  desktop:
+    needs: release
+    if: "!inputs.dry_run && inputs.desktop && needs.release.outputs.published == 'true'"
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [portable, linux, windows, macos]
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          gh workflow run desktop.yml -R "$GITHUB_REPOSITORY" --ref main \
+            -f platform=${{ matrix.platform }} -f sha="$GITHUB_SHA" -f version="$VERSION"

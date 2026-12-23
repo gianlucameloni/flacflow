@@ -4,11 +4,10 @@ on:
   pull_request:
     # `labeled`: adding the full-ci label reruns the suite with the macOS build
     types: [opened, synchronize, reopened, labeled]
-  push:
-    branches: [main]
+  workflow_call:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: checks-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -20,7 +19,7 @@ jobs:
   # leave the required checks pending forever).
   #
   # macOS runners are few and shared, and their queue held whole runs for up to an hour: a pull request builds the
-  # macOS bundle only when it touches packaging or dependencies, or carries the full-ci label; main always does.
+  # macOS bundle only when it touches packaging or dependencies, or carries the full-ci label.
   changes:
     name: Detect code changes
     runs-on: ubuntu-24.04
@@ -33,7 +32,9 @@ jobs:
           fetch-depth: 0
       - name: Check stable release pins
         run: |
+          python3 -m unittest discover -s scripts/ci -p 'test_*.py'
           python3 packaging/channels.py
+          if compgen -G 'packaging/test_release*.py' >/dev/null; then python3 -m unittest discover -s packaging -p 'test_release*.py'; fi
           python3 packaging/test_channels.py
           python3 packaging/test_readme_links.py
           image=$(awk '/^    image: / {print $2}' compose.yaml)
@@ -45,7 +46,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           FULL_CI: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
         run: |
-          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+          if [ "$FULL_CI" = true ] || [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             echo "code=true" >> "$GITHUB_OUTPUT"; echo "macos=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           files="$(git diff --name-only "$BASE" "$GITHUB_SHA")"
@@ -54,7 +55,7 @@ jobs:
           else
             echo "code=false" >> "$GITHUB_OUTPUT"
           fi
-          if [ "$FULL_CI" = true ] || grep -qE '^(packaging/|backend/(pyproject\.toml|uv\.lock|flacflow/__main__\.py)$|frontend/package(-lock)?\.json$|scripts/make_samples\.py$|\.github/workflows/(ci|standalone)\.yml$)' <<< "$files"; then
+          if [ "$FULL_CI" = true ] || grep -qE '^(packaging/|backend/(pyproject\.toml|uv\.lock|flacflow/__main__\.py)$|frontend/package(-lock)?\.json$|scripts/make_samples\.py$|\.github/workflows/standalone\.yml$)' <<< "$files"; then
             echo "macos=true" >> "$GITHUB_OUTPUT"
           else
             echo "macos=false" >> "$GITHUB_OUTPUT"
@@ -191,101 +192,11 @@ jobs:
       - run: python packaging/smoke.py
 
   standalone:
+    if: github.event_name == 'pull_request'
     needs: [changes, frontend]
     uses: ./.github/workflows/standalone.yml
     with:
       macos: ${{ needs.changes.outputs.macos == 'true' }}
-
-  # Only the versioned app needs another macOS runner. Never modify it after signing.
-  macos-dmg:
-    name: Sign and publish macOS disk image
-    needs: [release, standalone]
-    if: needs.release.outputs.published == 'true'
-    runs-on: macos-15
-    timeout-minutes: 20
-    permissions:
-      contents: write
-    env:
-      VERSION: ${{ needs.release.outputs.version }}
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: standalone-macos-arm64
-          path: standalone-artifacts
-      - uses: actions/setup-python@v7.1.0
-        with:
-          python-version: '3.12'
-      - run: |
-          bash packaging/macos/build.sh "$VERSION"
-          bash packaging/macos/check.sh "$VERSION"
-          python packaging/macos/cask.py "$VERSION" > flacflow-desktop.rb
-          ruby -c flacflow-desktop.rb
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release upload "v$VERSION" standalone-artifacts/FlacFlow-macos-arm64.dmg{,.sha256} --repo "$GITHUB_REPOSITORY"
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: homebrew-cask-${{ needs.release.outputs.version }}
-          path: flacflow-desktop.rb
-          retention-days: 14
-
-  # Runs once the native bundles are ready, after the release: the tag and the image no longer wait for the macOS
-  # queue. If a bundle fails, the version stays without archives and the stable channels on the previous one:
-  # "Re-run failed jobs" on this run (artifacts last a day) attaches them.
-  attach-archive:
-    name: Attach local build to release
-    needs: [release, standalone]
-    if: needs.release.outputs.published == 'true'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: local-build
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          pattern: standalone-*
-          merge-multiple: true
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.release.outputs.version }}
-        run: |
-          mkdir FlacFlow
-          echo "$VERSION" > FlacFlow/VERSION
-          for archive in flacflow*.zip; do
-            zip -q "$archive" FlacFlow/VERSION
-            sha256sum "$archive" > "$archive.sha256"
-          done
-          python3 packaging/scoop.py flacflow-windows-x64.zip "$GITHUB_REPOSITORY" "$VERSION"
-          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends squashfs-tools
-          bash packaging/appimage/build.sh flacflow-linux-x64.zip flacflow-x86_64.AppImage
-          ./flacflow-x86_64.AppImage --appimage-extract-and-run --version | grep -Fx "FlacFlow $VERSION"
-          sha256sum flacflow-x86_64.AppImage > flacflow-x86_64.AppImage.sha256
-          gh release upload "v$VERSION" flacflow-x86_64.AppImage flacflow.json flacflow*.zip flacflow*.sha256 --repo "$GITHUB_REPOSITORY"
-
-      - name: Prepare container image updates for review
-        env:
-          VERSION: ${{ needs.release.outputs.version }}
-        run: |
-          python3 packaging/channels.py --version "$VERSION" --archive flacflow.zip
-          python3 packaging/channels.py
-          git diff --check
-          git diff -- README.md compose.yaml container/unraid/my-FlacFlow.xml docs/guide/deploy.md > stable-channels.patch
-          test -s stable-channels.patch
-          echo "Review the stable-channels-$VERSION patch after the container images are published." >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: stable-channels-${{ needs.release.outputs.version }}
-          path: stable-channels.patch
-          retention-days: 14
 
   # The suite runs serially against one backend (one workspace, process-wide job slots), so it is split by spec
   # file across jobs instead: each shard starts its own backend on its own temp folder. Every test leaves a clean
@@ -385,138 +296,3 @@ jobs:
 
       - name: Import WAV and ALAC in the final image
         run: docker run --rm -i flacflow:smoke python - < container/smoke.py
-
-  release:
-    name: Release (semantic-release)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [backend, frontend, container, e2e, local]
-    runs-on: ubuntu-24.04   # pinned: the 26.04 image hit a very slow apt mirror
-    permissions:
-      contents: write        # tags + GitHub Releases
-      issues: write          # release comments on referenced issues
-      pull-requests: write   # release comments on merged PRs
-    outputs:
-      published: ${{ steps.semrel.outputs.new_release_published }}
-      version: ${{ steps.semrel.outputs.new_release_version }}
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0   # semantic-release needs the full history and tags
-      - uses: actions/setup-node@v7.2.0
-        with:
-          node-version: 22
-      - id: semrel
-        uses: cycjimmy/semantic-release-action@v8.1.4
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # One native build per architecture (no QEMU emulation: arm64 builds on an arm64 runner), each pushed by digest;
-  # the `image` job then stitches the digests into one multi-arch manifest carrying the tags.
-  image-build:
-    name: Build image (${{ matrix.platform }})
-    needs: release
-    if: needs.release.outputs.published == 'true'
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - platform: linux/amd64
-            arch: amd64
-            runner: ubuntu-24.04
-          - platform: linux/arm64
-            arch: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          ref: v${{ needs.release.outputs.version }}
-          persist-credentials: false
-      - uses: docker/setup-buildx-action@v4.4.1
-        # BuildKit and the Containerfile's docker.io bases come through Google's Docker Hub mirror (falls back to
-        # docker.io): anonymous Docker Hub pulls from the shared runner IPs hit "toomanyrequests"
-        with:
-          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
-          buildkitd-config-inline: |
-            [registry."docker.io"]
-              mirrors = ["mirror.gcr.io"]
-      - uses: docker/login-action@v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - id: meta
-        uses: docker/metadata-action@v6.2.0
-        with:
-          images: ghcr.io/${{ github.repository }}
-      - id: build
-        uses: docker/build-push-action@v7.4.0
-        with:
-          context: .
-          file: Containerfile
-          platforms: ${{ matrix.platform }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: FLACFLOW_VERSION=${{ needs.release.outputs.version }}
-          outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=image-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=image-${{ matrix.arch }}
-      - name: Export the digest
-        run: |
-          mkdir -p "${{ runner.temp }}/digests"
-          digest="${{ steps.build.outputs.digest }}"
-          touch "${{ runner.temp }}/digests/${digest#sha256:}"
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: digests-${{ matrix.arch }}
-          path: ${{ runner.temp }}/digests/*
-          if-no-files-found: error
-          retention-days: 1
-
-  image:
-    name: Publish image to GHCR
-    needs: [release, image-build]
-    if: needs.release.outputs.published == 'true'
-    runs-on: ubuntu-24.04   # pinned: the 26.04 image hit a very slow apt mirror
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          path: ${{ runner.temp }}/digests
-          pattern: digests-*
-          merge-multiple: true
-      - uses: docker/setup-buildx-action@v4.4.1
-        # BuildKit and the Containerfile's docker.io bases come through Google's Docker Hub mirror (falls back to
-        # docker.io): anonymous Docker Hub pulls from the shared runner IPs hit "toomanyrequests"
-        with:
-          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
-          buildkitd-config-inline: |
-            [registry."docker.io"]
-              mirrors = ["mirror.gcr.io"]
-      - uses: docker/login-action@v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - id: meta
-        uses: docker/metadata-action@v6.2.0
-        with:
-          images: ghcr.io/${{ github.repository }}
-          tags: |
-            type=semver,pattern={{version}},value=v${{ needs.release.outputs.version }}
-            type=semver,pattern={{major}}.{{minor}},value=v${{ needs.release.outputs.version }}
-            type=semver,pattern={{major}},value=v${{ needs.release.outputs.version }},enable=${{ !startsWith(needs.release.outputs.version, '0.') }}
-            type=raw,value=0,enable=${{ startsWith(needs.release.outputs.version, '0.') }}
-            type=raw,value=latest
-      - name: Create the multi-arch manifest
-        working-directory: ${{ runner.temp }}/digests
-        run: |
-          docker buildx imagetools create \
-            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            $(printf 'ghcr.io/${{ github.repository }}@sha256:%s ' *)
-      - name: Inspect
-        run: docker buildx imagetools inspect ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.version }}
