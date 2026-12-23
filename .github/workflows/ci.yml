@@ -86,11 +86,11 @@ jobs:
         shard: [1, 2, 3]
     runs-on: ubuntu-24.04
     # Both images use Debian trixie. The fallback uses Google's mirror to avoid Docker Hub pull limits.
-    container:
-      image: ${{ needs.changes.outputs.backend_image }}
-      credentials:
-        username: ${{ startsWith(needs.changes.outputs.backend_image, 'ghcr.io/') && github.actor || '' }}
-        password: ${{ startsWith(needs.changes.outputs.backend_image, 'ghcr.io/') && github.token || '' }}
+    container: >-
+      ${{ startsWith(needs.changes.outputs.backend_image, 'ghcr.io/') &&
+          fromJSON(format('{{"image":{0},"credentials":{{"username":{1},"password":{2}}}}}',
+            toJSON(needs.changes.outputs.backend_image), toJSON(github.actor), toJSON(github.token))) ||
+          needs.changes.outputs.backend_image }}
     timeout-minutes: 30
     env:
       UV_CACHE_DIR: /tmp/uv-cache
@@ -230,11 +230,11 @@ jobs:
         shard: [1, 2, 3, 4]
     runs-on: ubuntu-24.04
     # The browser image includes the Chromium version required by the frontend lockfile.
-    container:
-      image: ${{ needs.changes.outputs.e2e_image }}
-      credentials:
-        username: ${{ startsWith(needs.changes.outputs.e2e_image, 'ghcr.io/') && github.actor || '' }}
-        password: ${{ startsWith(needs.changes.outputs.e2e_image, 'ghcr.io/') && github.token || '' }}
+    container: >-
+      ${{ startsWith(needs.changes.outputs.e2e_image, 'ghcr.io/') &&
+          fromJSON(format('{{"image":{0},"credentials":{{"username":{1},"password":{2}}}}}',
+            toJSON(needs.changes.outputs.e2e_image), toJSON(github.actor), toJSON(github.token))) ||
+          needs.changes.outputs.e2e_image }}
     timeout-minutes: 25
     env:
       UV_CACHE_DIR: /tmp/uv-cache
