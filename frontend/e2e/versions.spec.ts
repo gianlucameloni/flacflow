@@ -193,3 +193,42 @@ test("workspace and review continue through pending comparisons without reusing 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+
+test.describe("manual comparison", () => {
+  test.use({ hasTouch: true });
+
+  test("compare different titles, cancel, then keep one of three", async ({ api, page, state }) => {
+    const root = fs.mkdtempSync(path.join(state.source, "manual-versions-"));
+    try {
+      for (const album of ["2026-12 OTOTOY/Night Signals", "HDtracks/Aria Nova - Spectrum", "Bandcamp/Glass Harbor - Tidal Maps"]) {
+        fs.cpSync(path.join(state.source, "Acquisti", album), path.join(root, path.basename(album)), { recursive: true });
+      }
+      const originals = listFiles(root);
+      await api.openWorkspace(path.basename(root));
+      await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+      await page.goto("/#/");
+      const open = page.getByTestId("compare-selected");
+      const modal = page.getByTestId("version-comparison");
+      await expect(open).toHaveCount(0);
+      await page.getByTestId("select-all-albums").check();
+      await open.press("Enter");
+      await expect(modal.getByRole("radio")).toHaveCount(3);
+      await expect(modal.getByTestId("versions-choose")).toBeDisabled();
+      await expect(modal.getByText("Keep as separate albums")).toHaveCount(0);
+      await modal.getByRole("button", { name: "Cancel" }).click();
+      await expect(page.getByTestId("toggle-set-aside")).toHaveCount(0);
+      await page.setViewportSize({ width: 390, height: 900 });
+      await open.tap();
+      await modal.getByRole("radio", { name: /Night Signals/ }).tap();
+      await modal.getByTestId("versions-choose").tap();
+      await expect(modal).toHaveCount(0);
+      await expect(page.getByTestId("toggle-set-aside")).toHaveText("Show set aside (2)");
+      await expect(page.getByTestId("album-count")).toHaveText("1 album");
+      expect(listFiles(root)).toEqual(originals);
+    } finally {
+      await api.closeWorkspace();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

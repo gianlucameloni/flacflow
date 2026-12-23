@@ -348,6 +348,8 @@ export const api = {
     request<PurchaseComparison>(`api/library/matches/${id}/${other}`, { method: "POST", ...json(choice) }),
   libraryMatches: () => request<LibraryMatches>("api/library/matches"),
   workspaceVersions: () => request<WorkspaceVersions>("api/workspace/versions"),
+  compareSelectedVersions: (body: { workspace_id: number; album_ids: number[] }) =>
+    request<WorkspaceVersions>("api/workspace/versions/compare", { method: "POST", ...json(body) }),
   resolveVersions: (body: VersionReviewRequest) => request<void>("api/workspace/versions", { method: "POST", ...json(body) }),
   previewVersionIntegration: (body: VersionIntegrationInput, signal?: AbortSignal) =>
     request<VersionIntegrationPreview>("api/workspace/versions/integration/preview", { method: "POST", ...json(body), signal }),

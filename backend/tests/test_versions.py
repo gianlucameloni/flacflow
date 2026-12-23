@@ -206,3 +206,46 @@ def test_titles_match_only_after_rules(client, settings, make_flac):
     apply([chosen])
     assert client.get(url).json()["groups"] == []
     assert hash_tree(root) == originals
+
+
+def test_manual_versions_only_affect_selected_albums(client, settings, make_flac):
+    root = settings.source / "Acquisti"
+    for folder, title in [("A", "Album"), ("B", "Album (Deluxe)"), ("C", "Album"), ("D", "Live")]:
+        tags = [("ARTIST", "Band"), ("ALBUM", title)]
+        make_flac(root / folder / "01.flac", [*tags, ("TITLE", "Intro")])
+        if folder == "B":
+            make_flac(root / folder / "02.flac", [*tags, ("TITLE", "Bonus")])
+    original = hash_tree(root)
+    open_ws(client)
+    url = "/api/workspace/versions"
+    auto = client.get(url).json()
+    ws = {"workspace_id": auto["workspace_id"]}
+    ids = {a["folder_rel"]: a["id"] for a in client.get("/api/albums").json()}
+    a, b, c, d = (ids[f"Acquisti/{folder}"] for folder in "ABCD")
+
+    def compare(*selected):
+        return client.post(url + "/compare", json={**ws, "album_ids": list(selected)})
+
+    assert compare(a, a).status_code == 409
+    assert compare(a, max(ids.values()) + 1).status_code == 409
+    pair = compare(a, b).json()
+    assert len(pair["albums"][str(b)]["tracks"]) == 2
+    assert pair["groups"][0]["manual"]
+    assert client.get(url).json() == auto
+    choice = {**ws, "manual_ids": [a, b], "token": pair["groups"][0]["token"], "action": "choose", "album_id": a}
+    assert client.post(url, json={**choice, "album_id": c}).status_code == 409
+    assert client.post(url, json={**choice, "manual_ids": [a, b, c]}).status_code == 409
+    assert client.post(url, json=choice).status_code == 204
+    assert compare(a, b).status_code == 409
+    assert client.post(url, json=choice).status_code == 409
+    assert client.get(url).json()["groups"] == auto["groups"]
+    assert client.post(url, json={**ws, "action": "restore", "album_id": b}).status_code == 204
+
+    triple = compare(a, b, d).json()["groups"][0]
+    assert client.post(url, json={**choice, "manual_ids": [a, b, d], "token": triple["token"],
+                                  "album_id": b}).status_code == 204
+    assert client.post("/api/pipeline/preview", json={"album_ids": [a]}).status_code == 409
+    assert client.post("/api/pipeline/preview", json={"album_ids": [b]}).status_code == 200
+    export = {"profile_id": std_profile(client)["id"], "destinations": ["flac"]}
+    assert set(client.post("/api/export/plan", json=export).json()["album_ids"]) == {b, c}
+    assert hash_tree(root) == original
