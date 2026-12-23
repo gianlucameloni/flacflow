@@ -29,6 +29,11 @@ class Exclusion(BaseModel):
     excluded: bool
 
 
+class NowPlaying(BaseModel):
+    track_id: int = Field(strict=True, ge=1, le=2**53 - 1)
+    generation: int = Field(strict=True, ge=0, le=2**53 - 1)
+
+
 class Report(BaseModel):
     id: UUID
     track_id: int = Field(strict=True, ge=1, le=2**53 - 1)
@@ -78,6 +83,20 @@ def report(
         raise fail(409, "library.listening_conflict") from exc
     if queued:
         request.app.state.lastfm.poke()
+    return Response(status_code=204, headers={"Cache-Control": "private, no-store"})
+
+
+@router.post("/now-playing", status_code=204)
+def now_playing(
+    request: Request, body: NowPlaying, session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> Response:
+    try:
+        track = listening.now_playing(session, library.Access(settings), body.track_id, body.generation)
+    except FileNotFoundError as exc:
+        raise fail(404, "library.track_unavailable") from exc
+    if track is not None:
+        request.app.state.lastfm.now_playing(track)
     return Response(status_code=204, headers={"Cache-Control": "private, no-store"})
 
 

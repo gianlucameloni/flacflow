@@ -151,6 +151,14 @@ def browser_report(
     return queued
 
 
+def now_playing(session: Session, access: library.Access, track_id: int, generation: int) -> dict[str, str] | None:
+    """Details of the track to announce on Last.fm, or ``None`` when scrobbling is off. Nothing is stored."""
+    if not lastfm.active(session) or options(session).generation != generation:
+        return None
+    track, album = _indexed_song(session, access, track_id, exports_only=False)
+    return lastfm.details(_entry("", now_ms(), track, album))
+
+
 def scrobble(
     session: Session, access: library.Access, username: str, reports: list[tuple[int, int | None]],
 ) -> None:

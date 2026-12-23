@@ -7,6 +7,9 @@ const excludedKey = "flacflow.library.excludeListening";
 const localChange = "flacflow:shared-listening";
 const reportInterval = 10;
 const minimumSeconds = 0.25;
+// Skipping through tracks or seeking should not announce each stop on Last.fm.
+const announceAfter = 3;
+const announceInterval = 30;
 export const listeningOptionsKey = ["library", "listening-options"] as const;
 export const listeningDataKey = ["library", "listening"] as const;
 
@@ -69,6 +72,8 @@ type Visit = {
   report: ListeningReport;
   sent: number;
   spans: Span[];
+  announceAt: number;
+  announced?: number;
 };
 
 export function createListeningRecorder(policy: () => ListeningOptions | undefined, updated: () => void) {
@@ -92,6 +97,22 @@ export function createListeningRecorder(policy: () => ListeningOptions | undefin
     });
   }
 
+  function announce(clock: number) {
+    if (!visit || !policy()?.scrobbling || visit.report.seconds < visit.announceAt) return;
+    visit.announceAt = Infinity;
+    if (visit.announced !== undefined && clock - visit.announced < announceInterval) return;
+    visit.announced = clock;
+    const { track_id, generation } = visit.report;
+    // Last.fm shows this for the length of the track. A late retry would be wrong.
+    void api.libraryNowPlaying({ track_id, generation }).catch(() => undefined);
+  }
+
+  /** Announce again once playback resumes. */
+  function interrupted() {
+    previous = undefined;
+    if (visit) visit.announceAt = visit.report.seconds + announceAfter;
+  }
+
   return {
     sample(audio: Pick<HTMLAudioElement, "currentTime" | "duration" | "seeking" | "playbackRate">, item?: PlayItem, final = false) {
       const generation = activeGeneration();
@@ -103,7 +124,7 @@ export function createListeningRecorder(policy: () => ListeningOptions | undefin
       if (!visit || visit.report.track_id !== item.libraryId || visit.report.generation !== generation) {
         visit = {
           report: { id: visitId(), track_id: item.libraryId, started_at: Date.now(), generation, seconds: 0, coverage: 0 },
-          sent: 0, spans: [],
+          sent: 0, spans: [], announceAt: announceAfter,
         };
         previous = undefined;
       }
@@ -124,11 +145,15 @@ export function createListeningRecorder(policy: () => ListeningOptions | undefin
           }
         }
       }
-      previous = final || audio.seeking ? undefined : { at, clock };
+      if (final || audio.seeking) interrupted();
+      else {
+        previous = { at, clock };
+        announce(clock);
+      }
       flush(final);
     },
     suspend() {
-      previous = undefined;
+      interrupted();
       flush(true);
     },
     finish() {

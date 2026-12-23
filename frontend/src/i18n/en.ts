@@ -1650,7 +1650,7 @@ export const en: Record<MessageKey, Message> = {
   "listening.privacy": "Listening privacy",
   "listening.openPrivacy": "Enable listening history…",
   "lastfm.title": "Last.fm scrobbling",
-  "lastfm.help": "Send music played in the FlacFlow player to one Last.fm profile. FlacFlow sends the artist, title, album, album artist, track number, duration and start time. A track counts if it is longer than 30 seconds and you hear half of it or 4 minutes.",
+  "lastfm.help": "Send music played in the FlacFlow player to one Last.fm profile. FlacFlow sends the artist, title, album, album artist, track number, duration and start time. The current track appears on the profile after a few seconds, even if you skip it later. It counts as a play if it is longer than 30 seconds and you hear half of it or 4 minutes.",
   "lastfm.keyHelp": "Enter the API key and shared secret of a Last.fm application you registered. You can reuse one from another player. Creating a new one requires Last.fm Pro. {link}",
   "lastfm.keyLink": "Open your Last.fm applications",
   "lastfm.fromEnv": "The API key and shared secret come from the environment.",

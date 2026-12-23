@@ -35,6 +35,7 @@ class Fake:
             "auth.getToken": {"token": "tok"},
             "auth.getSession": {"session": {"name": self.user, "key": "session-secret"}},
             "track.scrobble": {"scrobbles": {}},
+            "track.updateNowPlaying": {"nowplaying": {}},
         }[form["method"]]).encode()
 
     @property
@@ -199,3 +200,35 @@ def test_environment_wins_and_changed_credentials_need_a_new_connection(fake, cl
     monkeypatch.delenv("FLACFLOW_LASTFM_API_KEY")
     assert client.get(URL).json()["error"] is None
     assert client.put(URL + "/credentials", json={"secret": "not valid!"}).status_code == 400
+
+
+def announce(client, track_id, config):
+    response = client.post(HISTORY + "/now-playing", json={"track_id": track_id, "generation": config["generation"]})
+    thread = client.app.state.lastfm._now_thread
+    if thread is not None:
+        thread.join(5)
+    return response.status_code
+
+
+def test_now_playing_is_sent_once_without_a_play(fake, client, song):
+    config = client.get(OPTIONS).json()
+    assert announce(client, song, config) == 204 and fake.calls == []
+    config = turn_on(client)
+    fake.calls.clear()
+    assert announce(client, song, config) == 204
+    assert [c["method"] for c in fake.calls] == ["track.updateNowPlaying"]
+    sent = fake.calls[0]
+    assert sent["artist"] == "Künstler" and sent["duration"] == "200" and "timestamp" not in sent
+    assert plays(client) == [] and client.get(HISTORY).json()["plays"] == 0
+    assert announce(client, 999, config) == 404
+
+
+def test_failed_now_playing_is_dropped_and_leaves_scrobbling_alone(fake, client, song):
+    config = turn_on(client)
+    for error in (OSError("offline"), 9):
+        fake.errors = [error]
+        assert announce(client, song, config) == 204
+    count = len(fake.calls)
+    report(client, song, config, 150)
+    assert flush(client) and len(fake.sent) == 1 and len(fake.calls) == count + 1
+    assert client.get(URL).json()["error"] is None

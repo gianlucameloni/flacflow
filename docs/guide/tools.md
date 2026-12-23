@@ -233,6 +233,10 @@ starts off and works with or without shared listening history.
    and choose *Complete connection*.
 4. Turn on *Send plays to Last.fm*.
 
+After a few seconds of playback, Last.fm shows the current track on the profile as
+now playing. This happens even if you skip the track before it counts as a play.
+If Last.fm is unavailable, FlacFlow drops this notice.
+
 A track counts when it is longer than 30 seconds and you have heard half of it or
 4 minutes, whichever comes first. FlacFlow sends the artist, title, album, album
 artist, track number, duration and start time. File names and paths stay on your

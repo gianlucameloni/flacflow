@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "./fixtures";
@@ -48,7 +49,12 @@ test("save a key, authorize in the browser and turn scrobbling on", async ({ pag
 
 test("scrobbling measures playback while shared history is off", async ({ api, page, state }) => {
   const root = path.join(state.exportFlac, "Scrobble");
-  fs.cpSync(path.join(state.source, "Acquisti/2026-12 OTOTOY/Night Signals"), root, { recursive: true });
+  fs.mkdirSync(root);
+  const album = path.join(state.source, "Acquisti/2026-12 OTOTOY/Night Signals");
+  const source = fs.readdirSync(album).find((filename) => filename.includes("Opening") && filename.endsWith(".flac"));
+  execFileSync("ffmpeg", [
+    "-v", "error", "-i", path.join(album, source!), "-af", "apad=pad_dur=15", "-c:a", "flac", path.join(root, "01.flac"),
+  ], { timeout: 15_000 });
   const scan = await api.json<LibraryScan>("post", "/api/library/folders", { path: root });
   try {
     await expect.poll(async () => (await api.json<LibraryScan>("get", "/api/library/scan")).status).toBe("done");
@@ -56,13 +62,16 @@ test("scrobbling measures playback while shared history is off", async ({ api, p
     expect(options).toMatchObject({ enabled: false, scrobbling: false });
     await page.route("**/api/library/listening/options", (route) => route.fulfill({ json: { ...options, scrobbling: true } }));
     const reported = page.waitForRequest((request) => request.url().endsWith("/api/library/listening/report"));
+    const announced = page.waitForRequest((request) => request.url().endsWith("/api/library/listening/now-playing"));
     await page.goto("/#/library");
     await page.getByTestId("library-album").click();
     await page.getByTestId("library-detail").getByRole("button", { name: "Play album", exact: true }).click();
     const player = page.getByTestId("player-bar");
-    await expect(player.getByTestId("player-time")).not.toHaveText("0:00");
+    const current = (await announced).postDataJSON();
     await player.getByRole("button", { name: "Pause", exact: true }).click();
-    expect((await reported).postDataJSON().seconds).toBeGreaterThan(0.25);
+    const report = (await reported).postDataJSON();
+    expect(report.seconds).toBeGreaterThan(3);
+    expect(current).toEqual({ track_id: report.track_id, generation: report.generation });
   } finally {
     await api.json("delete", `/api/library/folders/${scan.folder_id}`);
   }
