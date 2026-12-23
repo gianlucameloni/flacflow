@@ -8,23 +8,37 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
+  actions: read
+  packages: read
 jobs:
   version:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.dev.outputs.version }}
+      reuse: ${{ steps.proof.outputs.reuse }}
+      app: ${{ steps.scope.outputs.app }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+      - id: scope
+        run: python3 scripts/ci/edge_scope.py
+      - id: proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/proof.py
       - id: dev
         run: echo "version=$(python3 scripts/ci/channel.py version)" >> "$GITHUB_OUTPUT"
   checks:
     needs: version
+    if: needs.version.outputs.app == 'true' && needs.version.outputs.reuse != 'true'
     uses: ./.github/workflows/ci.yml
   images:
     needs: [checks, version]
+    if: >-
+      !cancelled() && needs.version.result == 'success' && needs.version.outputs.app == 'true' &&
+      (needs.checks.result == 'success' || needs.version.outputs.reuse == 'true')
     permissions:
       contents: read
       packages: write

@@ -46,6 +46,7 @@ jobs:
         uses: docker/metadata-action@v6.2.0
         with:
           images: ghcr.io/${{ github.repository }}
+          labels: org.opencontainers.image.version=${{ inputs.version }}
       - id: build
         uses: docker/build-push-action@v7.4.0
         with:

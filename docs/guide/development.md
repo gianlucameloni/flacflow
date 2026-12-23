@@ -98,7 +98,17 @@ To build just the image, run `podman build -f Containerfile -t flacflow:dev --bu
 
 ## Releases
 
-FlacFlow uses [Conventional Commits](https://www.conventionalcommits.org/). After CI passes on `main`, [semantic-release](https://semantic-release.gitbook.io/) uses the commit messages to choose the next version. Release builds get a `vX.Y.Z` Git tag and a GitHub Release, and CI publishes the container image to GHCR. The portable archives for macOS, Windows and Linux are attached to the release when their builds finish, which can be later because macOS runners often queue.
+### Test a merge on Edge
+
+A push to `main` starts **Docker Edge** (`edge.yml`). If no image inputs have changed since the last verified build, the workflow leaves Edge in place. Otherwise it reuses successful pull request checks for the exact merged tree or runs the full application checks. It builds and verifies the Linux images for amd64 and arm64. Look for `edge-<first 12 commit characters>` and the digest in the run summary. A newer push can supersede an earlier run. The moving `edge` tag follows the verified tip of `main`.
+
+A version like `0.221.0-dev.3+abcdef123456` identifies the last Stable version, the number of first-parent commits since that tag and the short commit ID. The image build passes `FLACFLOW_VERSION`, `FLACFLOW_COMMIT` and `FLACFLOW_BUILD_DATE` to the app. [Try Edge with a separate configuration](deploy.md#try-edge-and-return-to-stable) before promoting a change.
+
+### Publish Stable
+
+If Edge does not yet point to the current commit, dispatch **Docker Edge** on `main` and wait for verification. A failed nightly check must pass on a new **Nightly CI** run before publication.
+
+Open **Publish stable release** (`release.yml`) in Actions on `main`. Use the full verified Edge commit in the optional `expected_sha` field. Keep `dry_run` checked for a preview. The workflow verifies the Edge tag and both architectures, runs checks and asks [semantic-release](https://semantic-release.gitbook.io/) to select a version from [Conventional Commits](https://www.conventionalcommits.org/) since the previous release.
 
 | Commit | Release |
 |---|---|
@@ -107,6 +117,16 @@ FlacFlow uses [Conventional Commits](https://www.conventionalcommits.org/). Afte
 | `BREAKING CHANGE:` in the commit body | Major |
 | `docs:`, `chore:`, `refactor:`, `test:`, `ci:` without `BREAKING CHANGE:` | No release by default |
 
+
+When ready to publish, run the workflow again with the same commit and clear `dry_run`. If `main` has moved, verify the new Edge build and repeat the preview. If no commit calls for a release, publication stops.
+
+For a new version, verify the `vX.Y.Z` tag and GitHub release, then check the versioned image and Stable aliases. With `desktop` checked (the default), **Desktop release** (`desktop.yml`) runs independently for the portable ZIP, Linux, Windows and macOS. Check each run and the uploaded checksums. If a package is missing, retry that platform on the same tag. The recovery commands are in `docs/desktop-release.md`.
+
+### Review old Edge images
+
+Run **GHCR Edge retention report** manually on `main` or run `python3 scripts/ci/retention.py` with Python 3.11+ and GitHub CLI access to read packages. The summary lists only single-tag Edge revisions outside both retention windows. It keeps the newest 30 builds, all builds from the last 14 days and any ties at the cutoff.
+
+The report excludes shared tags, Stable versions, aliases and untagged manifests. A multi-architecture image can still depend on an untagged manifest. The report never deletes tags or packages.
 
 ## Build the Apple silicon app
 

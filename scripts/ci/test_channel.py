@@ -43,7 +43,9 @@ class Channels(unittest.TestCase):
     @patch.object(channel, "git")
     def test_wrong_tag(self, git, registry):
         git.side_effect = ["a" * 40, "b" * 40]
-        with patch("sys.argv", ["channel", "publish", "--version", "1.0.0"]):
-            with self.assertRaisesRegex(SystemExit, "tag mismatch"):
-                channel.main()
+        with (
+            patch("sys.argv", ["channel", "publish", "--version", "1.0.0"]),
+            self.assertRaisesRegex(SystemExit, "tag mismatch"),
+        ):
+            channel.main()
         registry.return_value.verify.assert_not_called()

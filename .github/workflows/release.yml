@@ -18,6 +18,8 @@ concurrency:
   cancel-in-progress: false
 permissions:
   contents: read
+  actions: read
+  packages: read
 jobs:
   candidate:
     if: github.ref == 'refs/heads/main'
@@ -26,6 +28,15 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+      - name: Require a green nightly after a nightly failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?branch=main&status=completed&per_page=1" --jq '.workflow_runs[0].conclusion // "none"')
+          if [[ "$last" != success && "$last" != none ]]; then
+            echo "::error::Fix the nightly failure and rerun Nightly CI on main."
+            exit 1
+          fi
       - env:
           EXPECTED: ${{ inputs.expected_sha }}
         run: |
