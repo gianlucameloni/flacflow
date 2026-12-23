@@ -2,7 +2,7 @@
 
 ## Mac app for Apple silicon
 
-On macOS 15 or later, the Cask installs the [Mac app](standalone.md#mac-app) in Applications. It downloads the same DMG as GitHub Releases. Python and the audio tools are included. Quit FlacFlow before installing or upgrading. If you already dragged a copy into Applications, move that copy out of Applications first. Leave your music and configuration folders in place.
+The FlacFlow tap distributes only the [Mac app](standalone.md#mac-app). On Apple silicon with macOS 15 or later, the Cask installs FlacFlow in Applications. It downloads the same DMG as GitHub Releases. Python and the audio tools are included. Quit FlacFlow before installing or upgrading. If you already dragged a copy into Applications, move that copy out of Applications first. Leave your music and configuration folders in place.
 
 ```sh
 brew tap gianlucameloni/flacflow https://github.com/gianlucameloni/flacflow.git
@@ -14,40 +14,13 @@ Skip the trust command if your version of Homebrew lacks it. Trusting the Cask a
 
 Run `brew update` and then `brew upgrade --cask gianlucameloni/flacflow/flacflow-desktop` to update. The tap may trail GitHub Releases while the new checksum is verified. Run `brew uninstall --cask gianlucameloni/flacflow/flacflow-desktop` to remove the app. Your purchases, exports and configuration stay on disk.
 
-## Command-line formula
+## Move from the command-line formula
 
-On macOS, the formula installs a stable release with the interface already built. On first launch, uv downloads the locked Python dependencies into `~/Library/Caches/FlacFlow`. This step requires internet access.
+The tap no longer offers the `flacflow` formula or its `--HEAD` build. If you already use the command-line launcher, choose how you want to run FlacFlow before removing it.
 
-```sh
-brew tap gianlucameloni/flacflow https://github.com/gianlucameloni/flacflow.git
-brew trust --formula gianlucameloni/flacflow/flacflow
-brew install gianlucameloni/flacflow/flacflow
-```
+Finish any exports, [back up your configuration](guide/settings.md#before-upgrading-or-going-back-to-an-older-version) and export your settings as JSON. Stop the launcher with Ctrl+C.
 
-If your Homebrew version has no `brew trust` command, skip that line.
+- **Mac app.** To switch, install the Cask above and choose your purchase and export folders. The app creates a separate database for each pair of folders. Review the JSON import preview before applying your settings. The JSON does not transfer your workspace or history.
+- **Command line.** Download the [Apple silicon ZIP](standalone.md#zip-downloads) or use the [portable ZIP](portable.md) with your own tools. Keep your existing folder arguments, including any custom `--config` path. Update scripts that call `flacflow` to run `sh /path/to/FlacFlow/flacflow.sh` with those arguments.
 
-Before upgrading, [back up your configuration and check how to restore a compatible database](guide/settings.md#before-upgrading-or-going-back-to-an-older-version).
-
-## Try the demo
-
-```sh
-flacflow --demo
-```
-
-FlacFlow opens a browser window and generates sample albums in a temporary directory. In **Workspace → Browse source**, open `Acquisti/Bandcamp/Glass Harbor - Tidal Maps`. Press Ctrl+C in the terminal to stop FlacFlow and remove the demo directory.
-
-## Open your purchases
-
-Point FlacFlow at the folder where you keep your purchases and a separate folder for exports.
-
-```sh
-flacflow --source "$HOME/Music/Purchases" --export "$HOME/Music/FlacFlow Exports"
-```
-
-The source folder must already exist. By default FlacFlow serves the interface at `http://127.0.0.1:8441`. Use `--port 8442` to choose another port or `--no-browser` to open the URL yourself. Pass `--window` to open a dedicated macOS WebKit desktop window instead of a browser tab (closing the window stops FlacFlow; see [Use a dedicated window](standalone.md#use-a-dedicated-window)). Your settings and workspace database live under `~/Library/Application Support/FlacFlow/config`. Use `flacflow --help` for all launcher options.
-
-## Updates
-
-Run `brew update` and then `brew upgrade gianlucameloni/flacflow/flacflow` to get the release pinned in the tap. It can take a little while for the tap to catch up with GitHub Releases.
-
-To try development builds, use `brew install --HEAD gianlucameloni/flacflow/flacflow` at installation time. This builds the interface from the current `main` branch with Node.js. To pick up later changes, run `brew upgrade --fetch-HEAD gianlucameloni/flacflow/flacflow`.
+Check your folders and settings in the new installation. When you no longer need the old launcher, run `brew uninstall --formula flacflow`. Keep your music and configuration folders.

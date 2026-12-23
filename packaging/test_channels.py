@@ -1,12 +1,11 @@
 """Exercise the release update without modifying the checkout."""
-import hashlib
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from channels import FORMULA, ROOT, prepare
+from channels import ROOT, prepare
 
 
 class StableChannels(unittest.TestCase):
@@ -21,7 +20,7 @@ class StableChannels(unittest.TestCase):
             with ZipFile(archive, "w") as bundle:
                 bundle.writestr("FlacFlow/VERSION", "3.42.7\n")
             result = prepare(ROOT, archive, "3.42.7")
-            self.assertIn(hashlib.sha256(archive.read_bytes()).hexdigest(), result[FORMULA])
+            self.assertEqual(set(result), {"README.md", "compose.yaml", "container/unraid/my-FlacFlow.xml", "docs/guide/deploy.md"})
             for name, text in result.items():
                 self.assertIn("3.42.7", text)
                 (root / name).parent.mkdir(parents=True, exist_ok=True)

@@ -36,8 +36,10 @@ jobs:
           python3 packaging/channels.py
           python3 packaging/test_channels.py
           python3 packaging/test_readme_links.py
-          stable=$(awk -F'"' '/^  version "/ {print $2}' Formula/flacflow.rb)
-          echo "Homebrew, Compose and Unraid currently install **v$stable**." >> "$GITHUB_STEP_SUMMARY"
+          image=$(awk '/^    image: / {print $2}' compose.yaml)
+          desktop=$(awk -F'"' '/^  version "/ {print $2}' Casks/flacflow-desktop.rb)
+          test -n "$desktop"
+          echo "Homebrew Cask **v$desktop** · Compose and Unraid **v${image##*:}**" >> "$GITHUB_STEP_SUMMARY"
       - id: diff
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -269,14 +271,14 @@ jobs:
           sha256sum flacflow-x86_64.AppImage > flacflow-x86_64.AppImage.sha256
           gh release upload "v$VERSION" flacflow-x86_64.AppImage flacflow.json flacflow*.zip flacflow*.sha256 --repo "$GITHUB_REPOSITORY"
 
-      - name: Prepare stable channel updates for review
+      - name: Prepare container image updates for review
         env:
           VERSION: ${{ needs.release.outputs.version }}
         run: |
           python3 packaging/channels.py --version "$VERSION" --archive flacflow.zip
           python3 packaging/channels.py
           git diff --check
-          git diff -- Formula/flacflow.rb README.md compose.yaml container/unraid/my-FlacFlow.xml docs/guide/deploy.md > stable-channels.patch
+          git diff -- README.md compose.yaml container/unraid/my-FlacFlow.xml docs/guide/deploy.md > stable-channels.patch
           test -s stable-channels.patch
           echo "Review the stable-channels-$VERSION patch after the container images are published." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7.0.2

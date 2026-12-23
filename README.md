@@ -10,11 +10,11 @@ Edits stay in a local database. You can compare the original filenames with the 
 
 [Install standalone FlacFlow](docs/standalone.md) to try it on your computer. The standalone downloads include Python and the audio tools. On Apple silicon, [install the Mac app](docs/standalone.md#mac-app) and choose **Try demo**. For a ZIP, open the launcher and enter `D` for the demo, or pass `--demo --port 0` to a command-line launcher. Press Ctrl+C in the terminal to stop the demo and discard its sample library and exports.
 
-To open a dedicated desktop window, enter `W` in the standalone ZIP launcher or pass `--window` (available in standalone downloads and Homebrew). Closing the window stops FlacFlow.
+To open a dedicated desktop window, enter `W` in the standalone ZIP launcher or pass `--window`. Closing the window stops FlacFlow.
 
 | Where you want to run it | How to get started |
 | --- | --- |
-| macOS | [Mac app for Apple silicon](docs/standalone.md#mac-app), [standalone ZIP](docs/standalone.md) or [Homebrew](docs/homebrew.md). |
+| macOS | Install the Mac app for Apple silicon via [DMG](docs/standalone.md#mac-app) or [Homebrew Cask](docs/homebrew.md). For the command line, use the [standalone ZIP](docs/standalone.md#zip-downloads). |
 | Windows x64 | [Standalone ZIP or Scoop](docs/standalone.md#install-on-windows-with-scoop). |
 | Linux x86-64 | [Standalone ZIP or AppImage](docs/standalone.md#run-the-linux-appimage) for Ubuntu 24.04 or compatible systems. |
 | Home server | [Docker Compose](#docker-compose) or the [Unraid template](docs/unraid.md). |
