@@ -22,10 +22,9 @@ import { useT } from "../i18n";
 import { formatDuration } from "../lib";
 import { setAmbientSeed } from "../theme";
 import { PlayerDetails } from "./PlayerDetails";
-import { PlayerEqualizer } from "./PlayerEqualizer";
+import { PlayerAnalysis, type AnalysisTab } from "./PlayerAnalysis";
 import { PlayerLyrics } from "./PlayerLyrics";
 import { PlayerRepeat } from "./PlayerRepeat";
-import { PlayerSpectrumDialog } from "./PlayerSpectrumDialog";
 import { toast } from "./Toast";
 
 export type { PlayItem } from "../audio/playQueue";
@@ -782,8 +781,7 @@ export function PlayerBar() {
   const t = useT();
   const p = usePlayer();
   const { time, duration } = usePlayerClock();
-  const [eqOpen, setEqOpen] = useState(false);
-  const [spectrumOpen, setSpectrumOpen] = useState(false);
+  const [analysis, setAnalysis] = useState<AnalysisTab | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreButton = useRef<HTMLButtonElement>(null);
   const controls = useRef<HTMLDivElement>(null);
@@ -807,7 +805,7 @@ export function PlayerBar() {
     return () => setAmbientSeed(null);
   }, [ambientSeed]);
   useEffect(() => {
-    if (!hasTrack) { setMoreOpen(false); setSpectrumOpen(false); setRepeatOpen(false); setLyricsOpen(false); setEqOpen(false); }
+    if (!hasTrack) { setMoreOpen(false); setRepeatOpen(false); setLyricsOpen(false); setAnalysis(null); }
   }, [hasTrack]);
 
   const [lyricsOpen, setLyricsOpen] = useState(false);
@@ -825,7 +823,7 @@ export function PlayerBar() {
     setLyricsOpen(false);
     (lyricsButton.current?.offsetWidth ? lyricsButton : moreButton).current?.focus();
   };
-  const details = p.detailsOpen && <PlayerDetails openEq={() => setEqOpen(true)} openSpectrum={() => setSpectrumOpen(true)} />;
+  const details = p.detailsOpen && <PlayerDetails openEq={() => setAnalysis("eq")} openSpectrum={() => setAnalysis("spectrum")} />;
   if (!p.current) return details || null;
   // Dialogs should restore focus to the visible trigger after the mobile controls close.
   const prepareDialog = (trigger: HTMLButtonElement) => {
@@ -888,11 +886,11 @@ export function PlayerBar() {
           <span className="hidden w-10 shrink-0 text-xs tabular-nums text-zinc-500 sm:block dark:text-zinc-400">{formatDuration(duration)}</span>
           <button type="button"
             className={btn} data-active={p.eqSettings.enabled && p.audioReady}
-            onClick={(e) => { prepareDialog(e.currentTarget); setEqOpen(true); }} aria-label={t("player.eqTitle")} title={t("player.eqTitle")}
+            onClick={(e) => { prepareDialog(e.currentTarget); setAnalysis("eq"); }} aria-label={t("player.eqTitle")} title={t("player.eqTitle")}
             aria-haspopup="dialog" data-testid="player-eq-open">
             <SlidersHorizontal size={16} />
           </button>
-          <button type="button" className={btn} onClick={(e) => { prepareDialog(e.currentTarget); setRepeatOpen(false); setSpectrumOpen(true); }}
+          <button type="button" className={btn} onClick={(e) => { prepareDialog(e.currentTarget); setRepeatOpen(false); setAnalysis("spectrum"); }}
             aria-label={t(p.eqSettings.enabled ? "spectrum.compare" : "workspace.spectrogram")} title={t(p.eqSettings.enabled ? "spectrum.compare" : "workspace.spectrogram")} aria-haspopup="dialog" data-testid="player-spectrum-open">
             <ChartNoAxesCombined size={16} />
           </button>
@@ -915,7 +913,7 @@ export function PlayerBar() {
             <ListMusic size={16} />
           </button>
         </div>
-        <button type="button" className={btn} onClick={() => { setLyricsOpen(false); setEqOpen(false); setRepeatOpen(false); setSpectrumOpen(false); p.close(); }} aria-label={t("player.close")} title={t("player.close")} data-testid="player-close">
+        <button type="button" className={btn} onClick={() => { setLyricsOpen(false); setAnalysis(null); setRepeatOpen(false); p.close(); }} aria-label={t("player.close")} title={t("player.close")} data-testid="player-close">
           <X size={16} />
         </button>
       </div>
@@ -926,14 +924,7 @@ export function PlayerBar() {
       )}
       {lyricsOpen && <PlayerLyrics item={p.current} time={time} duration={duration} onSeek={p.seek} onClose={closeLyrics} />}
       {details}
-      {eqOpen && (
-        <PlayerEqualizer key={playItemAudioUrl(p.current)} sampleRate={p.sampleRate} settings={p.eqSettings} onChange={p.setEqSettings} volume={p.volume} onVolume={p.setVolume}
-          available={!p.audioUnavailable} onClose={() => setEqOpen(false)} />
-      )}
-      {spectrumOpen && (
-        <PlayerSpectrumDialog key={`spectrum:${playItemAudioUrl(p.current)}`} url={playItemAudioUrl(p.current)}
-          openEq={() => setEqOpen(true)} item={p.current} playback={p} time={time} duration={duration} onClose={() => setSpectrumOpen(false)} />
-      )}
+      {analysis && <PlayerAnalysis item={p.current} tab={analysis} onTab={setAnalysis} onClose={() => setAnalysis(null)} />}
     </div>
   );
 }
