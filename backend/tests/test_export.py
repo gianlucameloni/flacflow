@@ -1070,6 +1070,12 @@ def test_cleanup_after_retry_explains_reused_flacs_and_preserves_originals(clien
         assert hash_tree(settings.source) == before
 
     check("cleanup.verified_metadata")
+    # A fresh export must protect the same partial tag loss as a retry.
+    full = run_export(client, plan(client), conflict="overwrite")
+    fresh = client.get(f"/api/export/runs/{full['id']}/cleanup").json(raw=True)
+    assert not fresh["delete_allowed"]
+    assert len(fresh["blocked"]) == 3
+    assert all(b["reason"]["code"] == "cleanup.verified_metadata" for b in fresh["blocked"])
     # Earlier releases only recorded that the retry left the output alone.
     with Session(client.app.state.engine) as session:
         for code, reason in [("export.retry_untouched", "cleanup.reused_metadata"),
