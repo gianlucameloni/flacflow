@@ -6,21 +6,21 @@ export interface TabItem<T extends string> {
   disabled?: boolean;
 }
 
-function useArrowKeys<T extends string>(items: TabItem<T>[], value: T, onChange: (v: T) => void, orientation: "horizontal" = "horizontal") {
+function useArrowKeys<T extends string>(items: TabItem<T>[], value: T, onChange: (v: T) => void, manual = false) {
   const refs = useRef(new Map<T, HTMLButtonElement>());
   const onKeyDown = (e: KeyboardEvent) => {
     const enabled = items.filter((i) => !i.disabled);
-    const idx = enabled.findIndex((i) => i.value === value);
+    const idx = enabled.findIndex(i => manual ? refs.current.get(i.value) === e.target : i.value === value);
     let next = -1;
     if (e.key === "ArrowRight") next = (idx + 1) % enabled.length;
     else if (e.key === "ArrowLeft") next = (idx - 1 + enabled.length) % enabled.length;
     else if (e.key === "Home") next = 0;
     else if (e.key === "End") next = enabled.length - 1;
-    if (next < 0 || orientation !== "horizontal") return;
+    if (next < 0) return;
     e.preventDefault();
     const target = enabled[next];
     if (!target) return;
-    onChange(target.value);
+    if (!manual) onChange(target.value);
     refs.current.get(target.value)?.focus();
   };
   return { refs, onKeyDown };
@@ -38,8 +38,8 @@ interface BaseProps<T extends string> {
  * Accessible tablist (role tablist/tab, roving tabindex, arrow keys). Use <TabPanel> for the content.
  * Style "underline" for sub-tabs / page sections.
  */
-export function Tabs<T extends string>({ items, value, onChange, label, idPrefix, className = "" }: BaseProps<T> & { idPrefix: string }) {
-  const { refs, onKeyDown } = useArrowKeys(items, value, onChange);
+export function Tabs<T extends string>({ items, value, onChange, label, idPrefix, className = "", manual = false }: BaseProps<T> & { idPrefix: string; manual?: boolean }) {
+  const { refs, onKeyDown } = useArrowKeys(items, value, onChange, manual);
   return (
     <div role="tablist" aria-label={label} onKeyDown={onKeyDown} className={`flex gap-1 border-b border-zinc-200 dark:border-zinc-800 ${className}`}>
       {items.map((it) => {

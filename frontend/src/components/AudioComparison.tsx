@@ -1,5 +1,5 @@
 import { Pause, Play } from "lucide-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ABX_TRIALS, type ComparisonAudio, type MatchMode, drawTrials, loadComparison, MAX_PASSAGE_SECONDS,
   MIN_PASSAGE_SECONDS, passageLimit, type Reference,
@@ -19,30 +19,41 @@ type Props = {
   initialStart?: number;
   source: Parameters<typeof loadComparison>[5];
   onClose: () => void;
+  embedded?: boolean;
+  profileName?: string;
+  onEditEq?: () => void;
+  onBlindChange?: (active: boolean) => void;
 };
 
 const tenth = (seconds: number) => Math.floor(seconds * 10) / 10;
 const referenceStyle = "aria-pressed:border-indigo-500 aria-pressed:bg-indigo-100 dark:aria-pressed:bg-indigo-950";
 
-export function AudioComparison({ url, title, duration, channels, initialStart = 0, source, onClose }: Props) {
+export function AudioComparison({ url, title, duration, channels, initialStart = 0, source, onClose, embedded = false, profileName, onEditEq, onBlindChange }: Props) {
   const t = useT();
   const { sampleRate, holdForComparison, volume } = usePlayer();
   const eq = "eq" in source;
   const [mode, setMode] = useState<MatchMode>(eq && channels <= 2 ? "lufs" : "rms");
   const [rate, setRate] = useState(sampleRate ?? 48_000);
   const maxLength = Math.min(tenth(duration), passageLimit(channels, rate, eq));
-  const [length, setLength] = useState(String(Math.min(maxLength, 6)));
+  const [length, setLength] = useState(String(Math.min(maxLength, embedded ? MAX_PASSAGE_SECONDS : 6)));
   const [start, setStart] = useState(String(tenth(Math.min(initialStart, Math.max(0, duration - Number(length))))));
   const valid = start !== "" && Number(start) >= 0 && length !== "" && Number(length) >= MIN_PASSAGE_SECONDS
     && Number(length) <= maxLength && Number(start) + Number(length) <= duration + 0.000001;
   const [selected, setSelected] = useState<Side>("A");
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [info, setInfo] = useState<Pick<ComparisonAudio, "matched" | "codec" | "mode"> | null>(null);
+  const [info, setInfo] = useState<Pick<ComparisonAudio, "matched" | "codec" | "mode" | "levels"> | null>(null);
   const [error, setError] = useState("");
   const [test, setTest] = useState<Test | null>(null);
   const [heardX, setHeardX] = useState(false);
   const runningTest = test && test.answered < ABX_TRIALS;
+  const section = useRef<HTMLElement>(null);
+  const blind = !!runningTest;
+  useLayoutEffect(() => {
+    if (!blind || !onBlindChange) return;
+    onBlindChange(true);
+    return () => onBlindChange(false);
+  }, [blind, onBlindChange]);
   const ctx = useRef<AudioContext | null>(null);
   const prepared = useRef<ComparisonAudio | null>(null);
   const pending = useRef<AbortController | null>(null);
@@ -82,6 +93,20 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
     onClose();
   }
 
+  // A new track must never start a second comparison as a side effect of queue navigation.
+  const entryUrl = useRef(url);
+  const settings = eq ? JSON.stringify(source.eq) : "";
+  useEffect(() => {
+    if (!embedded) return;
+    if (url !== entryUrl.current) {
+      close();
+      return;
+    }
+    section.current?.focus({ preventScroll: true });
+    if (valid) void prepare();
+    return interruptRequest;
+  }, [embedded, url, settings]);
+
   useEffect(() => dispose, []);
 
   function clearPassage() {
@@ -102,9 +127,8 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
     setLoading(false);
   }
 
-  async function prepare(event: FormEvent) {
-    event.preventDefault();
-    if (!valid || loading) return;
+  async function prepare(at = Number(start), match = mode) {
+    if (!valid || runningTest) return;
     clearPassage();
     const controller = new AbortController();
     pending.current = controller;
@@ -120,11 +144,12 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
         return;
       }
       await context.resume();
-      const audio = await loadComparison(context, url, Number(start), Number(length), volume, source, controller.signal, mode);
       if (controller.signal.aborted) return;
-      prepared.current = audio;
-      setInfo({ mode: audio.mode, matched: audio.matched, codec: audio.codec });
+      const audio = await loadComparison(context, url, at, Number(length), volume, source, controller.signal, match);
+      if (controller.signal.aborted) return;
       audio.loop.start(0);
+      prepared.current = audio;
+      setInfo({ mode: audio.mode, matched: audio.matched, codec: audio.codec, levels: audio.levels });
       setPlaying(true);
     } catch (reason) {
       if (!controller.signal.aborted) {
@@ -163,7 +188,40 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
     if (selected === "X") setHeardX(true);
   }
 
+  function move(direction: -1 | 1) {
+    if (!valid || runningTest) return;
+    const at = Math.max(0, Math.min(Number(start) + direction * Number(length), tenth(duration - Number(length))));
+    if (at === Number(start)) return;
+    section.current?.focus({ preventScroll: true });
+    setStart(String(at));
+    void prepare(at);
+  }
+
+  function endTest() {
+    select("A");
+    setTest(null);
+    setHeardX(false);
+    section.current?.focus({ preventScroll: true });
+  }
+
+  function shortcut(event: KeyboardEvent<HTMLElement>) {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return;
+    if (event.target instanceof HTMLElement && event.target.closest("input, select, textarea, [contenteditable]")) return;
+    const key = event.key.toLowerCase();
+    if (!["a", "b", "x", " ", "arrowleft", "arrowright", "escape"].includes(key)) return;
+    if (key === " " && event.target instanceof HTMLButtonElement) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) return;
+    if (key === "escape") return runningTest ? endTest() : close();
+    if (key === "arrowleft" || key === "arrowright") return move(key === "arrowleft" ? -1 : 1);
+    if (!info) return;
+    if (key === " ") toggle();
+    if (key === "a" || key === "b" || (key === "x" && runningTest)) select(key.toUpperCase() as Side);
+  }
+
   function startTest() {
+    section.current?.focus({ preventScroll: true });
     select("A");
     setHeardX(false);
     setTest({ trials: drawTrials(), answered: 0, correct: 0 });
@@ -171,14 +229,19 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
 
   function answer(guess: Reference) {
     if (!runningTest || !heardX) return;
+    section.current?.focus({ preventScroll: true });
     select("A");
     setHeardX(false);
     setTest({ ...test, answered: test.answered + 1, correct: test.correct + Number(test.trials[test.answered] === guess) });
   }
 
-  return <Dialog open className={eq ? "max-w-2xl!" : ""} title={t(eq ? "comparison.eq" : "comparison.export")} subtitle={title} testId="audio-comparison"
-    onClose={close} footer={<Button onClick={close}>{t("common.close")}</Button>}>
-    <form className="space-y-2" onSubmit={(event) => void prepare(event)}>
+  const body = <>
+    {embedded && <div className="flex flex-wrap items-center gap-2">
+      <Button disabled={!valid || blind || Number(start) <= 0} onClick={() => move(-1)}>{t("comparison.previous")}</Button>
+      <Button disabled={!valid || blind || Number(start) >= tenth(duration - Number(length))} onClick={() => move(1)}>{t("comparison.next")}</Button>
+      {!blind && onEditEq && <Button onClick={onEditEq}>{t("comparison.edit")}</Button>}
+    </div>}
+    <form className="space-y-2" onSubmit={event => { event.preventDefault(); if (!loading && !info) void prepare(); }}>
       <div className={eq ? "grid items-end gap-2 sm:grid-cols-[1fr_1fr_auto_auto]" : "flex flex-wrap items-end gap-2"}>
         <label className="grid gap-1 text-sm">{t("comparison.start")}
           <input type="number" className={eq ? "input min-w-0" : "input w-32"} min={0} step="any" value={start} disabled={!!runningTest}
@@ -190,7 +253,12 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
         </label>
         {eq && <label className="grid gap-1 text-sm">{t("comparison.matchMode")}
           <select className="select h-[34px] py-0" value={mode} disabled={!!runningTest || loading}
-            onChange={e => { clearPassage(); setMode(e.target.value as MatchMode); }}>
+            onChange={e => {
+              const value = e.target.value as MatchMode;
+              clearPassage();
+              setMode(value);
+              if (embedded && valid) void prepare(Number(start), value);
+            }}>
             <option value="lufs" disabled={channels > 2}>{t("comparison.unitLufs")}</option>
             <option value="rms">{t("comparison.unitRms")}</option>
             <option value="off">{t("player.modeOff")}</option>
@@ -212,6 +280,13 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
         </Button>
         {runningTest && <Button className={referenceStyle} aria-pressed={selected === "X"} onClick={() => select("X")}>X</Button>}
       </div>
+      {embedded && !blind && <div className="space-y-1 text-sm" data-testid="comparison-levels">
+        <p className="text-xs text-zinc-600 dark:text-zinc-400">{t("comparison.levels")}</p>
+        {info.levels.map(({ lufs, gainDb }, i) => <div key={i} className="flex flex-wrap justify-between gap-x-3">
+          <span className="min-w-0 wrap-anywhere">{i === 0 ? t("comparison.a") : profileName ? `B · ${profileName}` : t("comparison.bEq")}</span>
+          <span className="tabular-nums">{lufs == null ? "—" : fmtNumber(lufs, 1)} {t("comparison.unitLufs")} · {fmtNumber(gainDb, 1)} dB</span>
+        </div>)}
+      </div>}
       <p className="text-xs text-zinc-600 dark:text-zinc-400">{t(info.mode === "off" ? "comparison.raw" : !info.matched ? "comparison.unmatched" : info.mode === "lufs" ? "comparison.lufs" : "comparison.matched")}</p>
       <div className="space-y-2 border-t border-zinc-200 pt-3 dark:border-zinc-700">
         {runningTest ? <>
@@ -219,7 +294,7 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
           <div className="flex flex-wrap gap-2">
             <Button disabled={!heardX} onClick={() => answer(0)}>{t("comparison.isA")}</Button>
             <Button disabled={!heardX} onClick={() => answer(1)}>{t("comparison.isB")}</Button>
-            <Button variant="ghost" onClick={() => { select("A"); setTest(null); setHeardX(false); }}>{t("comparison.endTest")}</Button>
+            <Button variant="ghost" onClick={endTest}>{t("comparison.endTest")}</Button>
           </div>
         </> : <>
           {test && <p role="status" className="text-sm font-semibold">{t("comparison.score", { correct: test.correct, total: ABX_TRIALS })}</p>}
@@ -228,6 +303,17 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
         </>}
       </div>
     </div>}
+  </>;
+
+  if (embedded) return <section ref={section} tabIndex={-1} data-dialog-focus aria-label={t("comparison.eq")} data-testid="audio-comparison"
+    className="min-w-0 space-y-3" onKeyDown={shortcut}>
+    {body}
+    <p className="text-xs text-zinc-600 dark:text-zinc-400">{t("comparison.keys")}</p>
+  </section>;
+
+  return <Dialog open className={eq ? "max-w-2xl!" : ""} title={t(eq ? "comparison.eq" : "comparison.export")} subtitle={title} testId="audio-comparison"
+    onClose={close} footer={<Button onClick={close}>{t("common.close")}</Button>}>
+    {body}
   </Dialog>;
 }
 
