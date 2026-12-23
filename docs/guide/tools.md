@@ -69,8 +69,14 @@ Inspecting and copying values leaves your files unchanged.
 After an export, FlacFlow refreshes the indexed
 export folders it wrote to. It reuses metadata for unchanged files. If you add or
 move music outside FlacFlow, choose *Refresh index* in *Indexed folders*.
-If you index several folders, expand *Manage folders* to choose one. The
-*Remove from index* button beside a folder forgets the entire folder and
+Expand *Indexed folders* to choose a folder and see its counts alongside the
+library totals. Each main artist counts once in the total, even if they appear
+in several folders. Albums and tracks count each indexed copy.
+
+After a scan ends, you can close its message. It stays closed in this browser
+after you reload the page. A new scan can show its own message.
+
+The *Remove from index* button beside a folder forgets the entire folder and
 leaves its files on disk.
 
 When you open a new purchase, the workspace checks the last scan for possible

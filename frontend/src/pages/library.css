@@ -145,6 +145,7 @@ html[data-theme=archivio] .discovery-cover::before {
   align-items: start;
   gap: 8px;
 }
+.library-folder-toggle:hover {color: var(--accent)}
 .library-roots > details {display: contents}
 .library-roots > details::details-content {grid-column: 1 / -1}
 .library-roots > details:not([open])::details-content {display:none}

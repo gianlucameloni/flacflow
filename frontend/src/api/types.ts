@@ -2445,6 +2445,7 @@ export interface LibraryFolder {
   tracks: number;
 }
 export interface LibraryScan {
+  scan_id: string | null;
   status: "idle" | "running" | "done" | "cancelled" | "error";
   folder_id: number | null;
   path: string | null;

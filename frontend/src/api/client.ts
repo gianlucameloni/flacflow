@@ -264,6 +264,7 @@ export const api = {
   closeWorkspace: (discard = false, id?: number) => request<void>(`api/workspace${discard ? "?discard=true" : ""}`, { method: "DELETE", headers: id ? { "X-FlacFlow-Workspace": String(id) } : {} }),
   libraryDiscovery: (offset: number, signal: AbortSignal) =>
     request<Discovery>(`api/library/discovery?offset=${offset}`, { signal }),
+  libraryFolderArtists: () => request<{ total: number; folders: Record<number, number> }>("api/library/folders/artists"),
   libraryFolders: () => request<LibraryFolder[]>("api/library/folders"),
   libraryScan: () => request<LibraryScan>("api/library/scan"),
   libraryAdd: (path: string) => request<LibraryScan>("api/library/folders", { method: "POST", body: JSON.stringify({ path }) }),

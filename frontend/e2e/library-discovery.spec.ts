@@ -210,7 +210,33 @@ test("manage indexed folders and review only missing tracks before forgetting an
     const save = page.getByRole("button", { name: "Save view", exact: true });
     const filters = page.getByTestId("library-filters");
     await expect(save).toBeVisible();
-    expect(Math.abs((await save.boundingBox())!.y - (await filters.boundingBox())!.y)).toBeLessThan(15);
+    const heading = folders.locator("summary");
+    await expect(heading).toHaveText("Indexed folders (1)");
+    await heading.hover();
+    await expect(heading).toHaveCSS("text-decoration-line", "none");
+    await heading.focus();
+    await page.keyboard.press("Enter");
+    await expect(folders.getByText("Total", { exact: true })).toBeVisible();
+    await expect(folders.getByText("6 tracks", { exact: true })).toHaveCount(2);
+    await expect(folders.getByText(/^[0-9]+ artists?$/)).toHaveCount(2);
+    await checkMobileThemes(page, async () => {
+      const row = folders.getByRole("listitem");
+      const path = row.getByText(root, { exact: true });
+      expect((await path.boundingBox())!.width).toBeGreaterThan((await row.boundingBox())!.width * 0.8);
+    });
+    await heading.click();
+    for (const [theme, scheme] of [
+      ["console", "dark"], ["archivio", "light"], ["vetro", "dark"], ["default", "light"], ["default", "dark"],
+    ] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.evaluate(id => document.documentElement.dataset.theme = id, theme);
+      const height = (await filters.boundingBox())!.height;
+      await expect.poll(async () => (await save.boundingBox())!.height).toBe(height);
+      const toggle = filters.locator("summary").first();
+      await toggle.click();
+      expect((await save.boundingBox())!.height).toBe(height);
+      await toggle.click();
+    }
     const card = page.getByTestId("library-album");
     await card.click();
     await expect(page.locator(".record-actions").getByRole("button", { name: "Play next", exact: true })).toHaveText("Play next");
@@ -234,6 +260,7 @@ test("manage indexed folders and review only missing tracks before forgetting an
     await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
     await dialog.getByRole("button", { name: "Remove from index" }).click();
     await expect(card).toHaveCount(0);
+    await heading.click();
     await expect(folders).toContainText("0 albums");
     expect(fs.existsSync(path.join(root, "New/1_01_Opening.flac"))).toBe(true);
   } finally {
@@ -279,4 +306,23 @@ test.describe("selection above the player", () => {
       await api.json("delete", "/api/library/folders/" + scan.folder_id);
     }
   });
+});
+
+test("dismissing a scan result survives reload and leaves the next scan visible", async ({ page }) => {
+  let scan = { scan_id: "one", status: "cancelled", folder_id: 1, files: 0, skipped: 0, albums: 0 };
+  await page.route("**/api/library/scan", route => route.fulfill({ json: scan }));
+  await page.goto("/#/library");
+  const notice = page.getByRole("status").filter({ hasText: "Scan stopped." });
+  const close = notice.getByRole("button", { name: "Close" });
+  await close.focus();
+  await page.keyboard.press("Enter");
+  await expect(notice).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId("library-add")).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  scan = { ...scan, scan_id: "two" };
+  await page.reload();
+  await expect(notice).toBeVisible();
+  await close.click();
+  await expect(notice).toHaveCount(0);
 });

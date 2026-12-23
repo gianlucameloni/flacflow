@@ -1121,6 +1121,7 @@ export const it = {
   "confidence.medium": "media",
 
   // count
+  "count.artist": { one: "{n} artista", other: "{n} artisti" },
   "count.album": { one: "{n} album", other: "{n} album" },
   "count.difference": { one: "{n} differenza", other: "{n} differenze" },
   "count.error": { one: "{n} errore", other: "{n} errori" },
@@ -1728,7 +1729,8 @@ export const it = {
   "listening.oldFavorites": "Riscopri i vecchi preferiti condivisi",
   "library.help": "Scegli una cartella di esportazione o di riferimento. FlacFlow legge gli album e salva un indice locale. I file musicali restano intatti.",
   "library.add": "Aggiungi cartella",
-  "library.manageFolders": "Gestisci cartelle",
+  "library.indexTotal": "Totale",
+  "library.stopped": "Scansione interrotta.",
   "library.reviewMissing": "Verifica file mancanti",
   "library.missingCount": "{n} di {checked} tracce risultano mancanti. Album coinvolti: {albums}. Verranno rimossi dall’indice solo i percorsi qui sotto.",
   "library.noneMissing": "Nessun file risulta mancante. Se i file sono cambiati, aggiorna l’indice.",

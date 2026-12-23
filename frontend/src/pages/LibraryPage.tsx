@@ -145,12 +145,21 @@ export function LibraryPage() {
   }
   const folders = useQuery({ queryKey: ["library", "folders"], queryFn: api.libraryFolders });
   const roots = folders.data ?? [];
+  const [foldersOpen, setFoldersOpen] = useState(false);
+  const artists = useQuery({
+    queryKey: ["library", "folderArtists"],
+    queryFn: api.libraryFolderArtists,
+    enabled: foldersOpen && roots.length > 0,
+  });
+  const [dismissedScan, dismissScan] = usePersistentState<string | null>("flacflow.library.dismissedScan", null);
   const scan = useQuery({
     queryKey: ["library", "scan"], queryFn: api.libraryScan,
     refetchInterval: (q) => q.state.data?.status === "running" ? 1200 : false,
   });
   const state = scan.data;
   const running = state?.status === "running";
+  const scanId = state?.scan_id;
+  const dismiss = scanId ? { label: t("common.close"), onClick: () => dismissScan(scanId) } : undefined;
   const wasRunning = useRef(false);
   useEffect(() => {
     // A reconnect may have missed the completion event while polling continued.
@@ -271,7 +280,7 @@ export function LibraryPage() {
           setSaved(saved.filter((entry) => entry.name !== savedName));
           setSavedName("");
         }}>{t("library.removeView")}</Button>}
-        <Button size="sm" onClick={() => setSaveName("")}>{t("library.saveView")}</Button>
+        <Button className="py-2" onClick={() => setSaveName("")}>{t("library.saveView")}</Button>
       </div>
     </div>
   );
@@ -303,9 +312,15 @@ export function LibraryPage() {
         <Button size="sm" disabled={change.isPending} onClick={() => change.mutate(api.libraryCancel)}>{t("common.stop")}</Button>
       </div>
     </Alert>}
-    {state && state.status === "error" && state.error && <Alert tone="error">{t.msg(state.error)}</Alert>}
-    {state?.status === "cancelled" && <Alert>{t("library.cancelled")}</Alert>}
-    {state?.status === "done" && state.skipped > 0 && <Alert tone="warn">{t("library.skipped", { n: state.skipped, path: state.path ?? "" })}</Alert>}
+    {state && (!scanId || dismissedScan !== scanId) && <>
+      {state.status === "error" && state.error && <Alert dismiss={dismiss} tone="error">{t.msg(state.error)}</Alert>}
+      {state.status === "cancelled" && <Alert dismiss={dismiss}>
+        {t(roots.some(r => r.id === state.folder_id && r.scanned_at) ? "library.cancelled" : "library.stopped")}
+      </Alert>}
+      {state.status === "done" && state.skipped > 0 && <Alert dismiss={dismiss} tone="warn">
+        {t("library.skipped", { n: state.skipped, path: state.path ?? "" })}
+      </Alert>}
+    </>}
     {!roots.length && folders.isSuccess && !running && <div className="card flex flex-col items-center gap-3 p-10 text-center">
       <Library size={36} aria-hidden className="text-indigo-500" />
       <h2 className="text-lg font-semibold">{t("library.start")}</h2>
@@ -341,19 +356,28 @@ export function LibraryPage() {
         </aside>
         <div className="min-w-0 space-y-3">
       <div className="card library-roots p-3" data-testid="library-roots">
-      <details>
-        <summary className="cursor-pointer py-1 text-sm font-medium wrap-anywhere">
-          <span className="mr-2 font-semibold">{t("library.roots", { n: roots.length })}</span>
-          {t("count.album", { n: roots.reduce((n, r) => n + r.albums, 0) })} · {t("count.track", { n: roots.reduce((n, r) => n + r.tracks, 0) })}
-          {roots.some((r) => !r.available) && <span className="ml-2"><Badge tone="warn">{t("library.offline")}</Badge></span>}
-          <span className="ml-2 inline-block text-xs underline">{t("library.manageFolders")}</span>
+      <details onToggle={event => setFoldersOpen(event.currentTarget.open)}>
+        <summary className="library-folder-toggle cursor-pointer rounded-(--radius-control) py-1 text-sm font-semibold wrap-anywhere">
+          {t("library.roots", { n: roots.length })}
         </summary>
+        <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm tabular-nums">
+          <strong>{t("library.indexTotal")}</strong>
+          {artists.data && <span>{t("count.artist", { n: artists.data.total })}</span>}
+          <span>{t("count.album", { n: roots.reduce((n, r) => n + r.albums, 0) })}</span>
+          <span>{t("count.track", { n: roots.reduce((n, r) => n + r.tracks, 0) })}</span>
+        </div>
+        {artists.error && <Alert tone="error">{artists.error.message}</Alert>}
         <p className={`my-2 ${muted}`}>{t("library.refreshHelp")}</p>
         <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
           {roots.map((r) => <li key={r.id} className="flex flex-wrap items-center gap-3 py-2">
-            <div className="min-w-0 flex-1 text-sm">
+            <div className="min-w-0 flex-1 basis-64 text-sm">
               <div className="break-all font-medium">{r.path}</div>
-              <span className={muted}>{t(r.kind === "reference" ? "library.reference" : "library.export")} · {t("count.album", { n: r.albums })} · {r.scanned_at ? fmtDateTime(r.scanned_at) : t("library.unscanned")}</span>
+              <div className="my-1 flex flex-wrap gap-x-3 tabular-nums">
+                {artists.data && <span>{t("count.artist", { n: artists.data.folders[r.id] ?? 0 })}</span>}
+                <span>{t("count.album", { n: r.albums })}</span>
+                <span>{t("count.track", { n: r.tracks })}</span>
+              </div>
+              <span className={muted}>{t(r.kind === "reference" ? "library.reference" : "library.export")} · {r.scanned_at ? fmtDateTime(r.scanned_at) : t("library.unscanned")}</span>
               {!r.available && <Badge tone="warn">{t("library.offline")}</Badge>}
             </div>
             <Button size="sm" icon={RefreshCw} disabled={busy} onClick={() => change.mutate(() => api.libraryRefresh(r.id))}>{t("library.refresh")}</Button>
