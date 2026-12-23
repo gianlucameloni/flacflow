@@ -100,11 +100,13 @@ To build just the image, run `podman build -f Containerfile -t flacflow:dev --bu
 
 ### Test a merge on Edge
 
-A push to `main` starts **Docker Edge** (`edge.yml`). After checks pass, the workflow builds and verifies the Linux images for amd64 and arm64. Look for `edge-<first 12 commit characters>` and the digest in the run summary. A newer push can supersede an earlier run. The moving `edge` tag follows the verified tip of `main`.
+A push to `main` starts **Docker Edge** (`edge.yml`). If no image inputs have changed since the last verified build, the workflow leaves Edge in place. Otherwise it reuses successful pull request checks for the exact merged tree or runs the full application checks. It builds and verifies the Linux images for amd64 and arm64. Look for `edge-<first 12 commit characters>` and the digest in the run summary. A newer push can supersede an earlier run. The moving `edge` tag follows the verified tip of `main`.
 
 A version like `0.221.0-dev.3+abcdef123456` identifies the last Stable version, the number of first-parent commits since that tag and the short commit ID. The image build passes `FLACFLOW_VERSION`, `FLACFLOW_COMMIT` and `FLACFLOW_BUILD_DATE` to the app. [Try Edge with a separate configuration](deploy.md#try-edge-and-return-to-stable) before promoting a change.
 
 ### Publish Stable
+
+If Edge does not yet point to the current commit, dispatch **Docker Edge** on `main` and wait for verification. A failed nightly check must pass on a new **Nightly CI** run before publication.
 
 Open **Publish stable release** (`release.yml`) in Actions on `main`. Use the full verified Edge commit in the optional `expected_sha` field. Keep `dry_run` checked for a preview. The workflow verifies the Edge tag and both architectures, runs checks and asks [semantic-release](https://semantic-release.gitbook.io/) to select a version from [Conventional Commits](https://www.conventionalcommits.org/) since the previous release.
 

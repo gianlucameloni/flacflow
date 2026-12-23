@@ -2,7 +2,13 @@
 
 Run `python3 scripts/ci/classify.py --base <base-sha> --head <head-sha>` with two full commit hashes. The classifier includes deleted paths and both sides of renames. A missing commit or empty diff runs every check. Unknown paths run the full Linux and Windows suite. Packaging, dependency and desktop workflow changes also request macOS. Use `--full` to include every platform regardless of the diff.
 
-During observation the workflow records the proposed outputs with `--observe` and keeps its existing job conditions. Compare the summary with the tests that actually failed before enabling narrower checks. The `app` flag tracks inputs to the container image separately from the checks.
+The pull request summary lists the selected jobs and groups. Add the `full-ci` label to run everything again, including macOS. Changes to checkout, packaging and shared code default to broad coverage. A focused test run includes the smoke specs and the union of affected groups. See [shard balancing](balancing.md) for the selection rules.
+
+**Docker Edge** compares the current tree with the last verified image. A documentation merge cannot hide an earlier application change whose build was interrupted. When the application is unchanged, the channel stays on the previous build. Dispatch Docker Edge on main to build the exact commit before requesting Stable.
+
+Edge can reuse a successful same-repository PR run only when the merged commit points to that PR and its Git tree matches the successful final job. A fork, changed tree, missing proof or API error triggers full checks. Each image still builds from main and passes its own native smoke test. No files from the PR are promoted.
+
+**Nightly CI** runs the full application checks after code changes. A failed nightly blocks Stable until a successful rerun on main. Dispatch it manually to check a fix. Neither nightly nor PR checks publish images or packages. Stable runs full checks even when the same tree passed on a PR.
 
 ## Baseline on 23 December 2026
 
