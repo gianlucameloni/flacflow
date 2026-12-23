@@ -161,9 +161,11 @@ function ListeningPanel({ close, initialTab = "overview" }: { close?: () => void
           {device.name}
         </label>)}
       </fieldset>}
-      <Button variant="danger" size="sm" disabled={!config.started_at} onClick={() => { apply.reset(); setRemove(""); }}>
-        {t("listening.clear")}
-      </Button>
+      <div className="border-t border-zinc-500/25 pt-3">
+        <Button variant="danger-ghost" size="sm" disabled={!config.started_at} onClick={() => { apply.reset(); setRemove(""); }}>
+          {t("listening.clear")}
+        </Button>
+      </div>
     </div>}
     {confirmation && <Dialog open destructive busy={apply.isPending}
       title={retention !== undefined ? t("listening.retentionConfirm", { n: retention })

@@ -16,11 +16,11 @@ import { EqSection, PlaybackSection } from "../components/EqPresets";
 import { SettingsFilePanel } from "../components/SettingsFile";
 import { SettingsGuard } from "../components/SettingsSaveBar";
 import { SubsonicSection } from "../components/SubsonicSettings";
-import { useMenuBarPlayback, AppearanceSection, ExperimentalSection, InfoSection, LanguageSection } from "../components/SystemSettings";
+import { AppearanceSection, ExperimentalSection, InfoSection, LanguageSection } from "../components/SystemSettings";
 import { PageHeader } from "../components/ui/PageHeader";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useT } from "../i18n";
-import { FIRST, GROUPS, GROUP_LABEL, SECTIONS, SECTION_LABEL, type SectionId, type SettingsTarget, resolveTarget, targetKey } from "./settingsSections";
+import { settingsMatcher, FIRST, GROUPS, GROUP_LABEL, SECTIONS, SECTION_LABEL, type SectionId, type SettingsTarget, resolveTarget, targetKey } from "./settingsSections";
 
 export { settingsTabOf } from "./settingsSections";
 
@@ -100,15 +100,15 @@ function Section({ id }: { id: SectionId }): ReactNode {
     case "performance":
       return <PerformanceSection />;
     case "home":
-      return <SectionShell testId="section-home" title={t("settingsNav.home")} intro={t("settingsSec.homeIntro")} effect={t("settingsSec.appearanceEffect")}>
+      return <SectionShell testId="section-home" scope="device" title={t("settingsNav.home")} intro={t("settingsSec.homeIntro")} effect={t("settingsSec.appearanceEffect")}>
         <DiscoverySettings />
       </SectionShell>;
     case "privacy":
-      return <SectionShell testId="section-privacy" title={t("settingsNav.privacy")} intro={t("settingsSec.privacyIntro")} effect={t("settingsSec.privacyEffect")}>
+      return <SectionShell testId="section-privacy" related={{ group: "library", section: "lastfm" }} title={t("settingsNav.privacy")} intro={t("settingsSec.privacyIntro")} effect={t("settingsSec.privacyEffect")}>
         <div className="card p-4"><ListeningPrivacy /></div>
       </SectionShell>;
     case "lastfm":
-      return <SectionShell testId="section-lastfm" title={t("settingsNav.lastfm")} intro={t("settingsSec.lastfmIntro")} effect={t("settingsSec.lastfmEffect")}>
+      return <SectionShell testId="section-lastfm" scope="external" related={{ group: "library", section: "privacy" }} title={t("settingsNav.lastfm")} intro={t("settingsSec.lastfmIntro")} effect={t("settingsSec.lastfmEffect")}>
         <LastfmSettings />
       </SectionShell>;
     case "playback":
@@ -137,35 +137,9 @@ function Section({ id }: { id: SectionId }): ReactNode {
   }
 }
 
-// Only index public labels and keywords, never the values of settings.
-const keywords: Partial<Record<SectionId, import("../i18n").MessageKey>> = {
-  rules: "settingsSearch.rules",
-  tags: "settingsSearch.tags",
-  recognition: "settingsSearch.recognition",
-  source: "settingsSearch.source",
-  formats: "settingsSearch.formats",
-  checks: "settingsSearch.checks",
-  online: "settingsSearch.online",
-  profiles: "settingsSearch.profiles",
-  encoders: "settingsSearch.encoders",
-  notifications: "settingsSearch.notifications",
-  media: "settingsSearch.media",
-  hooks: "settingsSearch.hooks",
-  appearance: "settingsSearch.appearance",
-  playback: "settingsSearch.playback",
-  home: "settingsSearch.home",
-  performance: "settingsSearch.performance",
-  privacy: "settingsSearch.privacy",
-  lastfm: "settingsSearch.lastfm",
-  equalizer: "settingsSearch.equalizer",
-  transfer: "settingsSearch.transfer",
-  experimental: "settingsSearch.experimental",
-};
-
 /** Left navigation grouped by phase; on narrow screens a select at the top. */
 function SettingsNavigation({ target, onGo }: { target: SettingsTarget; onGo: (t: SettingsTarget) => void }) {
   const t = useT();
-  const menuBar = useMenuBarPlayback();
   const [filter, setFilter] = useState("");
 
   const nav = useRef<HTMLElement>(null);
@@ -185,14 +159,19 @@ function SettingsNavigation({ target, onGo }: { target: SettingsTarget; onGo: (t
       window.removeEventListener("resize", measure);
     };
   }, []);
-  const terms = filter.trim().toLocaleLowerCase().split(/\s+/);
+  // Keep the active item visible on deep links, including when a filter is cleared.
+  useLayoutEffect(() => {
+    const list = nav.current?.querySelector<HTMLElement>("[data-settings-list]");
+    const item = list?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!list || !item) return;
+    const bounds = list.getBoundingClientRect();
+    const active = item.getBoundingClientRect();
+    if (active.top < bounds.top) list.scrollTop += active.top - bounds.top;
+    else if (active.bottom > bounds.bottom) list.scrollTop += active.bottom - bounds.bottom;
+  }, [target.section, filter]);
+  const matches = settingsMatcher(t, filter);
   const groups = GROUPS.map((group) => ({
-    group, sections: SECTIONS[group].filter((s) => {
-      const extra = keywords[s];
-      const native = s === "appearance" && menuBar !== undefined ? t("settings.menuBarPlayback") : "";
-      const label = `${native} ${t(GROUP_LABEL[group])} ${t(SECTION_LABEL[s])} ${extra ? t(extra) : ""}`.toLocaleLowerCase();
-      return terms.every((term) => label.includes(term));
-    }),
+    group, sections: SECTIONS[group].filter(section => matches(group, section)),
   })).filter((g) => g.sections.length);
   const selected = groups.some(group => group.sections.includes(target.section));
   const search = <input type="search" className="input w-full shrink-0" aria-label={t("ui.searchSettings")}

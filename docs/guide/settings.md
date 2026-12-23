@@ -4,11 +4,9 @@ How the settings are organised, the interface language, import and export of the
 
 ## How Settings is organised
 
-Use **Search settings** above the sidebar or the menu on smaller screens to filter sections by name or keyword. For example, type **Discogs** to find **Online metadata**. You can open several results in turn. Clear the search to see all sections again.
+Use **Search settings** above the sidebar or the menu on smaller screens. The same names and keywords work in **Ctrl+K** or **⌘K** anywhere in FlacFlow. Try **Discogs** for *Online metadata* or **scrobbling** for *Last.fm*. The sidebar keeps your search while you open different results. Clear it to see every section.
 
-The navigation list on the left groups settings by task (on a narrow screen it
-is a menu at the top of the page). Every section opens with one sentence about what it is for and one line about where it
-takes effect, with a link to that place. Filter the sidebar by group or section name, or press `Ctrl+K` or `⌘K` from anywhere and type a section name or keyword. Copy the address to return to the same section.
+Check the label beside the heading before changing a preference. *This device* covers local choices such as playback. *Entire installation* covers shared settings such as EQ presets. Other labels flag external services and changes that need a restart. In *History and privacy*, the server keeps shared history, while the browser exclusion applies only to the browser you’re using.
 
 **Workspace**
 

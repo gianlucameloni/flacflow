@@ -108,7 +108,7 @@ export function SubsonicSection() {
   const serverUrl = new URL(".", document.baseURI).href;
   return (
     <SectionShell
-      testId="section-subsonic"
+      testId="section-subsonic" scope="shared" related={{ group: "library", section: "privacy" }}
       title={t("settingsNav.subsonic")}
       intro={t("subsonic.intro")}
       effect={t("subsonic.effect")}

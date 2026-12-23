@@ -1175,7 +1175,7 @@ export function ExportProfilesSection() {
   const t = useT();
   return (
     <SectionShell
-      testId="section-profiles"
+      testId="section-profiles" scope="shared"
       title={t("settingsNav.profiles")}
       intro={t("settingsSec.profilesIntro")}
       effect={t.rich("settingsSec.profilesEffect", { link: <Link to="/export" className="link">{t("settingsSec.profilesEffectLink")}</Link> })}

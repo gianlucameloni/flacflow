@@ -17,7 +17,7 @@ export function LanguageSection() {
   const t = useT();
   const [langChoice] = useLangChoice();
   return (
-    <SectionShell testId="section-language" title={t("settingsNav.language")} intro={t("settingsSec.languageIntro")} effect={t("settingsSec.languageEffect")}>
+    <SectionShell testId="section-language" scope="device" title={t("settingsNav.language")} intro={t("settingsSec.languageIntro")} effect={t("settingsSec.languageEffect")}>
       <div className="card space-y-3 p-4" data-testid="general-settings">
         <Field label={t("settings.interfaceLanguage")} hint={t("settings.languageHint")}>
           <select className="select w-auto" value={langChoice} onChange={(e) => {
@@ -133,7 +133,7 @@ function ThemePreview({ id }: { id: ThemeId }) {
 }
 
 /** System › Aspetto: the interface theme (this browser only, applied at once). */
-export function useMenuBarPlayback() {
+function useMenuBarPlayback() {
   const root = document.documentElement;
   const [value, setValue] = useState(root.dataset.menuBarPlayback);
   useEffect(() => {
@@ -151,7 +151,7 @@ export function AppearanceSection() {
   const t = useT();
   const [theme, setTheme] = useTheme();
   return (
-    <SectionShell testId="section-appearance" title={t("settingsNav.appearance")} intro={t("settingsSec.appearanceIntro")} effect={t("settingsSec.appearanceEffect")}>
+    <SectionShell testId="section-appearance" scope="device" related={{ group: "library", section: "home" }} title={t("settingsNav.appearance")} intro={t("settingsSec.appearanceIntro")} effect={t("settingsSec.appearanceEffect")}>
       <div className="card space-y-3 p-4" data-testid="appearance-settings">
         <div className="text-sm font-medium">{t("settings.interfaceTheme")}</div>
         <div role="radiogroup" aria-label={t("settings.interfaceTheme")} className="grid gap-3 sm:grid-cols-2">

@@ -1,4 +1,4 @@
-import type { MessageKey } from "../i18n";
+import type { MessageKey, TFn } from "../i18n";
 
 /**
  * Settings by workflow phase (DESIGN 18.14): group preferences by task. Every section is deep-linkable as `?tab=<group>&section=<id>`.
@@ -116,3 +116,46 @@ export function resolveTarget(tab: unknown, section?: unknown): SettingsTarget |
 
 /** Kept for callers that only need to know whether a stored tab value is understood. */
 export const settingsTabOf = (v: unknown): SettingsTarget | null => resolveTarget(v);
+
+// Only index public labels and keywords, never the values of settings.
+const keywords: Partial<Record<SectionId, MessageKey>> = {
+  rules: "settingsSearch.rules",
+  tags: "settingsSearch.tags",
+  recognition: "settingsSearch.recognition",
+  source: "settingsSearch.source",
+  formats: "settingsSearch.formats",
+  checks: "settingsSearch.checks",
+  online: "settingsSearch.online",
+  profiles: "settingsSearch.profiles",
+  encoders: "settingsSearch.encoders",
+  notifications: "settingsSearch.notifications",
+  media: "settingsSearch.media",
+  hooks: "settingsSearch.hooks",
+  appearance: "settingsSearch.appearance",
+  playback: "settingsSearch.playback",
+  home: "settingsSearch.home",
+  performance: "settingsSearch.performance",
+  privacy: "settingsSearch.privacy",
+  lastfm: "settingsSearch.lastfm",
+  equalizer: "settingsSearch.equalizer",
+  transfer: "settingsSearch.transfer",
+  experimental: "settingsSearch.experimental",
+};
+
+export function searchText(text: string) {
+  return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+}
+
+export function settingsMatcher(t: TFn, query: string) {
+  const terms = searchText(query).trim().split(/\s+/);
+  return (group: SettingsGroup, section: SectionId) => {
+    if (!terms[0]) return true;
+    const extra = keywords[section];
+    const native = section === "appearance" && document.documentElement.dataset.menuBarPlayback !== undefined;
+    const text = searchText([
+      t("nav.settings"), t(GROUP_LABEL[group]), t(SECTION_LABEL[section]),
+      extra ? t(extra) : "", native ? t("settings.menuBarPlayback") : "",
+    ].join(" "));
+    return terms.every(term => text.includes(term));
+  };
+}

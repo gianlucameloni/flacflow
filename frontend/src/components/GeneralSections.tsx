@@ -395,7 +395,7 @@ function TagsForm({ d }: { d: GeneralSettings }) {
 export function TagsSection() {
   const t = useT();
   return (
-    <SectionShell testId="section-tags" title={t("settingsNav.tags")} intro={t("settingsSec.tagsIntro")} effect={t("settingsSec.tagsEffect")}>
+    <SectionShell testId="section-tags" scope="shared" title={t("settingsNav.tags")} intro={t("settingsSec.tagsIntro")} effect={t("settingsSec.tagsEffect")}>
       <WithGeneral>{(d) => <TagsForm d={d} />}</WithGeneral>
     </SectionShell>
   );
@@ -493,7 +493,7 @@ function PerformanceForm({ d }: { d: GeneralSettings }) {
 
 export function PerformanceSection() {
   const t = useT();
-  return <SectionShell testId="section-performance" title={t("settingsNav.performance")}
+  return <SectionShell testId="section-performance" scope="restart" title={t("settingsNav.performance")}
     intro={t("settingsSec.performanceIntro")} effect={t("settingsSec.performanceEffect")}>
     <WithGeneral>{(d) => <PerformanceForm d={d} />}</WithGeneral>
   </SectionShell>;
@@ -545,7 +545,7 @@ export function ChecksSection() {
   const t = useT();
   return (
     <SectionShell
-      testId="section-checks"
+      testId="section-checks" scope="shared" related={{ group: "system", section: "performance" }}
       title={t("settingsNav.checks")}
       intro={t("settingsSec.checksIntro")}
       effect={t.rich("settingsSec.checksEffect", { link: <PageLink to="/">{t("common.workspace")}</PageLink> })}
@@ -693,7 +693,7 @@ export function OnlineSection() {
   const t = useT();
   return (
     <SectionShell
-      testId="section-online"
+      testId="section-online" scope="external" related={{ group: "library", section: "lastfm" }}
       title={t("settingsNav.online")}
       intro={t("settingsSec.onlineIntro")}
       effect={t.rich("settingsSec.onlineEffect", { link: <PageLink to="/">{t("common.workspace")}</PageLink> })}

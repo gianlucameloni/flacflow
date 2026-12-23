@@ -14,7 +14,7 @@ import { Button } from "./ui/Button";
 export function PlaybackSection() {
   const t = useT();
   const player = usePlayer();
-  return <SectionShell testId="section-playback" title={t("settingsNav.playback")} intro={t("settingsSec.playbackIntro")} effect={t("player.deviceSettings")}>
+  return <SectionShell testId="section-playback" scope="device" related={{ group: "library", section: "equalizer" }} title={t("settingsNav.playback")} intro={t("settingsSec.playbackIntro")} effect={t("player.deviceSettings")}>
     <div className="card space-y-3 p-4">
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={player.gapless}
         onChange={event => player.setGapless(event.target.checked)} />{t("player.gapless")}</label>
@@ -36,7 +36,7 @@ export function EqSection() {
     setName(preset?.name ?? "");
     setDraft(preset ? { enabled: false, bands: preset.bands, preampDb: preset.preampDb } : DEFAULT_EQ);
   };
-  return <SectionShell testId="section-equalizer" title={t("settingsNav.equalizer")} intro={t("settingsSec.eqIntro")} effect={t("eqStore.effect")}>
+  return <SectionShell testId="section-equalizer" scope="shared" related={{ group: "library", section: "playback" }} title={t("settingsNav.equalizer")} intro={t("settingsSec.eqIntro")} effect={t("eqStore.effect")}>
     <div className="card space-y-3 p-4">
       <h3 className="font-semibold">{t("eqStore.title")}</h3>
       <p className="text-sm opacity-80">{t("eqStore.intro")}</p>
