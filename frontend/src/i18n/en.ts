@@ -900,6 +900,8 @@ export const en: Record<MessageKey, Message> = {
   "common.exportProfiles": "Export profiles",
   "common.file": "File",
   "common.filesRead": "{count} files read",
+  "common.devBadge": "DEV",
+  "common.devBuild": "Development build",
   "common.flacflowVersion": "FlacFlow version",
   "common.folder": "Folder",
   "common.folderAnalysis": "Folder analysis",

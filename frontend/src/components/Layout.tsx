@@ -10,12 +10,45 @@ import { WorkbenchCommandsProvider, WorkspaceCommandsProvider, type CommandActio
 import { JobsBar } from "./JobsBar";
 import { PlayerBar, PlayerProvider } from "./Player";
 import { useFlowStatus } from "../hooks/useFlowStatus";
+import { anchorOf, Popover, type Anchor } from "./Popover";
+import { Badge } from "./ui/Badge";
 import { PurchasesBell } from "./PurchasesBell";
 import { SHORTCUTS_EVENT, ShortcutButton, ShortcutSheet } from "./ShortcutSheet";
 import { Toaster } from "./Toast";
 import { ToolsMenu } from "./ToolsMenu";
 import { useT } from "../i18n";
 import { useTheme } from "../theme";
+
+function DevelopmentBadge({ build }: { build: Awaited<ReturnType<typeof api.version>> }) {
+  const t = useT();
+  const [anchor, setAnchor] = useState<Anchor | null>(null);
+  const title = [t("common.devBuild"), build.version, build.commit, build.build_date].filter(Boolean).join(" · ");
+  return (
+    <>
+      <button
+        type="button"
+        title={title}
+        aria-haspopup="dialog"
+        aria-expanded={!!anchor}
+        onClick={e => setAnchor(anchorOf(e.currentTarget))}
+      >
+        <Badge tone="warn">{t("common.devBadge")}</Badge>
+      </button>
+      {anchor && (
+        <Popover anchor={anchor} role="dialog" label={t("common.devBuild")} onClose={() => setAnchor(null)} className="max-w-[95vw] p-3">
+          <div className="font-semibold">{t("common.devBuild")}</div>
+          <div className="break-all font-mono">{build.version}</div>
+          {build.build_date && <time dateTime={build.build_date}>{build.build_date}</time>}
+          {build.commit && /^[a-f0-9]{7,40}$/.test(build.commit) && (
+            <a className="block break-all font-mono underline" href={`https://github.com/gianlucameloni/flacflow/commit/${build.commit}`} target="_blank" rel="noreferrer">
+              {build.commit}
+            </a>
+          )}
+        </Popover>
+      )}
+    </>
+  );
+}
 
 const NAV_LINK =
   "ff-nav-link inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm font-medium text-zinc-600 xl:px-3 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800";
@@ -126,9 +159,10 @@ export function Layout() {
                 className="hidden whitespace-nowrap text-xs font-normal tabular-nums text-zinc-500 dark:text-zinc-400 xl:inline"
                 title={t("common.flacflowVersion")}
               >
-                v{version.data.version}
+                v{version.data.channel === "edge" ? version.data.version.split("+")[0] : version.data.version}
               </span>
             )}
+            {version.data?.channel === "edge" && <DevelopmentBadge build={version.data} />}
           </div>
           <nav aria-label={t("common.main")} className="ff-nav flex gap-0.5 max-lg:order-last max-lg:w-full max-lg:overflow-x-auto xl:gap-1">
             <Link

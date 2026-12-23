@@ -45,12 +45,6 @@ ENV PYTHONUNBUFFERED=1 \
     HOME=/tmp \
     PUID=99 PGID=100 UMASK=002
 
-# release version (set by the release workflow: --build-arg FLACFLOW_VERSION=x.y.z)
-ARG FLACFLOW_VERSION=0.0.0-dev
-ENV FLACFLOW_VERSION=${FLACFLOW_VERSION}
-LABEL org.opencontainers.image.source="https://github.com/gianlucameloni/flacflow" \
-      org.opencontainers.image.version="${FLACFLOW_VERSION}"
-
 # util-linux provides setpriv (privilege drop in the entrypoint)
 RUN apt-get update \
     && apt-get install -y --no-install-recommends flac lame util-linux ca-certificates \
@@ -62,6 +56,16 @@ COPY --from=py /app/.venv /app/.venv
 COPY --from=web /web/dist /app/static
 COPY container/entrypoint.sh container/healthcheck.sh /usr/local/bin/
 RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/healthcheck.sh && mkdir -p /source /export/flac /export/mp3 /config
+
+# Keep per-build values after the last filesystem layer.
+ARG FLACFLOW_VERSION=0.0.0-dev
+ARG FLACFLOW_COMMIT=""
+ARG FLACFLOW_BUILD_DATE=""
+ENV FLACFLOW_VERSION=${FLACFLOW_VERSION} \
+    FLACFLOW_COMMIT=${FLACFLOW_COMMIT} \
+    FLACFLOW_BUILD_DATE=${FLACFLOW_BUILD_DATE}
+LABEL org.opencontainers.image.source="https://github.com/gianlucameloni/flacflow" \
+      org.opencontainers.image.version="${FLACFLOW_VERSION}"
 
 EXPOSE 8080
 VOLUME ["/config"]

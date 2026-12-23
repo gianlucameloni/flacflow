@@ -61,6 +61,8 @@ class Settings(BaseSettings):
 
     # release version, injected at image build time (semantic-release); "dev" when run from source
     version: str = Field("0.0.0-dev", validation_alias=AliasChoices("FLACFLOW_VERSION", "version"))
+    build_commit: str = Field("", validation_alias="FLACFLOW_COMMIT")
+    build_date: str = Field("", validation_alias="FLACFLOW_BUILD_DATE")
     source: Path = Field(
         DEV_DIR / "source", validation_alias=AliasChoices("FLACFLOW_SOURCE", "source")
     )

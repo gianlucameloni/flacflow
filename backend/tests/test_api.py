@@ -202,6 +202,34 @@ def test_version_endpoint(client):
     assert client.get("/api/config").json()["version"] == r.json()["version"]
 
 
+def test_build_metadata(client, settings, monkeypatch):
+    from flacflow.settings import Settings
+
+    sha = "abcdef123456" + "0" * 28
+    date = "2026-12-23T12:00:00Z"
+    edge = f"0.221.0-dev.3+{sha[:12]}"
+    monkeypatch.setenv("FLACFLOW_VERSION", edge)
+    monkeypatch.setenv("FLACFLOW_COMMIT", sha)
+    monkeypatch.setenv("FLACFLOW_BUILD_DATE", date)
+    build = Settings()
+    settings.version = build.version
+    settings.build_commit = build.build_commit
+    settings.build_date = build.build_date
+    data = client.get("/api/version").json()
+    assert data.pop("schema_revision")
+    assert data == {
+        "version": edge,
+        "channel": "edge",
+        "base_version": "0.221.0",
+        "commit": sha,
+        "build_date": date,
+    }
+    settings.version = "0.221.0"
+    assert client.get("/api/version").json()["channel"] == "stable"
+    settings.version = "0.0.0-dev"
+    assert client.get("/api/version").json()["channel"] == "local"
+
+
 def test_config_exposes_env_only_values(client):
     cfg = client.get("/api/config").json()
     assert cfg["staging"].endswith("staging")

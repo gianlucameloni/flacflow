@@ -232,7 +232,15 @@ export const api = {
     request<void>(`api/workspace/${id}/suspend?${new URLSearchParams({ name, pending: String(pending) })}`, { method: "POST", ...json(preferences) }),
   resume: ({ id, saved }: SavedWorkspace) =>
     request<void>(`api/suspended/${id}/resume?${new URLSearchParams({ saved })}`, { method: "POST" }),
-  version: () => request<{ version: string }>("api/version"),
+  version: () =>
+    request<{
+      version: string;
+      channel?: "stable" | "edge" | "local";
+      base_version?: string | null;
+      commit?: string | null;
+      build_date?: string | null;
+      schema_revision?: string | null;
+    }>("api/version"),
   browse: (path: string) =>
     request<BrowseResult>(`api/browse?path=${encodeURIComponent(path)}`),
   sourceCatalog: (refresh = false) =>
