@@ -1,0 +1,33 @@
+name: Docker Edge
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: docker-edge-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  version:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.dev.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - id: dev
+        run: echo "version=$(python3 scripts/ci/channel.py version)" >> "$GITHUB_OUTPUT"
+  checks:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+  images:
+    needs: [checks, version]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/images.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
