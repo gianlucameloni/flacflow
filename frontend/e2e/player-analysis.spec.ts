@@ -55,12 +55,19 @@ test("comparison only starts on activation and respects paused playback", async 
   await expect(compare).toBeFocused();
   const levels = compare.getByTestId("comparison-levels");
   await expect(levels).toBeVisible();
+  const progress = compare.getByRole("progressbar", { name: "Loop position" });
+  await expect.poll(async () => Number(await progress.getAttribute("aria-valuenow"))).toBeGreaterThan(0);
   await page.keyboard.press("b");
   await expect(compare.getByRole("button", { name: "B · Equalized" })).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("a");
   await expect(compare.getByRole("button", { name: "A · Original" })).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Space");
   await expect(compare.getByRole("button", { name: "Play loop" })).toBeVisible();
+  await expect(compare.getByText("Paused · A · Original")).toBeVisible();
+  const frozen = await progress.getAttribute("aria-valuenow");
+  await page.keyboard.press("b");
+  await expect(compare.getByText(/Paused · B · Equalized/)).toBeVisible();
+  await expect(progress).toHaveAttribute("aria-valuenow", frozen!);
   await page.keyboard.press("Space");
   await compare.getByRole("spinbutton", { name: "Length (seconds)" }).fill("1");
   await compare.getByRole("spinbutton", { name: "Start (seconds)" }).fill("0");
@@ -108,6 +115,20 @@ test.describe("touch", () => {
     const dialog = page.getByTestId("player-eq");
     await dialog.getByRole("tab", { name: "A/B & ABX" }).tap();
     await expect(dialog.getByTestId("comparison-levels")).toBeVisible();
+    const group = dialog.getByRole("group", { name: "Loop and references" });
+    const a = group.getByRole("button", { name: "A · Original" });
+    const b = group.getByRole("button", { name: /B · Equalized/ });
+    const fill = () => a.evaluate(el => getComputedStyle(el).background);
+    await checkMobileThemes(page, async () => {
+      await a.tap();
+      await expect(a).toHaveAttribute("aria-pressed", "true");
+      const selected = await fill();
+      await b.tap();
+      await expect(b).toHaveAttribute("aria-pressed", "true");
+      await expect.poll(fill).not.toBe(selected);
+      await expect(group.getByText(/Playing · B · Equalized/)).toBeVisible();
+      expect(await group.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    });
     await dialog.getByRole("button", { name: /Start ABX/ }).tap();
     // Simulate a transport command from outside the modal (for example a media key).
     await page.getByTestId("player-next").evaluate((el: HTMLButtonElement) => el.click());

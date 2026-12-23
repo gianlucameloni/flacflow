@@ -103,7 +103,8 @@ test("EQ comparison keeps both loops aligned, matches levels and scores blind tr
   expect(first.starts[0]!.offset).toBeCloseTo(1.1);
   expect(first.starts[0]!.offset).toBe(first.starts[1]!.offset);
   expect(first.starts[0]!.level).toBeCloseTo(10 ** (-6 / 20));
-  await compare.getByRole("button", { name: "B · Equalized" }).click();
+  await compare.getByRole("button", { name: "B · Equalized · Custom settings" }).click();
+  await expect(compare.getByText("Playing · B · Equalized · Custom settings")).toBeVisible();
   await expect.poll(async () => (await snapshot()).starts.slice(-2).map(({ level }) => Math.round(level * 100))).toEqual([0, 100]);
   await compare.getByRole("button", { name: "Start ABX (10 trials)" }).click();
   for (const name of ["Equalizer", "Spectrogram", "Signal path"]) {
@@ -120,6 +121,7 @@ test("EQ comparison keeps both loops aligned, matches levels and scores blind tr
     await compare.getByRole("button", { name: "X", exact: true }).click();
     await expect(compare.getByRole("button", { name: "A · Original" })).toHaveAttribute("aria-pressed", "false");
     await expect(compare.getByRole("button", { name: "B · Equalized" })).toHaveAttribute("aria-pressed", "false");
+    await expect(compare.locator("[aria-live=polite]")).toHaveText("Playing · X");
     await expect(compare.getByRole("status")).not.toContainText("Score");
     await expect(compare.getByTestId("comparison-levels")).toHaveCount(0);
     await compare.getByRole("button", { name: trial % 2 ? "X is B" : "X is A" }).click();
