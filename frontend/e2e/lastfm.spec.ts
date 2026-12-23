@@ -26,7 +26,7 @@ test("save a key, authorize in the browser and turn scrobbling on", async ({ pag
     state = { ...state, enabled: route.request().postDataJSON().enabled, pending: 2 };
     await route.fulfill({ json: state });
   });
-  await page.goto("/#/settings?tab=albums&section=online");
+  await page.goto("/#/settings?tab=library&section=lastfm");
   const card = page.getByTestId("lastfm-settings");
   await expect(card.getByRole("button", { name: "Connect Last.fm" })).toBeDisabled();
   await card.getByLabel("API key").fill("key123");

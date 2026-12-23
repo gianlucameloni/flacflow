@@ -40,7 +40,8 @@ test("Library home uses local albums and preserves navigation and privacy", asyn
     await expect(home.getByText("Continue listening")).toBeVisible();
     await page.getByTestId("library-search").fill("Night");
     await expect(page.getByTestId("library-album")).toBeVisible();
-    await page.goto("/#/settings?tab=system&section=appearance");
+    await page.getByRole("button", { name: "Library home", exact: true }).click();
+    await home.getByRole("link", { name: "Home and browsing" }).click();
     await page.getByLabel("Open the Library on Home instead of Albums").check();
     await page.getByRole("button", { name: "Move Recently added up" }).click();
     await page.getByLabel("Recently added", { exact: true }).uncheck();

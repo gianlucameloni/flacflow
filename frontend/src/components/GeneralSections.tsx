@@ -1,4 +1,3 @@
-import { LastfmSettings } from "./LastfmSettings";
 import { MarketEditor } from "./EditionMarkets";
 import { ManagedTags } from "./ManagedTags";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -396,7 +395,7 @@ function TagsForm({ d }: { d: GeneralSettings }) {
 export function TagsSection() {
   const t = useT();
   return (
-    <SectionShell testId="section-tags" title={t("settingsNav.tags")} intro={t("settingsSec.tagsIntro")} effect={t("settingsSec.tagsEffect")}>
+    <SectionShell testId="section-tags" scope="shared" title={t("settingsNav.tags")} intro={t("settingsSec.tagsIntro")} effect={t("settingsSec.tagsEffect")}>
       <WithGeneral>{(d) => <TagsForm d={d} />}</WithGeneral>
     </SectionShell>
   );
@@ -460,17 +459,51 @@ export function FormatsSection() {
 
 // ------------------------------------------------------------------ albums › checks and analysis
 
-function ChecksForm({ d }: { d: GeneralSettings }) {
+function PerformanceForm({ d }: { d: GeneralSettings }) {
   const t = useT();
   const [limit, setLimit] = useState(String(d.max_encoders));
   const workers = wholeOf(limit);
   const limitOk = workers >= 1 && workers <= 32;
   const low = Math.min(32, Math.ceil(d.audio_cpus / 3));
   const high = Math.min(32, Math.ceil(d.audio_cpus / 2));
+  const reset = () => setLimit(String(d.max_encoders));
+  useEffect(reset, [d]);
+  useGeneralForm({
+    id: "general:performance",
+    label: t("settingsNav.performance"),
+    dirty: !d.encoders_managed && workers !== d.max_encoders,
+    valid: limitOk,
+    body: () => ({ max_encoders: workers }),
+    reset,
+  });
+  return (
+    <div className="card space-y-2 p-4">
+      <h3 className="text-base font-semibold">{t("settings.audioTitle")}</h3>
+      <Field label={t("settings.audioLimit")} error={limitOk ? undefined : t("settings.audioInvalid")}
+        hint={t("settings.audioHint", { n: d.audio_cpus, range: low === high ? String(low) : `${low}–${high}` })}>
+        <input className="input w-28 tabular-nums" inputMode="numeric" data-testid="max-encoders"
+          aria-label={t("settings.audioLimit")} disabled={d.encoders_managed}
+          value={d.encoders_managed ? d.active_encoders : limit} onChange={(e) => setLimit(e.target.value)} />
+      </Field>
+      {!d.encoders_managed && <RestoreDefault onClick={() => setLimit("2")} disabled={workers === 2} testId="max-encoders-default" />}
+      <p className={hint}>{t(d.encoders_managed ? "settings.audioManaged" : "settings.audioRestart", { n: d.active_encoders })}</p>
+    </div>
+  );
+}
+
+export function PerformanceSection() {
+  const t = useT();
+  return <SectionShell testId="section-performance" scope="restart" title={t("settingsNav.performance")}
+    intro={t("settingsSec.performanceIntro")} effect={t("settingsSec.performanceEffect")}>
+    <WithGeneral>{(d) => <PerformanceForm d={d} />}</WithGeneral>
+  </SectionShell>;
+}
+
+function ChecksForm({ d }: { d: GeneralSettings }) {
+  const t = useT();
   const [coverMin, setCoverMin] = useState(String(d.cover_min_side));
   const [auto, setAuto] = useState(d.auto_analyze);
   const reset = () => {
-    setLimit(String(d.max_encoders));
     setCoverMin(String(d.cover_min_side));
     setAuto(d.auto_analyze);
   };
@@ -480,24 +513,13 @@ function ChecksForm({ d }: { d: GeneralSettings }) {
   useGeneralForm({
     id: "general:checks",
     label: t("settingsNav.checks"),
-    dirty: workers !== d.max_encoders || auto !== d.auto_analyze || (coverMinOk && coverMinNum !== d.cover_min_side),
-    valid: coverMinOk && limitOk,
-    body: () => ({ ...(!d.encoders_managed && { max_encoders: workers }), cover_min_side: coverMinNum, auto_analyze: auto }),
+    dirty: auto !== d.auto_analyze || (coverMinOk && coverMinNum !== d.cover_min_side),
+    valid: coverMinOk,
+    body: () => ({ cover_min_side: coverMinNum, auto_analyze: auto }),
     reset,
   });
   return (
     <div className="space-y-4">
-      <div className="card space-y-2 p-4">
-        <h3 className="text-base font-semibold">{t("settings.audioTitle")}</h3>
-        <Field label={t("settings.audioLimit")} error={limitOk ? undefined : t("settings.audioInvalid")}
-          hint={t("settings.audioHint", { n: d.audio_cpus, range: low === high ? String(low) : `${low}–${high}` })}>
-          <input className="input w-28 tabular-nums" inputMode="numeric" data-testid="max-encoders"
-            aria-label={t("settings.audioLimit")} disabled={d.encoders_managed}
-            value={d.encoders_managed ? d.active_encoders : limit} onChange={(e) => setLimit(e.target.value)} />
-        </Field>
-        {!d.encoders_managed && <RestoreDefault onClick={() => setLimit("2")} disabled={workers === 2} testId="max-encoders-default" />}
-        <p className={hint}>{t(d.encoders_managed ? "settings.audioManaged" : "settings.audioRestart", { n: d.active_encoders })}</p>
-      </div>
       <div className="card space-y-2 p-4">
         <h3 className="text-base font-semibold">{t("settingsSec.coversTitle")}</h3>
         <Field label={t("settings.coverMinSide")} hint={t("settings.coverMinSideHint", { n: d.default_cover_min_side })} error={coverMinOk ? undefined : t("settings.coverMinSideInvalid")}>
@@ -523,7 +545,7 @@ export function ChecksSection() {
   const t = useT();
   return (
     <SectionShell
-      testId="section-checks"
+      testId="section-checks" scope="shared" related={{ group: "system", section: "performance" }}
       title={t("settingsNav.checks")}
       intro={t("settingsSec.checksIntro")}
       effect={t.rich("settingsSec.checksEffect", { link: <PageLink to="/">{t("common.workspace")}</PageLink> })}
@@ -671,13 +693,12 @@ export function OnlineSection() {
   const t = useT();
   return (
     <SectionShell
-      testId="section-online"
+      testId="section-online" scope="external" related={{ group: "library", section: "lastfm" }}
       title={t("settingsNav.online")}
       intro={t("settingsSec.onlineIntro")}
       effect={t.rich("settingsSec.onlineEffect", { link: <PageLink to="/">{t("common.workspace")}</PageLink> })}
     >
       <WithGeneral>{(d) => <OnlineForm d={d} />}</WithGeneral>
-      <LastfmSettings />
     </SectionShell>
   );
 }

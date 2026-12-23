@@ -3,9 +3,10 @@ import { RotateCcw } from "lucide-react";
 import { type ReactNode, createContext, useContext } from "react";
 import { api } from "../api/client";
 import { useFormGuard } from "../hooks/useUnsaved";
-import { type SectionId, type SettingsGroup, type SettingsTarget } from "../pages/settingsSections";
+import { SECTION_LABEL, type SectionId, type SettingsGroup, type SettingsTarget } from "../pages/settingsSections";
 import { useT } from "../i18n";
 import { toast } from "./Toast";
+import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Spinner } from "./ui/Spinner";
 
@@ -41,17 +42,33 @@ export function Loading() {
 }
 
 /** A section: title, one sentence about what it is for, one line about where it takes effect (with a link). */
-export function SectionShell({ title, intro, effect, children, testId }: { title: ReactNode; intro: ReactNode; effect?: ReactNode; children: ReactNode; testId?: string }) {
+export function SectionShell({ title, intro, effect, children, testId, scope, related }: {
+  title: ReactNode;
+  intro: ReactNode;
+  effect?: ReactNode;
+  children: ReactNode;
+  testId?: string;
+  scope?: "device" | "shared" | "external" | "restart";
+  related?: SettingsTarget;
+}) {
+  const t = useT();
   return (
     <section className="space-y-4" data-testid={testId}>
       <header className="space-y-1">
-        <h2 className="text-lg font-semibold">{title}</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-lg font-semibold">{title}</h2>
+          {scope && <Badge>{t(`settingsScope.${scope}`)}</Badge>}
+        </div>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">{intro}</p>
         {effect && (
           <p className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="section-effect">
             {effect}
           </p>
         )}
+        {related && <div className="text-sm">
+          {t("settingsNav.related")}{" "}
+          <SettingsLink {...related}>{t(SECTION_LABEL[related.section])}</SettingsLink>
+        </div>}
       </header>
       {children}
     </section>

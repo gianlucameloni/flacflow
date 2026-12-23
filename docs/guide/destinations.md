@@ -75,7 +75,7 @@ For example, a track with `TITLE=Adagio`, `WORK=Suite`, `MOVEMENTNUMBER=II`, `MO
 
 The composed title takes precedence over international title formatting for that destination. The filename still follows the path template. Select a destination file in the export plan to check its tags before writing. The workspace and source files stay unchanged.
 
-**Before applying rules**, add `WORK`, `MOVEMENT`, `MOVEMENTNUMBER`, `MOVEMENTTOTAL` and `GROUPING` to *Settings › Albums and tags › Tags › Keep* if you use the default whitelist. Add any other fields you want to retain, such as `COMPOSER` or `CONDUCTOR`. The [optional extraction rule](rules.md#extract-work-and-movement) can fill missing fields.
+**Before applying rules**, add `WORK`, `MOVEMENT`, `MOVEMENTNUMBER`, `MOVEMENTTOTAL` and `GROUPING` to *Settings › Workspace › Tags › Keep* if you use the default whitelist. Add any other fields you want to retain, such as `COMPOSER` or `CONDUCTOR`. The [optional extraction rule](rules.md#extract-work-and-movement) can fill missing fields.
 
 FLAC keeps separate Vorbis comments. MP3 stores grouping in `TIT1`, work in `TXXX:WORK` and movement details in `MVNM` and `MVIN`. When reading a file with both `GRP1` and `TIT1`, FlacFlow reads them as grouping and work respectively. AAC and ALAC use `©grp`, `©wrk`, `©mvn`, `©mvi` and an explicitly supplied `©mvc`. Roman and zero-padded movement numbers use freeform MP4 fields to preserve their spelling.
 

@@ -4,22 +4,19 @@ How the settings are organised, the interface language, import and export of the
 
 ## How Settings is organised
 
-Use **Search settings** above the sidebar or the menu on smaller screens to filter sections by name or keyword. For example, type **Discogs** to find **Online services**. You can open several results in turn. Clear the search to see all sections again.
+Use **Search settings** above the sidebar or the menu on smaller screens. The same names and keywords work in **Ctrl+K** or **⌘K** anywhere in FlacFlow. Try **Discogs** for *Online metadata* or **scrobbling** for *Last.fm*. The sidebar keeps your search while you open different results. Clear it to see every section.
 
-Settings follows the order of the workflow. A navigation list on the left groups the sections by phase (on a narrow screen it
-is a menu at the top of the page). Every section opens with one sentence about what it is for and one line about where it
-takes effect, with a link to that place. Filter the sidebar by group or section name, or press `Ctrl+K` or `⌘K` from anywhere and type a section name. Copy the address to return to the same section.
+Check the label beside the heading before changing a preference. *This device* covers local choices such as playback. *Entire installation* covers shared settings such as EQ presets. Other labels flag external services and changes that need a restart. In *History and privacy*, the server keeps shared history, while the browser exclusion applies only to the browser you’re using.
 
-**1 · Albums and tags**
+**Workspace**
 
 - *Rules*: the providers, the editor of each provider (name, rules, *Use common rules (after these)*, recognition clues), the common rules and the rule suggestion card. The provider editor shows one line, *Automatic mode: on / off · edit*, that opens [Automatic mode](automation.md#automatic-mode).
-- *Recognition*: the threshold and the margin for recognising a provider (see [Provider recognition](workspace.md#provider-detection)), with *Restore default* on each number, and a link to the clues of each provider.
+- *Provider recognition*: the threshold and the margin for recognising a provider (see [Provider recognition](workspace.md#provider-detection)), with *Restore default* on each number, and a link to the clues of each provider.
 - *Reading the source* controls how FlacFlow handles imported `*_ORIGINAL` tags. For example, a file with `TITLE=Wind` and `TITLE_ORIGINAL=風` can reopen with `TITLE=風` and `TITLE_INTL=Wind` in the workspace. The default asks once per workspace. Choose automatic recovery to restore eligible fields on load, or *Keep as found* to leave them alone. Recovery is one undoable edit. Conflicting values and ambiguous credits stay as found for review. The source files stay intact. The section also sets the disc folder regex (with a live test on sample names; it must contain a `(?P<disc>…)` group), the names of the images treated as covers when files have no embedded one (default `cover, folder, front, albumart, album`) and the DSD conversion rate (see [Other source formats](workspace.md#other-source-formats)). Changes apply from the next workspace load: an open workspace is not scanned again. This is the only place that says so.
 - *Tags* defines the schema, including required and recommended tags and the ordered list of tags that the side panel of the album page shows for the whole album when no track is selected (default `ALBUM, ALBUMARTIST, DATE, GENRE, DISCTOTAL, LABEL, COMPILATION`). Add a tag name, remove it or move it up and down; *Defaults* restores the list. Tag names follow the usual rule (printable ASCII, no `=`); an empty list is allowed. The side panel's *Customize fields…* link opens this section.
-- *Formats* controls which values count as valid for tags such as dates. Review formatting issues and proposed corrections in the workspace.
-- *Checks and analysis* lets you set the number of simultaneous audio processes (1–32, default 2). MP3 encoding, analysis and verification share these slots. Start with the suggested range for your CPU and lower the limit if the computer feels slow. Restart FlacFlow to apply it. This setting stays on this machine. On a server, an explicit `MAX_ENCODERS` takes precedence.
-- Also under *Checks and analysis*: the minimum cover side for the cover warning (default 500 px, `0` turns the check off) and *Analyse automatically after loading* (see [Quality checks](quality.md)).
-- In *Online services*, choose how to rank international suggestions. For 春の歌, an official edition might say “Spring Song” while a romanized edition might say “Haru no Uta”. Automatic uses the default ranking. A preference changes which available candidate comes first. You can still pick another name or enter your own. You can add a Discogs personal token for [metadata](workspace.md#international-titles) and a [personal fanart.tv key](https://fanart.tv/get-an-api-key/) for [album covers](quality.md#find-a-better-cover). Both are optional.
+- *Tag formats* controls which values count as valid for tags such as dates. Review formatting issues and proposed corrections in the workspace.
+- *Checks and analysis* sets the minimum cover side for the cover warning (default 500 px, `0` turns the check off) and *Analyse automatically after loading* (see [Quality checks](quality.md)).
+- In *Online metadata*, choose how to rank international suggestions. For 春の歌, an official edition might say “Spring Song” while a romanized edition might say “Haru no Uta”. Automatic uses the default ranking. A preference changes which available candidate comes first. You can still pick another name or enter your own. You can add a Discogs personal token for [metadata](workspace.md#international-titles) and a [personal fanart.tv key](https://fanart.tv/get-an-api-key/) for [album covers](quality.md#find-a-better-cover). Both are optional.
 
   Under **Edition priority**, add up to six markets. Drag them or use the arrows to set the order. For example, with US → JP → IT each provider can show a different first compatible market. A saved choice or an exact identifier still takes precedence. Leave the global list empty to keep the existing search behaviour.
 
@@ -29,60 +26,65 @@ takes effect, with a link to that place. Filter the sidebar by group or section 
 
   On desktop or in a container, paste the personal key into the fanart.tv field. *Test* checks it against a known public album without saving it. *Save* stores it in the local database. To delete it, choose *Remove* and then *Save*. Neither credential appears in the settings JSON, even if you include secrets. Protect your database backups.
 
-  *Last.fm scrobbling* connects one profile for the installation. See [Scrobble to Last.fm](tools.md#scrobble-to-lastfm). Its key, shared secret and connection stay out of the settings JSON, even if you include secrets. `FLACFLOW_LASTFM_API_KEY` and `FLACFLOW_LASTFM_SECRET` override the saved values.
-
   A nonempty `FLACFLOW_FANART_API_KEY` or `FLACFLOW_DISCOGS_TOKEN` overrides the corresponding field. The supplied Compose files pass both variables through. If a field says *from environment*, change or unset that variable and restart the app or recreate the container. Removing an override restores any previously saved value.
 
-**2 · Export**
+**Export**
 
 - *Export profiles*: the destinations of each profile. A destination that is off is a single line; the others show base folder, path template and cover options, and keep ReplayGain, verification, playlist, extra files, MD5 fill, manifest, checksums and the ALAC limits under *Advanced*. *Preselected in the Export step* says that the destination is ticked when you open the Export step. Next to *International titles in exported files* a *Titles format…* link opens *File names*. The template variables and functions are explained once at the top.
 - *MP3 encoder profiles*: the LAME settings.
 - *File names*: the name sanitisation table and the format of the international titles (`{original} ({international})` by default; it must contain both placeholders; each destination has the *International titles in exported files* option).
-- *History*: how many days to keep the export history (default 90, `0` = no limit) and the *Open the history* link. The history itself is in Tools › Export history.
+- *Export history*: how many days to keep the export history (default 90, `0` = no limit) and the *Open the history* link. The history itself is in Tools › Export history.
 
-**3 · Cleanup**
+**Cleanup**
 
 - *Originals archive*: the archive roots and their status, the archive folder and the archive rules (where the originals of each source folder go; see [Archive rules](cleanup.md#archive-rules)). The Cleanup page links here from the archive option.
+
+**Library**
+
+- *Home and browsing* sets the opening view and the order and visibility of Home sections on this device.
+- *Playback* controls gapless playback, ReplayGain and the saved queue on this device.
+- *Equalizer* manages [shared presets](#eq-presets).
+- *History and privacy* opens the same controls as [Listening privacy](tools.md#shared-listening-history) in Library. Excluding this browser also stops it sending plays to Last.fm.
+- *Last.fm* connects one profile for the installation. See [Scrobble to Last.fm](tools.md#scrobble-to-lastfm). Its key, shared secret and connection stay out of the settings JSON, even if you include secrets. `FLACFLOW_LASTFM_API_KEY` and `FLACFLOW_LASTFM_SECRET` override the saved values.
+- [Subsonic server](tools.md#listen-with-a-subsonic-client) lets players browse and stream indexed exports.
 
 **Automation**
 
 - *New purchases*: how often the source folder is checked (default 5 minutes, `0` = off). See [Automation](automation.md).
 - *Automatic mode*: a table with one row per provider: on or off, the export profile (by name), cleanup (leave the originals or archive), whether it exports even with warnings, and a badge when *Archive* is chosen but no archive folder is set. A row expands to the editor of that provider's automatic mode. See [Automatic mode](automation.md#automatic-mode).
 - *Notifications*: ntfy, Gotify and webhook destinations and the notification language (see [Notifications](automation.md#notifications)).
-- *Media server*: Navidrome, Jellyfin and Plex (see [Media servers](automation.md#media-servers)).
-- *Command after export*: scripts that FlacFlow runs after an export (see [Command after export](automation.md#command-after-export)).
+- *Media server refresh*: Navidrome, Jellyfin and Plex (see [Media servers](automation.md#media-servers)).
+- *Commands after export*: scripts that FlacFlow runs after an export (see [Command after export](automation.md#command-after-export)).
 
 Notifications, media servers and the command after export show an empty state that says what they are for and offers *Add*
 (the command after export lists the scripts found on the server: they are not added from the interface).
 
 **System**
 
-- *Playback* groups gapless playback, ReplayGain, the saved Library queue and EQ presets.
-
+- *Performance* lets you set the number of simultaneous audio processes (1–32, default 2). MP3 encoding, analysis and verification share these slots. Start with the suggested range for your CPU and lower the limit if the computer feels slow. Restart FlacFlow to apply it. This setting stays on this machine. On a server, an explicit `MAX_ENCODERS` takes precedence.
 - *Language*: the interface language (see below).
 - *Appearance*: the interface theme (*Default*, *Archive*, *Console* or *Glass*); applies immediately, only to that browser. On Mac, you can also show or hide Now Playing in the menu bar here or in the FlacFlow menu.
 - *Backup*: scheduled and manual backup of the configuration (see [Configuration backup](#configuration-backup)).
-- *Import/export*: a single JSON file (see below).
-- [Subsonic server](tools.md#listen-with-a-subsonic-client) lets players browse and stream indexed exports.
+- *Import and export settings*: a single JSON file (see below).
 - *Experimental features* includes two temporary iTunes options while we review [Apple’s licence requirements](https://performance-partners.apple.com/resources/documentation/itunes-store-web-service-search-api). Both are off by default. You can enable metadata and international names, cover searches, or both. These settings apply to everyone on the server and stay out of exported settings. Searches send album and artist details to Apple. Enabling artwork search does not grant permission to reuse images. You can also enable [offline AccurateRip verification](quality.md#check-a-cd-rip-against-an-accuraterip-reference) if you have a local `dBAR` file. This setting is off by default, applies to the whole server and stays out of settings JSON files.
-- *Info*: the version and the configuration that comes from the environment, read-only: export, archive and reference roots with their status, the staging folder, the LRCLIB address and the allowed hosts.
+- *Information*: the version and the configuration that comes from the environment, read-only: export, archive and reference roots with their status, the staging folder, the LRCLIB address and the allowed hosts.
 
 ### Check for updates
 
-In **System › Info**, select **Check for updates on GitHub** to compare your version with the latest release and read the release notes. Your browser contacts GitHub only when you click. The request leaves out your library details and installed version. For development builds, FlacFlow shows the latest release without trying to compare versions.
+In **System › Information**, select **Check for updates on GitHub** to compare your version with the latest release and read the release notes. Your browser contacts GitHub only when you click. The request leaves out your library details and installed version. For development builds, FlacFlow shows the latest release without trying to compare versions.
 
 Update through the same channel you used to install FlacFlow. The check itself installs nothing.
 
 ## Links and old addresses
 
-A section has an address of the form `/#/settings?tab=<group>&section=<id>`. The groups are `albums`, `export`, `cleanup`,
-`automation` and `system`; the sections are `rules`, `tags`, `recognition`, `source`, `formats`, `checks`, `online` (albums),
-`profiles`, `encoders`, `names`, `history` (export), `archive` (cleanup), `purchases`, `auto`, `notifications`, `media`,
-`hooks` (automation) and `language`, `appearance`, `equalizer`, `backup`, `transfer`, `subsonic`, `experimental`, `info` (system). `?provider=<id>` selects a provider in *Rules*.
+A section has an address of the form `/#/settings?tab=<group>&section=<id>`. The groups are
+`albums` (Workspace), `export`, `cleanup`, `library`, `automation` and `system`.
+Copy the address of an open section to share its link. In Rules, `?provider=<id>` selects a provider.
+Older System links to `equalizer` and `subsonic` open the corresponding Library sections.
 
-The names of the old tabs still work and land on the right section: `providers` and `provider` open *Albums and tags › Rules*,
+The names of the old tabs still work and land on the right section: `providers` and `provider` open *Workspace › Rules*,
 `export` and `template` *Export › Export profiles*, `general` *Reading the source*, `notifications` *Automation › Notifications*,
-`media`, `media-servers` and `after-export` *Automation › Media server*, `hooks` *Automation › Command after export*,
+`media`, `media-servers` and `after-export` *Automation › Media server refresh*, `hooks` *Automation › Command after export*,
 and `backup`, `file`, `import` and `import-export` *System › Backup*. The last section you looked at is remembered by the browser.
 
 ## One save bar
@@ -108,7 +110,7 @@ The interface is available in Italian and English. Pick the language under *Sett
 
 ## Import and export of the settings
 
-*Settings › System › Import/export* writes and reads a single JSON file (`{"format": "flacflow-settings", "version": 1, …}`) with
+*Settings › System › Import and export settings* writes and reads a single JSON file (`{"format": "flacflow-settings", "version": 1, …}`) with
 providers and rules (Common included), encoder and export profiles, sanitization, notifications, media servers, command-after-export settings (script names and options) and general
 settings (notification and media server secrets only if requested). The import validates everything (rules, parameters, templates, regexes), shows a preview
 of what will be added / replaced / removed and then applies it in a single transaction (or nothing).
@@ -126,7 +128,7 @@ Each device remembers your choices for gapless playback, ReplayGain and the Libr
 
 ### EQ presets
 
-In *Settings › System › Playback*, choose *Create preset* or click a name to edit
+In *Settings › Library › Equalizer*, choose *Create preset* or click a name to edit
 it. Use *Preset actions* next to the name to rename, duplicate, export or delete
 a preset. Deletion asks for confirmation. Anyone who uses this installation can see the saved presets. If you have older
 presets in your browser, choose *Copy to settings* to share them. A preset with a
@@ -176,11 +178,11 @@ FlacFlow writes each file under a temporary name and renames it when ready. If o
 - Errors: a failed backup is written to the log, shown in the section (last result) and notified with the event *Backup failed*.
 - The section lists the backups with date and size and lets you download the JSON and the database and delete a copy (with confirmation).
 
-Restoring settings: download the backup's JSON and import it from Settings › System › Import/export.
+Restoring settings: download the backup's JSON and import it from Settings › System › Import and export settings.
 
 ## Restore defaults
 
-Open **Settings → System → Import/export → Restore defaults** on any installation. Choose **Preview reset**. Check the profiles, providers, devices and destinations listed there, then confirm. On a shared server this changes settings for everyone. Finish running jobs first. If another user changes settings, review a new preview.
+Open **Settings → System → Import and export settings → Restore defaults** on any installation. Choose **Preview reset**. Check the profiles, providers, devices and destinations listed there, then confirm. On a shared server this changes settings for everyone. Finish running jobs first. If another user changes settings, review a new preview.
 
 FlacFlow restores the built-in rules and encoders. It resets export options and keeps distinct sets of destination paths. It removes custom providers, duplicate profiles, saved EQ presets, notification targets, media servers, hook registrations, API credentials stored in settings and Subsonic device access. It disables automatic processing and scheduled folder checks. Script files and environment variables stay in place.
 

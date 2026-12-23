@@ -4,14 +4,10 @@ import type { CommandAction } from "../hooks/useCommands";
 import { useEffect, useId, useRef, useState } from "react";
 import { isHistoryRoute, useHistory } from "../hooks/useHistory";
 import { useT, type MessageKey } from "../i18n";
-import { GROUPS, GROUP_LABEL, SECTION_LABEL, sectionsOf } from "../pages/settingsSections";
+import { GROUPS, GROUP_LABEL, SECTION_LABEL, sectionsOf, settingsMatcher, searchText } from "../pages/settingsSections";
 import { TOOLS } from "./toolsList";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
-
-function searchText(text: string) {
-  return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
-}
 
 export function CommandMenu({ path, toClean, onShortcuts, workbenchCommands, workspaceCommands }: {
   path: string;
@@ -54,6 +50,7 @@ export function CommandMenu({ path, toClean, onShortcuts, workbenchCommands, wor
     run();
   }, [open]);
 
+  const matches = settingsMatcher(t, query);
   const commands: (CommandAction & { groupLabel?: MessageKey })[] = [
     { label: "nav.workspace", run: () => void navigate({ to: "/" }) },
     { label: "nav.library", run: () => void navigate({ to: "/library" }) },
@@ -64,7 +61,7 @@ export function CommandMenu({ path, toClean, onShortcuts, workbenchCommands, wor
     { label: "common.keyboardShortcuts", run: onShortcuts },
     ...workbenchCommands,
     ...workspaceCommands,
-    ...GROUPS.flatMap((tab) => sectionsOf(tab).map((section) => ({
+    ...GROUPS.flatMap((tab) => sectionsOf(tab).filter(section => matches(tab, section)).map((section) => ({
       label: SECTION_LABEL[section], groupLabel: GROUP_LABEL[tab],
       run: () => void navigate({ to: "/settings", search: { tab, section } }),
     }))),
@@ -80,7 +77,8 @@ export function CommandMenu({ path, toClean, onShortcuts, workbenchCommands, wor
 
   const terms = searchText(query).trim().split(/\s+/);
   const results = commands.filter(({ label, groupLabel }) => {
-    const text = searchText(groupLabel ? `${t("nav.settings")} ${t(groupLabel)} ${t(label)}` : t(label));
+    if (groupLabel) return true; // Settings already matched group, label and keywords.
+    const text = searchText(t(label));
     return terms.every((term) => text.includes(term));
   });
   const selected = Math.min(active, results.length - 1);

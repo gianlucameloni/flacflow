@@ -9,7 +9,7 @@ test("settings search and command palette keep a shareable section link", async 
   await expect(language).toHaveValue("auto");
   await page.getByRole("searchbox", { name: "Cerca nelle impostazioni" }).fill("subsonic");
   await expect(page.getByTestId("settings-nav").getByRole("button")).toHaveCount(1);
-  await page.getByTestId("settings-nav-system-subsonic").click();
+  await page.getByTestId("settings-nav-library-subsonic").click();
   await expect(page).toHaveURL(/section=subsonic/);
   await page.keyboard.press("Control+k");
   const input = page.getByTestId("command-menu").getByRole("combobox");

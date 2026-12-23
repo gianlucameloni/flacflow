@@ -158,7 +158,7 @@ stops with an error if the staging area does not have enough free space. The ori
   equal the MD5 of the decoded source PCM (same rule as [Missing STREAMINFO MD5](export.md#missing-streaminfo-md5)); on a mismatch the track is reported
   as an error and not loaded. 32-bit integer and float sources are reduced to 24 bit, and the album shows a note about it.
 - DSD: converted to 24-bit PCM with `ffmpeg`, at 88.2 kHz for DSD64 and 176.4 kHz for DSD128 and above (change it in
-  Settings › Albums and tags › Reading the source, *DSD conversion rate*: Auto, 88.2 or 176.4 kHz). This is a transform, not a copy, so there is no MD5
+  Settings › Workspace › Reading the source, *DSD conversion rate*: Auto, 88.2 or 176.4 kHz). This is a transform, not a copy, so there is no MD5
   comparison; FlacFlow checks that the decode succeeds and that the duration matches within 0.1 s. The album gets a
   *Converted from DSD* badge.
 - Tags: MP4 atoms for ALAC, ID3 for WAV, AIFF and DSF, RIFF INFO as a fallback for WAV. Embedded covers are carried over as FLAC pictures.
@@ -441,7 +441,7 @@ Every column header has a drag handle on its right edge: drag to resize, double-
 
 Use *Edit* on the right of the toolbar to toggle the side panel. From 1280 px it opens inline by default and remembers your preference. On narrower screens it opens as a drawer when you explicitly select tracks, for example with a checkbox. *⋯ › Open the panel on selection* overrides that default. Clicking a cell lets you work in the grid, and starting an in-cell edit closes the drawer. `E` puts the cursor in the panel's first field when no grid cell is active. With an active cell, typing a letter starts editing the cell. The side panel always lists the required tags and highlights empty ones.
 
-With **nothing selected** on the album page the panel is in *album mode* (*Album · all n tracks*): the album-level fields (by default `ALBUM, ALBUMARTIST, DATE, GENRE, DISCTOTAL, LABEL, COMPILATION`; see [Settings › Albums and tags › Album fields](settings.md)), written to every track of the album with the same *different values* logic as a selection of all the tracks, then the cover (for the whole album), *Add tag*, and a footer: *Select one or more tracks to edit TITLE, ARTIST, numbers…* and *Customize fields…*, which opens that setting. A required field that is empty is highlighted and a field with an open *missing tag* finding says so inline (*DATE ⚠ missing on 4 tracks*); *Fill DATE →* in the *To review* strip puts the cursor in it. With **tracks selected** the panel shows *Track fields* first (TITLE, ARTIST, TRACKNUMBER, DISCNUMBER, lyrics, other tags), then a collapsed *Album fields (shared) · n*, *Add tag*, the stream and the covers. In the *All tracks* view the panel is in album mode when the selection is all the tracks of one album (for example from the checkbox of its group header); with any other selection it shows the single list of fields.
+With **nothing selected** on the album page the panel is in *album mode* (*Album · all n tracks*): the album-level fields (by default `ALBUM, ALBUMARTIST, DATE, GENRE, DISCTOTAL, LABEL, COMPILATION`; see [Settings › Workspace › Album fields](settings.md)), written to every track of the album with the same *different values* logic as a selection of all the tracks, then the cover (for the whole album), *Add tag*, and a footer: *Select one or more tracks to edit TITLE, ARTIST, numbers…* and *Customize fields…*, which opens that setting. A required field that is empty is highlighted and a field with an open *missing tag* finding says so inline (*DATE ⚠ missing on 4 tracks*); *Fill DATE →* in the *To review* strip puts the cursor in it. With **tracks selected** the panel shows *Track fields* first (TITLE, ARTIST, TRACKNUMBER, DISCNUMBER, lyrics, other tags), then a collapsed *Album fields (shared) · n*, *Add tag*, the stream and the covers. In the *All tracks* view the panel is in album mode when the selection is all the tracks of one album (for example from the checkbox of its group header); with any other selection it shows the single list of fields.
 
 ### Genre suggestions
 
@@ -523,7 +523,7 @@ changed unless you look it up (the *Look up* button of the *Suggestions* row) an
 - **Privacy.** With the temporary iTunes metadata option enabled, searches also send album and artist details to Apple (`itunes.apple.com`). The standard requests go to MusicBrainz (`musicbrainz.org`) and, with a token, Discogs (`api.discogs.com`). They carry the artist, album and title text and the
   number of tracks, and a `User-Agent` with the program name and version. Nothing is sent when a workspace is opened, by the rules or by anything but opening the review; a result already asked for
   is remembered until FlacFlow restarts. MusicBrainz is asked at most once per second and Discogs at most 60 times per minute.
-- **Discogs token (optional).** Create a personal access token in your Discogs account (Settings › Developers) and paste it in *Settings › Albums and tags › Online services*. The field is write-only (it
+- **Discogs token (optional).** Create a personal access token in your Discogs account (Settings › Developers) and paste it in *Settings › Workspace › Online metadata*. The field is write-only (it
   only says *set* or *not set*) and the token is not part of the settings file. The `FLACFLOW_DISCOGS_TOKEN` environment variable does the same and wins over the field.
 
 ### Suggestions
@@ -539,7 +539,7 @@ The suggestion *Titles in original script* has the inline *Look up* and the *Rev
 and takes a few seconds (MusicBrainz is asked at most once per second), so the panel shows *Looking the names up…* first. From top to bottom:
 
 - **Matched release.** The review shows the source, title, artist, year, track count and coverage of international names. When release dates differ, matching artist credits and a complete set of matching track positions and durations can still confirm the names.
-  Open *Change release* to choose another edition or repeat the search with a different artist name. A source that failed is a small note; without a Discogs token the panel says *Discogs not configured (Settings › Albums and tags › Online services)* with a link.
+  Open *Change release* to choose another edition or repeat the search with a different artist name. A source that failed is a small note; without a Discogs token the panel says *Discogs not configured (Settings › Workspace › Online metadata)* with a link.
 
 - **Artist credits.** Choose *Individual artists* and mark the separators between people. Leave a comma inside a band name unmarked. Enter `Kazuma Jinnouchi` once for `陣内一真` to use it across this album, including solo tracks and collaborations. With the default format, `陣内一真, RADWIMPS` becomes `陣内一真 (Kazuma Jinnouchi), RADWIMPS`. Choose *Original* with *Alternative* in the destination profile to keep the original credit in `ARTIST` and write `Kazuma Jinnouchi, RADWIMPS` in `ARTIST_INTL`. Use *Whole credits* to edit a credit as one name.
 
@@ -585,7 +585,7 @@ In Library or Workspace, open *Equalizer* from the player bar. Choose a preset a
 
 Drag a numbered point to adjust frequency and gain. With a point focused, use Left and Right to move by a semitone or Up and Down to change gain by 0.5 dB. Open *Filter settings* for exact values, filter type and individual band resets. A higher Q narrows a peak filter. You can add up to 12 bands. *Reset changes* restores the starting curve and preamp.
 
-If the graph suggests a lower preamp, reduce it to leave room for boosts. Adjust listening volume at the bottom of the panel. You can explore *Spectrogram* and *Signal path* without losing edits. To keep a setup, give it a name and choose *Save preset*. Saved presets appear in [Settings › System › Playback](settings.md#eq-presets) on every browser connected to this installation. EQ starts off when you reload the app and applies only during playback.
+If the graph suggests a lower preamp, reduce it to leave room for boosts. Adjust listening volume at the bottom of the panel. You can explore *Spectrogram* and *Signal path* without losing edits. To keep a setup, give it a name and choose *Save preset*. Saved presets appear in [Settings › Library › Equalizer](settings.md#eq-presets) on every browser connected to this installation. EQ starts off when you reload the app and applies only during playback.
 
 After editing a saved preset, choose *Save changes* to update it. To keep both versions, enter a different name and choose *Save as new*. Built-in presets can only be copied.
 
@@ -650,7 +650,7 @@ by the export templates.
 
 ## Provider detection
 
-Each provider has editable hints (Settings › Albums and tags › Rules › the provider › *Recognition clues*):
+Each provider has editable hints (Settings › Workspace › Rules › the provider › *Recognition clues*):
 
 - typical tags: the tag name (empty = any tag) and a regex on the value, for example `COMMENT` ~ `bandcamp\.com`;
 - regexes on the file names (without extension), on the album path and on the ZIP name.
@@ -662,7 +662,7 @@ File names alone never suffice for automatic assignment, because patterns like `
 
 When a workspace loads, each album gets its provider automatically if the score reaches the threshold (default 0.7)
 and beats the runner-up by at least the margin (default 0.2). Two equal providers are never assigned. Threshold and margin
-are changed in Settings › Albums and tags › *Recognition*. If the values are not met, the provider stays a suggestion
+are changed in Settings › Workspace › *Provider recognition*. If the values are not met, the provider stays a suggestion
 to confirm. The reason is shown on the album (for example “tag COMMENT: bandcamp.com”), for both assigned and suggested providers.
 On the provider page, *Test on the current workspace* shows, for each open album, the score and whether with those hints
 (even unsaved ones) the provider would be assigned, only suggested, or beaten by another.

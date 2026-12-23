@@ -33,11 +33,11 @@ Each rule has its own form and a live test on an album in the workspace.
 
 In the *Apply rules* preview, select *Show rule trace* to see each rule that changes tags in execution order. Each step shows the affected files and the value before and after the rule, including removals and intermediate changes that a later rule reverses. The preview runs the whole album through the rules and shows the trace for the tracks you selected.
 
-With *Use the tag schema* enabled, the whitelist preserves all three lists in *Settings › Albums and tags › Tags*, along with the tags FlacFlow’s tools manage. A missing required tag raises a warning and a missing recommended tag appears as a note. The default *Keep* list is empty. Add optional identifiers such as `ISRC`, `BARCODE`, `CATALOGNUMBER` or MusicBrainz IDs to preserve them wherever the store supplied them.
+With *Use the tag schema* enabled, the whitelist preserves all three lists in *Settings › Workspace › Tags*, along with the tags FlacFlow’s tools manage. A missing required tag raises a warning and a missing recommended tag appears as a note. The default *Keep* list is empty. Add optional identifiers such as `ISRC`, `BARCODE`, `CATALOGNUMBER` or MusicBrainz IDs to preserve them wherever the store supplied them.
 
 ## Strip patterns
 
-Open *Settings › Albums and tags › Rules › Common rules › Strip patterns*.
+Open *Settings › Workspace › Rules › Common rules › Strip patterns*.
 Each row has a checkbox for each tag. The initial rules target track titles
 (`TITLE`). Existing rules keep their configured tags.
 
@@ -58,7 +58,7 @@ expression such as `regex:\s*\(Explicit\)$`.
 
 ## Standardise genres
 
-In *Settings › Albums and tags › Rules › Common rules*, add *Standardise genres* to enable it. The rule starts with an empty alias list. Enter one literal pair per line, for example `Hip Hop = Hip-Hop`. Matching ignores case and folds repeated spaces. Map each spelling directly to its final form. Conflicting or chained aliases are rejected.
+In *Settings › Workspace › Rules › Common rules*, add *Standardise genres* to enable it. The rule starts with an empty alias list. Enter one literal pair per line, for example `Hip Hop = Hip-Hop`. Matching ignores case and folds repeated spaces. Map each spelling directly to its final form. Conflicting or chained aliases are rejected.
 
 The rule trims whitespace and keeps the first occurrence of each genre, ignoring case when comparing duplicates. Turn on *Split on semicolons* to convert `Jazz; Soul` into two values before matching aliases. Slashes and commas stay intact, so `Pop/Rock` remains one value. Unfamiliar genres are kept. Use *Apply rules* to preview the changes and *Undo* to revert the application. The [side panel](workspace.md#genre-suggestions) can also suggest a single correction without adding a rule.
 
@@ -97,7 +97,7 @@ On existing installations a migration adds `normalize_unicode` (first) and
 
 New installations get `compilation` (before the whitelist) and `sort_tags` (after `compute_totals` so newly filled album artists get sort keys) enabled in the common
 rules, and the whitelist also keeps `COMPILATION`, `ARTISTSORT` and `ALBUMARTISTSORT`. Existing installations are not
-changed: *Settings › Albums and tags › Rules › Common rules* shows once a card, "New rules available: Compilation, Sort tags", with
+changed: *Settings › Workspace › Rules › Common rules* shows once a card, "New rules available: Compilation, Sort tags", with
 *Add to the common rules* (places compilation after the whitelist and sort tags after totals, when present) and *Dismiss*. The choice is
 remembered.
 

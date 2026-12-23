@@ -152,7 +152,7 @@ export function RulesSection() {
     }`;
   return (
     <SectionShell
-      testId="section-rules"
+      testId="section-rules" scope="shared"
       title={t("settingsNav.rules")}
       intro={t("settingsSec.rulesIntro")}
       effect={t.rich("settingsSec.rulesEffect", { link: <Link to="/" className="link">{t("common.runRules")}</Link> })}

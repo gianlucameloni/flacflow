@@ -9,6 +9,7 @@ import { listeningDataKey, listeningOptionsKey, useListeningExclusion } from "..
 import { useT } from "../i18n";
 import { formatDuration } from "../lib";
 import { useDiscoverySettings } from "./DiscoverySettings";
+import { SettingsLink } from "./SettingsLink";
 import { LibraryCover } from "./LibraryNotice";
 import { usePlayer, usePlayerClock } from "./Player";
 import { Alert } from "./ui/Alert";
@@ -109,6 +110,7 @@ export function LibraryHome({ open, play, browse, scroll, rows }: Props) {
         </div>
       </div>
     </section>
+    <SettingsLink className="justify-self-end text-sm" search={{ tab: "library", section: "home" }}>{t("settingsNav.home")}</SettingsLink>
     {personal && stats.error && <Alert tone="error">{stats.error.message}</Alert>}
     {prefs.order.map(key => {
       if (prefs.hidden.includes(key)) return null;

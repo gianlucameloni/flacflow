@@ -469,7 +469,7 @@ The track view can filter modified tracks, missing required values, integrity pr
 
 ### 18.14 Settings by workflow
 
-The settings groups cover albums and tags, export, cleanup, automation and system configuration. Profile settings describe a particular output. General settings such as the schema and date precision apply across profiles. *System › Info* reports effective storage roots and environment-controlled settings for the running installation.
+Settings groups follow Workspace, Export, Cleanup, Library, Automation and System. Profile settings describe a particular output. General settings such as the schema and date precision apply across profiles. *System › Information* reports effective storage roots and environment-controlled settings for the running installation.
 
 ### 18.15 Lossy sources
 
