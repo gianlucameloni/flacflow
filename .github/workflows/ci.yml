@@ -21,15 +21,25 @@ jobs:
   # macOS runners are few and shared, and their queue held whole runs for up to an hour: a pull request builds the
   # macOS bundle only when it touches packaging or dependencies, or carries the full-ci label.
   changes:
+    permissions:
+      contents: read
+      packages: read
     name: Detect code changes
     runs-on: ubuntu-24.04
     outputs:
+      backend_image: ${{ steps.toolchain.outputs.backend_image }}
+      e2e_image: ${{ steps.toolchain.outputs.e2e_image }}
       code: ${{ steps.diff.outputs.code }}
       macos: ${{ steps.diff.outputs.macos }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+      - id: toolchain
+        env:
+          SKIP_TOOLCHAIN: ${{ github.event.pull_request.head.repo.fork || vars.CI_TOOLCHAIN == 'off' }}
+          GH_TOKEN: ${{ !github.event.pull_request.head.repo.fork && github.token || '' }}
+        run: python3 scripts/ci/toolchain.py
       - name: Check stable release pins
         run: |
           python3 -m unittest discover -s scripts/ci -p 'test_*.py'
@@ -71,6 +81,9 @@ jobs:
 
   # Balance whole test files using timings from prior runs.
   backend-shards:
+    permissions:
+      contents: read
+      packages: read
     name: Backend (pytest ${{ matrix.shard }}/3)
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -79,10 +92,12 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     runs-on: ubuntu-24.04
-    # Debian (trixie: ffmpeg 7.1 like the image) instead of the runner's Ubuntu apt mirrors, which
-    # served the ffmpeg packages at a few kB/s and timed the job out. Pulled through Google's Docker Hub
-    # mirror: anonymous Docker Hub pulls from the shared runner IPs hit "toomanyrequests".
-    container: mirror.gcr.io/library/python:3.12-trixie
+    # Both images use Debian trixie. The fallback uses Google's mirror to avoid Docker Hub pull limits.
+    container: >-
+      ${{ startsWith(needs.changes.outputs.backend_image, 'ghcr.io/') &&
+          fromJSON(format('{{"image":{0},"credentials":{{"username":{1},"password":{2}}}}}',
+            toJSON(needs.changes.outputs.backend_image), toJSON(github.actor), toJSON(github.token))) ||
+          needs.changes.outputs.backend_image }}
     timeout-minutes: 30
     env:
       UV_CACHE_DIR: /tmp/uv-cache
@@ -92,6 +107,7 @@ jobs:
         with:
           persist-credentials: false
       - name: System tools (ffmpeg, lame, flac)
+        if: startsWith(needs.changes.outputs.backend_image, 'mirror.')
         timeout-minutes: 10
         run: |
           apt-get update -o Acquire::Retries=3
@@ -210,6 +226,9 @@ jobs:
   # file across jobs instead: each shard starts its own backend on its own temp folder. Every test leaves a clean
   # slate (the cleanSlate fixture), so a file does not depend on the ones that ran before it.
   e2e:
+    permissions:
+      contents: read
+      packages: read
     name: End-to-end (Playwright ${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -218,8 +237,12 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     runs-on: ubuntu-24.04
-    # same Debian container as the backend job (the runner's Ubuntu apt mirrors are too slow)
-    container: mirror.gcr.io/library/python:3.12-trixie
+    # The browser image includes the Chromium version required by the frontend lockfile.
+    container: >-
+      ${{ startsWith(needs.changes.outputs.e2e_image, 'ghcr.io/') &&
+          fromJSON(format('{{"image":{0},"credentials":{{"username":{1},"password":{2}}}}}',
+            toJSON(needs.changes.outputs.e2e_image), toJSON(github.actor), toJSON(github.token))) ||
+          needs.changes.outputs.e2e_image }}
     timeout-minutes: 25
     env:
       UV_CACHE_DIR: /tmp/uv-cache
@@ -231,6 +254,7 @@ jobs:
         with:
           persist-credentials: false
       - name: System tools (ffmpeg, lame, flac), Node, uv
+        if: startsWith(needs.changes.outputs.e2e_image, 'mirror.')
         timeout-minutes: 10
         run: |
           apt-get update -o Acquire::Retries=3
@@ -251,6 +275,7 @@ jobs:
             cd frontend && npm ci
           '
       - name: Chromium and its system libraries
+        if: startsWith(needs.changes.outputs.e2e_image, 'mirror.')
         # apt needs root; the browser binaries are then readable by uid 1001
         working-directory: frontend
         run: |
