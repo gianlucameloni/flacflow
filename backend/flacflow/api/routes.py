@@ -12,6 +12,7 @@ from datetime import UTC
 from pathlib import Path
 from typing import Any, Literal
 
+from alembic.runtime.migration import MigrationContext
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel
@@ -92,8 +93,21 @@ async def health() -> dict[str, str]:
 
 
 @router.get("/version")
-def version(settings: Settings = Depends(get_settings_dep)) -> dict[str, str]:
-    return {"version": settings.version}
+def version(
+    settings: Settings = Depends(get_settings_dep), session: Session = Depends(get_session)
+) -> dict[str, str | None]:
+    release = re.fullmatch(r"v?(\d+\.\d+\.\d+)(?:-dev\.\d+\+([a-f0-9]{7,40}))?", settings.version)
+    channel = "local"
+    if release:
+        channel = "edge" if release[2] else "stable"
+    return {
+        "version": settings.version,
+        "channel": channel,
+        "base_version": release[1] if release else None,
+        "commit": settings.build_commit or (release[2] if release else None),
+        "build_date": settings.build_date or None,
+        "schema_revision": MigrationContext.configure(session.connection()).get_current_revision(),
+    }
 
 
 @router.get("/config")

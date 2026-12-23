@@ -103,7 +103,11 @@ ghcr.io/gianlucameloni/flacflow:latest
 ```
 
 Pin an exact version and check the [release notes](https://github.com/gianlucameloni/flacflow/releases) before upgrading.
-The running version is shown next to the logo and at `/api/version`.
+On wide screens the header shows the running version next to the logo.
+On an edge build, select **DEV** to see the full version, build time and GitHub commit.
+For troubleshooting, `/api/version` reports the version, channel, base version,
+commit, build time and current database schema revision. Local builds may lack
+a commit or timestamp.
 
 Prioritize updates that protect audio, metadata or backups. Before updating the stable channels, check the package checksums, test an installation and verify that the image is available for both architectures.
 

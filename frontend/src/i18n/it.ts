@@ -900,6 +900,8 @@ export const it = {
   "common.exportProfiles": "Profili di export",
   "common.file": "File",
   "common.filesRead": "{count} file letti",
+  "common.devBadge": "DEV",
+  "common.devBuild": "Versione di sviluppo",
   "common.flacflowVersion": "Versione di FlacFlow",
   "common.folder": "Cartella",
   "common.folderAnalysis": "Analisi cartella",
