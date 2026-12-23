@@ -56,6 +56,16 @@ codesign --verify --strict --deep --verbose=2 "$app"
 ln -s /Applications "$stage/Applications"
 cd "$out"
 dmg=FlacFlow-macos-arm64.dmg
-hdiutil create -ov -format UDZO -volname 'FlacFlow' -srcfolder "$stage" "$dmg"
+# Spotlight can briefly hold the staging directory while hdiutil reads it.
+for attempt in 1 2 3; do
+  if hdiutil create -ov -format UDZO -volname 'FlacFlow' -srcfolder "$stage" "$dmg" 2>"$work/create.log"; then
+    break
+  fi
+  cat "$work/create.log" >&2
+  if [[ $attempt == 3 ]] || ! grep -qi 'Resource busy' "$work/create.log"; then
+    exit 1
+  fi
+  sleep "$((attempt * 5))"
+done
 hdiutil verify "$dmg" |tail -2
 shasum -a 256 "$dmg" > "$dmg.sha256"
