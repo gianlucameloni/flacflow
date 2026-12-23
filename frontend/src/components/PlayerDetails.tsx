@@ -107,7 +107,7 @@ export function PlayerDetails({ openEq, openSpectrum }: { openEq: () => void; op
             onSeek={p.seek} onClose={() => setPanel("queue")} />}
           {song && panel === "signal" && <PlayerSignalPath key={url} item={song} />}
           {song && panel === "eq" && <PlayerEqualizer onAdvanced={openEq} sampleRate={p.sampleRate} settings={p.eqSettings}
-            onChange={p.setEqSettings} volume={p.volume} onVolume={p.setVolume} available={!p.audioUnavailable} onClose={() => setPanel("queue")} />}
+            onChange={p.setEqSettings} available={!p.audioUnavailable} onClose={() => setPanel("queue")} />}
           <div hidden={!!song && panel !== "queue"} className="space-y-4">
             <ListeningQueue />
           </div>

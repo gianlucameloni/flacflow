@@ -885,10 +885,11 @@ export function PlayerBar() {
           <PlayerSeek time={time} duration={duration} onSeek={p.seek} className="min-w-10" testId="player-seek" />
           <span className="hidden w-10 shrink-0 text-xs tabular-nums text-zinc-500 sm:block dark:text-zinc-400">{formatDuration(duration)}</span>
           <button type="button"
-            className={btn} data-active={p.eqSettings.enabled && p.audioReady}
-            onClick={(e) => { prepareDialog(e.currentTarget); setAnalysis("eq"); }} aria-label={t("player.eqTitle")} title={t("player.eqTitle")}
+            className={btn + " relative"} data-active={p.eqSettings.enabled && p.audioReady}
+            onClick={(e) => { prepareDialog(e.currentTarget); setAnalysis("eq"); }} aria-label={t(p.eqSettings.enabled && p.audioReady ? "player.eqActive" : "player.eqTitle")} title={t(p.eqSettings.enabled && p.audioReady ? "player.eqActive" : "player.eqTitle")}
             aria-haspopup="dialog" data-testid="player-eq-open">
             <SlidersHorizontal size={16} />
+            {p.eqSettings.enabled && p.audioReady && <span aria-hidden className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-current" />}
           </button>
           <button type="button" className={btn} onClick={(e) => { prepareDialog(e.currentTarget); setRepeatOpen(false); setAnalysis("spectrum"); }}
             aria-label={t(p.eqSettings.enabled ? "spectrum.compare" : "workspace.spectrogram")} title={t(p.eqSettings.enabled ? "spectrum.compare" : "workspace.spectrogram")} aria-haspopup="dialog" data-testid="player-spectrum-open">

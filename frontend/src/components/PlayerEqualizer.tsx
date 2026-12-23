@@ -1,9 +1,9 @@
-import { EqCurve } from "./EqCurve";
+import { EqNumber, FilterSettings } from "./FilterSettings";
 import { EqFiles, EqPresetActions } from "./EqFiles";
-import { Plus, X } from "lucide-react";
+
 import { useState, useRef, useEffect } from "react";
 import {
-  DEFAULT_BAND, EQ_LIMITS, FILTER_TYPES, MAX_EQ_BANDS, limitEq, type EqBand, type EqSettings,
+  EQ_LIMITS, type EqBand, type EqSettings,
 } from "../audio/equalizer";
 import { MAX_EQ_PRESET_NAME, MAX_EQ_PRESETS, type SavedPreset } from "../audio/eqFiles";
 import { BrowserPresets } from "./BrowserPresets";
@@ -27,34 +27,7 @@ const PRESETS = {
   classical: { preampDb: -4, bands: [band("lowshelf", 140, 1.5), band("peaking", 650, -1.5, 0.8), band("highshelf", 6000, 2)] },
 } satisfies Record<string, Preset>;
 
-function EqNumber({ label, value, limits, step, onChange, disabled }: {
-  label: string;
-  value: number;
-  limits: { min: number; max: number };
-  step: number;
-  onChange: (value: number) => void;
-  disabled?: boolean;
-}) {
-  const [draft, setDraft] = useState<string | null>(null);
-  return (
-    <Field label={label}>
-      <input
-        type="number" className="input w-full tabular-nums" min={limits.min} max={limits.max} step={step}
-        value={draft ?? value} disabled={disabled}
-        onFocus={() => setDraft(String(value))}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={(e) => {
-          const next = limitEq(e.currentTarget.valueAsNumber, limits, value);
-          setDraft(null);
-          if (next !== value) onChange(next);
-        }}
-        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-      />
-    </Field>
-  );
-}
-
-export function PlayerEqualizer({ embedded, sampleRate, onAdvanced, settings, onChange, available, onClose, editing = false, initialName = "" }: {
+export function PlayerEqualizer({ embedded, bypass, onBypass, sampleRate, onAdvanced, settings, onChange, available, onClose, editing = false, initialName = "" }: {
   embedded?: boolean;
   onAdvanced?: () => void;
   sampleRate?: number | null;
@@ -62,14 +35,15 @@ export function PlayerEqualizer({ embedded, sampleRate, onAdvanced, settings, on
   initialName?: string;
   settings: EqSettings;
   onChange: (settings: EqSettings) => void;
-  volume: number;
-  onVolume: (volume: number) => void;
+  bypass?: boolean;
+  onBypass?: (original: boolean) => void;
   available: boolean;
   onClose: () => void;
 }) {
   const t = useT();
   const store = useEqPresets();
   const previous = useRef<EqSettings | null>(null);
+  const priorBypass = useRef(false);
   const change = useRef(onChange);
   change.current = onChange;
   useEffect(() => () => {
@@ -80,9 +54,6 @@ export function PlayerEqualizer({ embedded, sampleRate, onAdvanced, settings, on
   const names = {
     flat: t("player.eqFlat"), rock: t("player.eqRock"), jazz: t("player.eqJazz"),
     pop: t("player.eqPop"), classical: t("player.eqClassical"),
-  };
-  const filterLabels = {
-    peaking: t("player.eqPeaking"), lowshelf: t("player.eqLowShelf"), highshelf: t("player.eqHighShelf"),
   };
   const matches = (preset: Preset) => preset.preampDb === settings.preampDb
     && preset.bands.length === settings.bands.length && preset.bands.every((b, i) => {
@@ -99,10 +70,14 @@ export function PlayerEqualizer({ embedded, sampleRate, onAdvanced, settings, on
     const candidates = presets.filter(matches);
     return !builtin && candidates.length === 1 ? candidates[0] : undefined;
   });
+  const [profileLoadKey, reload] = useState(0);
+  const [baseline, setBaseline] = useState<Preset>(settings);
   const [revision, setRevision] = useState(store.revision);
   const stale = !!source && store.revision !== revision;
   const select = (preset?: SavedPreset, nextRevision = store.revision) => {
     setSource(preset);
+    setBaseline(preset ?? settings);
+    reload(k => k + 1);
     setRevision(nextRevision);
     setName("");
   };
@@ -116,10 +91,8 @@ export function PlayerEqualizer({ embedded, sampleRate, onAdvanced, settings, on
     const preset = saved ?? PRESETS[value as keyof typeof PRESETS];
     if (!preset) return;
     select(saved);
+    setBaseline(preset);
     onChange({ ...settings, bands: preset.bands, preampDb: preset.preampDb });
-  };
-  const replaceBand = (index: number, changes: Partial<EqBand>) => {
-    onChange({ ...settings, bands: settings.bands.map((b, i) => i === index ? { ...b, ...changes } : b) });
   };
   const invalid = existing ? t("eqFile.duplicate-name") : [...presetName].length > MAX_EQ_PRESET_NAME
     ? t("eqStore.length") : presets.length >= MAX_EQ_PRESETS ? t("eqFile.too-many-presets") : undefined;
@@ -140,8 +113,12 @@ export function PlayerEqualizer({ embedded, sampleRate, onAdvanced, settings, on
           <Field className="min-w-0" label={t("player.eqPreset")}>
             <select className="select max-w-full" value={presetValue} onChange={(e) => applyPreset(e.target.value)}>
               <option value="" disabled>{t("player.eqModified")}</option>
+              <optgroup label={t("player.builtins")}>
               {Object.entries(names).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+              </optgroup>
+              {!!presets.length && <optgroup label={t("player.sharedProfiles")}>
               {presets.map((p) => <option key={p.name} value={`saved:${p.name}`}>{p.name}</option>)}
+              </optgroup>}
             </select>
           </Field>
           {!onAdvanced && <EqPresetActions store={store} current={current} sampleRate={sampleRate}
@@ -151,48 +128,48 @@ export function PlayerEqualizer({ embedded, sampleRate, onAdvanced, settings, on
           step={0.5} onChange={(preampDb) => onChange({ ...settings, preampDb })} />
       </div>
       {!available && <p role="status" className="text-sm text-zinc-500 dark:text-zinc-400">{t("player.eqUnavailable")}</p>}
-      <p className="text-sm text-zinc-600 dark:text-zinc-300">{t("player.eqHeadroom")}</p>
-      <EqCurve settings={settings} rate={sampleRate} change={replaceBand} />
+      {!onAdvanced && <div className="flex flex-wrap items-center gap-2">
+        <EqFiles editor={{
+          sampleRate,
+          load: (preset) => {
+            select();
+            setBaseline(preset);
+            setName(preset.name);
+            onChange({ bands: preset.bands, preampDb: preset.preampDb, enabled: false });
+          },
+          monitor: editing || !available ? undefined : (next) => {
+            if (next) {
+              previous.current ??= settings;
+              priorBypass.current = !!bypass;
+              onBypass?.(false);
+              onChange(next);
+            } else if (previous.current) {
+              onChange(previous.current);
+              onBypass?.(priorBypass.current);
+              previous.current = null;
+            }
+          },
+        }} />
+        {onBypass && settings.enabled && available && <>
+          <Button size="sm" variant={bypass ? "primary" : "secondary"} aria-pressed={!!bypass} onClick={() => onBypass(true)}>{t("spectrumSignal.original")}</Button>
+          <Button size="sm" variant={!bypass ? "primary" : "secondary"} aria-pressed={!bypass} onClick={() => onBypass(false)}>{t("spectrumSignal.equalized")}</Button>
+        </>}
+      </div>}
+      <FilterSettings key={profileLoadKey} settings={settings} rate={sampleRate} onChange={onChange} compact={!!onAdvanced} />
     </>;
   if (onAdvanced) return <div className="space-y-4">{controls}
     <Button onClick={onAdvanced} aria-haspopup="dialog">{t("player.advanced")}</Button>
   </div>;
   const body = <div className="space-y-3">
       {controls}
-      <ol className="space-y-2">
-        {settings.bands.map((b, index) => (
-          <li key={index} data-testid="eq-band"
-            className="flex flex-wrap items-end gap-2 rounded-md border border-zinc-200 p-2 dark:border-zinc-700">
-            <div className="min-w-32 basis-32 grow">
-              <Field label={t("player.eqBand", { n: index + 1 })}>
-                <select className="select w-full" value={b.type}
-                  onChange={(e) => replaceBand(index, { type: e.target.value as EqBand["type"] })}>
-                  {FILTER_TYPES.map((type) => <option key={type} value={type}>{filterLabels[type]}</option>)}
-                </select>
-              </Field>
-            </div>
-            <div className="min-w-24 basis-24 grow">
-              <EqNumber label={t("player.eqFrequency")} value={b.frequency} limits={EQ_LIMITS.frequency}
-                step={1} onChange={(frequency) => replaceBand(index, { frequency })} />
-            </div>
-            <div className="min-w-20 basis-20 grow">
-              <EqNumber label={t("player.eqGain")} value={b.gain} limits={EQ_LIMITS.gain}
-                step={0.5} onChange={(gain) => replaceBand(index, { gain })} />
-            </div>
-            <div className="min-w-20 basis-20 grow">
-              <EqNumber label={t("player.eqQ")} value={b.q} limits={EQ_LIMITS.q}
-                step={0.1} disabled={b.type !== "peaking"} onChange={(q) => replaceBand(index, { q })} />
-            </div>
-            <Button icon={X} variant="ghost" size="sm" aria-label={t("player.eqRemoveBand", { n: index + 1 })}
-              onClick={() => onChange({ ...settings, bands: settings.bands.filter((_, i) => i !== index) })} />
-          </li>
-        ))}
-      </ol>
-      <Button icon={Plus} size="sm" disabled={settings.bands.length >= MAX_EQ_BANDS}
-        onClick={() => onChange({ ...settings, bands: [...settings.bands, DEFAULT_BAND] })}>
-        {t("player.eqAddBand")}
-      </Button>
       <div className="flex flex-wrap items-end gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-700">
+        {!matches(baseline) && <>
+          <span className="text-xs" role="status">{t("player.unsavedEq")}</span>
+          <Button variant="ghost" size="sm" onClick={() => {
+            reload(k => k + 1);
+            onChange({ ...settings, bands: baseline.bands, preampDb: baseline.preampDb });
+          }}>{t("player.restoreEq")}</Button>
+        </>}
         {source && <Button disabled={store.busy || stale || matches(source)} onClick={() => save(true)}>{t("player.eqUpdatePreset")}</Button>}
         <Field label={t("player.eqPresetName")} error={invalid}>
           <input className="input max-w-full" value={name} onChange={(e) => setName(e.target.value)} />
@@ -203,23 +180,6 @@ export function PlayerEqualizer({ embedded, sampleRate, onAdvanced, settings, on
       {store.error && <Alert tone="error">{store.error.message}</Alert>}
       <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("eqStore.shared")}</p>
       {!editing && <BrowserPresets store={store} />}
-      <EqFiles editor={{
-        sampleRate,
-        load: (preset) => {
-          select();
-          setName(preset.name);
-          onChange({ bands: preset.bands, preampDb: preset.preampDb, enabled: false });
-        },
-        monitor: editing || !available ? undefined : (next) => {
-          if (next) {
-            previous.current ??= settings;
-            onChange(next);
-          } else if (previous.current) {
-            onChange(previous.current);
-            previous.current = null;
-          }
-        },
-      }} />
     </div>;
   if (embedded) return body;
   return (

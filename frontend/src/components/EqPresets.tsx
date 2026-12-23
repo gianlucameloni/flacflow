@@ -48,6 +48,6 @@ export function EqSection() {
       </ul>
     </div>
     {draft && <PlayerEqualizer settings={draft} onChange={setDraft} initialName={name} editing
-      available volume={1} onVolume={() => {}} onClose={() => setDraft(null)} />}
+      available onClose={() => setDraft(null)} />}
   </SectionShell>;
 }
