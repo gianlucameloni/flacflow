@@ -1,8 +1,8 @@
-import { Download, FileUp } from "lucide-react";
+import { Download, Ellipsis, FileUp } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import {
   EqFileError, eqPresetNameKey, formatEqJson, formatEqText, parseEqJson, parseEqText, responseCurve,
-  MAX_EQ_PRESETS, WEB_AUDIO_SHELF_Q, type SavedPreset,
+  MAX_EQ_PRESETS, MAX_EQ_PRESET_NAME, suggestPresetName, WEB_AUDIO_SHELF_Q, type SavedPreset,
 } from "../audio/eqFiles";
 import type { EqSettings } from "../audio/equalizer";
 import { useEqPresets } from "../hooks/useEqPresets";
@@ -14,7 +14,6 @@ import { Dialog } from "./ui/Dialog";
 import { Field } from "./ui/Field";
 
 interface Editor {
-  current: SavedPreset;
   load: (p: SavedPreset) => void;
   monitor?: (s: EqSettings | null) => void;
   sampleRate?: number | null;
@@ -70,7 +69,8 @@ export function EqFiles({ editor }: { editor?: Editor }) {
   const t = useT();
   const store = useEqPresets();
   const file = useRef<HTMLInputElement>(null);
-  const [exporting, setExporting] = useState(false);
+  const [textName, setTextName] = useState<string | null>(null);
+  const [revision, setRevision] = useState<string>();
   const [incoming, setIncoming] = useState<SavedPreset[]>([]);
   const [index, setIndex] = useState(0);
   const [replace, setReplace] = useState(false);
@@ -83,16 +83,19 @@ export function EqFiles({ editor }: { editor?: Editor }) {
     ? [err.line ? t("eqFile.line", { n: err.line }) : "", t(`eqFile.${err.issue}`), err.parameter, String(err.value ?? "").slice(0, 80),
       err.min != null && err.max != null ? `${err.min}–${err.max}` : ""].filter(Boolean).join(" · ")
     : t("eqFile.read"));
-  const saveFile = (name: string, json: boolean, content: () => string) => {
-    try { download(name, content(), json); setError(""); setExporting(false); }
+  const saveCollection = () => {
+    try { download("flacflow-eq", formatEqJson(store.presets, "collection"), true); setError(""); }
     catch (err) { showError(err); }
   };
   const read = async (f: File) => {
     setError("");
-    if (f.size > 1024 * 1024 || !/\.(txt|json)$/i.test(f.name)) { setError(t("eqFile.badFile")); return; }
+    if (f.size > 1024 * 1024 || !/\.(txt|peq|json)$/i.test(f.name)) { setError(t("eqFile.badFile")); return; }
     try {
       const text = await f.text();
-      const parsed = /\.txt$/i.test(f.name) ? parseEqText(text, f.name.slice(0, -4), rate) : null;
+      const base = f.name.slice(0, -4).trim() || t("player.eqPreset");
+      const parsed = /\.(txt|peq)$/i.test(f.name) ? parseEqText(text, suggestPresetName(base, []), rate) : null;
+      setRevision(store.revision);
+      setTextName(parsed ? suggestPresetName(base, store.presets) : null);
       const list = parsed ? [parsed.preset] : parseEqJson(text);
       setIndex(0);
       setWarning(!!parsed?.shelfDeviations.length);
@@ -101,10 +104,13 @@ export function EqFiles({ editor }: { editor?: Editor }) {
       setAccepted(false);
     } catch (err) { showError(err); }
   };
-  const pick = incoming[index];
+  const stale = revision !== store.revision;
+  const source = incoming[index];
+  const pick = source && textName !== null ? { ...source, name: textName.trim() } : source;
+  const candidates = textName !== null && pick ? [pick] : incoming;
   const conflicts = new Set(store.presets.map((p) => eqPresetNameKey(p.name)));
-  const existing = incoming.filter((p) => conflicts.has(eqPresetNameKey(p.name)));
-  const additions = incoming.filter((p) => replace || !conflicts.has(eqPresetNameKey(p.name)));
+  const existing = candidates.filter((p) => conflicts.has(eqPresetNameKey(p.name)));
+  const additions = candidates.filter((p) => replace || !conflicts.has(eqPresetNameKey(p.name)));
   const keys = new Set(additions.map((p) => eqPresetNameKey(p.name)));
   const merged = [...store.presets.filter((p) => !keys.has(eqPresetNameKey(p.name))), ...additions];
   const close = () => {
@@ -114,43 +120,41 @@ export function EqFiles({ editor }: { editor?: Editor }) {
   };
   const effective = (p: SavedPreset) => warning ? { ...p, bands: p.bands.map((b) =>
     b.type === "peaking" ? b : { ...b, q: WEB_AUDIO_SHELF_Q }) } : p;
-  const allowed = !warning || accepted;
+  const allowed = (!warning || accepted) && !!pick?.name && [...pick.name].length <= MAX_EQ_PRESET_NAME;
+  const originalConflict = textName !== null && source && conflicts.has(eqPresetNameKey(source.name));
   return <div className="space-y-2">
     <div className="flex flex-wrap gap-2">
-      <input type="file" accept=".json,.txt" ref={file} hidden data-testid="eq-file"
+      <input type="file" accept=".json,.txt,.peq" ref={file} hidden data-testid="eq-file"
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void read(f); }} />
-      <Button size="sm" icon={FileUp} onClick={() => file.current?.click()}>{t("eqFile.import")}</Button>
-      {editor && <Button size="sm" icon={Download} onClick={() => { setError(""); setExporting(true); }}>{t("eqFile.export")}</Button>}
-      {!editor && store.presets.length > 0 && <Button size="sm" icon={Download} onClick={() =>
-        saveFile("flacflow-eq", true, () => formatEqJson(store.presets, "collection"))}>{t("eqFile.all")}</Button>}
+      <Button size="sm" disabled={store.busy} icon={FileUp} onClick={() => file.current?.click()}>{t("eqFile.import")}</Button>
+      {!editor && store.presets.length > 0 && <Button size="sm" icon={Download} onClick={saveCollection}>{t("eqFile.all")}</Button>}
     </div>
-    {error && !exporting && <Alert tone="error">{error}</Alert>}
-    {exporting && editor && <Dialog open title={t("eqFile.export")} subtitle={editor.current.name}
-      onClose={() => { setError(""); setExporting(false); }}
-      footer={<Button onClick={() => { setError(""); setExporting(false); }}>{t("common.cancel")}</Button>}>
-      <p className="text-sm">{t("eqFile.what")}</p>
-      <div className="flex flex-wrap gap-2">
-        <Button onClick={() => saveFile(editor.current.name, true, () => formatEqJson([editor.current], "preset"))}>{t("eqFile.json")}</Button>
-        <Button onClick={() => saveFile(editor.current.name, false, () => formatEqText(editor.current, rate))}>{t("eqFile.text")}</Button>
-      </div>
-      {error && <Alert tone="error">{error}</Alert>}
-    </Dialog>}
+    {error && <Alert tone="error">{error}</Alert>}
     {pick && <Dialog enterPrimary open size="lg" testId="eq-import" title={t("eqFile.preview")} busy={store.pending} onClose={close}
       footer={<>
         <Button disabled={store.pending} onClick={close}>{t("common.cancel")}</Button>
         {editor && <Button disabled={!allowed || store.pending} onClick={() => { close(); editor.load(effective(pick)); }}>{t("eqFile.load")}</Button>}
-        <Button variant="primary" disabled={!allowed || store.busy || !additions.length || merged.length > MAX_EQ_PRESETS}
+        <Button variant="primary" disabled={stale || !allowed || store.busy || !additions.length || merged.length > MAX_EQ_PRESETS}
           onClick={() => store.save(merged.map((p) => keys.has(eqPresetNameKey(p.name)) ? effective(p) : p),
             { onSuccess: () => { close(); toast(t("eqFile.saved", { n: additions.length })); } })}>
           {t("eqFile.apply", { n: additions.length })}
         </Button>
       </>}>
-      <Field label={t("eqFile.count", { n: incoming.length })}>
+      {textName !== null ? <>
+        <Field label={t("player.eqPresetName")} error={[...pick.name].length > MAX_EQ_PRESET_NAME ? t("eqStore.length") : undefined}>
+          <input className="input w-full" value={textName} onChange={e => { setTextName(e.target.value); setReplace(false); }} />
+        </Field>
+        {originalConflict && !existing.length && <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="break-all">{t("eqFile.conflicts", { names: source.name })}</span>
+          <Button size="sm" variant="danger-ghost" onClick={() => { setTextName(source.name); setReplace(true); }}>{t("eqFile.replace")}</Button>
+        </div>}
+      </> : <Field label={t("eqFile.count", { n: incoming.length })}>
         <select value={index} className="select w-full" onChange={(e) => {
           if (monitoring) editor?.monitor?.(null);
           setMonitoring(false); setIndex(Number(e.target.value));
         }}>{incoming.map((p, i) => <option value={i} key={p.name}>{p.name}</option>)}</select>
-      </Field>
+      </Field>}
+      {stale && <Alert tone="error">{t("eqStore.stale")}</Alert>}
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         {t("eqStore.summary", { n: pick.bands.length, db: pick.preampDb })}
         {editor?.monitor && <Button size="sm" aria-pressed={monitoring} onClick={() => {
@@ -173,4 +177,82 @@ export function EqFiles({ editor }: { editor?: Editor }) {
       {store.error && <Alert tone="error">{store.error.message}</Alert>}
     </Dialog>}
   </div>;
+}
+
+type Action = "menu" | "rename" | "duplicate" | "delete" | "export";
+
+export function EqPresetActions({ store, current, saved, sampleRate, onSelect }: {
+  store: ReturnType<typeof useEqPresets>;
+  current: SavedPreset;
+  saved?: SavedPreset;
+  sampleRate?: number | null;
+  onSelect?: (preset: SavedPreset | undefined, revision: string) => void;
+}) {
+  const t = useT();
+  const [action, setAction] = useState<Action>();
+  const [revision, setRevision] = useState<string>();
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const stale = revision !== store.revision;
+  const close = () => setAction(undefined);
+  const title = {
+    menu: t("eqStore.actions"), rename: t("eqStore.rename"), duplicate: t("common.duplicate"),
+    delete: t("player.eqDeletePreset"), export: t("eqFile.export"),
+  };
+  const duplicate = action === "duplicate";
+  const conflict = store.presets.some(p => (duplicate || p !== saved) && eqPresetNameKey(p.name) === eqPresetNameKey(name));
+  const full = duplicate && store.presets.length >= MAX_EQ_PRESETS;
+  const invalid = conflict ? t("eqFile.duplicate-name") : [...name.trim()].length > MAX_EQ_PRESET_NAME
+    ? t("eqStore.length") : full ? t("eqFile.too-many-presets") : undefined;
+  const save = () => {
+    if (stale || (!duplicate && !saved)) return;
+    const preset = { ...(duplicate ? current : saved!), name: name.trim() };
+    const next = action === "delete" ? undefined : preset;
+    const presets = duplicate ? [...store.presets, preset] : next
+      ? store.presets.map(p => p === saved ? next : p)
+      : store.presets.filter(p => p !== saved);
+    store.save(presets, { onSuccess: data => { close(); onSelect?.(next, data.revision); } });
+  };
+  const exportFile = (json: boolean) => {
+    try {
+      download(current.name, json ? formatEqJson([current], "preset") : formatEqText(current, sampleRate ?? 48000), json);
+      close();
+    } catch (err) {
+      setError(err instanceof EqFileError ? t(`eqFile.${err.issue}`) : t("eqFile.read"));
+    }
+  };
+  return <>
+    <Button icon={Ellipsis} iconOnly label={title.menu} aria-haspopup="dialog" disabled={store.pending}
+      onClick={() => { setError(""); setRevision(store.revision); setAction("menu"); }} />
+    {action && <Dialog key={action} open size="sm" title={title[action]} testId="eq-actions"
+      subtitle={<span className="break-all">{current.name}</span>} onClose={close} busy={store.pending}
+      destructive={action === "delete"} enterPrimary={duplicate || action === "rename"}
+      footer={<>
+        <Button disabled={store.pending} onClick={close}>{t("common.cancel")}</Button>
+        {action === "delete" && <Button variant="danger" disabled={store.busy || stale || !saved} onClick={save}>{title.delete}</Button>}
+        {(duplicate || action === "rename") && <Button variant="primary"
+          disabled={store.busy || stale || !name.trim() || !!invalid || (!duplicate && (!saved || saved.name === name.trim()))}
+          onClick={save}>{title[action]}</Button>}
+      </>}>
+      {action === "menu" && <div className="grid gap-2">
+        {saved && <Button onClick={() => { setName(saved.name); setAction("rename"); }}>{title.rename}</Button>}
+        <Button onClick={() => { setName(suggestPresetName(current.name, store.presets)); setAction("duplicate"); }}>{title.duplicate}</Button>
+        <Button icon={Download} onClick={() => setAction("export")}>{title.export}</Button>
+        {saved && <Button variant="danger-ghost" onClick={() => setAction("delete")}>{title.delete}</Button>}
+      </div>}
+      {action === "export" && <>
+        <p className="text-sm">{t("eqFile.what")}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => exportFile(true)}>{t("eqFile.json")}</Button>
+          <Button onClick={() => exportFile(false)}>{t("eqFile.text")}</Button>
+        </div>
+      </>}
+      {(duplicate || action === "rename") && <Field label={t("player.eqPresetName")} error={invalid}>
+        <input className="input w-full" value={name} onChange={event => setName(event.target.value)} />
+      </Field>}
+      {action === "delete" && <p>{t("eqStore.confirmDelete")}</p>}
+      {stale && <Alert tone="error">{t("eqStore.stale")}</Alert>}
+      {(error || store.error) && <Alert tone="error">{error || store.error?.message}</Alert>}
+    </Dialog>}
+  </>;
 }

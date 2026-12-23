@@ -1,6 +1,6 @@
 import { ReplayGainSetting } from "./ReplayGainSetting";
 import { usePlayer } from "./Player";
-import { EqFiles } from "./EqFiles";
+import { EqFiles, EqPresetActions } from "./EqFiles";
 import { useState } from "react";
 import { useEqPresets, type SavedPreset } from "../hooks/useEqPresets";
 import { type EqSettings, DEFAULT_EQ } from "../audio/equalizer";
@@ -42,7 +42,8 @@ export function EqSection() {
       <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
         {store.presets.map((p) => <li key={p.name} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
           <button type="button" className="link break-all text-left" onClick={() => edit(p)}>{p.name}</button>
-          <span className="tabular-nums">{t("eqStore.summary", { n: p.bands.length, db: p.preampDb })}</span>
+          <span className="ml-auto tabular-nums">{t("eqStore.summary", { n: p.bands.length, db: p.preampDb })}</span>
+          <EqPresetActions store={store} saved={p} current={p} />
         </li>)}
       </ul>
     </div>

@@ -17,6 +17,6 @@ export function useEqPresets() {
     onSuccess: (value) => qc.setQueryData(key, value),
     onError: () => { void query.refetch(); },
   });
-  return { presets: query.data?.presets ?? [], save: save.mutate, busy: !query.data || save.isPending,
+  return { revision: query.data?.revision, presets: query.data?.presets ?? [], save: save.mutate, busy: !query.data || save.isPending,
     pending: save.isPending, error: save.error ?? query.error };
 }

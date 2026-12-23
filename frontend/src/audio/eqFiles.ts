@@ -12,6 +12,17 @@ const FILE_VERSION = 1;
 
 export const eqPresetNameKey = (name: string): string => name.trim().normalize("NFC").toLowerCase();
 
+export function suggestPresetName(base: string, presets: readonly SavedPreset[]): string {
+  const keys = new Set(presets.map(p => eqPresetNameKey(p.name)));
+  const chars = [...base.trim()];
+  for (let i = 1; ; i++) {
+    const suffix = i === 1 ? "" : ` (${i})`;
+    const name = chars.slice(0, MAX_EQ_PRESET_NAME - suffix.length).join("").trimEnd() + suffix;
+    if (!keys.has(eqPresetNameKey(name))) return name;
+  }
+}
+
+
 export type EqFileIssue =
   | "invalid-json"
   | "invalid-format"

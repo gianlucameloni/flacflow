@@ -33,9 +33,11 @@ test("review a shelf, transfer a preset and avoid overwriting the collection", a
     await expect(save).toBeDisabled();
     await preview.getByRole("button", { name: "Cancel" }).click();
     await page.getByRole("button", { name: "Studio", exact: true }).click();
+    await page.getByTestId("player-eq").getByRole("button", { name: "Preset actions" }).click();
     await page.getByRole("button", { name: "Export preset", exact: true }).click();
     const json = JSON.parse(await download("FlacFlow JSON"));
     expect(json.preset.bands[1].q).toBeCloseTo(Math.SQRT1_2);
+    await page.getByTestId("player-eq").getByRole("button", { name: "Preset actions" }).click();
     await page.getByRole("button", { name: "Export preset", exact: true }).click();
     expect(await download("Equalizer APO / AutoEq TXT")).toContain("ON LSC Fc 80 Hz Gain 3 dB Q 0.707");
   } finally {
@@ -61,4 +63,39 @@ test("audition is temporary and loading into the editor keeps EQ off", async ({ 
   await preview.getByRole("button", { name: "Load into editor with EQ off" }).click();
   await expect(editor.getByLabel("Preset name")).toHaveValue("Trial");
   await expect(editor.getByRole("checkbox")).not.toBeChecked();
+});
+
+test("PEQ preview suggests a copy and replaces only on request", async ({ api, page }) => {
+  const url = "/api/settings/eq-presets";
+  const initial = await api.json<PresetCollection>("get", url);
+  try {
+    await page.goto("/#/settings?tab=system&section=equalizer");
+    const input = page.getByTestId("eq-file");
+    const preview = page.getByTestId("eq-import");
+    const name = preview.getByRole("textbox");
+    const save = preview.getByRole("button", { name: /Save to settings/ });
+    await input.setInputFiles(file("A".repeat(90) + ".PeQ", txt));
+    await expect(name).toHaveValue("A".repeat(80));
+    await name.fill("  ");
+    await expect(save).toBeDisabled();
+    await name.fill("DAC");
+    await save.click();
+    await expect(preview).toHaveCount(0);
+    await input.setInputFiles(file("dac.PEQ", "Preamp: -8 dB"));
+    await expect(name).toHaveValue("dac (2)");
+    await save.click();
+    await expect(preview).toHaveCount(0);
+    await input.setInputFiles(file("DAC.Txt", "Preamp: -9 dB"));
+    await expect(name).toHaveValue("DAC (3)");
+    await preview.getByRole("button", { name: /Replace presets/ }).click();
+    await save.click();
+    await expect(preview).toHaveCount(0);
+    const data = await api.json<PresetCollection>("get", url);
+    expect(data.presets.filter(p => /^dac/i.test(p.name))).toEqual(expect.arrayContaining([
+      { name: "DAC", bands: [], preampDb: -9 }, { name: "dac (2)", bands: [], preampDb: -8 },
+    ]));
+  } finally {
+    const current = await api.json<PresetCollection>("get", url);
+    await api.json("put", url, { presets: initial.presets, revision: current.revision });
+  }
 });

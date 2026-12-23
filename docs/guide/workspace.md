@@ -585,7 +585,9 @@ Open *Equalizer* in the player bar and switch on *Enable equalizer*. Choose Rock
 
 Boosts can clip loud tracks. Lower the preamp to leave headroom and use the playback volume to compare at a similar listening level. To keep a setup, give it a name and choose *Save preset*. Saved presets appear in [Settings › System › Playback](settings.md#eq-presets) on every browser connected to this installation. EQ starts off when you reload the app and applies only during playback.
 
-Choose *Import EQ file* to [review a JSON or parametric TXT profile](settings.md#eq-presets).
+After editing a saved preset, choose *Save changes* to update it. To keep both versions, enter a different name and choose *Save as new*. Built-in presets can only be copied.
+
+Choose *Import EQ file* to [review a JSON, TXT or PEQ profile](settings.md#eq-presets).
 While a track plays, choose *Listen with this preset*. Closing the preview restores
 your previous sound. *Load into editor with EQ off* lets you adjust the bands before
 switching on the EQ. Saving a preset leaves your audio files untouched.
