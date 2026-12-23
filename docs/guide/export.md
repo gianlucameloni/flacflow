@@ -199,7 +199,7 @@ With *Maximum size*, the quality field sits beside the size limit. Both settings
   is the single root; otherwise the two legacy variables
   `FLACFLOW_EXPORT_FLAC` / `FLACFLOW_EXPORT_MP3` apply (defaults `/export/flac`, `/export/mp3`).
   The roots are created (if missing) and checked at startup; the list with any problems is
-  in `/api/config` and in Settings › System › Info.
+  in `/api/config` and in Settings › System › Information.
 - Base folder of each destination in the export profile: an absolute container path
   inside a root (resolved paths, symlinks included). You choose it with *Browse…* (a browser limited
   to the roots, with *New folder…*); the template preview shows the full path. The
@@ -468,7 +468,7 @@ Two export profile options, for the FLAC destination only.
   `cover.jpg`, with another extra or with a file of another album, the preview reports a blocking error.
   A file that already exists follows the skip / overwrite choice as for tracks.
 - If `cover.jpg` is active and `jpg` is among the extensions, the image chosen as the folder's cover
-  (the first one matching the names in Settings › Albums and tags › Reading the source) is not also copied as an extra, to avoid
+  (the first one matching the names in Settings › Workspace › Reading the source) is not also copied as an extra, to avoid
   two copies of the same cover. Other images (`back.jpg`, scans) are copied. With `cover.jpg` off, the image
   is copied like any other file.
 - The copy goes through a temporary file with atomic rename; verification reads the file back and compares size and sha256
@@ -517,7 +517,7 @@ conflict decisions stay under your control.
 - Tools › *Export history* (`#/tools/history`, with a link from Settings; the old `#/export?view=history` redirects there): list of runs (date, workspace folder, profile,
   files written / removed per destination), expandable down to single files. *Forget this run* and *Clear history*
   delete only the database entries (with confirmation): exported files are never touched.
-- Retention: in Settings › Export › History you set how many days to keep entries (default 90, `0` = no limit). Older
+- Retention: in Settings › Export › Export history you set how many days to keep entries (default 90, `0` = no limit). Older
   entries are deleted at startup and once a day (and right after saving a shorter value). The setting is in the settings
   file (`general.history_retention_days`).
 - If a new export overwrites a file with the same path, the old entry stays but is marked *overwritten*.

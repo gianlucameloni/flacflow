@@ -82,7 +82,7 @@ export finished (with counts and errors), export failed or interrupted, cleanup 
 
 ## Media servers
 
-Settings › Automation › Media server. After a successful export FlacFlow asks the configured servers to update the library. You can
+Settings › Automation › Media server refresh. After a successful export FlacFlow asks the configured servers to update the library. You can
 add several servers, each with its own switch. If you change the scheme, host or port of the URL, the stored secret is not
 reused: it must be entered again (with an import the server stays off until you do). FlacFlow does not follow redirects from
 servers: a redirect is an error, so the keys do not end up at another address.
@@ -112,7 +112,7 @@ servers: a redirect is an error, so the keys do not end up at another address.
 
 ## Command after export
 
-Settings › Automation › *Command after export*. After a successful export FlacFlow can run a script of yours: refresh a Beets library, sync with `rsync`,
+Settings › Automation › *Commands after export*. After a successful export FlacFlow can run a script of yours: refresh a Beets library, sync with `rsync`,
 call a webhook, and so on. The web interface can never run arbitrary commands:
 
 - Where the scripts live: in the `hooks` folder of the configuration volume (`/config/hooks` in the container). You put them there **on the host**

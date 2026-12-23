@@ -11,17 +11,10 @@ import { SectionShell } from "./SettingsShell";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 
-export function EqSection() {
+export function PlaybackSection() {
   const t = useT();
   const player = usePlayer();
-  const store = useEqPresets();
-  const [draft, setDraft] = useState<EqSettings | null>(null);
-  const [name, setName] = useState("");
-  const edit = (preset?: SavedPreset) => {
-    setName(preset?.name ?? "");
-    setDraft(preset ? { enabled: false, bands: preset.bands, preampDb: preset.preampDb } : DEFAULT_EQ);
-  };
-  return <SectionShell testId="section-equalizer" title={t("settingsNav.playback")} intro={t("player.deviceSettings")} effect={t("eqStore.effect")}>
+  return <SectionShell testId="section-playback" title={t("settingsNav.playback")} intro={t("settingsSec.playbackIntro")} effect={t("player.deviceSettings")}>
     <div className="card space-y-3 p-4">
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={player.gapless}
         onChange={event => player.setGapless(event.target.checked)} />{t("player.gapless")}</label>
@@ -31,6 +24,19 @@ export function EqSection() {
       <p className="text-sm opacity-80">{t("player.queueHelp")}</p>
       <div className="text-sm"><ReplayGainSetting /></div>
     </div>
+  </SectionShell>;
+}
+
+export function EqSection() {
+  const t = useT();
+  const store = useEqPresets();
+  const [draft, setDraft] = useState<EqSettings | null>(null);
+  const [name, setName] = useState("");
+  const edit = (preset?: SavedPreset) => {
+    setName(preset?.name ?? "");
+    setDraft(preset ? { enabled: false, bands: preset.bands, preampDb: preset.preampDb } : DEFAULT_EQ);
+  };
+  return <SectionShell testId="section-equalizer" title={t("settingsNav.equalizer")} intro={t("settingsSec.eqIntro")} effect={t("eqStore.effect")}>
     <div className="card space-y-3 p-4">
       <h3 className="font-semibold">{t("eqStore.title")}</h3>
       <p className="text-sm opacity-80">{t("eqStore.intro")}</p>

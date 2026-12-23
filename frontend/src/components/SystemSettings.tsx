@@ -1,4 +1,3 @@
-import { DiscoverySettings } from "./DiscoverySettings";
 import { useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -191,7 +190,6 @@ export function AppearanceSection() {
         <input type="checkbox" data-menu-bar-toggle="" checked={menuBar === "on"} readOnly />
         {t("settings.menuBarPlayback")}
       </label>}
-      <DiscoverySettings />
     </SectionShell>
   );
 }

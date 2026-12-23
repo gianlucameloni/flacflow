@@ -4,11 +4,12 @@ import { expect, test } from "./fixtures";
 // the old tab names as aliases, one save bar with the leave guard, the automatic mode table and the cross-links.
 
 const SECTIONS: Record<string, string[]> = {
-  albums: ["rules", "tags", "recognition", "source", "formats", "checks", "online"],
+  albums: ["source", "recognition", "rules", "tags", "formats", "checks", "online"],
   export: ["profiles", "encoders", "names", "history"],
   cleanup: ["archive"],
+  library: ["home", "playback", "equalizer", "privacy", "lastfm", "subsonic"],
   automation: ["purchases", "auto", "notifications", "media", "hooks"],
-  system: ["language", "appearance", "equalizer", "backup", "transfer", "subsonic", "experimental", "info"],
+  system: ["language", "appearance", "performance", "backup", "transfer", "experimental", "info"],
 };
 
 const content = (page: import("@playwright/test").Page) => page.getByTestId("settings-content");
@@ -16,7 +17,7 @@ const content = (page: import("@playwright/test").Page) => page.getByTestId("set
 test("every group and section is reachable from the nav", async ({ page }) => {
   await page.goto("/#/settings?tab=albums&section=rules");
   await expect(page.getByRole("heading", { name: "Impostazioni" })).toBeVisible();
-  await expect(page.getByText("Impostazioni nell'ordine del flusso: album e tag, export, pulizia.")).toBeVisible();
+  await expect(page.getByText("Scegli una sezione o cerca un’impostazione per nome.")).toBeVisible();
   for (const [group, sections] of Object.entries(SECTIONS)) {
     await expect(page.getByTestId(`settings-nav-group-${group}`)).toBeVisible();
     for (const s of sections) {
@@ -280,7 +281,7 @@ test("the last section and search fit together before scrolling the page", async
 });
 
 test("save the audio process limit for the next launch", async ({ page, api }) => {
-  await page.goto("/#/settings?tab=albums&section=checks");
+  await page.goto("/#/settings?tab=system&section=performance");
   const input = page.getByTestId("max-encoders");
   await expect(input).toHaveValue("2");
   await input.fill("33");

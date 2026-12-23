@@ -18,7 +18,7 @@ indexed before FlacFlow started recording that date stay out of this list.
 Refreshing a folder keeps the date. Removing the folder and adding it again
 creates new entries.
 
-In *Settings → Appearance*, choose whether the Library opens on Home or
+In *Settings → Library → Home and browsing*, choose whether the Library opens on Home or
 goes straight to browsing. Move sections up or down and hide any you don't
 use. These choices and your local favorites belong to this device.
 
@@ -250,7 +250,7 @@ starts off and works with or without shared listening history.
    1 December 2026, [Last.fm requires Pro](https://support.last.fm/t/api-update-pro-will-not-be-required-to-use-scrobbling-methods/121188)
    to create a key. The key keeps scrobbling after the subscription ends. The
    callback URL can stay empty.
-2. Open *Settings → Albums and tags → Online services*. Enter both values under
+2. Open *Settings → Library → Last.fm*. Enter both values under
    *Last.fm scrobbling* and choose *Save key*. On a server you can set
    [environment variables](deploy.md) instead.
 3. Choose *Connect Last.fm*, open the link and allow access. Return to FlacFlow
@@ -284,7 +284,7 @@ are still waiting. Plays already on Last.fm must be removed there.
 
 ### Listen with a Subsonic client
 
-Add your export folders to Library, then open *Settings → System → Subsonic server*.
+Add your export folders to Library, then open *Settings → Library → Subsonic server*.
 Turn the server on and add a device. Enter the server URL, username and password
 in your player. Use the base URL without `/rest` and select token authentication.
 The password appears once. If you lose it, remove that device and create another.
@@ -359,7 +359,7 @@ exports, limited to the roots; folders inside `FLACFLOW_REFERENCE_ROOTS` are acc
 - required tags: those of the active *Check required tags* rule in the common rules (if there are several, the union
   of their tags; if the rule is missing or off, the rule's default list: `TITLE`, `ARTIST`, `ALBUM`). For MP3s the tag is looked up
   in the matching ID3 frame (`TITLE` → `TIT2`, and so on, otherwise `TXXX`);
-- cover: embedded in the file, or an image file with one of the cover names (Settings › Albums and tags › Reading the source) in the folder;
+- cover: embedded in the file, or an image file with one of the cover names (Settings › Workspace › Reading the source) in the folder;
 - manifest: if an album folder contains a `flacflow.json`, the size and sha256 of each listed file must match; missing
   files and differences are in the report;
 - checksum files: every `.ffp` (STREAMINFO MD5 of each FLAC) and `.md5` (MD5 of each whole file) found is verified line by line; mismatches, missing files and

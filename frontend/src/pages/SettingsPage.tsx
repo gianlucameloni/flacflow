@@ -1,6 +1,6 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArchiveSection, ChecksSection, FormatsSection, HistorySection, OnlineSection, PurchasesSection, RecognitionSection, SourceSection, TagsSection } from "../components/GeneralSections";
+import { ArchiveSection, PerformanceSection, ChecksSection, FormatsSection, HistorySection, OnlineSection, PurchasesSection, RecognitionSection, SourceSection, TagsSection } from "../components/GeneralSections";
 import { AutoModeSection } from "../components/AutoModeTable";
 import { BackupSettingsPanel } from "../components/BackupSettings";
 import { EncoderProfilesSection, ExportProfilesSection, FileNamesSection } from "../components/ExportSettings";
@@ -9,7 +9,10 @@ import { MediaServerSettingsPanel } from "../components/MediaServerSettings";
 import { NotificationSettingsPanel } from "../components/NotificationSettings";
 import { RulesSection } from "../components/ProviderSettings";
 import { SectionShell, SettingsLink, SettingsNavProvider, useSettingsNav, type SettingsNav } from "../components/SettingsShell";
-import { EqSection } from "../components/EqPresets";
+import { DiscoverySettings } from "../components/DiscoverySettings";
+import { ListeningPrivacy } from "../components/LibraryListening";
+import { LastfmSettings } from "../components/LastfmSettings";
+import { EqSection, PlaybackSection } from "../components/EqPresets";
 import { SettingsFilePanel } from "../components/SettingsFile";
 import { SettingsGuard } from "../components/SettingsSaveBar";
 import { SubsonicSection } from "../components/SubsonicSettings";
@@ -79,14 +82,14 @@ function Section({ id }: { id: SectionId }): ReactNode {
       );
     case "media":
       return (
-        <SectionShell testId="section-media" title={t("common.mediaServer")} intro={t("settingsSec.mediaIntro")} effect={t.rich("settingsSec.mediaEffect", { link: exportLink })}>
+        <SectionShell testId="section-media" title={t("settingsNav.media")} intro={t("settingsSec.mediaIntro")} effect={t.rich("settingsSec.mediaEffect", { link: exportLink })}>
           <p className={muted}>{t("settings.afterASuccessful")}</p>
           <MediaServerSettingsPanel />
         </SectionShell>
       );
     case "hooks":
       return (
-        <SectionShell testId="section-hooks" title={t("hooks.title")} intro={t("settingsSec.hooksIntro")} effect={t.rich("settingsSec.hooksEffect", { link: exportLink })}>
+        <SectionShell testId="section-hooks" title={t("settingsNav.hooks")} intro={t("settingsSec.hooksIntro")} effect={t.rich("settingsSec.hooksEffect", { link: exportLink })}>
           <HooksSettingsPanel />
         </SectionShell>
       );
@@ -94,6 +97,22 @@ function Section({ id }: { id: SectionId }): ReactNode {
       return <LanguageSection />;
     case "appearance":
       return <AppearanceSection />;
+    case "performance":
+      return <PerformanceSection />;
+    case "home":
+      return <SectionShell testId="section-home" title={t("settingsNav.home")} intro={t("settingsSec.homeIntro")} effect={t("settingsSec.appearanceEffect")}>
+        <DiscoverySettings />
+      </SectionShell>;
+    case "privacy":
+      return <SectionShell testId="section-privacy" title={t("settingsNav.privacy")} intro={t("settingsSec.privacyIntro")} effect={t("settingsSec.privacyEffect")}>
+        <div className="card p-4"><ListeningPrivacy /></div>
+      </SectionShell>;
+    case "lastfm":
+      return <SectionShell testId="section-lastfm" title={t("settingsNav.lastfm")} intro={t("settingsSec.lastfmIntro")} effect={t("settingsSec.lastfmEffect")}>
+        <LastfmSettings />
+      </SectionShell>;
+    case "playback":
+      return <PlaybackSection />;
     case "equalizer":
       return <EqSection />;
     case "backup":
@@ -133,6 +152,11 @@ const keywords: Partial<Record<SectionId, import("../i18n").MessageKey>> = {
   media: "settingsSearch.media",
   hooks: "settingsSearch.hooks",
   appearance: "settingsSearch.appearance",
+  playback: "settingsSearch.playback",
+  home: "settingsSearch.home",
+  performance: "settingsSearch.performance",
+  privacy: "settingsSearch.privacy",
+  lastfm: "settingsSearch.lastfm",
   equalizer: "settingsSearch.equalizer",
   transfer: "settingsSearch.transfer",
   experimental: "settingsSearch.experimental",

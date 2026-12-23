@@ -23,7 +23,7 @@ export function LibraryListening() {
   const [open, setOpen] = useState(false);
   return <>
     <Button size="sm" icon={History} onClick={() => setOpen(true)}>{t("listening.title")}</Button>
-    {open && <ListeningDialog close={() => setOpen(false)} />}
+    {open && <ListeningPanel close={() => setOpen(false)} />}
   </>;
 }
 
@@ -40,7 +40,11 @@ function HistoryOff({ openPrivacy }: { openPrivacy: () => void }) {
   </Alert>;
 }
 
-function ListeningDialog({ close, initialTab = "overview" }: { close: () => void; initialTab?: keyof typeof tabs }) {
+export function ListeningPrivacy() {
+  return <ListeningPanel initialTab="privacy" />;
+}
+
+function ListeningPanel({ close, initialTab = "overview" }: { close?: () => void; initialTab?: keyof typeof tabs }) {
   const t = useT();
   const qc = useQueryClient();
   const [tab, setTab] = useState(initialTab);
@@ -82,14 +86,7 @@ function ListeningDialog({ close, initialTab = "overview" }: { close: () => void
     setTab(next);
     if (next !== "recent") setPage(0);
   };
-  return <Dialog open size="lg" title={t("listening.title")} onClose={close}
-    footer={<Button onClick={close}>{t("common.close")}</Button>}>
-    <nav className="flex flex-wrap gap-2" aria-label={t("listening.title")}>
-      {Object.entries(tabs).map(([key, label]) => <Button key={key} size="sm" aria-pressed={tab === key}
-        variant={tab === key ? "primary" : "secondary"} onClick={() => changeTab(key as keyof typeof tabs)}>
-        {t(label)}
-      </Button>)}
-    </nav>
+  const content = <>
     {(options.error || stats.error || (!confirmation && apply.error)) && <Alert tone="error">
       {(options.error ?? stats.error ?? apply.error)?.message}
     </Alert>}
@@ -181,6 +178,17 @@ function ListeningDialog({ close, initialTab = "overview" }: { close: () => void
       </>}>
       {apply.error && <Alert tone="error">{apply.error.message}</Alert>}
     </Dialog>}
+  </>;
+  if (!close) return content;
+  return <Dialog open size="lg" title={t("listening.title")} onClose={close}
+    footer={<Button onClick={close}>{t("common.close")}</Button>}>
+    <nav className="flex flex-wrap gap-2" aria-label={t("listening.title")}>
+      {Object.entries(tabs).map(([key, label]) => <Button key={key} size="sm" aria-pressed={tab === key}
+        variant={tab === key ? "primary" : "secondary"} onClick={() => changeTab(key as keyof typeof tabs)}>
+        {t(label)}
+      </Button>)}
+    </nav>
+    {content}
   </Dialog>;
 }
 
@@ -341,6 +349,6 @@ export function ListeningStats() {
         <TrackGroup title="listening.unfinishedAlbums" tracks={stats.data.unfinished_albums}
           detail={row => t("listening.albumProgress", { n: row.completed, total: row.total })} />
       </> : excluded ? <p>{t("listening.excludeBrowser")}</p> : <HistoryOff openPrivacy={() => setPrivacyOpen(true)} />}
-    {privacyOpen && <ListeningDialog initialTab="privacy" close={() => setPrivacyOpen(false)} />}
+    {privacyOpen && <ListeningPanel initialTab="privacy" close={() => setPrivacyOpen(false)} />}
   </section>;
 }

@@ -44,7 +44,7 @@ test("consecutive FLAC sources share an exact audio boundary and stop on pause",
     await expect(bar.getByTestId("player-title")).toContainText("Part 3");
     const resumed = await timeline();
     expect(resumed.at(-1).start).toBe(resumed.at(-2).end);
-    await page.goto("/#/settings?tab=system&section=equalizer");
+    await page.goto("/#/settings?tab=library&section=playback");
     const option = page.getByLabel("Gapless playback", { exact: true });
     await option.uncheck();
     await page.reload();

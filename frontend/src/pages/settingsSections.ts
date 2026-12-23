@@ -1,18 +1,18 @@
 import type { MessageKey } from "../i18n";
 
 /**
- * Settings by workflow phase (DESIGN 18.14): groups follow the flow (albums and tags, export, cleanup), then the
- * automation and the system. Every section is deep-linkable as `?tab=<group>&section=<id>`.
+ * Settings by workflow phase (DESIGN 18.14): group preferences by task. Every section is deep-linkable as `?tab=<group>&section=<id>`.
  */
-export const GROUPS = ["albums", "export", "cleanup", "automation", "system"] as const;
+export const GROUPS = ["albums", "export", "cleanup", "library", "automation", "system"] as const;
 export type SettingsGroup = (typeof GROUPS)[number];
 
 export const SECTIONS = {
-  albums: ["rules", "tags", "recognition", "source", "formats", "checks", "online"],
+  albums: ["source", "recognition", "rules", "tags", "formats", "checks", "online"],
   export: ["profiles", "encoders", "names", "history"],
   cleanup: ["archive"],
+  library: ["home", "playback", "equalizer", "privacy", "lastfm", "subsonic"],
   automation: ["purchases", "auto", "notifications", "media", "hooks"],
-  system: ["language", "appearance", "equalizer", "backup", "transfer", "subsonic", "experimental", "info"],
+  system: ["language", "appearance", "performance", "backup", "transfer", "experimental", "info"],
 } as const satisfies Record<SettingsGroup, readonly string[]>;
 
 export type SectionId = (typeof SECTIONS)[SettingsGroup][number];
@@ -25,6 +25,7 @@ export const GROUP_LABEL: Record<SettingsGroup, MessageKey> = {
   albums: "settingsNav.groupAlbums",
   export: "settingsNav.groupExport",
   cleanup: "settingsNav.groupCleanup",
+  library: "nav.library",
   automation: "settingsNav.groupAutomation",
   system: "settingsNav.groupSystem",
 };
@@ -49,7 +50,12 @@ export const SECTION_LABEL: Record<SectionId, MessageKey> = {
   hooks: "settingsNav.hooks",
   language: "settingsNav.language",
   appearance: "settingsNav.appearance",
-  equalizer: "settingsNav.playback",
+  home: "settingsNav.home",
+  playback: "settingsNav.playback",
+  equalizer: "settingsNav.equalizer",
+  privacy: "settingsNav.privacy",
+  lastfm: "settingsNav.lastfm",
+  performance: "settingsNav.performance",
   backup: "settingsNav.backup",
   transfer: "settingsNav.transfer",
   subsonic: "settingsNav.subsonic",
@@ -97,6 +103,8 @@ export function resolveTarget(tab: unknown, section?: unknown): SettingsTarget |
     return resolveTarget(g, s);
   }
   if (tab === "albums" && section === "fields") return { group: "albums", section: "tags" };
+  if (tab === "system" && (section === "equalizer" || section === "subsonic")) return { group: "library", section };
+  if (tab === "albums" && !section) return FIRST;
   if (isGroup(tab)) {
     // export used to be a tab of its own: «?tab=export» keeps its meaning (the profiles)
     return { group: tab, section: isSectionOf(tab, section) ? section : SECTIONS[tab][0] };
