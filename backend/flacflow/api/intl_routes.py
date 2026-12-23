@@ -278,7 +278,7 @@ def export_preview(
     lossy_tracks = [track for track in tracks.values() if track.lossy]
     keys = (body.tag, body.tag + T.ORIGINAL_SUFFIX, body.tag + T.INTL_SUFFIX)
     if body.tag in T.INTL_ARTIST_BASES:
-        keys += (body.tag + "S",)
+        keys += (body.tag + "S", body.tag + "S" + T.INTL_SUFFIX)
     return _destinations(session, projected, keys, lossy_tracks)
 
 

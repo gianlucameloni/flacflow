@@ -152,6 +152,7 @@ for (const online of [true, false]) test(online
     await next();
     await next();
     await expect(id("matrix")).toBeVisible();
+    await expect(id("matrix").getByRole("columnheader", { name: /^ARTISTS_INTL/ })).toBeVisible();
     expect((await read()).map(t => t.tags)).toEqual(before.map(t => t.tags));
     await next();
     await id("confirm-ok").click();
@@ -161,6 +162,9 @@ for (const online of [true, false]) test(online
       const source = before.find(t => t.id === track.id)!.tags.ARTIST![0]!;
       const artist = online && source === "RADWIMPS, " + solo ? "RADWIMPS; " + solo : source;
       expect(track.tags.ARTIST).toEqual([artist]);
+      const members = track.tags.ARTISTS;
+      expect(track.tags.ARTISTS_INTL).toEqual(members?.map(name =>
+        name === solo ? "Kazuma Jinnouchi" : name === "十明" ? "Toaka" : name));
       expect(track.tags.ALBUMARTIST).toEqual(["RADWIMPS, Kazuma Jinnouchi"]);
       expect(track.tags.ARTIST_INTL).toEqual(artist === "RADWIMPS" ? undefined :
         [artist.replace(solo, "Kazuma Jinnouchi").replace("十明", "Toaka")]);

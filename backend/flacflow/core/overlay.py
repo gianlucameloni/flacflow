@@ -23,6 +23,7 @@ from sqlmodel import Session, col, delete, select
 from ..db.models import AlbumRelease, Change, Changeset, ExportItem, ExportRun, Track, Workspace
 from ..i18n import LocalizedValueError, Msg, join
 from . import tags as T
+from .artist_credits import realign as align_alternatives
 
 
 class OverlayError(LocalizedValueError):
@@ -104,12 +105,6 @@ def track_digest(track: Track) -> str:
     return hashlib.sha256(blob.encode()).hexdigest()
 
 
-def align_alternatives(before: T.Tags, after: T.Tags) -> T.Tags:
-    from .artist_credits import realign
-
-    return realign(before, after)
-
-
 def apply_ops(tags: T.Tags, ops: list[TagOp]) -> T.Tags:
     out = copy.deepcopy(tags)
     explicit_intl: dict[str, list[str]] = {}
@@ -131,7 +126,9 @@ def apply_ops(tags: T.Tags, ops: list[TagOp]) -> T.Tags:
             out = T.rename_key(out, op.key, validate_key(op.new_key.strip()))
         else:  # pragma: no cover
             raise OverlayError(Msg("overlay.unknown_op", op=op.op))
-    aligned = align_alternatives(tags, out)
+    # Reconfirming an older credit can add the list even when the names are unchanged.
+    confirmed = frozenset(op.key.upper() for op in ops if op.op == "set" and op.key.upper() in T.INTL_CREDIT_KEYS)
+    aligned = align_alternatives(tags, out, confirmed=confirmed)
     # Keep explicitly submitted *_INTL values even when the base tag changes in the same operation.
     for key, values in explicit_intl.items():
         if values and T.get_values(aligned, key) != values:

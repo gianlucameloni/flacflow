@@ -14,7 +14,7 @@ from .versions import normalized
 TAG_KEYS = (
     "TITLE", "ARTIST", "ARTISTS", "ALBUM", "ALBUMARTIST", "ALBUMARTISTS", "DATE", "ORIGINALDATE", "GENRE", "LABEL", "SOURCE",
     "PROVIDER", "COMPOSER", "WORK", "PERFORMER", "CONDUCTOR", "PRODUCER", "REMIXER", "GROUPING", "GUESTARTIST", "GUESTARTISTS",
-    "FEATUREDARTIST", "FEATUREDARTISTS", "MUSICBRAINZ_TRACKID", "MUSICBRAINZ_ARTISTID", *T.ORIGINAL_KEYS, *T.INTL_KEYS,
+    "FEATUREDARTIST", "FEATUREDARTISTS", "MUSICBRAINZ_TRACKID", "MUSICBRAINZ_ARTISTID", *T.ORIGINAL_KEYS, *T.INTL_KEYS, *T.INTL_LIST_KEYS,
 )
 _FEATURE = _compile(DEFAULT_MARKERS)
 _YEAR = re.compile(r"^[0-9]{4}(?![0-9])")
@@ -78,12 +78,13 @@ def browse_values(
     for field in ("GUESTARTIST", "GUESTARTISTS", "FEATUREDARTIST", "FEATUREDARTISTS"):
         guests.extend(tags.get(field, []))
 
-    versions = [v for field in (*T.ORIGINAL_KEYS, *T.INTL_KEYS) for v in tags.get(field, [])]
+    versions = [v for field in (*T.ORIGINAL_KEYS, *T.INTL_KEYS, *T.INTL_LIST_KEYS) for v in tags.get(field, [])]
     codec, _, resolution = track["format"].partition(" ")
     rate = track["sample_rate"]
     fields = {
         "artist": [*main, *album_main, *guests,
-                   *(v for field in ("ARTIST_ORIGINAL", "ARTIST_INTL", "ALBUMARTIST_ORIGINAL", "ALBUMARTIST_INTL")
+                   *(v for field in ("ARTIST_ORIGINAL", "ARTIST_INTL", "ALBUMARTIST_ORIGINAL", "ALBUMARTIST_INTL",
+                                     *T.INTL_LIST_KEYS)
                      for v in tags.get(field, []))],
         "main_artist": main + album_main, "guest_artist": guests,
         "albumartist": tags.get("ALBUMARTISTS") or album_artist_tags,

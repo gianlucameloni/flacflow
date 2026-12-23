@@ -42,7 +42,7 @@ def _token(workspace_id: int | None, original: str, affected: list[tuple[Track, 
     snapshot = [
         [track.id, track.album_id, base, *(
             T.get_values(track.current_tags, key)
-            for key in (base, base + "S", base + T.INTL_SUFFIX, artist_credits.layout_key(base))
+            for key in (base, base + "S", base + T.INTL_SUFFIX, base + "S" + T.INTL_SUFFIX, artist_credits.layout_key(base))
         )]
         for track, base in affected
     ]

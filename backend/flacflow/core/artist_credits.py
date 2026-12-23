@@ -242,7 +242,51 @@ def association_key(value: str) -> str:
     return _name(re.sub(r"[^\S\r\n]+", " ", value))
 
 
-def realign(before: T.Tags, after: T.Tags) -> T.Tags:
+def list_pairs(tags: T.Tags, base: str) -> list[tuple[str, str]]:
+    """Pair each list member with its confirmed variant, without guessing separators."""
+    originals = T.get_values(tags, base)
+    alternatives = T.get_values(tags, base + T.INTL_SUFFIX)
+    saved = layouts(tags, base)
+    out: list[tuple[str, str]] = []
+    for i, original in enumerate(originals):
+        if not original.strip():
+            continue
+        alternative = alternatives[i] if i < len(alternatives) else ""
+        layout = occurrence(saved, original, i)
+        if not layout or len(layout.parts) == 1:
+            out.append((original, alternative))
+            continue
+        names = layout.parts[::2]
+        translations = layout.international if layout.matches(alternative) else [""] * len(names)
+        out.extend((name.strip(), value) for name, value in zip(names, translations, strict=True))
+    names = T.get_values(tags, base + "S")
+    if not names:
+        return out if len(out) > 1 else []
+    return _align_list(names, out)
+
+
+def _align_list(names: list[str], out: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    # Repeated names can have different variants only when their positions are confirmed.
+    if [_name(v) for v in names] == [_name(v) for v, _ in out]:
+        return [(name, pair[1]) for name, pair in zip(names, out, strict=True)]
+    by_name: dict[str, set[str]] = {}
+    for original, alt in out:
+        by_name.setdefault(_name(original), set()).add(alt)
+    aligned = []
+    for name in names:
+        matches = by_name.get(_name(name), set())
+        aligned.append((name, next(iter(matches)) if len(matches) == 1 else ""))
+    return aligned
+
+
+def list_variants(pairs: list[tuple[str, str]]) -> list[str]:
+    """Keep the original in untranslated slots when at least one member has a variant."""
+    if not any(alt.strip() and not same_spelling(name, alt) for name, alt in pairs):
+        return []
+    return [alt.strip() or name for name, alt in pairs]
+
+
+def realign(before: T.Tags, after: T.Tags, *, confirmed: frozenset[str] = frozenset()) -> T.Tags:
     """Carry each variant only to its unique subject, including confirmed join phrases."""
     for base in T.INTL_BASES:
         key = base + T.INTL_SUFFIX
@@ -280,4 +324,22 @@ def realign(before: T.Tags, after: T.Tags) -> T.Tags:
         after = T.set_values(after, key, values)
         if saved and T.get_values(before, layout_key(base)) == T.get_values(after, layout_key(base)):
             after = T.set_values(after, layout_key(base), updated)
+    for base in T.INTL_ARTIST_BASES:
+        plural = base + "S"
+        key = plural + T.INTL_SUFFIX
+        if T.get_values(before, key) != T.get_values(after, key):
+            continue  # Preserve explicit edits, including removal.
+        names = T.get_values(after, plural)
+        previous = T.get_values(before, plural)
+        stored = T.get_values(before, key)
+        inputs = (base, base + T.INTL_SUFFIX, layout_key(base))
+        changed = any(T.get_values(before, k) != T.get_values(after, k) for k in inputs)
+        if not changed and names == previous and (stored or layout_key(base) not in confirmed):
+            continue
+        if not changed and stored and len(previous) == len(stored):
+            # A user may have supplied a list without a translated full credit.
+            pairs = _align_list(names, list(zip(previous, stored, strict=True)))
+        else:
+            pairs = list_pairs(after, base) if names else []
+        after = T.set_values(after, key, list_variants(pairs))
     return after

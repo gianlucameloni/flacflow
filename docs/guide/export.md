@@ -401,6 +401,11 @@ split text, set its separator in the MP3 destination. Entering a semicolon
 followed by a space writes a single list value like `AC/DC; RADWIMPS`.
 A slash would split the name of the band. ID3v2.3 also joins other multi-value text frames with `/`. Use ID3v2.4 to preserve separate values where supported.
 
+To keep the international lists in separate tags, choose **Full credit and separate names where supported**
+or **Keep workspace grouping** with existing lists. Under *International titles in exported files*, choose
+*Both*, or *Alternative* if the primary names are original or combined. `ARTISTS_INTL` and `ALBUMARTISTS_INTL` follow the same order and
+MP3 separator settings as their main lists. The preview shows which tags each destination will write.
+
 Before exporting, click a destination filename to see the tags for that file.
 Click the source filename to compare them with the original tags.
 

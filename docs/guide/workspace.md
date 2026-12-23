@@ -500,6 +500,11 @@ changed unless you look it up (the *Look up* button of the *Suggestions* row) an
   `ARTIST_INTL`, `ALBUMARTIST_INTL`, `ALBUM_INTL`, `TITLE_INTL` (a multi-value `ARTIST` gets its `ARTIST_INTL` value by value, in the same order). Applying the choices is one change,
   "International titles from … (N tags)", so one *Undo* takes it all back. When you reorder or remove artists, FlacFlow keeps alternatives matched to unambiguous original names. The seeded `tag_whitelist` keeps them (an update adds them to the
   whitelists you already have). Each [export profile](export.md#international-titles) controls which tags reach your files.
+- **Separate artists.** When you confirm a credit with an international spelling, *Summary* shows
+  `ARTISTS_INTL` alongside `ARTISTS` and `ALBUMARTISTS_INTL` alongside `ALBUMARTISTS` wherever the corresponding list exists.
+  Each list keeps its own order. For example, if the album credits list `RADWIMPS` first and `陣内一真` second,
+  the international list contains `RADWIMPS` and `Kazuma Jinnouchi` as separate values.
+  A track can list the same two artists in reverse order. If every name stays the same, FlacFlow skips the extra list.
 - **Where the names come from.** FlacFlow looks up artist names, aliases and track lists on MusicBrainz. If you have configured a Discogs token, it also checks Discogs.
   For tracks in Japanese, Chinese or Korean, FlacFlow looks for the same recording on another edition of the album. An official release may use a Latin spelling or an English translation.
   A community tracklist can supply another spelling even when no such edition was sold. Review these suggestions before choosing one.
@@ -540,7 +545,7 @@ and takes a few seconds (MusicBrainz is asked at most once per second), so the p
   button, and you can still type the names by hand.
 
 In the side panel, a small chip *International title available* appears next to TITLE, ALBUM, ARTIST and ALBUMARTIST when the album has the open note and that field has text in the original script and no international value;
-it opens the review. A field that has an international value shows it below the field (*International: Your Name.*) with an *Edit* link to the review. The four `*_INTL` tags are normal columns of the grid as soon as a track has one,
+it opens the review. A field that has an international value shows it below the field (*International: Your Name.*) with an *Edit* link to the review. The `*_INTL` tags are normal columns of the grid as soon as a track has one,
 and can be edited like any tag. When a destination in the selected profile keeps the original
 in a separate tag, a read-only column such as `TITLE_ORIGINAL ↗` previews that value. Hover over the
 heading to see which destinations use it. A column without the arrow holds a tag already in the
