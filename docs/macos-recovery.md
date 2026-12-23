@@ -17,3 +17,7 @@ make release-macos VERSION=1.2.3
 The local build uses a temporary clone of the tagged commit. It reuses the release ZIP after checking its digest and version or builds one from source. It exports a disposable demo album, signs the app ad hoc, mounts the DMG, verifies a copy and checks the generated Homebrew cask. Disk image creation retries twice on a busy resource. Older tags use the build script from that release.
 
 Keep the command open until the release digests pass verification. It uploads only missing Mac files and prints the cask for review. The temporary directory is removed on exit. If a run starts during local packaging, publication stops. If an upload fails, dispatch the Mac workflow again to complete the release.
+
+## Pull request checks
+
+The standalone check uses the same macOS 15 ARM64 runner as Stable. During a capacity shortage, maintainers can set the repository Actions variable `CI_MACOS_RUNNER` to `macos-26` for new PR runs. Remove it to return to the default. This setting leaves release jobs on macOS 15. The local release monitor only handles published tags.

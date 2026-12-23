@@ -18,9 +18,10 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(inputs.macos
-          && '[{"runner":"macos-26","label":"macos-arm64"},{"runner":"windows-2022","label":"windows-x64"},{"runner":"ubuntu-24.04","label":"linux-x64"}]'
+          && '[{"runner":"macos-15","label":"macos-arm64"},{"runner":"windows-2022","label":"windows-x64"},{"runner":"ubuntu-24.04","label":"linux-x64"}]'
           || '[{"runner":"windows-2022","label":"windows-x64"},{"runner":"ubuntu-24.04","label":"linux-x64"}]') }}
-    runs-on: ${{ matrix.runner }}
+    # Match the release host unless maintainers choose the other Apple Silicon pool for PRs.
+    runs-on: ${{ matrix.label == 'macos-arm64' && vars.CI_MACOS_RUNNER == 'macos-26' && 'macos-26' || matrix.runner }}
     timeout-minutes: ${{ matrix.label == 'macos-arm64' && 60 || 45 }}
     env:
       PYTHONUTF8: '1'
