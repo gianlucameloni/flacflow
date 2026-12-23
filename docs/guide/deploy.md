@@ -93,7 +93,7 @@ With `user: "99:100"` in the compose file the container starts unprivileged. The
 
 This guide follows the latest release. The installation templates may point to an earlier release while maintainers check the packages.
 
-Each release includes a container image for Linux on x86-64 and ARM64. Choose a tag according to how you want to handle updates.
+Stable images support Linux on x86-64 and ARM64. Choose a tag according to how you want to handle updates.
 
 ```
 ghcr.io/gianlucameloni/flacflow:0.210.2         # exact release
@@ -114,6 +114,15 @@ Prioritize updates that protect audio, metadata or backups. Before updating the 
 For maintainers, **Attach local build to release** checks the version in the portable ZIP and prepares a `stable-channels-<version>` artifact for Compose, Unraid and their documentation. The [Homebrew Cask](development.md) follows the published Mac disk image independently. If a bundle fails, the release stays without archives and the stable channels stay on the previous version. Use **Re-run failed jobs** on the same run within a day, while its build artifacts last. After the multi-architecture image is ready, review `stable-channels.patch` and apply it with `git apply stable-channels.patch` in the usual channel update branch. To regenerate it locally, run `python3 packaging/channels.py --version X.Y.Z --archive flacflow.zip` using Python 3.11 or later and the matching release download. Run `python3 packaging/channels.py` without arguments to check all four files against the image version in `compose.yaml`.
 
 The image includes Python 3.12, `lame`, `flac` and static builds of `ffmpeg` and `ffprobe`.
+
+### Try Edge and return to Stable
+
+Use `ghcr.io/gianlucameloni/flacflow:edge` for the latest verified development build on either architecture. To test a particular revision, use `edge-` followed by the first 12 characters of its Git commit, for example `edge-abcdef123456`. Edge moves independently of `latest` and the numbered Stable tags.
+
+1. Record your Stable image tag and the `schema_revision` from `/api/version` if available. Stop FlacFlow and save a private copy of the entire host folder mounted at `/config`.
+2. Run Edge with a separate copy of that folder and disposable audio. Keep the original configuration for Stable. Never run two instances against the same database.
+3. Before changing an existing schema, FlacFlow checks a SQLite snapshot in `migration-backups`. A failed snapshot stops the upgrade. A build that keeps the same schema makes no snapshot.
+4. To go back, stop Edge and start the pinned Stable image with its original configuration. If you upgraded in place, [restore a compatible backup](settings.md#restore-a-database) first. Restoring a backup loses later database edits and leaves any changes to audio files on disk.
 
 ## Portainer stack
 
