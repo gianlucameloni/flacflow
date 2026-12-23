@@ -1,3 +1,4 @@
+import { LibraryMissing } from "./LibraryMissing";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { ArrowLeft, Disc3, FolderOpen, Info, ListEnd, ListMusic, ListStart, Pause, Play, Tags } from "lucide-react";
@@ -125,7 +126,9 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
         <Button icon={Play} variant={filtered ? "secondary" : "primary"} disabled={!available.length}
           onClick={() => play(available)}>{t("library.play")}</Button>
         <Button icon={ListEnd} disabled={!queueItems.length} onClick={() => player.append(queueItems)}>{t("player.appendQueue")}</Button>
-        <Button icon={ListStart} iconOnly label={t("player.playNext")} disabled={!queueItems.length} onClick={() => player.playNext(queueItems)} />
+        <Button icon={ListStart} disabled={!queueItems.length} onClick={() => player.playNext(queueItems)}>{t("player.playNext")}</Button>
+        {tracks.some(tr => !tr.available) && <LibraryMissing scope="albums" ids={[a.id]}
+          onRemoved={() => void navigate({ to: "/library", replace: true })} />}
         {!!a.variants?.length && <div className="record-copies">
           <span className="record-muted">{t("library.copies")}</span>
           {a.variants.map(v => <Button key={v.id} size="sm" aria-pressed={a.id === v.id}

@@ -38,10 +38,13 @@ pick up the additional tags.
 
 Pick several values in a filter to include any of them. A second filter narrows the
 results. For example, choose *Jazz* and *Fusion*, then *FLAC*. Switch between album
-covers, a list of albums and a track table without losing your filters. Save a view
-to repeat the search in this browser. Open *Smart playlists* to play any saved view.
+covers, a list of albums and a track table without losing your filters. Use *Save view* beside *Filters*
+to repeat the search in this browser. On a small screen, open *Views* first. Open *Smart playlists* to play any saved view.
 Every time you start it, FlacFlow runs the search again across the whole index.
 Newly indexed tracks that match the filters join the playlist automatically.
+
+Select albums or tracks to show playback and queue actions above the player.
+You can keep scrolling to select more results. *Clear selection* closes the bar.
 
 Open an album to play the matching tracks or the whole record. Select a track
 to see its tags, audio details and file path. You can bookmark the page with
@@ -65,8 +68,10 @@ Inspecting and copying values leaves your files unchanged.
 
 After an export, FlacFlow refreshes the indexed
 export folders it wrote to. It reuses metadata for unchanged files. If you add or
-move music outside FlacFlow, choose *Refresh index* under *Indexed folders*. *Remove from index* forgets that folder
-and leaves its files on disk.
+move music outside FlacFlow, choose *Refresh index* in *Indexed folders*.
+If you index several folders, expand *Manage folders* to choose one. The
+*Remove from index* button beside a folder forgets the entire folder and
+leaves its files on disk.
 
 When you open a new purchase, the workspace checks the last scan for possible
 matches. Expand the notice to see up to 12 matches per album and open the copy you
@@ -77,6 +82,19 @@ of decoded audio across a folder, use [Folder check](#folder-check).
 Choose *Check indexed files* to see paths that have changed or gone offline and
 possible duplicates with matching FLAC audio signatures. The check leaves the index
 and files untouched. Use the *Missing* filter to find incomplete tags or missing artwork.
+
+### Remove missing tracks from the index
+
+For an unavailable album, open it or select it and choose *Review missing files*.
+You can also select individual tracks. For a library-wide review, choose
+*Check indexed files* in *Indexed folders*, then *Review missing files*.
+
+Check the paths before choosing *Remove from index*. FlacFlow checks them again
+and removes only confirmed missing entries. If a folder is offline, reconnect it
+first. Changed files need *Refresh index*. An album disappears when its last
+indexed track is removed. Your files, playlists and listening history stay intact.
+Playlist entries may become unavailable. If music returns later, refresh the
+folder and add the new entries to your playlists.
 
 ### Compare a purchase
 

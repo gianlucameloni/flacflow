@@ -29,6 +29,7 @@ from .export import destinations as dst
 from .export.extras import MANIFEST_FORMAT, MANIFEST_VERSION
 from .export.profiles import MANIFEST_NAME
 from .general import get_cover_names, get_disc_regex
+from .library_formats import selected_ids
 from .library_media import (
     AUDIO_MIME,
     HEADER_REVISION,
@@ -322,6 +323,27 @@ def _scan(
     return catalog
 
 
+def _absent(access: Access, folder: LibraryFolder, raw: str) -> bool:
+    """Only a missing component under a readable, unchanged root proves absence."""
+    root = access.indexed_root(folder)
+    path = Path(raw)
+    if root is None or not folder.identity or not path.is_relative_to(root) or ".." in path.parts:
+        return False
+    parent = root
+    for part in path.relative_to(root).parts:
+        child = parent / part
+        try:
+            info = child.lstat()
+        except FileNotFoundError:
+            return access.directory(root, parent) and access.indexed_root(folder) == root
+        except OSError:
+            return False
+        if dst.is_link_stat(info) or not stat.S_ISDIR(info.st_mode):
+            return False
+        parent = child
+    return False
+
+
 class LibraryIndex:
     def __init__(self, settings: Settings, engine: Engine, bus: EventBus) -> None:
         self.settings = settings
@@ -402,6 +424,48 @@ class LibraryIndex:
             except LibraryError:
                 # The folder may have gone offline or been removed while another scan ran.
                 log.info("Could not refresh indexed export folder %s", folder_id)
+
+    def missing(self, ids: list[int], albums: bool, token: str | None) -> dict[str, Any]:
+        """Preview a specific selection and repeat the same checks before forgetting it."""
+        with self._lock, Session(self.engine) as session:
+            if self._state.status == "running":
+                raise LibraryError(Msg("library.scan_busy"), 409)
+            access = Access(self.settings)
+            field = LibraryTrack.album_id if albums else LibraryTrack.id
+            rows = session.exec(
+                select(LibraryTrack, LibraryAlbum, LibraryFolder)
+                .join(LibraryAlbum, LibraryTrack.album_id == LibraryAlbum.id)
+                .join(LibraryFolder, LibraryAlbum.folder_id == LibraryFolder.id)
+                .where(col(field).in_(selected_ids(ids))).order_by(col(LibraryTrack.id))
+            ).all()
+            missing = [(t, a, f) for t, a, f in rows if _absent(access, f, t.path)]
+            snapshot = [(t.id, t.path, t.signature, a.id, f.id, f.identity) for t, a, f in missing]
+            digest = hashlib.sha256(json.dumps(snapshot).encode()).hexdigest()
+            if token is None:
+                return {"token": digest, "paths": [t.path for t, _, _ in missing],
+                        "albums": len({a.id for _, a, _ in missing}), "checked": len(rows)}
+            if not missing or digest != token:
+                raise LibraryError(Msg("library.missing_changed"), 409)
+            affected = {}
+            for track, album, folder in missing:
+                session.delete(track)
+                folder.track_count -= 1
+                affected[album.id] = (album, folder)
+            session.flush()
+            for album, folder in affected.values():
+                kept = session.exec(select(LibraryTrack).where(LibraryTrack.album_id == album.id)
+                                    .order_by(col(LibraryTrack.id))).all()
+                if not kept:
+                    session.delete(album)
+                    folder.album_count -= 1
+                    continue
+                album.track_count = len(kept)
+                album.formats = sorted({t.format for t in kept})
+                album.sample_path, album.sample_signature = kept[0].path, kept[0].signature
+                album.cover_audio = next((t.path for t in kept if t.embedded_cover), None)
+            session.commit()
+        self.bus.publish("library.changed", {})
+        return {"removed": len(missing)}
 
     def remove(self, folder_id: int) -> None:
         with self._lock, Session(self.engine) as session:

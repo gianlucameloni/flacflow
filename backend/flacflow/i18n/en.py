@@ -484,6 +484,7 @@ EN: dict[str, Any] = {
     "fcheck.outside_roots": "The folder is outside the export and reference roots",
     "library.outside_roots": "Choose a folder inside an export or reference root.",
     "library.folder_unavailable": "The indexed folder is unavailable. Check that the drive is connected and readable.",
+    "library.missing_changed": "The list of missing files changed. Check again before removing entries.",
     "library.scan_busy": "A library scan is running. Wait for it to finish or cancel it first.",
     "library.overlapping_folder": "This folder overlaps the indexed folder {path}. Refresh that folder or remove it from the index before adding an overlapping folder.",
     "library.similar_unavailable": "ListenBrainz is unavailable. Try again later.",

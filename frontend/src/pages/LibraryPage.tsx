@@ -1,3 +1,4 @@
+import { LibraryMissing } from "../components/LibraryMissing";
 import "../components/libraryControls.css";
 import "./library.css";
 import { LibraryMore, useLibraryPages } from "../components/LibraryPages";
@@ -228,10 +229,72 @@ export function LibraryPage() {
   });
   const busy = change.isPending || running;
   const error = change.error ?? folders.error ?? scan.error ?? results?.error ?? facets.error ?? playback.error;
-  const add = <Button icon={FolderPlus} disabled={busy} variant="primary" data-testid="library-add"
+  const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 760px)").matches);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 760px)");
+    const updateSize = () => setCompact(media.matches);
+    media.addEventListener("change", updateSize);
+    return () => media.removeEventListener("change", updateSize);
+  }, []);
+  const viewActions = (
+    <div className="flex flex-wrap items-start justify-end gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {mode === "tracks" && <details className="rounded border border-zinc-200 px-2 py-1 text-sm dark:border-zinc-700">
+          <summary className="cursor-pointer">{t("library.columns")}</summary>
+          {Object.entries(trackColumns).map(([key, label]) => {
+            const col = key as TrackColumn;
+            return <label key={col} className="flex items-center gap-2 py-1">
+              <input type="checkbox" checked={columns.includes(col)} onChange={(e) => update({
+                columns: (Object.keys(trackColumns) as TrackColumn[]).filter((value) =>
+                  value === col ? e.target.checked : columns.includes(value)),
+              })} />
+              {t(label)}
+            </label>;
+          })}
+        </details>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {saved.length > 0 && <Button size="sm" onClick={() => { playback.reset(); setSmart(true); }}>{t("smart.title")}</Button>}
+        {saved.length > 0 && <select className="select max-w-48" value={savedName} aria-label={t("library.savedViews")}
+          onChange={(e) => {
+            const found = saved.find((entry) => entry.name === e.target.value);
+            if (!found) { setSavedName(""); return; }
+            saveView(found.view);
+            setSearch(found.view.text.trim());
+            setSavedName(found.name);
+            setSelected([]);
+          }}>
+          <option value="">{t("library.savedViews")}</option>
+          {saved.map(({ name }) => <option key={name}>{name}</option>)}
+        </select>}
+        {savedName && <Button size="sm" variant="ghost" onClick={() => {
+          setSaved(saved.filter((entry) => entry.name !== savedName));
+          setSavedName("");
+        }}>{t("library.removeView")}</Button>}
+        <Button size="sm" onClick={() => setSaveName("")}>{t("library.saveView")}</Button>
+      </div>
+    </div>
+  );
+  const selectedIds = new Set(selected);
+  const hasUnavailable = results?.items.some(item => selectedIds.has(item.id) && !item.available);
+  const actions = <>
+    {selected.length > 0 && <>
+      <span className="text-sm">{t("library.selected", { n: selected.length })}</span>
+      <Button size="sm" variant="ghost" onClick={() => setSelected([])}>{t("library.clearSelection")}</Button>
+    </>}
+    <Button variant="primary" size="sm" icon={Play} disabled={playback.isPending || search !== text.trim()}
+      onClick={() => play("matches")}>{t(selected.length ? filtered && mode === "albums" ? "library.playSelectedMatches" : "library.playSelected" : "library.playResults")}</Button>
+    <Button size="sm" disabled={playback.isPending || search !== text.trim()} onClick={() => play("matches", "playNext")}>{t("player.playNext")}</Button>
+    <Button size="sm" disabled={playback.isPending || search !== text.trim()} onClick={() => play("matches", "append")}>{t("player.appendQueue")}</Button>
+    {selected.length > 0 && mode === "albums" && filtered && <Button size="sm" disabled={playback.isPending || search !== text.trim()}
+      onClick={() => play("albums")}>{t("library.playSelectedAlbums")}</Button>}
+    {hasUnavailable && <LibraryMissing scope={mode === "albums" ? "albums" : "tracks"} ids={selected}
+      onRemoved={() => setSelected([])} />}
+  </>;
+  const add = <Button size={roots.length ? "sm" : "md"} icon={FolderPlus} disabled={busy} variant="primary" data-testid="library-add"
     onClick={() => setPicker(true)}>{t("library.add")}</Button>;
   return <div className="library-page space-y-3">
-    <PageHeader title={t("nav.library")} subtitle={t("library.intro")} actions={<>{roots.length ? <><LibraryInspection />{add}</> : <><LibraryListening /><SharedLibraryCollections /></>}</>} />
+    <PageHeader title={t("nav.library")} subtitle={t("library.intro")} actions={!roots.length && <><LibraryListening /><SharedLibraryCollections /></>} />
     {error && !remove && <Alert tone="error">{error.message}</Alert>}
     {folders.isPending && <p role="status">{t("common.loading")}</p>}
     {state && running && <Alert data-testid="library-scanning">
@@ -277,10 +340,13 @@ export function LibraryPage() {
           </div>
         </aside>
         <div className="min-w-0 space-y-3">
-      <details className="px-1 py-1" data-testid="library-roots">
-        <summary className="cursor-pointer text-sm font-medium">
-          {t("library.roots", { n: roots.length })} · {t("count.album", { n: roots.reduce((n, r) => n + r.albums, 0) })} · {t("count.track", { n: roots.reduce((n, r) => n + r.tracks, 0) })}
+      <div className="card library-roots p-3" data-testid="library-roots">
+      <details>
+        <summary className="cursor-pointer py-1 text-sm font-medium wrap-anywhere">
+          <span className="mr-2 font-semibold">{t("library.roots", { n: roots.length })}</span>
+          {t("count.album", { n: roots.reduce((n, r) => n + r.albums, 0) })} · {t("count.track", { n: roots.reduce((n, r) => n + r.tracks, 0) })}
           {roots.some((r) => !r.available) && <span className="ml-2"><Badge tone="warn">{t("library.offline")}</Badge></span>}
+          <span className="ml-2 inline-block text-xs underline">{t("library.manageFolders")}</span>
         </summary>
         <p className={`my-2 ${muted}`}>{t("library.refreshHelp")}</p>
         <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
@@ -295,6 +361,13 @@ export function LibraryPage() {
           </li>)}
         </ul>
       </details>
+      <div className="library-root-actions flex flex-wrap items-center gap-2">
+        {roots.length === 1 && <Button className="library-quick-refresh" size="sm" icon={RefreshCw} disabled={busy}
+          onClick={() => change.mutate(() => api.libraryRefresh(roots[0]!.id))}>{t("library.refresh")}</Button>}
+        <LibraryInspection />
+        {add}
+      </div>
+      </div>
       <div className="library-search card">
         <label className="relative min-w-0 flex-1">
           <Search size={16} aria-hidden className="absolute top-1/2 left-3 -translate-y-1/2 text-zinc-400" />
@@ -331,45 +404,14 @@ export function LibraryPage() {
           {roots.map((r) => <option key={r.id} value={r.id}>{r.path}</option>)}
         </select>}
       </div>
-      <LibraryFilters options={facets.data?.facets} values={filters} change={(next) => update({ filters: next }, true)} />
-      {(facets.data?.legacy_tracks ?? 0) > 0 && <Alert>{t("library.refreshMetadata")}</Alert>}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {mode === "tracks" && <details className="rounded border border-zinc-200 px-2 py-1 text-sm dark:border-zinc-700">
-            <summary className="cursor-pointer">{t("library.columns")}</summary>
-            {Object.entries(trackColumns).map(([key, label]) => {
-              const col = key as TrackColumn;
-              return <label key={col} className="flex items-center gap-2 py-1">
-                <input type="checkbox" checked={columns.includes(col)} onChange={(e) => update({
-                  columns: (Object.keys(trackColumns) as TrackColumn[]).filter((value) =>
-                    value === col ? e.target.checked : columns.includes(value)),
-                })} />
-                {t(label)}
-              </label>;
-            })}
-          </details>}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {saved.length > 0 && <Button size="sm" onClick={() => { playback.reset(); setSmart(true); }}>{t("smart.title")}</Button>}
-          {saved.length > 0 && <select className="select max-w-48" value={savedName} aria-label={t("library.savedViews")}
-            onChange={(e) => {
-              const found = saved.find((entry) => entry.name === e.target.value);
-              if (!found) { setSavedName(""); return; }
-              saveView(found.view);
-              setSearch(found.view.text.trim());
-              setSavedName(found.name);
-              setSelected([]);
-            }}>
-            <option value="">{t("library.savedViews")}</option>
-            {saved.map(({ name }) => <option key={name}>{name}</option>)}
-          </select>}
-          {savedName && <Button size="sm" variant="ghost" onClick={() => {
-            setSaved(saved.filter((entry) => entry.name !== savedName));
-            setSavedName("");
-          }}>{t("library.removeView")}</Button>}
-          <Button size="sm" onClick={() => setSaveName("")}>{t("library.saveView")}</Button>
-        </div>
+      <div className="library-filter-row">
+        <LibraryFilters options={facets.data?.facets} values={filters} change={(next) => update({ filters: next }, true)} />
+        {compact ? <details className="library-views text-sm">
+          <summary className="cursor-pointer px-2 py-2 font-medium">{t("library.views")}</summary>
+          {viewActions}
+        </details> : viewActions}
       </div>
+      {(facets.data?.legacy_tracks ?? 0) > 0 && <Alert>{t("library.refreshMetadata")}</Alert>}
       {(view.artist || trail.length > 0 || directories.length > 0) && <div className="flex flex-wrap gap-2">
         {view.artist && <Button size="sm" icon={X} title={t("library.removeScope", { value: view.artist.value })}
           onClick={() => update({ artist: undefined }, true)}>
@@ -395,16 +437,7 @@ export function LibraryPage() {
       {total === 0 && !running && <p role="status" className={muted}>{t(filtered ? "library.noResults" : "library.empty")}</p>}
       {total !== undefined && total > 0 && <div className="flex flex-wrap items-center gap-2">
         <span className={`${muted} mr-2 tabular-nums`}>{results?.items.length} / {total}</span>
-        {selected.length > 0 && <>
-          <span className="text-sm">{t("library.selected", { n: selected.length })}</span>
-          <Button size="sm" variant="ghost" onClick={() => setSelected([])}>{t("library.clearSelection")}</Button>
-        </>}
-        <Button variant="primary" size="sm" icon={Play} disabled={playback.isPending || search !== text.trim()}
-          onClick={() => play("matches")}>{t(selected.length ? filtered && mode === "albums" ? "library.playSelectedMatches" : "library.playSelected" : "library.playResults")}</Button>
-        <Button size="sm" disabled={playback.isPending || search !== text.trim()} onClick={() => play("matches", "playNext")}>{t("player.playNext")}</Button>
-        <Button size="sm" disabled={playback.isPending || search !== text.trim()} onClick={() => play("matches", "append")}>{t("player.appendQueue")}</Button>
-        {selected.length > 0 && mode === "albums" && filtered && <Button size="sm" disabled={playback.isPending || search !== text.trim()}
-          onClick={() => play("albums")}>{t("library.playSelectedAlbums")}</Button>}
+        {!selected.length && actions}
       </div>}
       {!!results && (playback.data?.unavailable ?? 0) > 0 && <p role="status" className={muted}>
         {t("library.playSkipped", { n: playback.data?.unavailable ?? 0 })}
@@ -418,6 +451,11 @@ export function LibraryPage() {
         open={openAlbum} selected={selected} toggle={toggle} />}
       {mode === "tracks" && <LibraryTrackResults tracks={tracks.items} columns={columns} open={openAlbum} selected={selected} toggle={toggle} />}
       {results && <LibraryMore results={results} />}
+      {results && selected.length > 0 && <div data-testid="library-selection" role="group"
+        aria-label={t("library.selected", { n: selected.length })}
+        className="card sticky bottom-[calc(0.5rem+var(--player-h,0px))] z-20 flex max-h-[35dvh] flex-wrap items-center gap-2 overflow-auto p-3 shadow-lg">
+        {actions}
+      </div>}
       </>}
         </div>
       </div>

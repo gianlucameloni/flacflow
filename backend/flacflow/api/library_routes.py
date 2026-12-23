@@ -87,6 +87,20 @@ def remove_folder(folder_id: int, index: library.LibraryIndex = Depends(index_de
     return Response(status_code=204)
 
 
+class MissingSelection(BaseModel):
+    scope: Literal["albums", "tracks"]
+    ids: list[int] = Field(min_length=1)
+    token: str | None = None
+
+
+@router.post("/missing")
+def missing_selection(body: MissingSelection, index: library.LibraryIndex = Depends(index_dep)) -> dict[str, Any]:
+    try:
+        return index.missing(body.ids, body.scope == "albums", body.token)
+    except library.LibraryError as exc:
+        raise fail(exc.status, exc.msg) from exc
+
+
 @router.get("/scan")
 def scan_state(index: library.LibraryIndex = Depends(index_dep)) -> dict[str, Any]:
     return index.state()

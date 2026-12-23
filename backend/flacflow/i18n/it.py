@@ -484,6 +484,7 @@ IT: dict[str, Any] = {
     "fcheck.outside_roots": "La cartella è fuori dalle radici di export e di riferimento",
     "library.outside_roots": "Scegli una cartella all’interno di una radice di export o di riferimento.",
     "library.folder_unavailable": "La cartella indicizzata non è disponibile. Controlla che l’unità sia collegata e leggibile.",
+    "library.missing_changed": "L’elenco dei file mancanti è cambiato. Ripeti il controllo prima di rimuovere le voci.",
     "library.scan_busy": "È in corso una scansione della libreria. Attendi che finisca oppure interrompila.",
     "library.overlapping_folder": "Questa cartella si sovrappone alla cartella indicizzata {path}. Aggiornala o rimuovila dall’indice prima di aggiungerne una sovrapposta.",
     "library.similar_unavailable": "ListenBrainz non è disponibile. Riprova più tardi.",

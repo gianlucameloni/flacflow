@@ -291,6 +291,10 @@ export const api = {
     request<{ items: LibraryDirectory[] }>(`api/library/directories?${query}`, { signal }),
   libraryQueue: (body: LibraryQueueQuery) =>
     request<{ items: LibraryTrackResult[]; unavailable: number }>("api/library/queue", { method: "POST", ...json(body) }),
+  libraryMissing: (body: { scope: "albums" | "tracks"; ids: number[] }) =>
+    request<{ paths: string[]; albums: number; checked: number; token: string }>("api/library/missing", { method: "POST", ...json(body) }),
+  libraryForgetMissing: (body: { scope: "albums" | "tracks"; ids: number[]; token: string }) =>
+    request<{ removed: number }>("api/library/missing", { method: "POST", ...json(body) }),
   libraryInspect: (cursor: number, signal: AbortSignal) =>
     request<{ cursor: number | null; checked: number; items: { id: number; path: string; duplicate: string | null; available: boolean }[] }>(
       `api/library/inspection?cursor=${cursor}`, { signal }),
