@@ -48,7 +48,7 @@ from sqlmodel import Session, select
 from ..db.models import Rule
 from ..i18n import LocalizedError, Msg, error_msg, os_msg, raw
 from ..settings import Settings
-from . import general
+from . import consistency, general
 from .compare.tagscmp import read_tags
 from .events import EventBus
 from .export import checksums as cks
@@ -318,6 +318,7 @@ class FolderCheckManager:
     _folder: str = ""
     _active: bool = False
     _report: dict[str, Any] | None = None
+    _consistency: bool = False
     _last_emit: float = 0.0
 
     def __post_init__(self) -> None:
@@ -332,9 +333,10 @@ class FolderCheckManager:
     def progress(self) -> dict[str, Any]:
         with self._lock:
             return {
-                "running": self._active, "done": self._done, "total": self._total,
+                "consistency": self._consistency, "running": self._active, "done": self._done, "total": self._total,
                 "counts": dict(self._counts), "folder": self._folder,
                 "has_report": self._report is not None,
+                "report_id": self._report.get("started_at") if self._report else None,
             }
 
     def report(self) -> dict[str, Any] | None:
@@ -344,7 +346,7 @@ class FolderCheckManager:
     # -------------------------------------------------------------- control
 
     def start(
-        self, raw_path: str, *, duplicates: bool = False,
+        self, raw_path: str, *, duplicates: bool = False, comparison: consistency.Policy | None = None,
         on_finish: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         """Start a cancellable inventory. Its total is known only after traversal."""
@@ -357,11 +359,12 @@ class FolderCheckManager:
                 cover_names = general.get_cover_names(s)
             self._cancel = threading.Event()
             with self._lock:
+                self._consistency = comparison is not None
                 self._total, self._done, self._counts = 0, 0, Counter()
                 self._folder, self._active, self._report = str(folder), True, None
             self._thread = threading.Thread(
-                target=self._run,
-                args=(folder, required, source, cover_names, self._cancel, duplicates, on_finish),
+                target=self._compare if comparison else self._run,
+                args=(folder, comparison, self._cancel) if comparison else (folder, required, source, cover_names, self._cancel, duplicates, on_finish),
                 name="folder-check", daemon=True,
             )
             self.bus.publish("foldercheck.started", {"total": 0})
@@ -454,6 +457,36 @@ class FolderCheckManager:
         elif issues:
             entry["status"] = "warning"
         return entry
+
+    def _compare(self, root: Path, policy: consistency.Policy, cancel: threading.Event) -> None:
+        started = datetime.now(UTC)
+        report = dict(consistency=True, folder=str(root), started_at=started.isoformat(),
+                      policy=policy.snapshot, files=[], error=None)
+
+        def progress(done: int) -> None:
+            with self._lock:
+                self._done = done
+            self._emit()
+
+        try:
+            files, _, _ = self._collect(root, cancel)
+            with self._lock:
+                self._total = len(files)
+            if not files:
+                report["error"] = Msg("check.no_audio")
+            report["files"] = consistency.scan(root, files, policy, cancel, progress)
+        except InterruptedError:
+            pass
+        except Exception as exc:
+            report["error"] = Msg("error.exception", type=type(exc).__name__, error=str(exc))
+        report.update(cancelled=cancel.is_set(), finished_at=datetime.now(UTC).isoformat(), total=self._total)
+        if cancel.is_set():
+            report["files"] = []  # never mark partially checked copies as compliant
+        with self._lock:
+            self._report = report
+            self._active = False
+        self._emit(force=True)
+        self.bus.publish("foldercheck.finished", {"cancelled": cancel.is_set()})
 
     def _run(
         self, root: Path,

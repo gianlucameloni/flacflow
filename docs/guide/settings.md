@@ -80,6 +80,7 @@ Update through the same channel you used to install FlacFlow. The check itself i
 A section has an address of the form `/#/settings?tab=<group>&section=<id>`. The groups are
 `albums` (Workspace), `export`, `cleanup`, `library`, `automation` and `system`.
 Copy the address of an open section to share its link. In Rules, `?provider=<id>` selects a provider.
+Links from [Library consistency](tools.md#library-consistency) can also open a specific common rule, export destination or encoder.
 Older System links to `equalizer` and `subsonic` open the corresponding Library sections.
 
 The names of the old tabs still work and land on the right section: `providers` and `provider` open *Workspace › Rules*,

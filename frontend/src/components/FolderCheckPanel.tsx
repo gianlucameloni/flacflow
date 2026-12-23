@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, FolderOpen, ShieldCheck, Square } from "lucide-react";
+import { useRouterState } from "@tanstack/react-router";
+import { ConsistencyForm, Comparison } from "./Consistency";
 import { useState } from "react";
 import { api } from "../api/client";
 import type { FolderCheckFile, FolderCheckReport } from "../api/types";
@@ -169,10 +171,12 @@ export function FolderCheckPanel() {
   const qc = useQueryClient();
   const [duplicates, setDuplicates] = useState(false);
   const [picker, setPicker] = useState(false);
-  const [path, setPath] = useState("");
+  const initial = useRouterState({ select: s => s.location.state.checkFolder });
+  const [path, setPath] = useState(initial ?? "");
+  const [mode, setMode] = useState<"integrity" | "consistency" | null>(initial ? "consistency" : null);
   const st = useQuery({ queryKey: ["folder-check"], queryFn: api.folderCheckState, refetchInterval: (q) => (q.state.data?.running ? 3000 : false) });
   const hasReport = !!st.data?.has_report && !st.data?.running;
-  const report = useQuery({ queryKey: ["folder-check-report"], queryFn: api.folderCheckReport, enabled: hasReport });
+  const report = useQuery({ queryKey: ["folder-check-report", st.data?.report_id], queryFn: api.folderCheckReport, enabled: hasReport, gcTime: 0 });
   const start = useMutation({
     mutationFn: () => api.folderCheckStart(path, duplicates),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["folder-check"] }),
@@ -180,9 +184,14 @@ export function FolderCheckPanel() {
   });
   const stop = useMutation({ mutationFn: api.folderCheckCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["folder-check"] }) });
   const running = !!st.data?.running;
+  const active = (running || !mode) ? (st.data?.consistency ? "consistency" : "integrity") : mode;
+  const comparing = active === "consistency";
   return (
     <div className="space-y-4" data-testid="folder-check-panel">
+      <Segmented label={t("common.folderCheck")} value={active} onChange={v => { if (!running) setMode(v); }}
+        items={[{ value: "integrity", label: t("cons.integrity"), disabled: running }, { value: "consistency", label: t("cons.title"), disabled: running }]} />
       <div className="card space-y-3 p-4">
+        {comparing ? <p className="text-sm">{t("cons.intro")}</p> : <>
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
           {t.rich("tools.folderCheckIntro", { flac: <code>flac -t</code>, json: <code>flacflow.json</code> })}
         </p>
@@ -190,29 +199,32 @@ export function FolderCheckPanel() {
           <input type="checkbox" checked={duplicates} disabled={running || start.isPending}
             onChange={(e) => setDuplicates(e.target.checked)} />
           {t("tools.findDuplicates")}
-        </label>
+        </label></> }
         <div className="flex flex-wrap items-center gap-2">
           <Button icon={FolderOpen} onClick={() => setPicker(true)} disabled={running}>
             {t("tools.chooseFolder")}
           </Button>
           <span className="min-w-0 break-all font-mono text-xs" data-testid="check-path">
-            {path || t("tools.noFolderChosen")}
+            {(running ? st.data?.folder : path) || t("tools.noFolderChosen")}
           </span>
           {running ? (
             <Button icon={Square} onClick={() => stop.mutate()} disabled={stop.isPending}>
               {t("common.stop")}
             </Button>
-          ) : (
+          ) : comparing ? null : (
             <Button variant="primary" icon={ShieldCheck} disabled={!path || start.isPending} onClick={() => start.mutate()} data-testid="check-start">
               {t("tools.startCheck")}
             </Button>
           )}
         </div>
+        {comparing && <ConsistencyForm path={path} running={running} />}
         {running && st.data && !st.data.total && <p role="status">{t("ui.inventory", { n: st.data.counts.found ?? 0 })}</p>}
         {running && st.data && st.data.total > 0 && <Progress size="sm" done={st.data.done} total={st.data.total} label={t("common.folderCheck")} detail={`${st.data.done}/${st.data.total}`} />}
       </div>
-      <AuditSchedule path={path} duplicates={duplicates} />
-      {report.data && !running && (
+      {!comparing && <AuditSchedule path={path} duplicates={duplicates} />}
+      {hasReport && report.error && <Alert tone="error">{report.error.message}</Alert>}
+      {hasReport && report.data?.consistency && comparing && !running && <Comparison key={report.data.started_at} report={report.data} />}
+      {hasReport && report.data && !report.data.consistency && !comparing && !running && (
         <div className="card p-4">
           <Report rep={report.data} />
         </div>

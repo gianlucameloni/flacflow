@@ -1,7 +1,7 @@
 import type { PresetCollection } from "../hooks/useEqPresets";
 import type { AlbumCredits, WorkspaceArtistCredits, WorkspaceArtistDecision } from "./artistCredits";
 import type {
-  UsbPreview, LibraryFolder, LibraryScan, LibraryAlbum, LibraryTrack, LibraryMatches, LibraryTrackAvailability,
+  CheckPolicy, ConsistencyOptions, ConsistencyReport, UsbPreview, LibraryFolder, LibraryScan, LibraryAlbum, LibraryTrack, LibraryMatches, LibraryTrackAvailability,
   LibraryAlbumResult, LibraryAlbumTrack, LibraryMetadata, LibraryTrackResult, LibraryFacet, LibraryFacetValue, LibraryQueueQuery,
   LibraryArtistRole, LibraryDirectory, LibraryGroup, LibraryTagField,
   Discovery, ListeningDashboard, ListeningOptions, ListeningReport,
@@ -785,10 +785,14 @@ export const api = {
   setAuditSchedule: (body: { days: number; path: string; duplicates: boolean }) =>
     request<AuditPlan>("api/folder-check/schedule", { method: "PUT", ...json(body) }),
   folderCheckState: () => request<FolderCheckState>("api/folder-check"),
+  checkPolicy: (options: ConsistencyOptions) =>
+    request<{ token: string; policy: CheckPolicy }>("api/folder-check/policy", { method: "POST", ...json(options) }),
+  checkConsistency: (path: string, consistency_options: ConsistencyOptions, token: string) =>
+    request("api/folder-check", { method: "POST", ...json({ path, consistency_options, token }) }),
   folderCheckStart: (path: string, duplicates = false) =>
     request<{ started: boolean; total: number }>("api/folder-check", { method: "POST", ...json({ path, duplicates }) }),
   folderCheckCancel: () => request<{ cancelling: boolean }>("api/folder-check/cancel", { method: "POST" }),
-  folderCheckReport: () => request<FolderCheckReport>("api/folder-check/report"),
+  folderCheckReport: () => request<FolderCheckReport | ConsistencyReport>("api/folder-check/report"),
   /** Applica struttura (DESIGN 14.7) */
   restructureState: () => request<RestructureState>("api/restructure"),
   restructureTemplateCheck: (template: string) =>

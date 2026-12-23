@@ -7,10 +7,11 @@ from datetime import date
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
+from ..core import consistency
 from ..core.audit_schedule import blocked
 from ..core.dest_check import DestinationCheckManager
 from ..core.folder_check import FolderCheckBusy, FolderCheckError, FolderCheckManager
@@ -33,9 +34,19 @@ def dest_dep(request: Request) -> DestinationCheckManager:
 # ------------------------------------------------------------------ verifica cartella
 
 
+@router.post("/folder-check/policy")
+def preview_policy(body: consistency.Options, request: Request, session: Session = Depends(get_session)) -> dict[str, Any]:
+    comparison = consistency.policy(session, request.app.state.settings, body)
+    if not comparison:
+        raise fail(404, "export.profile_not_found")
+    return {"token": comparison.token, "policy": comparison.snapshot}
+
+
 class FolderCheckRequest(BaseModel):
     path: str
     duplicates: bool = False
+    consistency_options: consistency.Options | None = None
+    token: str = ""
 
 
 @router.get("/folder-check")
@@ -52,7 +63,13 @@ def folder_check_start(
         if reason := blocked(request.app.state):
             raise fail(409, reason)
         try:
-            mgr.start(body.path, duplicates=body.duplicates)
+            comparison = None
+            if body.consistency_options:
+                with Session(mgr.engine) as session:
+                    comparison = consistency.policy(session, mgr.settings, body.consistency_options)
+                if not comparison or comparison.token != body.token:
+                    raise fail(409, "export.plan_changed")
+            mgr.start(body.path, duplicates=body.duplicates, comparison=comparison)
         except FolderCheckBusy as exc:
             raise HTTPException(409, detail(exc)) from exc
         except FolderCheckError as exc:
@@ -85,16 +102,19 @@ def folder_check_cancel(mgr: FolderCheckManager = Depends(folder_dep)) -> dict[s
 
 
 @router.get("/folder-check/report")
-def folder_check_report(download: bool = False, mgr: FolderCheckManager = Depends(folder_dep)) -> Response:
+def folder_check_report(download: bool = False, csv: bool = False, report_id: str | None = None, mgr: FolderCheckManager = Depends(folder_dep)) -> Response:
     rep = mgr.report()
-    if rep is None:
+    if rep is None or (report_id and rep.get("started_at") != report_id):
         raise fail(404, "check.no_report")
-    headers = {}
+    headers = {"Cache-Control": "no-store"}
+    if csv and rep.get("consistency"):
+        headers["Content-Disposition"] = 'attachment; filename="flacflow-consistency.csv"'
+        return StreamingResponse(consistency.csv_rows(rep), media_type="text/csv", headers=headers)
     if download:
         name = f"flacflow-folder-check-{date.today().isoformat()}.json"
         headers["Content-Disposition"] = f'attachment; filename="{name}"'
     return Response(
-        json.dumps(localize(rep), indent=2, ensure_ascii=False) + "\n", media_type="application/json", headers=headers
+        json.dumps(localize(rep), indent=2 if download else None, ensure_ascii=False) + "\n", media_type="application/json", headers=headers
     )
 
 

@@ -11,7 +11,7 @@ import type {
   LibraryQuery, LibraryQueueQuery, LibraryTagField,
 } from "../api/types";
 import { ExportFolderPicker } from "../components/ExportFolderPicker";
-import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { LibraryHome } from "../components/LibraryHome";
 import { useDiscoverySettings } from "../components/DiscoverySettings";
 import { LibraryListening, ListeningStats } from "../components/LibraryListening";
@@ -76,6 +76,7 @@ const defaultView: BrowseView = {
 declare module "@tanstack/react-router" {
   interface HistoryState {
     libraryOrigin?: { query: LibraryQuery; filtered: boolean };
+    checkFolder?: string;
     libraryFind?: string;
     libraryDiscography?: string;
   }
@@ -380,6 +381,7 @@ export function LibraryPage() {
               <span className={muted}>{t(r.kind === "reference" ? "library.reference" : "library.export")} · {r.scanned_at ? fmtDateTime(r.scanned_at) : t("library.unscanned")}</span>
               {!r.available && <Badge tone="warn">{t("library.offline")}</Badge>}
             </div>
+            {r.available && <Link className="link text-sm" to="/tools/folder-check" state={{ checkFolder: r.path }}>{t("cons.title")}</Link>}
             <Button size="sm" icon={RefreshCw} disabled={busy} onClick={() => change.mutate(() => api.libraryRefresh(r.id))}>{t("library.refresh")}</Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => { change.reset(); setRemove(r); }}>{t("library.forget")}</Button>
           </li>)}

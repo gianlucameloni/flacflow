@@ -162,7 +162,8 @@ const settingsRoute = createRoute({
   path: "/settings",
   // ?tab=<group>&section=<id> opens that section (DESIGN 18.14), e.g. ?tab=export&section=names; ?provider=<id> selects a
   // provider in Rules. The old tab names (general, providers, file, template, ...) are mapped by the page (resolveTarget)
-  validateSearch: (s: Record<string, unknown>): { tab?: string; section?: string; provider?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { tab?: string; section?: string; provider?: string; focus?: string } => ({
+    ...(typeof s.focus === "string" && /^\d{1,10}(-(?:flac|flac_lite|opus|m4a|mp3))?$/.test(s.focus) ? { focus: s.focus } : {}),
     ...(typeof s.tab === "string" && /^[a-z-]{1,24}$/.test(s.tab) ? { tab: s.tab } : {}),
     ...(typeof s.section === "string" && /^[a-z-]{1,24}$/.test(s.section) ? { section: s.section } : {}),
     ...((typeof s.provider === "string" || typeof s.provider === "number") && /^\d{1,9}$/.test(String(s.provider)) ? { provider: String(s.provider) } : {}),

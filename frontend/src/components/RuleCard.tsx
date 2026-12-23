@@ -2,7 +2,8 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, FlaskConical, GripVertical, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearch } from "@tanstack/react-router";
 import { api } from "../api/client";
 import type { RuleDef, RuleTypeInfo } from "../api/types";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -31,7 +32,11 @@ export function RuleCard({ rule, draft, onChange, info, onTest, testing, testHin
   const t = useT();
   const qc = useQueryClient();
   const sortable = useSortable({ id: rule.id });
-  const [open, setOpen] = useState(false);
+  const { focus } = useSearch({ strict: false });
+  const [open, setOpen] = useState(focus === String(rule.id));
+  useEffect(() => {
+    if (focus === String(rule.id)) document.getElementById(`rule-${rule.id}`)?.scrollIntoView({ block: "center" });
+  }, [focus, rule.id]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const dirty = draft !== rule;
   const edit = (next: RuleDef) => {
@@ -73,7 +78,7 @@ export function RuleCard({ rule, draft, onChange, info, onTest, testing, testHin
   return (
     <div
       ref={sortable.setNodeRef}
-      data-testid="rule-card"
+      id={`rule-${rule.id}`} data-testid="rule-card"
       style={style}
       className={`rounded-(--radius-control) border bg-white dark:bg-zinc-900 ${
         sortable.isDragging ? "z-10 shadow-lg" : ""

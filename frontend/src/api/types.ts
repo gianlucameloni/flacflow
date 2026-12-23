@@ -1911,6 +1911,7 @@ export interface FolderCheckChecksum {
   error: MsgText | null;
 }
 export interface FolderCheckReport {
+  consistency?: false;
   duplicates: string[][] | null;
   folder: string;
   started_at: string;
@@ -1971,6 +1972,8 @@ export const playerCopyRunning = (state?: PlayerCopyState) =>
   state?.phase === "checking" || state?.phase === "copying";
 
 export interface FolderCheckState {
+  consistency?: boolean;
+  report_id?: string | null;
   running: boolean;
   done: number;
   total: number;
@@ -2677,3 +2680,25 @@ export interface RipNotes {
   cues: { file: string; pre: number[] }[];
   partial: boolean;
 }
+
+export const consistencyChecks = ["paths", "required", "extra", "formats", "artists", "album", "covers", "gain"] as const;
+export type CheckGroup = typeof consistencyChecks[number];
+export type ConsistencyOptions = { overrides: Record<string, number>; profile_id: number; checks: CheckGroup[]; flac: "auto" | "flac" | "flac_lite" };
+export type CheckPolicy = ConsistencyOptions & {
+  profile: string; precision: string; cover_min: number; intl_format: string;
+  destinations: Record<string, {
+    profile: string; profile_id: number; enabled: boolean; codec: string; template: string; base: string; encoder?: string; encoder_id?: number;
+    id3?: string; artist_mode: NonNullable<DestinationConfig["artist_mode"]>; artist_separator: string;
+    intl_titles: string; replaygain: string; cover: { mode: string; max_px: number }; folder_cover: unknown;
+  }>;
+  rules: { id: number | null; type: string; tags?: string[]; recommended?: string[]; from_schema?: boolean }[];
+};
+export type CheckState = "partial" | "ok" | "review" | "unknown" | "different" | "error";
+export type CheckIssue = {
+  group: CheckGroup | "destination" | "read"; key: string; actual: unknown; expected: unknown; state: CheckState; rule: number | null;
+};
+export type ComparedFile = { skipped: CheckGroup[]; credits?: Record<string, string[]>; path: string; album: string; format: string; destination: string; id3?: string; status: CheckState; issues: CheckIssue[] };
+export type ConsistencyReport = {
+  consistency: true; policy: CheckPolicy; folder: string; started_at: string; total: number;
+  error: MsgText; cancelled: boolean; files: ComparedFile[];
+};
