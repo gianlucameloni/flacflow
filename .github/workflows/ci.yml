@@ -41,6 +41,14 @@ jobs:
           desktop=$(awk -F'"' '/^  version "/ {print $2}' Casks/flacflow-desktop.rb)
           test -n "$desktop"
           echo "Homebrew Cask **v$desktop** · Compose and Unraid **v${image##*:}**" >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare planned checks with the full run
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          FULL_CI: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+        run: |
+          flags=()
+          if [ "$FULL_CI" = true ]; then flags+=(--full); fi
+          python3 scripts/ci/classify.py --observe --base "$BASE" --head "$GITHUB_SHA" "${flags[@]}"
       - id: diff
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}

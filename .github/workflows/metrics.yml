@@ -1,0 +1,29 @@
+name: CI timings
+on:
+  workflow_run:
+    workflows: ["CI & release", "Docker Edge", "Publish stable release", "Nightly CI"]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  timings:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # workflow_run can follow an untrusted fork. Only execute code from this workflow's revision.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+      - name: Summarize the completed attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" |
+            python3 scripts/ci/metrics.py "$GITHUB_EVENT_PATH" >> "$GITHUB_STEP_SUMMARY"
