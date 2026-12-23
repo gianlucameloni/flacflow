@@ -167,7 +167,7 @@ def conflicts(
             for credit in decisions["credits"]:
                 base = credit["tag"]
                 for tid in credit["track_ids"]:
-                    for tag in (base, base + "S", base + T.INTL_SUFFIX):
+                    for tag in (base, base + "S", base + T.INTL_SUFFIX, base + "S" + T.INTL_SUFFIX):
                         if (tid, tag) in changes:
                             hits.add((tid, tag))
     return {"rule_conflicts": len(hits), "rule_conflict_fields": sorted({tag for _, tag in hits})}

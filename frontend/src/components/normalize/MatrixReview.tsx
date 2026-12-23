@@ -15,7 +15,7 @@ const clean = (tags: Tags) => Object.fromEntries(Object.entries(tags).map(([k, v
 const equal = (a?: string[], b?: string[]) => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
 const differs = (row: Row, key: string) => !equal(row.before[key], row.after[key]);
 const keysOf = (row: Row) => [...new Set([...Object.keys(row.after), ...Object.keys(row.before)])];
-const columns = ["TITLE", "TITLE_INTL", "ARTIST", "ARTIST_INTL", "ARTISTS", "COMPOSER"];
+const columns = ["TITLE", "TITLE_INTL", "ARTIST", "ARTIST_INTL", "ARTISTS", "ARTISTS_INTL", "COMPOSER"];
 const first = [
   "ALBUM",
   "ALBUM_INTL",
@@ -24,6 +24,7 @@ const first = [
   "ALBUMARTIST_INTL",
   "ALBUMARTIST_ORIGINAL",
   "ALBUMARTISTS",
+  "ALBUMARTISTS_INTL",
   "DATE",
 ];
 export function ruleImpact(data: Matrix) {
@@ -188,6 +189,7 @@ export function MatrixReview({
         "TITLE_ORIGINAL",
         "ARTIST",
         "ARTISTS",
+        "ARTISTS_INTL",
         "ARTIST_INTL",
         "ARTIST_ORIGINAL",
         "TRACKNUMBER",
@@ -198,7 +200,7 @@ export function MatrixReview({
   );
   const variable = [...new Set([...columns, ...all])].filter((k) => all.includes(k) && !shared.includes(k));
   const hasIntlValues = rows.some((r) =>
-    ["TITLE_INTL", "TITLE_ORIGINAL", "ARTIST_INTL", "ARTIST_ORIGINAL"].some(
+    ["TITLE_INTL", "TITLE_ORIGINAL", "ARTIST_INTL", "ARTISTS_INTL", "ARTIST_ORIGINAL"].some(
       (k) => r.before[k]?.length || r.after[k]?.length,
     ),
   );

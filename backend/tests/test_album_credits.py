@@ -83,6 +83,11 @@ def test_suzume_preview_and_written_order(client, settings, codec, version):
         "ARTISTS": [f"{LATIN} | {BAND}"] if version == "2.3" else [LATIN, BAND],
         "ARTIST_ORIGINAL": [f"{KAZUMA}, {BAND}"], "ARTIST_INTL": [f"{LATIN}, {BAND}"],
     }
+    expected["ALBUMARTISTS_INTL"] = expected["ALBUMARTISTS"]
+    expected["ARTISTS_INTL"] = expected["ARTISTS"]
+    workspace = client.post(url + "/preview", json={**draft, "matrix": True}).json()["tracks"][0]["after"]
+    assert workspace["ALBUMARTISTS_INTL"] == [BAND, LATIN]
+    assert workspace["ARTISTS_INTL"] == [LATIN, BAND]
     assert {k: output["tags"].get(k) for k in expected} == expected
     response = client.post(url + "/apply", json=draft)
     assert response.is_success, response.text
@@ -161,11 +166,13 @@ def test_repeated_names_mismatched_list_and_stale_edits(client, library):
     assert client.post(url + "/apply", json=body).is_success
     assert tags_of(client, tid)["ARTIST_INTL"] == ["春", "Haru"]
     assert tags_of(client, tid)["ARTISTS"] == ["Keep", "This"]
+    assert "ARTISTS_INTL" not in tags_of(client, tid)
     body["credit_edits"][0]["replace_plural"] = True
     assert client.post(url + "/apply", json=body).status_code == 409
     body["revision"] = client.get(url + "/credits").json()["review_revision"]
     assert client.post(url + "/apply", json=body).is_success
     assert tags_of(client, tid)["ARTISTS"] == ["春", "春"]
+    assert tags_of(client, tid)["ARTISTS_INTL"] == ["春", "Haru"]
 
 
 def test_unambiguous_reuse_legacy_layout_and_external_id_conflict():

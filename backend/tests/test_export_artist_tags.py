@@ -1,7 +1,7 @@
 import pytest
 from test_export_opus_aac_playlists import put_profile
 
-from flacflow.core import artist_credits, tag_schema
+from flacflow.core import artist_credits, overlay, tag_schema
 from flacflow.core.export.artist_tags import destination_tags
 from flacflow.core.export.profiles import FlacConfig, Mp3Config
 from flacflow.core.intl_compose import DEFAULT_FORMAT, source_names
@@ -20,6 +20,7 @@ def test_confirmed_boundaries_preserve_the_credit_and_project_names(intl_mode, c
         artist_credits.layout_key("ARTIST"): [layout.serialized()],
     }, FlacConfig(intl_titles=intl_mode), DEFAULT_FORMAT)
     assert result["ARTIST"] == [credit] and result["ARTISTS"] == names
+    assert result["ARTISTS_INTL"] == ["Duo, Inc.", "Yuki", "風"]
     assert result["ARTIST_ORIGINAL"] == [original] and result["ARTIST_INTL"] == [layout.alternate]
 
 
@@ -148,3 +149,33 @@ def test_grid_hints_follow_enabled_destinations_and_never_return_track_values(cl
     assert flac["effects"]["ARTISTS"] == "ARTIST"
     assert "ARTISTS" not in outputs["mp3"][0]["effects"]
     assert client.post(url, json={"track_ids": [tid] * 129}).status_code == 422
+
+
+def test_reconfirm_legacy_album_credit_then_reorder_and_clear():
+    layout = artist_credits.manual(["RADWIMPS", " & ", "陣内一真"], ["", "Kazuma Jinnouchi"])
+    key = artist_credits.layout_key("ALBUMARTIST")
+    original = {"ALBUMARTIST": [layout.original], "ALBUMARTIST_INTL": [layout.alternate],
+                "ALBUMARTISTS": ["RADWIMPS", "陣内一真"], key: [layout.serialized()]}
+    assert overlay.apply_ops(original, []) == original
+    tags = overlay.apply_ops(original, [overlay.TagOp("set", key, original[key])])
+    assert tags["ALBUMARTISTS_INTL"] == ["RADWIMPS", "Kazuma Jinnouchi"]
+    tags = overlay.apply_ops(tags, [overlay.TagOp("set", "ALBUMARTISTS", ["陣内一真", "RADWIMPS", "Other"])])
+    assert tags["ALBUMARTISTS_INTL"] == ["Kazuma Jinnouchi", "RADWIMPS", "Other"]
+    assert "ALBUMARTISTS_INTL" not in overlay.apply_ops(tags, [overlay.TagOp("remove", "ALBUMARTIST_INTL")])
+    assert "ALBUMARTISTS_INTL" not in overlay.apply_ops(tags, [overlay.TagOp("remove", "ALBUMARTISTS")])
+
+
+def test_list_variants_respect_both_destination_choices():
+    tags = {"ARTIST": ["雪 & 風"], "ARTISTS": ["雪", "風"], "artists_intl": ["Yuki", "Wind"]}
+    assert "ARTISTS_INTL" in tag_schema.whitelist_tags(tag_schema.default_schema())
+    for mode in ("credit_only", "primary_list"):
+        cfg = FlacConfig(artist_mode=mode, intl_titles="keep")
+        assert "artists_intl" not in destination_tags(tags, cfg, DEFAULT_FORMAT)
+    for mode in ("off", "intl", "compose", "intl_keep"):
+        out = destination_tags(tags, FlacConfig(intl_titles=mode), DEFAULT_FORMAT)
+        assert "artists_intl" not in out
+        if mode == "intl":
+            assert out["ARTISTS"] == ["Yuki", "Wind"]
+    assert destination_tags(tags, FlacConfig(intl_titles="keep"), DEFAULT_FORMAT) == tags
+    assert "artists_intl" not in destination_tags(tags, Mp3Config(intl_titles="keep"), DEFAULT_FORMAT, "2.3")
+    assert overlay.apply_ops(tags, [overlay.TagOp("set", "ARTISTS", ["風", "雪"])])["artists_intl"] == ["Wind", "Yuki"]
