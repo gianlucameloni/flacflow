@@ -127,7 +127,8 @@ Each device remembers your choices for gapless playback, ReplayGain and the Libr
 ### EQ presets
 
 In *Settings › System › Playback*, choose *Create preset* or click a name to edit
-it. Anyone who uses this installation can see the saved presets. If you have older
+it. Use *Preset actions* next to the name to rename, duplicate, export or delete
+a preset. Deletion asks for confirmation. Anyone who uses this installation can see the saved presets. If you have older
 presets in your browser, choose *Copy to settings* to share them. A preset with a
 name already in use stays in the browser.
 
@@ -139,15 +140,19 @@ player volume or the EQ switch. EQ starts off.
 ### Moving just the EQ presets
 
 Choose *Download all presets · JSON* to take your collection to another installation.
-For one preset, click its name and choose *Export preset*. FlacFlow JSON keeps the
+For one preset, choose *Preset actions › Export preset*. FlacFlow JSON keeps the
 name, preamp and every band. Parametric TXT works with Equalizer APO and AutoEq
-profiles. The filename becomes the preset name when you import TXT.
+profiles. You can also import the same parametric format with a `.peq` extension.
+
+For TXT and PEQ, the preview suggests the filename without its extension and
+shortens it to 80 characters. Edit the name before saving. If the name already
+exists, the preview suggests a copy such as *Headphones (2)*.
 
 Choose *Import EQ file* to review the curve before saving. FlacFlow keeps existing
 presets by default. Choose *Replace presets with the same name* to update them.
 The limit is 100 presets, 12 bands per preset and 1 MiB per file.
 
-TXT supports a global preamp and peak (PK), low shelf (LSC) and high shelf (HSC)
+TXT and PEQ support a global preamp and peak (PK), low shelf (LSC) and high shelf (HSC)
 filters. If a shelf has a different Q, the preview shows both curves and asks
 you to accept the difference. TXT export uses the shelf response you hear.
 If the file uses GraphicEQ or another unsupported command, the message points
