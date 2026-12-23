@@ -30,6 +30,10 @@ SETTING_COVER_MIN_SIDE = "cover_min_side"  # px; 0 = no size check (DESIGN 17.7)
 DEFAULT_COVER_MIN_SIDE = 500
 SETTING_FANART_KEY = "fanart_api_key"
 SETTING_DISCOGS_TOKEN = "discogs_token"  # write-only (DESIGN 18.10); the environment variable wins
+SETTING_LASTFM_KEY = "lastfm_api_key"  # write-only; the environment variables win
+SETTING_LASTFM_SECRET = "lastfm_secret"
+ENV_LASTFM_KEY = "FLACFLOW_LASTFM_API_KEY"
+ENV_LASTFM_SECRET = "FLACFLOW_LASTFM_SECRET"
 SETTING_DURATION_PERCENT = "edition_duration_percent"
 SETTING_INTL_PREFERENCE = "intl_preference"
 IntlPreference = Literal["automatic", "prefer_official", "prefer_transliteration"]
@@ -178,6 +182,19 @@ def discogs_token(session: Session | None) -> tuple[str, str]:
 
 def fanart_key(session: Session | None) -> tuple[str, str]:
     return _credential(session, fanart.ENV, SETTING_FANART_KEY)
+
+
+def validate_lastfm(v: str) -> str:
+    v = v.strip()
+    if v and (len(v) > 100 or not v.isascii() or not v.isalnum()):
+        raise LocalizedValueError(Msg("lastfm.invalid"))
+    return v
+
+
+def lastfm_credentials(session: Session | None) -> tuple[tuple[str, str], tuple[str, str]]:
+    """The API key and the shared secret of the installation's own Last.fm application."""
+    return (_credential(session, ENV_LASTFM_KEY, SETTING_LASTFM_KEY),
+            _credential(session, ENV_LASTFM_SECRET, SETTING_LASTFM_SECRET))
 
 
 def _credential(session: Session | None, variable: str, setting: str) -> tuple[str, str]:

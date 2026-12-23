@@ -2548,6 +2548,17 @@ export interface ListeningOptions {
   generation: number;
   started_at: number | null;
   excluded_devices: string[];
+  /** Last.fm scrobbling is on: playback is measured even without shared history. */
+  scrobbling: boolean;
+}
+
+export interface LastfmState {
+  api_key: "env" | "setting" | "none";
+  secret: "env" | "setting" | "none";
+  user: string | null;
+  enabled: boolean;
+  error: "credentials" | "reconnect" | null;
+  pending: number;
 }
 
 export interface ListeningReport {

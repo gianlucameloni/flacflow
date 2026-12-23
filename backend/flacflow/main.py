@@ -34,6 +34,7 @@ from .api.history_routes import router as history_router
 from .api.hook_routes import router as hook_router
 from .api.integrity_routes import router as integrity_router
 from .api.intl_routes import router as intl_router
+from .api.lastfm_routes import router as lastfm_router
 from .api.library_listening_routes import router as library_listening_router
 from .api.library_routes import router as library_router
 from .api.library_shared_routes import router as library_shared_router
@@ -72,6 +73,7 @@ from .core.folder_check import FolderCheckManager
 from .core.history import RetentionPruner
 from .core.hooks import HookRunner
 from .core.integrity import IntegrityManager
+from .core.lastfm import LastfmScrobbler
 from .core.library import LibraryIndex
 from .core.library_stats import SummaryCache
 from .core.lyrics_job import LyricsJob
@@ -364,6 +366,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         purchases.start()
         pruner = RetentionPruner(engine, settings=settings)  # DESIGN 14.5: retention at startup and daily
         pruner.start()
+        app.state.lastfm = LastfmScrobbler(engine, settings.version)
+        app.state.lastfm.start()
         backups = BackupManager(settings, engine, notifier.notify)  # DESIGN 14.12
         app.state.backups = backups
         backups.start()
@@ -373,6 +377,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.artwork.shutdown()
         app.state.audits.stop()
         backups.stop()
+        app.state.lastfm.stop()
         purchases.stop()
         auto.stop()
         _SPECTROGRAM_PROCS.kill_all()
@@ -427,6 +432,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(analysis_router)
     app.include_router(lyrics_router)
     app.include_router(library_router)
+    app.include_router(lastfm_router)
     app.include_router(library_listening_router)
     app.include_router(library_shared_router)
     app.include_router(intl_router)

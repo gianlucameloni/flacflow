@@ -29,6 +29,8 @@ takes effect, with a link to that place. Filter the sidebar by group or section 
 
   On desktop or in a container, paste the personal key into the fanart.tv field. *Test* checks it against a known public album without saving it. *Save* stores it in the local database. To delete it, choose *Remove* and then *Save*. Neither credential appears in the settings JSON, even if you include secrets. Protect your database backups.
 
+  *Last.fm scrobbling* connects one profile for the installation. See [Scrobble to Last.fm](tools.md#scrobble-to-lastfm). Its key, shared secret and connection stay out of the settings JSON, even if you include secrets. `FLACFLOW_LASTFM_API_KEY` and `FLACFLOW_LASTFM_SECRET` override the saved values.
+
   A nonempty `FLACFLOW_FANART_API_KEY` or `FLACFLOW_DISCOGS_TOKEN` overrides the corresponding field. The supplied Compose files pass both variables through. If a field says *from environment*, change or unset that variable and restart the app or recreate the container. Removing an override restores any previously saved value.
 
 **2 · Export**

@@ -77,7 +77,7 @@ export function createListeningRecorder(policy: () => ListeningOptions | undefin
 
   function activeGeneration() {
     const current = policy();
-    return current?.enabled && !browserExcluded() ? current.generation : undefined;
+    return current && (current.enabled || current.scrobbling) && !browserExcluded() ? current.generation : undefined;
   }
 
   function flush(final = false) {

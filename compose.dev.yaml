@@ -44,6 +44,8 @@ services:
       # Optional provider credentials. Leave unset to test entry through Settings.
       FLACFLOW_FANART_API_KEY: "${FLACFLOW_FANART_API_KEY:-}"
       FLACFLOW_DISCOGS_TOKEN: "${FLACFLOW_DISCOGS_TOKEN:-}"
+      FLACFLOW_LASTFM_API_KEY: "${FLACFLOW_LASTFM_API_KEY:-}"
+      FLACFLOW_LASTFM_SECRET: "${FLACFLOW_LASTFM_SECRET:-}"
       # The standard export, archive and reference mounts are detected automatically.
       # FLACFLOW_STAGING: "/staging"   # Enable with the staging mount above
     healthcheck:

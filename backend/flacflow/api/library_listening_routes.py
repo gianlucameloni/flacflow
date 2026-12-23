@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
-from ..core import library
+from ..core import lastfm, library
 from ..core import library_listening as listening
 from ..db.models import LibraryListeningOptions
 from ..i18n import fail
@@ -38,18 +38,18 @@ class Report(BaseModel):
     coverage: float = Field(ge=0, le=1, allow_inf_nan=False)
 
 
-def _options(options: LibraryListeningOptions) -> dict:
-    return options.model_dump(exclude={"id", "accept_since"})
+def _options(session: Session, options: LibraryListeningOptions) -> dict:
+    return {**options.model_dump(exclude={"id", "accept_since"}), "scrobbling": lastfm.active(session)}
 
 
 @router.get("/options", dependencies=[Depends(_private)])
 def options(session: Session = Depends(get_session)) -> dict:
-    return _options(listening.options(session))
+    return _options(session, listening.options(session))
 
 
 @router.put("/options", dependencies=[Depends(_private)])
 def configure(body: ListeningOptions, session: Session = Depends(get_session)) -> dict:
-    return _options(listening.configure(session, body.enabled, body.retention_days))
+    return _options(session, listening.configure(session, body.enabled, body.retention_days))
 
 
 @router.put("/devices/{username}", dependencies=[Depends(_private)])
@@ -60,13 +60,15 @@ def exclude_device(
     with devices.lock:
         if devices.read().find(username) is None:
             raise fail(404, "subsonic.device_missing")
-        return _options(listening.exclude(session, username, body.excluded))
+        return _options(session, listening.exclude(session, username, body.excluded))
 
 
 @router.post("/report", status_code=204)
-def report(body: Report, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep)) -> Response:
+def report(
+    request: Request, body: Report, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+) -> Response:
     try:
-        listening.browser_report(
+        queued = listening.browser_report(
             session, library.Access(settings), str(body.id), body.track_id, body.generation,
             body.started_at, body.seconds, body.coverage,
         )
@@ -74,6 +76,8 @@ def report(body: Report, session: Session = Depends(get_session), settings: Sett
         raise fail(404, "library.track_unavailable") from exc
     except ValueError as exc:
         raise fail(409, "library.listening_conflict") from exc
+    if queued:
+        request.app.state.lastfm.poke()
     return Response(status_code=204, headers={"Cache-Control": "private, no-store"})
 
 
