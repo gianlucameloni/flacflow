@@ -46,8 +46,13 @@ def options(session: Session) -> LibraryListeningOptions:
     return session.get(LibraryListeningOptions, 1) or LibraryListeningOptions()
 
 
+def _cutoff(config: LibraryListeningOptions, now: int) -> int:
+    return now - config.retention_days * DAY_MS if config.retention_days else 0
+
+
 def _prune(session: Session, config: LibraryListeningOptions, now: int) -> None:
-    session.exec(delete(LibraryListen).where(col(LibraryListen.played_at) < now - config.retention_days * DAY_MS))
+    if config.retention_days:
+        session.exec(delete(LibraryListen).where(col(LibraryListen.played_at) < _cutoff(config, now)))
 
 
 def prune(engine: Engine) -> None:
@@ -134,7 +139,7 @@ def browser_report(
     now = now_ms()
     if config.generation != generation or started_at > now + 30_000:
         return False
-    history = config.enabled and started_at >= now - config.retention_days * DAY_MS
+    history = config.enabled and started_at >= _cutoff(config, now)
     scrobbling = lastfm.accepts(session, started_at, now)
     if not history and not scrobbling:
         return False
@@ -171,7 +176,7 @@ def scrobble(
     now = now_ms()
     for track_id, played_at in reports:
         when = now if played_at is None else played_at
-        if when < max(config.accept_since, now - config.retention_days * DAY_MS) or when > now + 30_000:
+        if when < max(config.accept_since, _cutoff(config, now)) or when > now + 30_000:
             continue
         track, album = _indexed_song(session, access, track_id, exports_only=True)
         event_id = "client-" + (
@@ -205,13 +210,13 @@ def _track_key(
     return (track_id,)
 
 
-def _add_summary(rows: dict, key, title: str, event: LibraryListen, subtitle: str = "") -> None:
+def _add_summary(rows: dict, key, title: str, seconds: float | None, subtitle: str = "") -> None:
     if key not in rows:
         rows[key] = {"title": title, "subtitle": subtitle, "plays": 0, "seconds": 0.0, "unknown": 0}
     row = rows[key]
     row["plays"] += 1
-    row["seconds"] += event.seconds or 0
-    row["unknown"] += event.seconds is None
+    row["seconds"] += seconds or 0
+    row["unknown"] += seconds is None
 
 
 def _top(rows: dict) -> list:
@@ -251,8 +256,11 @@ def dashboard(session: Session, access: library.Access, days: int, page: int) ->
         return datetime.fromtimestamp(ms / 1000, UTC).astimezone(zone)
 
     today = local(now)
-    first = max(config.started_at or now, now - config.retention_days * DAY_MS)
-    retained = select(LibraryListen).where(LibraryListen.played_at >= now - config.retention_days * DAY_MS)
+    cutoff = _cutoff(config, now)
+    calendar_cutoff = max(cutoff, now - 365 * DAY_MS)
+    first = max(config.started_at or now, calendar_cutoff)
+    period_start = max(cutoff, now - days * DAY_MS)
+    retained = select(LibraryListen).where(LibraryListen.played_at >= cutoff)
     date_order = (col(LibraryListen.played_at).desc(), col(LibraryListen.id).desc())
     recent = session.exec(retained.order_by(*date_order).offset(page * PAGE_SIZE).limit(PAGE_SIZE + 1)).all()
     entries = library_playlist.resolve(session, access, [event.track_id for event in recent[:PAGE_SIZE]])
@@ -273,38 +281,49 @@ def dashboard(session: Session, access: library.Access, days: int, page: int) ->
     representatives = {variant.id: key for key, variants in groups.items() for variant in variants}
     artists, albums, tracks, trend, hours, weekdays = {}, {}, {}, {}, {}, {}
     calendar = {}
-    latest: dict[tuple, LibraryListen] = {}
+    latest: dict[tuple, tuple[int, float | None]] = {}
     finished: dict[int, set[tuple]] = defaultdict(set)
     last_album: dict[int, int] = {}
     browser_albums: set[int] = set()
-    for event in session.exec(retained.order_by(*date_order)).yield_per(256):
+    # Discovery uses all retained plays, including those outside the chart window.
+    # Stream plain columns to avoid building an ORM object for each visit.
+    visits = select(
+        LibraryListen.played_at, LibraryListen.album_id, LibraryListen.track_id, LibraryListen.disc,
+        LibraryListen.track, LibraryListen.title, LibraryListen.artist, LibraryListen.album,
+        LibraryListen.album_artist, LibraryListen.coverage, LibraryListen.seconds,
+    ).where(LibraryListen.played_at >= cutoff).order_by(*date_order)
+    for event in session.exec(visits).yield_per(256):
         album_id = representatives.get(event.album_id, event.album_id)
         key = _track_key(
             representatives, event.track_id, event.album_id, event.disc, event.track, event.title, event.artist,
         )
-        latest.setdefault(key, event)
+        latest.setdefault(key, (event.played_at, event.coverage))
         last_album.setdefault(album_id, event.played_at)
         if event.coverage is not None:
             browser_albums.add(album_id)
             if event.coverage >= COMPLETE:
                 finished[album_id].add(key)
+        if event.played_at < calendar_cutoff:
+            continue
         when = local(event.played_at)
         day = when.date().isoformat()
-        _add_summary(calendar, day, day, event)
-        if event.played_at < now - days * DAY_MS:
+        _add_summary(calendar, day, day, event.seconds)
+        first = min(first, event.played_at)
+        if event.played_at < period_start:
             continue
         result["plays"] += 1
         result["seconds"] += event.seconds or 0
         result["unknown"] += event.seconds is None
         result["completed"] += event.coverage is not None and event.coverage >= COMPLETE
-        _add_summary(tracks, key, event.title, event, event.artist)
-        _add_summary(albums, album_id, event.album, event, event.album_artist)
-        _add_summary(artists, normalized(event.artist), event.artist, event)
-        _add_summary(trend, day, day, event)
-        _add_summary(hours, when.hour, str(when.hour), event)
-        _add_summary(weekdays, when.weekday(), str(when.weekday()), event)
+        _add_summary(tracks, key, event.title, event.seconds, event.artist)
+        _add_summary(albums, album_id, event.album, event.seconds, event.album_artist)
+        _add_summary(artists, normalized(event.artist), event.artist, event.seconds)
+        _add_summary(trend, day, day, event.seconds)
+        _add_summary(hours, when.hour, str(when.hour), event.seconds)
+        _add_summary(weekdays, when.weekday(), str(when.weekday()), event.seconds)
     result.update(
         tracks=_top(tracks), albums=_top(albums), artists=_top(artists),
+        calendar_start=local(first).date().isoformat(),
         calendar=[calendar[key] for key in sorted(calendar)],
         trend=[trend[key] for key in sorted(trend)],
         hours=[hours[key] for key in sorted(hours)], weekdays=[weekdays[key] for key in sorted(weekdays)],
@@ -320,7 +339,7 @@ def dashboard(session: Session, access: library.Access, days: int, page: int) ->
     later = func.count().filter(col(LibraryListen.played_at) >= midpoint)
     rows = session.exec(select(func.min(genre.value), plays, later).select_from(LibraryListen).join(
         genre, col(genre.track_id) == col(LibraryListen.track_id)
-    ).where(genre.field == "genre", LibraryListen.played_at >= now - min(days, config.retention_days) * DAY_MS)
+    ).where(genre.field == "genre", LibraryListen.played_at >= period_start)
         .group_by(genre.key).order_by(plays.desc(), genre.key).limit(6))
     result["genres"] = [{"name": name, "before": total - after, "after": after} for name, total, after in rows]
     if config.enabled:
@@ -342,7 +361,7 @@ def dashboard(session: Session, access: library.Access, days: int, page: int) ->
     result["unheard"] = _pick_matching(session, access, (
         row for row in session.exec(ordered).yield_per(128) if key_for(row[0], row[1]) not in latest
     ))
-    old = set(key for key, event in latest.items() if event.played_at <= now - 30 * DAY_MS)
+    old = {key for key, (played_at, _) in latest.items() if played_at <= now - 30 * DAY_MS}
     if old:
         result["rediscover"] = _pick_matching(session, access, (
             row for row in session.exec(ordered).yield_per(128) if key_for(row[0], row[1]) in old
@@ -355,7 +374,7 @@ def dashboard(session: Session, access: library.Access, days: int, page: int) ->
             result["old_favorites"].append(_track_view(entry.track, entry.album))
             if len(result["old_favorites"]) == DISCOVERY_SIZE:
                 break
-    incomplete = {key for key, event in latest.items() if event.coverage is not None and event.coverage < COMPLETE}
+    incomplete = {key for key, (_, coverage) in latest.items() if coverage is not None and coverage < COMPLETE}
     if incomplete:
         result["unfinished"] = _pick_matching(session, access, (
             row for row in session.exec(ordered).yield_per(128) if key_for(row[0], row[1]) in incomplete

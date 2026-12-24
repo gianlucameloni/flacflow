@@ -169,6 +169,7 @@ def put_general(
     if body.max_encoders is not None and "max_encoders" not in settings.model_fields_set:
         prof.set_setting(session, general.SETTING_MAX_ENCODERS, body.max_encoders)
     if new_cover_min is not None:
+        general.remember_disabled(session, general.SETTING_COVER_MIN_SIDE, new_cover_min)
         prof.set_setting(session, general.SETTING_COVER_MIN_SIDE, new_cover_min)
     if new_intl is not None:
         prof.set_setting(session, intl_compose.SETTING_FORMAT, new_intl)
@@ -206,6 +207,7 @@ def put_general(
         prof.set_setting(session, history.SETTING_RETENTION, new_retention)
         history.prune_old(session.get_bind())  # type: ignore[arg-type]
     if new_interval is not None:
+        general.remember_disabled(session, purchases.SETTING_INTERVAL, new_interval)
         prof.set_setting(session, purchases.SETTING_INTERVAL, new_interval)
         request.app.state.purchases.poke()
     return general.view(session, settings, ws_dir)

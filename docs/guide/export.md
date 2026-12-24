@@ -517,9 +517,10 @@ conflict decisions stay under your control.
 - Tools › *Export history* (`#/tools/history`, with a link from Settings; the old `#/export?view=history` redirects there): list of runs (date, workspace folder, profile,
   files written / removed per destination), expandable down to single files. *Forget this run* and *Clear history*
   delete only the database entries (with confirmation): exported files are never touched.
-- Retention: in Settings › Export › Export history you set how many days to keep entries (default 90, `0` = no limit). Older
-  entries are deleted at startup and once a day (and right after saving a shorter value). The setting is in the settings
-  file (`general.history_retention_days`).
+- In Settings › Export › Export history, choose *Forever* or set a number of days (90 by default).
+  Confirm before saving a shorter duration. FlacFlow immediately removes older records and leaves exported files in place.
+  It also checks for expired entries at startup and daily. In the settings file, `general.history_retention_days` stores
+  the number of days or `0` for *Forever*.
 - If a new export overwrites a file with the same path, the old entry stays but is marked *overwritten*.
 
 ## See also

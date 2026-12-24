@@ -15,7 +15,7 @@ Check the label beside the heading before changing a preference. *This device* c
 - *Reading the source* controls how FlacFlow handles imported `*_ORIGINAL` tags. For example, a file with `TITLE=Wind` and `TITLE_ORIGINAL=風` can reopen with `TITLE=風` and `TITLE_INTL=Wind` in the workspace. The default asks once per workspace. Choose automatic recovery to restore eligible fields on load, or *Keep as found* to leave them alone. Recovery is one undoable edit. Conflicting values and ambiguous credits stay as found for review. The source files stay intact. The section also sets the disc folder regex (with a live test on sample names; it must contain a `(?P<disc>…)` group), the names of the images treated as covers when files have no embedded one (default `cover, folder, front, albumart, album`) and the DSD conversion rate (see [Other source formats](workspace.md#other-source-formats)). Changes apply from the next workspace load: an open workspace is not scanned again. This is the only place that says so.
 - *Tags* defines the schema, including required and recommended tags and the ordered list of tags that the side panel of the album page shows for the whole album when no track is selected (default `ALBUM, ALBUMARTIST, DATE, GENRE, DISCTOTAL, LABEL, COMPILATION`). Add a tag name, remove it or move it up and down; *Defaults* restores the list. Tag names follow the usual rule (printable ASCII, no `=`); an empty list is allowed. The side panel's *Customize fields…* link opens this section.
 - *Tag formats* controls which values count as valid for tags such as dates. Review formatting issues and proposed corrections in the workspace.
-- *Checks and analysis* sets the minimum cover side for the cover warning (default 500 px, `0` turns the check off) and *Analyse automatically after loading* (see [Quality checks](quality.md)).
+- *Checks and analysis* lets you turn the small cover warning on or off, set the minimum side (500 px by default) and choose *Analyse automatically after loading* (see [Quality checks](quality.md)).
 - In *Online metadata*, choose how to rank international suggestions. For 春の歌, an official edition might say “Spring Song” while a romanized edition might say “Haru no Uta”. Automatic uses the default ranking. A preference changes which available candidate comes first. You can still pick another name or enter your own. You can add a Discogs personal token for [metadata](workspace.md#international-titles) and a [personal fanart.tv key](https://fanart.tv/get-an-api-key/) for [album covers](quality.md#find-a-better-cover). Both are optional.
 
   Under **Edition priority**, add up to six markets. Drag them or use the arrows to set the order. For example, with US → JP → IT each provider can show a different first compatible market. A saved choice or an exact identifier still takes precedence. Leave the global list empty to keep the existing search behaviour.
@@ -33,7 +33,7 @@ Check the label beside the heading before changing a preference. *This device* c
 - *Export profiles*: the destinations of each profile. A destination that is off is a single line; the others show base folder, path template and cover options, and keep ReplayGain, verification, playlist, extra files, MD5 fill, manifest, checksums and the ALAC limits under *Advanced*. *Preselected in the Export step* says that the destination is ticked when you open the Export step. Next to *International titles in exported files* a *Titles format…* link opens *File names*. The template variables and functions are explained once at the top.
 - *MP3 encoder profiles*: the LAME settings.
 - *File names*: the name sanitisation table and the format of the international titles (`{original} ({international})` by default; it must contain both placeholders; each destination has the *International titles in exported files* option).
-- *Export history*: how many days to keep the export history (default 90, `0` = no limit) and the *Open the history* link. The history itself is in Tools › Export history.
+- *Export history*: choose *Forever* or a fixed duration (90 days by default) and the *Open the history* link. The history itself is in Tools › Export history.
 
 **Cleanup**
 
@@ -50,7 +50,7 @@ Check the label beside the heading before changing a preference. *This device* c
 
 **Automation**
 
-- *New purchases*: how often the source folder is checked (default 5 minutes, `0` = off). See [Automation](automation.md).
+- *New purchases*: turn automatic checks on or off and choose the interval (5 minutes by default). See [Automation](automation.md).
 - *Automatic mode*: a table with one row per provider: on or off, the export profile (by name), cleanup (leave the originals or archive), whether it exports even with warnings, and a badge when *Archive* is chosen but no archive folder is set. A row expands to the editor of that provider's automatic mode. See [Automatic mode](automation.md#automatic-mode).
 - *Notifications*: ntfy, Gotify and webhook destinations and the notification language (see [Notifications](automation.md#notifications)).
 - *Media server refresh*: Navidrome, Jellyfin and Plex (see [Media servers](automation.md#media-servers)).

@@ -41,6 +41,18 @@ Arrows, Home and End move focus. Enter or Space opens the focused tab.
 Make hover actions available to touch and keyboard users. Respect reduced
 motion.
 
+### Optional numeric settings
+
+Use a checkbox for an optional check and radios for a choice between *Forever*
+and a fixed duration. Keep the input and unit visible. Disable the input when
+the number does not apply. Use the controls in `OptionalNumber.tsx` to keep
+zero as an internal value for these settings. A real zero, such as a compression
+level, stays editable.
+
+Restore the mode and its value together. When reducing a retention period
+would remove records, name the affected history and ask for confirmation
+before saving. Changing the duration invalidates that confirmation.
+
 ## Theme and layout
 
 Use the semantic colors in frontend/src/themes.css for surfaces, selection,

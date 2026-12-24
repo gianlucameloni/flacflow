@@ -765,3 +765,15 @@ def test_inbox_undo_does_not_overwrite_newer_changes(client, watcher, settings, 
     client.post(url, json={"paths": ["Album"], "state": "deferred"}).raise_for_status()
     assert client.post("/api/purchases/undo", json={"token": result["undo_token"]}).status_code == 409
     assert client.get("/api/purchases").json()["held"][0]["state"] == "deferred"
+
+
+def test_disabled_checks_remember_last_saved_values(client):
+    url = "/api/settings/general"
+    for key, value in (("purchases_interval_min", 31), ("cover_min_side", 840)):
+        assert client.put(url, json={key: value}).is_success
+        for _ in range(2):
+            assert client.put(url, json={key: 0}).is_success
+        data = client.get(url).json()
+        assert data[key] == 0 and data[f"last_{key}"] == value
+        exported = client.get("/api/settings/file").json()["general"]
+        assert exported[key] == 0 and f"last_{key}" not in exported

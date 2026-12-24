@@ -1,3 +1,4 @@
+import { HistoryDuration, useOptionalNumber } from "./OptionalNumber";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, History, Play, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -78,6 +79,7 @@ function ListeningPanel({ close, initialTab = "overview" }: { close?: () => void
     },
   });
   const config = options.data;
+  const duration = useOptionalNumber(config?.retention_days ?? 0, 90, 365);
   const setOptions = (enabled: boolean, retention_days: number) => {
     apply.mutate(() => api.configureLibraryListening({ enabled, retention_days }));
   };
@@ -134,20 +136,16 @@ function ListeningPanel({ close, initialTab = "overview" }: { close?: () => void
         {t("listening.excludeBrowser")}
       </label>
       {localError && <Alert tone="error">{t("player.collectionStorageError")}</Alert>}
-      <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+      <form className="space-y-2" onSubmit={event => {
         event.preventDefault();
-        const field = new FormData(event.currentTarget).get("retention_days");
-        const days = Number(field);
-        if (days < config.retention_days) {
+        if (!duration.valid || !duration.dirty || apply.isPending) return;
+        if (duration.shorter) {
           apply.reset();
-          setRetention(days);
-        } else setOptions(config.enabled, days);
+          setRetention(duration.value);
+        } else setOptions(config.enabled, duration.value);
       }}>
-        <label className="grid gap-1 text-sm">{t("listening.retention")}
-          <input key={config.retention_days} className="input w-24" type="number" name="retention_days" min={1} max={365}
-            required defaultValue={config.retention_days} disabled={apply.isPending} />
-        </label>
-        <Button type="submit" size="sm" disabled={apply.isPending}>{t("common.save")}</Button>
+        <HistoryDuration control={duration} label={t("listening.retention")} defaultValue={0} id="listening-retention" busy={apply.isPending} />
+        <Button type="submit" size="sm" disabled={apply.isPending || !duration.valid || !duration.dirty}>{t("common.save")}</Button>
       </form>
       {devices.error && <Alert tone="error">{devices.error.message}</Alert>}
       {!!devices.data?.devices.length && <fieldset className="space-y-2 border-y border-zinc-500/25 py-3">
@@ -329,7 +327,7 @@ export function ListeningStats() {
     {error ? <Alert tone="error">{error.message}</Alert> :
       options.isPending || (enabled && stats.isPending) ? <p role="status">{t("common.loading")}</p> :
       enabled && stats.data ? <>
-        <p className={muted}>{t("discover.period", { n: options.data!.retention_days })}</p>
+        <p className={muted}>{options.data!.retention_days ? t("discover.period", { n: options.data!.retention_days }) : t("discover.forever")}</p>
         <PeriodOverview data={stats.data} period={period} setPeriod={setPeriod} />
         <TrackGroup title="listening.unfinishedAlbums" tracks={stats.data.unfinished_albums}
           detail={row => t("listening.albumProgress", { n: row.completed, total: row.total })} />

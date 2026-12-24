@@ -108,13 +108,17 @@ test("listening privacy remembers the local exclusion and asks before shortening
   await excluded.check();
   await page.reload();
   await expect(excluded).toBeChecked();
-  const retention = section.getByLabel("Keep history for this many days");
+  const retention = section.getByTestId("listening-retention-days");
+  const limited = section.getByTestId("listening-retention-limited");
+  const wasLimited = await limited.isChecked();
+  await limited.check();
   const original = await retention.inputValue();
   await retention.fill("1");
   await section.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.reload();
   await expect(retention).toHaveValue(original);
+  await expect(limited).toBeChecked({ checked: wasLimited });
 });
 
 test("the sidebar and command menu find the same settings by keyword", async ({ page }) => {

@@ -1794,6 +1794,7 @@ export interface GeneralSettings {
   encoders_managed: boolean;
   audio_cpus: number;
   cover_min_side: number;
+  last_cover_min_side: number | null;
   default_cover_min_side: number;
   /** the album-level tags of the Edit panel, in order (DESIGN 18.12): a view of `tag_schema.album` */
   album_fields: string[];
@@ -1819,6 +1820,7 @@ export interface GeneralSettings {
   discogs_token: "env" | "setting" | "none";
   /** minutes between checks for new purchases (0 = off) */
   purchases_interval_min: number;
+  last_purchases_interval_min: number | null;
   default_purchases_interval_min: number;
   /** days the export history is kept (0 = unlimited) */
   history_retention_days: number;

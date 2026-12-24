@@ -246,9 +246,20 @@ track has been heard.
 
 Use *Listening privacy* to exclude this browser or individual Subsonic devices,
 stop recording, change the retention period, or clear all shared history.
-Remove individual plays from *Recent plays*. The default retention is 90 days.
-Old records are pruned on startup and daily, and shortening retention removes
-old entries immediately.
+Remove individual plays from *Recent plays*. Recording starts off. New
+configurations keep plays *Forever* once you enable recording. Existing
+installations keep their saved duration. To set a limit, choose *For*, enter
+1 to 365 days and save. Confirming a shorter duration immediately deletes
+older plays. FlacFlow also checks for expired plays at startup and daily,
+even after you turn recording off.
+
+Choosing *Forever* stops automatic expiry. It cannot restore deleted plays.
+The calendar and charts still cover at most one year. Older plays remain
+available in *Recent plays* and count toward rediscovery.
+
+Before reverting to a version that only supports 1 to 365 days, back up
+the configuration database. Older versions can interpret *Forever* as a
+zero-day limit and delete listening history at startup.
 
 Subsonic clients can report plays with a scrobble submission. FlacFlow counts
 these plays with unknown time and completion. Now-playing notices, stream
