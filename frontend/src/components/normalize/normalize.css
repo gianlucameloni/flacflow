@@ -126,3 +126,18 @@ html[data-theme="vetro"] .norm-ng-row.norm-ng-head{background:rgba(20,27,44,0.92
   .norm-swap-btn{transform:rotate(90deg)}
   html[data-theme] dialog.norm-dialog{border-radius:0}
 }
+
+.norm-card.norm-online{padding:0}
+.norm-online>.btn.btn-icon{
+  width:44px;flex-shrink:0;border:0;border-left:1px solid color-mix(in srgb,currentColor 22%,transparent);
+  border-radius:0 var(--radius-panel) var(--radius-panel) 0;background:transparent;color:inherit;box-shadow:none
+}
+.norm-online>.btn.btn-icon:is(:hover,[aria-expanded=true]){background:color-mix(in srgb,currentColor 9%,transparent)}
+.norm-online>.btn svg{width:18px;height:18px;transition:transform .16s ease}
+.norm-online>.btn[aria-expanded=true] svg{transform:rotate(180deg)}
+.norm-results .btn{min-height:44px;white-space:normal;overflow-wrap:anywhere;gap:8px}
+.norm-results .btn svg{flex-shrink:0}
+@media (prefers-reduced-motion:reduce){.norm-online>.btn svg{transition:none}}
+@media (max-width:640px){
+  .norm-results .btn,.norm-results>div{width:100%}
+}

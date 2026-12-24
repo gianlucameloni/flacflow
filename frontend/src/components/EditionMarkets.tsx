@@ -1,5 +1,5 @@
 import { hashKey, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Pencil, X } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 import type { GeneralSettings, IntlRelease, ReleaseSource } from "../api/types";
@@ -113,7 +113,7 @@ export function useEditionMarkets(items: IntlRelease[] = [], selected?: string |
     : save.isSuccess && !!resultsAt && save.submittedAt > resultsAt;
   // Until the next search, preserve the order and filtering of the previous result.
   const filters = applied ?? config;
-  const summary: string[] = [];
+  const summary: { name: string; codes: string[] }[] = [];
   const ranks = new Map<IntlRelease, number>();
   const preferred = new Set<IntlRelease>();
   const excluded = new Set<IntlRelease>();
@@ -121,7 +121,7 @@ export function useEditionMarkets(items: IntlRelease[] = [], selected?: string |
   for (const source of sources) {
     if (covers && source === "discogs") continue;
     const current = order(config, source);
-    if (current.length) summary.push(names[source] + " · " + current.join(" → "));
+    if (current.length) summary.push({ name: names[source], codes: current });
     const codes = order(filters, source);
     const group = items.filter(r => r.source === source);
     const configured = (filters[source] ?? filters.global ?? []).length > 0;
@@ -143,23 +143,54 @@ export function useEditionMarkets(items: IntlRelease[] = [], selected?: string |
   const allowed = items.filter(r => !excluded.has(r))
     .sort((a, b) => (ranks.get(a) ?? Infinity) - (ranks.get(b) ?? Infinity));
   const visible = ranks.size ? allowed.filter(r => preferred.has(r)) : allowed;
-  const controls = data?.edition_countries && <div className="space-y-2 text-xs">
-    <div className="flex flex-wrap items-center gap-2">
-      {!!summary.length && <div className="space-y-1" data-testid="edition-market-summary">
-        <strong>{t(config.strict ? "markets.strict" : "markets.title")}</strong>
-        {summary.map(line => <div key={line}>{line}</div>)}
-      </div>}
-      {visible.length < allowed.length && <Button size="sm" onClick={() => setAll(!all)}>{t(all ? "markets.preferred" : "markets.all")}</Button>}
-      {!draft && <Button size="sm" disabled={busy} variant="ghost" onClick={() => { save.reset(); setDraft(config); }}>{t("markets.edit")}</Button>}
-    </div>
-    {!!items.length && !allowed.length && <p role="status">{t("markets.empty")}</p>}
-    {draft && <fieldset disabled={save.isPending} className="min-w-0 space-y-2">
+  const edit = () => { save.reset(); setDraft(config); };
+  const editor = (
+    data && draft && <fieldset disabled={save.isPending} className="min-w-0 space-y-2">
       <MarketEditor settings={data} value={draft} change={setDraft}/>
       {save.error && <p role="alert">{save.error.message}</p>}
       <Button onClick={() => save.mutate(draft)}>{t("common.save")}</Button>
       <Button variant="ghost" onClick={() => setDraft(undefined)}>{t("common.cancel")}</Button>
-    </fieldset>}
+    </fieldset>
+  );
+  const preferences = editor || (data?.edition_countries && <div className="space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <strong>{t("markets.title")}</strong>
+      <Button icon={Pencil} disabled={busy} onClick={edit}>{t("markets.edit")}</Button>
+    </div>
+    {!!summary.length && <div className="space-y-2" data-testid="edition-market-summary">
+      {config.strict && <p className="text-xs">{t("markets.strict")}</p>}
+      <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 max-sm:grid-cols-1">
+        {summary.map(({ name, codes }) => <div key={name} className="contents">
+          <dt>{name}</dt>
+          <dd className="flex flex-wrap gap-1">
+            {codes.map((code, index) => <span key={code} className="inline-flex items-center gap-1">
+              {index > 0 && <span aria-hidden className="opacity-60">→</span>}
+              <span className="rounded-(--radius-control) border border-current/15 bg-(--surface-raised) px-2 py-0.5 font-mono text-xs"
+                title={data.edition_countries[code]}>{code}</span>
+            </span>)}
+          </dd>
+        </div>)}
+      </dl>
+    </div>}
+  </div>);
+  const toggleResults = visible.length < allowed.length &&
+    <Button size="sm" onClick={() => setAll(!all)}>{t(all ? "markets.preferred" : "markets.all")}</Button>;
+  const notices = <>
+    {!!items.length && !allowed.length && <p role="status">{t("markets.empty")}</p>}
     {changed && <p role="status" data-testid="edition-markets-changed">{t(applied !== undefined ? "markets.changed" : "markets.saved")}</p>}
+  </>;
+  const feedback = data?.edition_countries && <>{toggleResults}{notices}</>;
+  const controls = data?.edition_countries && <div className="space-y-2 text-xs">
+    <div className="flex flex-wrap items-center gap-2">
+      {!!summary.length && <div className="space-y-1" data-testid="edition-market-summary">
+        <strong>{t(config.strict ? "markets.strict" : "markets.title")}</strong>
+        {summary.map(({ name, codes }) => <div key={name}>{name} · {codes.join(" → ")}</div>)}
+      </div>}
+      {toggleResults}
+      {!draft && <Button size="sm" disabled={busy} variant="ghost" onClick={edit}>{t("markets.edit")}</Button>}
+    </div>
+    {editor}
+    {notices}
   </div>;
-  return { controls, editing: !!draft, list: all ? allowed : visible, prioritized: ranks.size > 0 };
+  return { controls, preferences, feedback, editing: !!draft, list: all ? allowed : visible, prioritized: ranks.size > 0 };
 }

@@ -332,6 +332,9 @@ test("edition preparation can be cancelled, retried and accepted without repeati
   const next = page.getByTestId("norm-next");
   await next.click();
   await page.getByTestId("norm-lookup").click();
+  const actions = page.getByRole("heading", { name: "Online editions" }).locator("..").getByRole("button");
+  await expect(actions).toHaveText(["Refresh suggestions", "Compare with my purchase", "Compare two editions"]);
+  expect(await actions.evaluateAll(buttons => buttons.every(button => button.offsetHeight >= 44))).toBe(true);
   await page.getByTestId("norm-candidate").first().click();
   await next.click();
   const prep = page.getByTestId("norm-edition-preparation");
@@ -534,21 +537,24 @@ test("edition search shows progress on the active control until the catalog repl
       await route.fulfill({ json: { release_candidates: [], fields: [], differs: [], errors: [], asked: [] } });
     }, { times: 1 });
     if (mode === "advanced") {
+      await dialog.getByTestId("norm-search-options").click();
       await form.locator("summary").click();
       await form.locator("input").first().fill("Rokudenashi");
     }
     const control = mode === "advanced" ? form.locator("button[type=submit]")
       : mode === "retry" ? retry : radio.locator("..");
+    const progress = mode === "advanced" ? radio.locator("..") : control;
     try {
       await control.click();
-      await expect(control).toContainText("Searching for editions");
-      await expect(control.locator(".animate-spin")).toBeVisible();
+      await expect(form).toBeHidden();
+      await expect(progress).toContainText("Searching for editions");
+      await expect(progress.locator(".animate-spin")).toBeVisible();
       await expect(dialog.getByRole("status").filter({hasText: "Searching for editions"})).toHaveCount(1);
       if (mode === "online") await expect(retry).toHaveCount(0);
     } finally {
       finish();
     }
-    await expect(control.locator(".animate-spin")).toHaveCount(0);
+    await expect(progress.locator(".animate-spin")).toHaveCount(0);
     await expect(retry).toBeEnabled();
   }
 });

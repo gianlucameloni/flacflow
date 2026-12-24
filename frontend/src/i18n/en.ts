@@ -360,6 +360,7 @@ export const en: Record<MessageKey, Message> = {
   "norm.providerPartial": "Some catalogs did not respond. You can use the available results or try again.",
   "norm.providerUnavailable": "Online lookup is currently unavailable. Try again or continue with local metadata.",
   "norm.providerIssues": "Catalog warnings",
+  "norm.onlineEditions": "Online editions",
   "norm.retry": "Refresh suggestions",
   "norm.keepCover": "Keep current artwork",
   "norm.change": "Switch edition",

@@ -360,6 +360,7 @@ export const it = {
   "norm.providerPartial": "Alcuni cataloghi non hanno risposto. Puoi usare i risultati disponibili o riprovare.",
   "norm.providerUnavailable": "La ricerca online non è disponibile al momento. Puoi riprovare o proseguire con i dati locali.",
   "norm.providerIssues": "Avvisi dai cataloghi",
+  "norm.onlineEditions": "Edizioni online",
   "norm.retry": "Aggiorna proposte",
   "norm.keepCover": "Mantieni copertina attuale",
   "norm.change": "Cambia edizione",
