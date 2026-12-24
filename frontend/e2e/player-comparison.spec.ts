@@ -131,6 +131,7 @@ test("EQ comparison keeps both loops aligned, matches levels and scores blind tr
     await compare.getByRole("button", { name: trial % 2 ? "X is B" : "X is A" }).click();
   }
   await expect(compare.getByRole("status")).toHaveText("Score 10 out of 10");
+  await expect(compare).toContainText("0.0977%");
   expect((await snapshot()).starts).toHaveLength(4);
   for (const [value, message] of [["rms", "Passage levels matched by RMS."], ["off", "Original level difference."]] as const) {
     await mode.selectOption(value);

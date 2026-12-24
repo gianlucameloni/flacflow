@@ -36,7 +36,8 @@ export function EqNumber({ label, value, limits, step, onChange, disabled }: {
 }
 
 /** Remount on preset load so each band can return to its own starting values. */
-export function FilterSettings({ settings, rate, onChange, compact = false }: {
+export function FilterSettings({ live, settings, rate, onChange, compact = false }: {
+  live?: boolean;
   settings: EqSettings;
   rate?: number | null;
   onChange: (settings: EqSettings) => void;
@@ -78,7 +79,7 @@ export function FilterSettings({ settings, rate, onChange, compact = false }: {
   const add = () => updateRows([...bands, DEFAULT_BAND], [...originals.current, DEFAULT_BAND], bands.length);
 
   return <div className="space-y-3">
-    <EqCurve settings={settings} rate={rate} change={replaceBand} selected={selected} onSelect={select} compact={compact} />
+    <EqCurve live={live} settings={settings} rate={rate} change={replaceBand} selected={selected} onSelect={select} compact={compact} />
     {!compact && <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button size="sm" variant="ghost" icon={open ? ChevronDown : ChevronRight} aria-controls={id}

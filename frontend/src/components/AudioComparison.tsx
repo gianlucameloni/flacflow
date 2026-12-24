@@ -1,3 +1,6 @@
+import {chancePercent} from "../audio/abx";
+import {PRESETS,presetNames} from "../audio/builtinPresets";
+import {useEqPresets,type SavedPreset} from "../hooks/useEqPresets";
 import { Pause, Play, Square } from "lucide-react";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -45,6 +48,29 @@ function LoopProgress({ loop, playing }: { loop: ComparisonAudio["loop"]; playin
     className="[&_[role=progressbar]>div]:transition-none" />;
 }
 
+function sameEq(a:Pick<SavedPreset,"bands"|"preampDb">,b:Pick<SavedPreset,"bands"|"preampDb">){
+  return a.preampDb===b.preampDb && a.bands.length===b.bands.length && a.bands.every((band,i)=>{
+    const other=b.bands[i]!;
+    return band.type===other.type && band.gain===other.gain && band.frequency===other.frequency && band.q===other.q;
+  });
+}
+
+function ReferenceSelect({choose,reference}:{choose:(preset:SavedPreset|null)=>void; reference:SavedPreset|null}){
+  const t=useT();
+  const names=presetNames(t);
+  const {presets}=useEqPresets();
+  const choices=[...Object.entries(PRESETS).map(([id,preset])=>({...preset,name:names[id as keyof typeof names]})),...presets];
+  // Keep the selected snapshot if a shared preset changes during this comparison.
+  let index=reference?choices.findIndex(p=>p.name===reference.name && sameEq(p,reference)):-1;
+  if(reference && index===-1) index=choices.push(reference)-1;
+  return <label className="flex flex-wrap items-center gap-2">{t("comparison.reference")}
+    <select className="select w-auto max-w-full" value={index} onChange={e=>choose(choices[+e.target.value]??null)}>
+      <option value={-1}>{t("spectrumSignal.original")}</option>
+      {choices.map((p,i)=><option key={i} value={i}>{p.name}</option>)}
+    </select>
+  </label>
+}
+
 export function AudioComparison({ url, title, duration, channels, initialStart = 0, source, onClose, embedded = false, profileName, onEditEq, onBlindChange, onLoopChange }: Props) {
   const t = useT();
   const { sampleRate, holdForComparison, volume, now, setEqSettings, setListenMode } = usePlayer();
@@ -67,9 +93,11 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
   const loading = preparing !== null;
   const [info, setInfo] = useState<ComparisonAudio | null>(null);
   const [error, setError] = useState("");
+  const [reference,choose]=useState<SavedPreset|null>(null);
+  const [count,setCount]=useState(ABX_TRIALS);
   const [test, setTest] = useState<Test | null>(null);
   const [heardX, setHeardX] = useState(false);
-  const runningTest = test && test.answered < ABX_TRIALS;
+  const runningTest = test && test.answered < test.trials.length;
   const section = useRef<HTMLElement>(null);
   const blind = !!runningTest;
   const active = loading || !!info;
@@ -191,7 +219,7 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
       }
       await context.resume();
       if (controller.signal.aborted) return;
-      const audio = await loadComparison(context, url, at, Number(length), volume, source, controller.signal, match);
+      const audio = await loadComparison(context, url, at, Number(length), volume, eq && reference ? {...source,reference:{...reference,enabled:true}}:source, controller.signal, match);
       if (controller.signal.aborted) return;
       if (play) audio.loop.start(0);
       prepared.current = audio;
@@ -210,12 +238,12 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
     }
   }
 
-  function reference(side: Side): Reference {
+  function sideIndex(side: Side): Reference {
     return side === "X" ? test?.trials[test.answered] ?? 0 : side === "A" ? 0 : 1;
   }
 
   function select(side: Side) {
-    prepared.current?.loop.select(reference(side));
+    prepared.current?.loop.select(sideIndex(side));
     setSelected(side);
     if (side === "X" && playing) setHeardX(true);
   }
@@ -229,7 +257,7 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
       return;
     }
     holdPlayer();
-    audio.loop.start(reference(selected));
+    audio.loop.start(sideIndex(selected));
     setPlaying(true);
     if (selected === "X") setHeardX(true);
   }
@@ -271,7 +299,7 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
     section.current?.focus({ preventScroll: true });
     select("A");
     setHeardX(false);
-    setTest({ trials: drawTrials(), answered: 0, correct: 0 });
+    setTest({ trials: drawTrials(count), answered: 0, correct: 0 });
   }
 
   function answer(guess: Reference) {
@@ -283,7 +311,7 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
   }
 
   const labels = {
-    A: t("comparison.a"),
+    A: reference ? (blind ? "A" : "A · "+reference.name) : t("comparison.a"),
     B: eq ? t("comparison.bEq") + (!blind && profileName ? " · " + profileName : "")
       : t("comparison.bEncoded", { codec: info?.codec ?? "" }),
     X: "X",
@@ -305,15 +333,21 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
 
   const trials = info && <div className="space-y-2 border-t border-zinc-200 pt-3 dark:border-zinc-700">
     {runningTest ? <>
-      <p role="status" className="text-sm">{t("comparison.trial", { trial: test.answered + 1, total: ABX_TRIALS })}</p>
+      <p role="status" className="text-sm">{t("comparison.trial", { trial: test.answered + 1, total: test.trials.length })}</p>
       <div className="flex flex-wrap gap-2">
         <Button disabled={!heardX} onClick={() => answer(0)}>{t("comparison.isA")}</Button>
         <Button disabled={!heardX} onClick={() => answer(1)}>{t("comparison.isB")}</Button>
         <Button variant="ghost" onClick={endTest}>{t("comparison.endTest")}</Button>
       </div>
     </> : <>
-      {test && <p role="status" className="text-sm font-semibold">{t("comparison.score", { correct: test.correct, total: ABX_TRIALS })}</p>}
-      <Button onClick={startTest}>{t("comparison.startTest", { n: ABX_TRIALS })}</Button>
+      {test && <p role="status" className="text-sm font-semibold">{t("comparison.score", { correct: test.correct, total: test.trials.length })}</p>}
+      {test && <p className="text-xs">{t("comparison.chance",{p:fmtNumber(chancePercent(test.correct,test.trials.length),4)})}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="text-sm">{t("comparison.count")} <select className="select w-auto" value={count} onChange={e=>setCount(+e.target.value)}>
+          {[10,16,20].map(n=><option key={n}>{n}</option>)}
+        </select></label>
+        <Button onClick={startTest}>{t("comparison.startTest", { n: count })}</Button>
+      </div>
       <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400">{t("comparison.testHelp")}</p>
     </>}
   </div>;
@@ -324,6 +358,8 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
       <div className="flex flex-wrap gap-x-6 gap-y-1 font-medium">
         <span>{labels.A}</span><span>{labels.B}</span>
       </div>
+      <ReferenceSelect choose={choose} reference={reference}/>
+      {reference && <p>{t(sameEq(reference,source.eq)?"comparison.same":"comparison.fixed")}</p>}
       {!source.eq.enabled && <div className="flex flex-wrap items-center gap-2">
         <span>{t("comparison.preview")}</span>
         <Button size="sm" onClick={() => {
@@ -331,7 +367,7 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
           setEqSettings({ ...source.eq, enabled: true });
         }}>{t("player.enableEq")}</Button>
       </div>}
-      {source.eq.preampDb === 0 && source.eq.bands.every(band => band.gain === 0) &&
+      {!reference && source.eq.preampDb === 0 && source.eq.bands.every(band => band.gain === 0) &&
         <p className="text-sm font-medium">{t("comparison.flat")}</p>}
     </div>}
     {embedded && listening}
@@ -387,10 +423,18 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
       {!embedded && listening}
       {embedded && !blind && <div className="space-y-1 text-sm" data-testid="comparison-levels">
         <p className="text-xs text-zinc-600 dark:text-zinc-400">{t("comparison.levels")}</p>
-        {info.levels.map(({ lufs, gainDb }, i) => <div key={i} className="flex flex-wrap justify-between gap-x-3">
-          <span className="min-w-0 wrap-anywhere">{i === 0 ? t("comparison.a") : profileName ? `B · ${profileName}` : t("comparison.bEq")}</span>
-          <span className="tabular-nums">{lufs == null ? "—" : fmtNumber(lufs, 1)} {t("comparison.unitLufs")} · {fmtNumber(gainDb, 1)} dB</span>
-        </div>)}
+        {info.levels.map(({ lufs, rmsDb, adjustment, gainDb }, i) => {
+          const rms = info.mode === "rms" || channels > 2;
+          const before = rms ? rmsDb : lufs;
+          const unit = rms ? t("comparison.rmsDb") : t("comparison.unitLufs");
+          return <div key={i} className="grid gap-x-3 rounded-panel bg-(--surface-raised) p-2 tabular-nums sm:grid-cols-2">
+          <span className="min-w-0 wrap-anywhere">{i === 0 ? labels.A : profileName ? `B · ${profileName}` : t("comparison.bEq")}</span>
+          <span>{before === null ? "—" : fmtNumber(before,1)} {unit}</span>
+          <span>{t("comparison.adjust")} {fmtNumber(adjustment,1)} dB</span>
+          <span>{t("comparison.result")} {before === null ? "—" : "≈ " + fmtNumber(before + gainDb,1)} {unit}</span>
+        </div>})}
+        <p>{t("comparison.protection")} {fmtNumber(info.protection,1)} dB</p>
+        <p className="text-xs">{t("comparison.loopGain")}</p>
       </div>}
       <p className="text-xs text-zinc-600 dark:text-zinc-400">{t(info.mode === "off" ? "comparison.raw" : !info.matched ? "comparison.unmatched" : info.mode === "lufs" ? "comparison.lufs" : "comparison.matched")}</p>
       {!embedded && trials}

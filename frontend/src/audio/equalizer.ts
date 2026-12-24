@@ -93,6 +93,9 @@ export function createLiveEqualizer(context: AudioContext) {
   const wet = context.createGain();
   const volume = context.createGain();
   const chain = createEqualizerChain(context);
+  const input = context.createGain();
+  input.connect(dry);
+  input.connect(chain.input);
   wet.gain.value = 0;
   dry.connect(volume);
   wet.connect(volume);
@@ -100,6 +103,32 @@ export function createLiveEqualizer(context: AudioContext) {
   volume.connect(context.destination);
 
   return {
+    monitorEq(channels: number, size: number) {
+      const count = Math.max(1, Math.min(8, channels || 2));
+      const taps = [input,chain.output].map(node=>{
+        const splitter = context.createChannelSplitter(count);
+        const meters = Array.from({length:count}, (_, index)=>{
+          const analyser=context.createAnalyser();
+          analyser.fftSize=size;
+          analyser.smoothingTimeConstant=0;
+          splitter.connect(analyser,index);
+          return analyser;
+        });
+        node.connect(splitter);
+        return {node,splitter,meters};
+      });
+      const tmp = new Float32Array(size/2);
+      return {
+        read(side:number, bins:Float32Array<ArrayBuffer>) {
+          bins.fill(-Infinity);
+          for(const meter of taps[side]!.meters){
+            meter.getFloatFrequencyData(tmp);
+            for(let i=0;i<bins.length;i++) bins[i]=Math.max(bins[i]!,tmp[i]!);
+          }
+        },
+        disconnect(){for(const {node,splitter} of taps){node.disconnect(splitter);splitter.disconnect()}}
+      };
+    },
     monitorOutput(channels: number) {
       const count = Math.max(1, Math.min(8, channels || 8));
       const splitter = context.createChannelSplitter(count);
@@ -135,13 +164,11 @@ export function createLiveEqualizer(context: AudioContext) {
       };
     },
     connect(node: AudioNode) {
-      node.connect(dry);
-      node.connect(chain.input);
+      node.connect(input);
     },
     attach(audio: HTMLMediaElement) {
       const source = context.createMediaElementSource(audio);
-      source.connect(dry);
-      source.connect(chain.input);
+      source.connect(input);
     },
     configure(settings: EqSettings, mode: ListenMode, level: number, smooth = true) {
       chain.configure(settings, smooth);

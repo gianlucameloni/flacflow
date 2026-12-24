@@ -579,11 +579,15 @@ In the spectrogram dialog a vertical cursor follows the playback; click the imag
 
 Select the track title in the player bar, then choose *Signal path*. The panel shows the playable workspace or Library format and the Web Audio engine’s sample rate. For an export preview, it also shows the encoder and the format sent to the browser. The browser does not report the final hardware sample rate or processing.
 
-The panel shows the applied ReplayGain, the current EQ mode and preamp, and playback volume. While it is open, *Sampled output peak* holds the highest sample it has read after Web Audio processing. *Estimated output peak* combines a known source peak with the current gains and flags clipping risk at full scale. Short transients and intersample peaks can exceed the estimate.
+The panel shows the applied ReplayGain, the current EQ mode and preamp, and playback volume. While it is open, *Sampled output peak* holds the highest sample it has read after Web Audio processing. *Estimated output peak* combines a known source peak with the current gains and flags clipping risk at full scale. Short transients and intersample peaks can exceed the estimate. *Observed headroom* is the distance from the highest sampled value to full scale. Use *Reset peak* to start observing a new passage. A change in sample rate between the playback stream and Web Audio appears as *Sample rate conversion*.
 
 ### Equalizer
 
 In Library or Workspace, open *Equalizer* from the player bar. Choose a preset and switch on *Enable equalizer* to hear it. Use *Original* and *Equalized* to switch at the current position. This quick check leaves the levels as they are. Leaving the tab restores the usual EQ setting.
+
+In *EQ response*, choose *Filters* to see the combined bands, *With preamp* to include the overall gain or *Overlay* to see both. The numbered handles show individual band settings. Move the pointer across the curve or use the frequency slider to read both gains in dB. The display choice leaves playback unchanged.
+
+With Web Audio active, choose *Live spectrum* or *Curve and spectrum* under *EQ display*. The dashed line shows the EQ input and the solid line shows the processed signal, including the preamp. You can preview the filters even while listening to the original. The spectrum shows frequency levels before the volume control. It corrects for the [Web Audio FFT window](https://www.w3.org/TR/webaudio-1.0/#fft-windowing-and-smoothing-over-time) and shows the strongest bin in each display interval. Smoothing averages power across the selected fraction of an octave. Use *Freeze* to inspect a moment. Under *Analyzer settings* you can change the refresh interval, FFT size, averaging time and smoothing, or hold the peaks. The analyzer runs while its panel is visible and audio is playing.
 
 Drag a numbered point to adjust frequency and gain. With a point focused, use Left and Right to move by a semitone or Up and Down to change gain by 0.5 dB. Open *Filter settings* for exact values, filter type and individual band resets. A higher Q narrows a peak filter. You can add up to 12 bands. *Reset changes* restores the starting curve and preamp.
 
@@ -600,15 +604,23 @@ switching on the EQ. Saving a preset leaves your audio files untouched.
 
 Open *A/B & ABX* in the player, or choose *Compare A/B* in *Equalizer* or *Now playing*. The track keeps playing if it was playing. *Start* remembers where you opened the tab. Choose *Use current position* to move it to the point you hear now. Near the end of the track the passage shortens to fit, with a minimum of half a second.
 
-A plays the original. B previews the current bands and preamp even with EQ off. Choose *Enable EQ* only if you want to apply those settings to normal playback too. With a flat curve and zero preamp, both versions sound the same. Choose *Edit EQ* to change the curve.
+A plays the original by default. Choose a built-in or saved preset in *Reference A* to compare two settings on the same passage. Stop the loop to change A. B previews the current bands and preamp even with EQ off. Choose *Enable EQ* only if you want to apply those settings to normal playback too. With a flat curve and zero preamp, both versions sound the same. Choose *Edit EQ* to change the curve.
 
 Set the start, length and level matching, then choose *Start A/B loop*. The player pauses the track and repeats up to ten seconds. The highlighted button and the line below it show which version you hear. Switching versions keeps your place. *Pause loop* holds that position. *Stop loop*, changing tabs or closing the dialog restores the previous playback state.
 
 Use *Previous passage* and *Next passage* to move by one loop. Before you start, these only adjust the selection. With the comparison focused, A and B switch versions, Space pauses or resumes the loop and the arrow keys change passages. During a blind test, X plays the sample. Escape ends the test first.
 
-For mono and stereo, *Level matching* defaults to integrated loudness (LUFS). FlacFlow measures the passage and attenuates the louder version. Choose *RMS* to match average signal levels or *Off* to hear the original difference. Multichannel audio defaults to RMS. All modes leave headroom for sample peaks. Very quiet passages may be too quiet to match. End an ABX test before changing modes. The comparison uses the player’s volume setting and pauses regular playback until you close it.
+For mono and stereo, *Level matching* defaults to integrated loudness (LUFS). FlacFlow measures the passage and attenuates the louder version. Choose *RMS* to match average signal levels or *Off* to hear the original difference. Multichannel audio defaults to RMS. All modes leave headroom for sample peaks. Very quiet passages may be too quiet to match. End an ABX test before changing modes. The loop uses the player’s volume setting and skips ReplayGain. The level readout separates the correction for each side from the shared protection for sample peaks. The estimated result includes both adjustments before the player volume control. RMS matching shows RMS levels in dBFS.
 
-Choose *Start ABX* for ten blind trials. Listen to A and B, then switch to X and identify which one it matches. FlacFlow independently chooses A or B for X in each trial and shows your score after the tenth answer. Passages are between half a second and ten seconds long. High sample rates and multichannel audio can shorten the maximum to fit the memory limit.
+Choose 10, 16 or 20 trials before you start ABX. Listen to A and B, then switch to X and identify which one it matches. FlacFlow independently chooses A or B for X in each trial and shows your score after the last answer. The percentage estimates how often independent random guesses would achieve at least that score in one session of the chosen length. Repeating the test and keeping only the best score changes those odds. The score cannot tell you which sound you prefer. Passages are between half a second and ten seconds long. High sample rates and multichannel audio can shorten the maximum to fit the memory limit.
+
+### Following dynamics
+
+Open *Spectrogram* and select *Dynamics*. For mono or stereo, choose the original signal or the enabled EQ. This control only selects what to measure. The measurements use the decoded audio before player volume and ReplayGain. Check the time range first. Large files use a moving window, so the integrated value and estimated true peak can change as you play.
+
+The solid line follows momentary loudness over 400 ms. The dashed line covers three seconds. Both update in 100 ms steps. Click the plot or move the slider to seek. Short passages can lack complete windows. The histogram counts overlapping momentary windows from −70 LUFS upwards. The two outer bins include the tails.
+
+Channel peaks cover the current 100 ms block. The true peak estimate uses fourfold interpolation over the displayed interval. The browser may have resampled the source, so this estimate can differ from the file measurements in the album report. No tags or audio files change.
 
 ### Comparing spectrograms
 

@@ -1,6 +1,7 @@
 import { RotateCw } from "lucide-react";
 import { type Ref, useImperativeHandle, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { effectiveListenMode, type EqSettings, type ListenMode } from "../audio/equalizer";
+import { PlayerDynamics } from "./PlayerDynamics";
 import { SpectrumViews } from "./SpectrumViews";
 import { analyzePlayerSpectra, loadSpectrumSource, SpectrumPreviewTooLarge, spectrumWindow, type PlayerSpectra, type SpectrumSource } from "../audio/spectrumSource";
 import { labelMap, useT } from "../i18n";
@@ -50,6 +51,8 @@ export function PlayerSpectrum({ item, url, playback, time, duration, openEq, se
   // A restored queue has no live audio context until the first Play.
   const sampleRate = playback.sampleRate ?? (item.sampleRate && item.sampleRate >= 8000 && item.sampleRate <= 192000 ? item.sampleRate : 48000);
   const trackDuration = duration > 0 ? duration : item.duration;
+  const [wet,setWet]=useState(false);
+  const [dynamics,setDynamics]=useState(false);
   const [request, setRequest] = useState<SpectrumRequest>({});
   const [loaded, setLoaded] = useState<{ request: SpectrumRequest; source: SpectrumSource } | null>(null);
   const [rendered, setRendered] = useState<{ request: SpectrumRequest; settings: EqSettings; result: PlayerSpectra } | null>(null);
@@ -116,7 +119,7 @@ export function PlayerSpectrum({ item, url, playback, time, duration, openEq, se
     };
     draw();
     return () => cancelAnimationFrame(frame);
-  }, [result, now, playing, pausedTime]);
+  }, [result, dynamics, now, playing, pausedTime]);
 
   const active = effectiveListenMode(eqSettings.enabled, listenMode);
   const error = audioUnavailable ? t("player.eqUnavailable")
@@ -184,8 +187,14 @@ export function PlayerSpectrum({ item, url, playback, time, duration, openEq, se
               </Button>
             )}
           </div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" aria-pressed={!dynamics} variant={!dynamics?"primary":"secondary"} onClick={()=>setDynamics(false)}>{t("workspace.spectrogram")}</Button>
+            <Button size="sm" aria-pressed={dynamics} variant={dynamics?"primary":"secondary"} onClick={()=>setDynamics(true)}>{t("dynamics.title")}</Button>
+          </div>
+          {dynamics ? source && !pending && <PlayerDynamics wet={wet} setWet={setWet} source={source} settings={eqSettings} time={time} seek={seekTo} /> : <>
           <SpectrumViews spectra={result} enabled={eqSettings.enabled} preamp={rendered?.settings.preampDb ?? 0} plot={plot} seek={seekTo} />
           <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("player.seekHint")}</p>
+          </>}
         </>
       )}
     </div>

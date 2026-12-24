@@ -85,6 +85,7 @@ interface PlayerState {
   audioReady: boolean;
   audioUnavailable: boolean;
   sampleRate: number | null;
+  monitorEq: ReturnType<typeof usePlayerEqualizer>["monitorEq"];
   monitorOutput: ReturnType<typeof usePlayerEqualizer>["monitorOutput"];
   appliedReplayGain: AppliedReplayGain;
   replayGainPeak: number | undefined;
@@ -164,7 +165,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     elements.current = [audio.current, standby.current];
   }
   const { eqSettings, setEqSettings, listenMode, setListenMode, volume, setVolume, sampleRate,
-    audioReady, audioUnavailable, resumeAudio, bufferOutput, setPlaybackGain, monitorOutput } = usePlayerEqualizer(audio);
+    audioReady, audioUnavailable, resumeAudio, bufferOutput, setPlaybackGain, monitorOutput, monitorEq } = usePlayerEqualizer(audio);
   const [gapless, setGapless] = usePersistentState("flacflow.player.gapless", true);
   const buffered = useRef<Gapless | null>(null);
   const transport = useMemo(() => ({ get current() { return buffered.current ?? audio.current; } }), []);
@@ -740,12 +741,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useMediaSession({ current, playing, playbackRate, ...clock, resume, pause, seek, now, prev, next, hasPrev, hasNext });
   const state = useMemo<PlayerState>(
     () => ({ prepareAudio: resumeAudio, holdForComparison, repeat, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
-      eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate, monitorOutput, appliedReplayGain, replayGainPeak,
+      eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate, monitorOutput, monitorEq, appliedReplayGain, replayGainPeak,
       audioReady, audioUnavailable, volume, setVolume, queue, playNow, playNext, append, playEntry, moveEntry, removeEntry,
       shuffle, setShuffle, repeatMode, setRepeatMode, rememberQueue, setRememberQueue, gapless, setGapless, replayGain, setReplayGain, hasLibraryQueue, restoreLibraryQueue,
       trackListener, detailsOpen, openDetails, closeDetails }),
     [resumeAudio, holdForComparison, repeat, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
-      eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate, monitorOutput, appliedReplayGain, replayGainPeak,
+      eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate, monitorOutput, monitorEq, appliedReplayGain, replayGainPeak,
       audioReady, audioUnavailable, volume, setVolume, queue, playNow, playNext, append, playEntry, moveEntry, removeEntry,
       shuffle, setShuffle, repeatMode, setRepeatMode, rememberQueue, setRememberQueue, gapless, setGapless, replayGain, setReplayGain, hasLibraryQueue, restoreLibraryQueue,
       trackListener, detailsOpen, openDetails, closeDetails],
