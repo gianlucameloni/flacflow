@@ -1,50 +1,66 @@
 import { type ReactNode, useMemo, useState } from "react";
 import type { Destination, ExportPlan } from "../api/types";
 import { destLabel } from "../api/types";
-import { useT, type MsgText } from "../i18n";
+import { previewAction, type PreviewRow as Row } from "./exportPreviewModel";
+import { useT } from "../i18n";
 import { TRACK_TAGS_DRAWER_ID } from "./TrackTagsDrawer";
 import { Button } from "./ui/Button";
 
 const kinds = { track: "common.track", cover: "tools.cover", extra: "tools.extra", manifest: "tools.manifest",
   playlist: "tools.playlist", checksum: "tools.checksum", lrc: "tools.lrc" } as const;
 
-type Row = { kind: keyof typeof kinds; destination: Destination; path: string; track_id: number; src_rel: string;
-  exists: boolean; shared: boolean; errors: MsgText[]; warnings: MsgText[]; album_id: number;
-  duration?: number; channels?: number; audition_encoded?: boolean };
-type Folder = { folders: Map<string, Folder>; files: Row[] };
-const folder = (): Folder => ({ folders: new Map(), files: [] });
+type Folder = { folders: Map<string, Folder>; files: Row[]; total: number; blocked: number; replace: number };
+const folder = (): Folder => ({ folders: new Map(), files: [], total: 0, blocked: 0, replace: 0 });
 
-function Branch({ node, select }: { node: Folder; select: (r: Row) => void }) {
-  return <ul className="border-l pl-4">
+function count(node: Folder, row: Row) {
+  node.total++;
+  if (row.action === "blocked") node.blocked++;
+  if (row.action === "replace") node.replace++;
+}
+
+function Branch({ node, select, ready }: { node: Folder; select: (id: number) => void; ready: boolean }) {
+  const t = useT();
+  return <ul className="border-l pl-3">
     {[...node.folders].sort(([a], [b]) => a.localeCompare(b)).map(([name, child]) =>
-      <li key={name}><details><summary className="cursor-pointer font-medium">{name}/</summary><Branch node={child} select={select} /></details></li>)}
-    {[...node.files].sort((a, b) => a.path.localeCompare(b.path)).map((r, i) => <li key={i}>
-      <button type="button" className="link break-all text-left" data-testid="tree-file" onClick={() => select(r)}>{r.path.split("/").at(-1)}</button>
+      <li key={name}><details>
+        <summary className="cursor-pointer wrap-anywhere font-medium">
+          {name ? name + "/" : t("preview.unavailable")} · {t("preview.folderTotal", { n: child.total })}
+          {child.blocked > 0 && ` · ${t("preview.blocked")} ${child.blocked}`}
+          {ready && child.replace > 0 && ` · ${t("preview.replace")} ${child.replace}`}
+        </summary>
+        <Branch node={child} select={select} ready={ready} />
+      </details></li>)}
+    {[...node.files].sort((a, b) => a.path.localeCompare(b.path)).map(r => <li key={r.id}>
+      <button type="button" className="link break-all text-left" data-testid="tree-file" onClick={() => select(r.id)}>
+        {r.path.split("/").at(-1) || r.src_rel}
+      </button>{" "}
+      <span className="text-xs">{ready || r.errors.length || !r.path ? previewAction(r, t) : r.exists && t("export.exists")}</span>
     </li>)}
   </ul>;
 }
 
-export function ExportTree({ rows, plan, onTags, listen, tagsAvailable, tagsOpen }: {
+export function ExportTree({ rows, ready, plan, onTags, listen, tagsAvailable, tagsOpen }: {
   listen: (row: Row) => ReactNode;
   rows: Row[];
+  ready: boolean;
   plan: ExportPlan;
   onTags: (row: Row, opener: HTMLButtonElement) => void;
   tagsAvailable: boolean;
   tagsOpen: (row: Row) => boolean;
 }) {
   const t = useT();
-  const [picked, setPicked] = useState<Row | null>(null);
-  const selected = picked && rows.find(r => r.destination === picked.destination && r.path === picked.path && r.track_id === picked.track_id);
+  const [picked, setPicked] = useState<number | null>(null);
+  const selected = rows.find(row => row.id === picked);
   const roots = useMemo(() => {
     const roots = new Map<Destination, Folder>();
     for (const row of rows) {
-      if (!row.path) continue;
       const root = roots.get(row.destination) ?? folder();
       roots.set(row.destination, root);
       let parent = root;
-      for (const name of row.path.split("/").slice(0, -1)) {
+      for (const name of row.path ? row.path.split("/").slice(0, -1) : [""]) {
         const child = parent.folders.get(name) ?? folder();
         parent.folders.set(name, child);
+        count(child, row);
         parent = child;
       }
       parent.files.push(row);
@@ -56,12 +72,13 @@ export function ExportTree({ rows, plan, onTags, listen, tagsAvailable, tagsOpen
       {roots.size === 0 && t("export.noRows")}
       {[...roots].map(([dest, root]) => <details key={dest} open>
         <summary className="cursor-pointer break-all font-medium">{destLabel(dest, plan.labels)} · {plan.bases[dest]}</summary>
-        <Branch node={root} select={setPicked} />
+        <Branch node={root} select={setPicked} ready={ready} />
       </details>)}
     </div>
     {selected && <div className="card space-y-1 break-all p-3 text-sm" data-testid="tree-details">
       <strong>{t(kinds[selected.kind])}</strong>
-      <p><code>{plan.bases[selected.destination]}/{selected.path}</code></p>
+      {selected.path ? <p><code>{plan.bases[selected.destination]}/{selected.path}</code></p> : <p>{t("export.noPath")}</p>}
+      {ready && <p>{previewAction(selected, t)}</p>}
       <p>{plan.albums[selected.album_id]}</p>
       {(selected.kind === "track" || selected.kind === "extra") && <p>{t("common.source")} · {selected.src_rel}</p>}
       {selected.exists && <p>{t("export.exists")}</p>}

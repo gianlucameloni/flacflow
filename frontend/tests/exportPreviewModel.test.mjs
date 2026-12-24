@@ -34,3 +34,14 @@ test("global errors have no file row and an existing blocked row is not a replac
   assert.equal(summary.existingAudio, 1);
   assert.deepEqual(summary.groups.get("flac").audio, { blocked: 1, unavailable: 1 });
 });
+
+test("filters operate on the full plan regardless of pagination or identical accessory names", async () => {
+  const { matchesPreview } = await import("../src/components/exportPreviewModel.ts");
+  const items = ["flac", "mp3", "opus"].flatMap(destination =>
+    Array.from({length: 1000}, (_, i) => ({...item, destination, path: String(i), src_rel: String(i)})));
+  const plan = { items, covers: [item, item] };
+  const rows = previewRows(plan, "skip", t);
+  const hits = rows.filter(r => matchesPreview(r, "opus", "audio", "create", "all", "999"));
+  assert.deepEqual(hits.map(r => r.id), [2999]);
+  assert.notEqual(rows[3000].id, rows[3001].id);
+});

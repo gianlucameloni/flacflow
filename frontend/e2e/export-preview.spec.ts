@@ -270,3 +270,49 @@ test.describe("previous export folders", () => {
     }
   });
 });
+
+test("destination counts open only matching files and preserve the export scope", async ({ api, page }) => {
+  const [profile] = await api.json<{ id: number; flac: Record<string, unknown> }[]>("get", "/api/export-profiles");
+  await api.json("put", `/api/export-profiles/${profile!.id}`, { ...profile, flac: { ...profile!.flac, cover_jpg: true } });
+  await prepareAlbum(api);
+  let plans = 0;
+  page.on("request", r => { if (r.url().endsWith("/api/export/plan")) plans++; });
+  await page.goto("/#/export");
+  const details = page.getByTestId("plan-rows");
+  await details.locator("summary").click();
+  await expect(details.getByText("Tutti (7)", { exact: true })).toBeVisible();
+  const search = details.getByRole("textbox");
+  await search.fill("not-a-match");
+  const flac = page.getByTestId("preview-flac");
+  await flac.getByRole("button", { name: /Audio · Nuovi \(3\)/ }).press("Enter");
+  await expect(page.getByTestId("preview-results")).toBeFocused();
+  await expect(search).toHaveValue("");
+  await expect(details.getByTestId("plan-path")).toHaveCount(3);
+  await details.getByText("Albero cartelle", { exact: true }).click();
+  await expect(details.getByTestId("tree-file")).toHaveCount(3);
+  await flac.getByRole("button", { name: /Accessori/ }).click();
+  await expect(details.getByTestId("tree-file")).toHaveCount(1);
+  await details.getByRole("button", { name: "Mostra tutto", exact: true }).click();
+  await expect(details.getByTestId("tree-file")).toHaveCount(7);
+  await expect(page.getByTestId("plan-workload")).toContainText("6 file audio previsti");
+  expect(plans).toBe(1);
+});
+
+test("a missing path stays visible in the tree and does not clear a block", async ({ api, page }) => {
+  await prepareAlbum(api);
+  await page.route("**/api/export/plan", async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    Object.assign(json.items[0], { path: "", errors: ["Missing title"] });
+    await route.fulfill({ response, json: { ...json, ok: false, error_count: 1, tiers: { ...json.tiers, block: 1 } } });
+  });
+  await page.goto("/#/export");
+  const details = page.getByTestId("plan-rows");
+  await details.locator("summary").click();
+  await details.getByText("Albero cartelle", { exact: true }).click();
+  await details.locator("summary").filter({hasText: "Senza percorso"}).click();
+  await details.getByTestId("tree-file").click();
+  await expect(details.getByTestId("tree-details")).toContainText("Missing title");
+  await details.getByRole("textbox").fill("no-such-file");
+  await expect(page.getByTestId("start-export")).toBeDisabled();
+});

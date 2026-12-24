@@ -2,7 +2,7 @@ import { albumsByArtist } from "../albumOrder";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useLocation, useRouter, useSearch } from "@tanstack/react-router";
 import { AlertTriangle, ArrowRight, Check, ChevronDown, ChevronRight, ExternalLink, Info, Play, Square, X } from "lucide-react";
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useImperativeHandle, type Ref, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { hasAnyIntl } from "../grid/intl";
 import { DESTINATIONS, destLabel, type Destination } from "../api/types";
@@ -17,7 +17,7 @@ import { RunOutcomes } from "../components/ExportOutcomes";
 import { runOutcomeWarnings } from "../components/exportWarnings";
 import { ExportRecovery } from "../components/ExportRecovery";
 import { ExportAudit } from "../components/ExportAudit";
-import { previewRows, summarize, type PreviewRow } from "../components/exportPreviewModel";
+import { actions, matchesPreview, previewAction, previewRows, summarize, type Action, type Category, type PreviewRow, type PreviewSelection } from "../components/exportPreviewModel";
 import { ExportSpace } from "../components/ExportSpace";
 import { useExportListen } from "../components/ExportListen";
 import { ExportTree } from "../components/ExportTree";
@@ -400,7 +400,10 @@ function DestCheckWarnings({ plan, kind }: { plan: ExportPlan; kind: "present" |
 
 // ------------------------------------------------------------------ plan: detailed rows
 
+type ShowRows = (selection?: PreviewSelection) => void;
+
 function PlanTable({
+  showRef,
   listenInput,
   plan,
   albumNames,
@@ -416,6 +419,7 @@ function PlanTable({
   onForce: (trackId: number, on: boolean) => void;
   onOpenTags: (side: TrackTagsSide, item: TagsItem, opener: HTMLButtonElement) => void;
   openTags: TagsSelection | null;
+  showRef: Ref<ShowRows>;
   allRows: PreviewRow[];
   initialFilter: "all" | "errors" | "existing";
 }) {
@@ -426,20 +430,26 @@ function PlanTable({
   const [q, setQ] = useState("");
   const [limit, setLimit] = useState(300);
   const [view, setView] = useState<"list" | "tree">("list");
-  useEffect(() => setFilter(initialFilter), [initialFilter]);
-  // once the blocking errors are gone (e.g. every corrupt track forced) the "errors" view is empty
-  useEffect(() => {
-    if (plan.error_count === 0) setFilter((f) => (f === "errors" ? "all" : f));
-  }, [plan.error_count]);
+  const [category, setCategory] = useState<Category | "all">("all");
+  const [action, setAction] = useState<Action | "all">("all");
+  const results = useRef<HTMLParagraphElement>(null);
+  const reset = useCallback((selection?: PreviewSelection, errors = false) => {
+    setQ("");
+    setLimit(300);
+    setFilter(errors ? "errors" : "all");
+    setDest(selection?.destination ?? "all");
+    setCategory(selection?.category ?? "all");
+    setAction(selection?.action ?? "all");
+  }, []);
+  useEffect(() => reset(undefined, initialFilter === "errors"), [plan.token, initialFilter, reset]);
+  useImperativeHandle(showRef, () => selection => {
+    reset(selection, !selection && initialFilter === "errors");
+    requestAnimationFrame(() => results.current?.focus());
+  }, [reset, initialFilter]);
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return allRows.filter(
-      (r) =>
-        (dest === "all" || r.destination === dest) &&
-        (filter === "all" || (filter === "errors" ? r.errors.length > 0 : r.exists)) &&
-        (!needle || r.path.toLowerCase().includes(needle) || r.src_rel.toLowerCase().includes(needle)),
-    );
-  }, [allRows, filter, dest, q]);
+    return allRows.filter(row => matchesPreview(row, dest, category, action, filter, needle));
+  }, [allRows, filter, dest, q, category, action]);
   const shown = rows.slice(0, limit);
   const label = useDestLabel();
   const dests = DESTINATIONS.filter((d) => plan.destinations.includes(d));
@@ -469,16 +479,37 @@ function PlanTable({
             ]}
           />
         )}
-        <input className="input w-56" placeholder={t("export.filter")} aria-label={t("export.filterTheRows")} value={q} onChange={(e) => setQ(e.target.value)} />
+        <label className="flex flex-wrap items-center gap-2 text-sm">{t("preview.type")}
+          <select className="select w-auto" value={category} onChange={e => setCategory(e.target.value as Category | "all")}>
+            <option value="all">{t("preview.any")}</option>
+            <option value="audio">{t("preview.audio")}</option>
+            <option value="extras">{t("preview.extras")}</option>
+          </select>
+        </label>
+        <label className="flex flex-wrap items-center gap-2 text-sm">{t("preview.action")}
+          <select className="select w-auto" value={action} onChange={e => setAction(e.target.value as Action | "all")}>
+            <option value="all">{t("preview.any")}</option>
+            {actions.map(a => <option key={a} value={a}>{t(`preview.${a}`)}</option>)}
+          </select>
+        </label>
+        <input className="input w-56 max-w-full" placeholder={t("export.filter")} aria-label={t("export.filterTheRows")} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       <Segmented size="sm" value={view} onChange={setView} label={t("export.outputView")}
         items={[{ value: "list", label: t("export.outputList") }, { value: "tree", label: t("export.outputTree") }]} />
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <p tabIndex={-1} ref={results} role="status" data-testid="preview-results" className="scroll-mt-24">
+          {t("preview.results", { visible: view === "tree" ? rows.length : shown.length, matches: rows.length, total: allRows.length })}
+        </p>
+        <Button size="sm" onClick={() => reset()}>{t("preview.reset")}</Button>
+        <span>{t("preview.scope")}</span>
+      </div>
       {comparison}
       {view === "tree" ? (
         <ExportTree
           listen={listen}
           key={plan.token}
           rows={rows}
+          ready={plan.ok && !!listenInput}
           plan={plan}
           onTags={(row, opener) => onOpenTags("destination", row, opener)}
           tagsAvailable={!!listenInput}
@@ -491,7 +522,7 @@ function PlanTable({
             <tr>
               <th className="px-2 py-1">{t("common.source")}</th>
               <th className="px-2 py-1">{t("export.destinationRelativePath")}</th>
-              <th className="px-2 py-1" />
+              <th className="px-2 py-1">{t("preview.action")}</th>
               <th className="px-2 py-1" />
             </tr>
           </thead>
@@ -508,7 +539,7 @@ function PlanTable({
                     </code>
                   </td>
                 </tr>
-                {list.map((r, idx) => {
+                {list.map((r) => {
                   const sourceOpen = showsTags(openTags, "source", r);
                   const destinationOpen = showsTags(openTags, "destination", r);
                   const destinationPath = r.kind === "track" && r.path ? (
@@ -531,7 +562,7 @@ function PlanTable({
                     <em className="text-red-700 dark:text-red-400">{t("export.noPath")}</em>
                   );
                   return (
-                    <tr key={`${r.destination}-${r.track_id}-${r.kind}-${idx}`} className={`border-t border-zinc-100 align-top dark:border-zinc-800 ${r.errors.length ? "bg-red-50 dark:bg-red-950/30" : ""}`} data-error={r.errors.length > 0}>
+                    <tr key={r.id} className={`border-t border-zinc-100 align-top dark:border-zinc-800 ${r.errors.length ? "bg-red-50 dark:bg-red-950/30" : ""}`} data-error={r.errors.length > 0}>
                       <td className="wrap-anywhere px-2 py-1 font-mono text-zinc-500 dark:text-zinc-400" title={albumNames[String(r.album_id)]}>
                         {r.kind === "track" ? (
                           <button
@@ -568,10 +599,9 @@ function PlanTable({
                         ))}
                       </td>
                       <td className="whitespace-nowrap px-2 py-1">
-                        {r.exists && <Badge>{t("export.exists")}</Badge>}
-                        {r.shared && (
-                          <Badge title={t("export.anotherDestinationAlready")}>{t("export.shared")}</Badge>
-                        )}
+                        {plan.ok && listenInput || r.errors.length || !r.path
+                          ? <Badge>{previewAction(r, t)}</Badge>
+                          : r.exists && <Badge>{t("export.exists")}</Badge>}
                       </td>
                       <td className="whitespace-nowrap px-2 py-1">
                         {r.kind === "track" && (r.integrity === "corrupt" || r.forced) && (
@@ -721,6 +751,11 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
   const [forced, setForced] = useState<Set<number>>(() => new Set(restored?.forced));
   const [forceAsk, setForceAsk] = useState<number[] | null>(null);
   const [pipeAlbum, setPipeAlbum] = useState<number | null>(null);
+  const showRef = useRef<ShowRows>(null);
+  const showRows = (selection?: PreviewSelection) => {
+    setRowsOpen(true);
+    showRef.current?.(selection);
+  };
   const [rowsOpen, setRowsOpen] = useState(restored?.rowsOpen ?? false);
   // bumped when something outside the form changes what the plan would be (undo / redo, pipeline, a fix)
   const [tick, setTick] = useState(0);
@@ -1167,7 +1202,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
         {plan && (
           <div className={`space-y-3 ${fresh ? "" : "opacity-60"}`} data-testid="plan">
             {!fresh && <p className="text-sm font-medium" data-testid="plan-previous">{t("export.previousPreview")}</p>}
-            <ExportSpace plan={plan} policy={conflict} groups={preview.groups} fresh={fresh} />
+            <ExportSpace plan={plan} policy={conflict} groups={preview.groups} fresh={fresh} onShow={showRows} />
 
             {Object.keys(plan.edition_folders).length > 0 && (
               <div className="space-y-1 text-sm" data-testid="edition-folders">
@@ -1199,7 +1234,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
               </Alert>
             ))}
             {groups.length > 0 && (
-              <ErrorGroups groups={groups} albums={list} onRunPipeline={runPipelineFor} onForce={(ids) => setForceAsk(ids)} onExclude={excludeAlbums} onShowRows={() => setRowsOpen(true)} onEditFolder={setEditingFolder} />
+              <ErrorGroups groups={groups} albums={list} onRunPipeline={runPipelineFor} onForce={(ids) => setForceAsk(ids)} onExclude={excludeAlbums} onShowRows={() => showRows()} onEditFolder={setEditingFolder} />
             )}
 
             {/* tier 2: needs a decision (amber, always open, one-click fix) */}
@@ -1324,6 +1359,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
                   onForce={(id, on) => (on ? setForceAsk([id]) : setForce([id], false))}
                   onOpenTags={selectTags}
                   openTags={openTags}
+                  showRef={showRef}
                   allRows={preview.rows}
                   initialFilter={preview.errors ? "errors" : "all"}
                 />
