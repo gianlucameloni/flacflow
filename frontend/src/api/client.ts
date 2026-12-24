@@ -322,10 +322,10 @@ export const api = {
     request<ListeningOptions>("api/library/listening/options", { method: "PUT", ...json(body) }),
   excludeListeningDevice: (username: string, excluded: boolean) =>
     request<ListeningOptions>(`api/library/listening/devices/${encodeURIComponent(username)}`, { method: "PUT", ...json({ excluded }) }),
-  libraryListeningReport: (body: ListeningReport) =>
-    request<void>("api/library/listening/report", { method: "POST", ...json(body), keepalive: true }),
-  libraryNowPlaying: (body: Pick<ListeningReport, "track_id" | "generation">) =>
-    request<void>("api/library/listening/now-playing", { method: "POST", ...json(body) }),
+  libraryListeningReport: (body: ListeningReport, profileId = 1) =>
+    request<void>(`api/library/listening/report${profileId === 1 ? "" : `?profile_id=${profileId}`}`, { method: "POST", ...json(body), keepalive: true }),
+  libraryNowPlaying: (body: Pick<ListeningReport, "track_id" | "generation">, profileId = 1) =>
+    request<void>(`api/library/listening/now-playing${profileId === 1 ? "" : `?profile_id=${profileId}`}`, { method: "POST", ...json(body) }),
   libraryListening: (days: number, page: number, signal: AbortSignal) =>
     request<ListeningDashboard>(`api/library/listening?days=${days}&page=${page}`, { signal, cache: "no-store" }),
   clearLibraryListening: (id?: string) =>

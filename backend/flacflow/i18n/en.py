@@ -490,6 +490,7 @@ EN: dict[str, Any] = {
     "library.similar_unavailable": "ListenBrainz is unavailable. Try again later.",
     "library.invalid_filter": "Choose a valid artist or tag value.",
     "library.listening_conflict": "This listening entry belongs to a different track.",
+    "library.listener_missing": "This listening profile no longer exists.",
     "library.shared_missing": "This shared playlist has been removed.",
     "library.shared_changed": "This playlist changed on another device. Reopen it before trying again.",
     "library.shared_duplicate": "A shared playlist already has that name.",

@@ -5241,6 +5241,7 @@ export const en: Record<MessageKey, Message> = {
   "be.library.cover_unavailable": "No readable cover is available for this album.",
   "be.library.folder_unavailable": "The indexed folder is unavailable. Check that the drive is connected and readable.",
   "be.library.invalid_filter": "Choose a valid artist or tag value.",
+  "be.library.listener_missing": "This listening profile no longer exists.",
   "be.library.listening_conflict": "This listening entry belongs to a different track.",
   "be.library.missing_changed": "The list of missing files changed. Check again before removing entries.",
   "be.library.not_found": "The index entry was removed or has changed.",

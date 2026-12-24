@@ -256,3 +256,38 @@ def test_unlimited_history_preserves_old_plays_outside_charts(client, settings, 
     assert len(client.get(HISTORY).json()["history"]) == 1
     for invalid in (-1, 366):
         assert client.put(OPTIONS, json={"enabled": True, "retention_days": invalid}).status_code == 422
+
+
+def test_listener_isolation(client, settings, make_flac, monkeypatch):
+    from flacflow.core import listening_profiles
+
+    root = settings.export_flac / "Music"
+    tagged(make_flac, root / "01.flac")
+    add(client, root)
+    track = indexed(client)[0]["id"]
+    first = report(client, track, enable(client))
+    with Session(client.app.state.engine) as session:
+        second = listening_profiles.save(session, "Anna").id
+        listening_profiles.make_default(session, second)
+        session.commit()
+    suffix = f"?profile_id={second}"
+    assert client.get(OPTIONS + "?profile_id=9999").status_code == 404
+    monkeypatch.setattr(library_listening.lastfm, "active", lambda _: True)
+    off = client.get(OPTIONS + suffix).json()
+    assert not off["enabled"] and not off["scrobbling"]
+    assert client.get(OPTIONS).json()["scrobbling"]
+    assert client.get(HISTORY + suffix).json()["plays"] == 0
+    config = client.put(OPTIONS + suffix, json={"enabled": True, "retention_days": 0}).json()
+    body = {**first, "generation": config["generation"]}
+    assert client.post(HISTORY + "/report" + suffix, json=body).status_code == 409
+    body["id"] = str(uuid4())
+    assert client.post(HISTORY + "/report" + suffix, json=body).status_code == 204
+    assert [r["id"] for r in client.get(HISTORY + suffix).json()["history"]] == [body["id"]]
+    with Session(client.app.state.engine) as session:
+        from flacflow.core.library import Access
+        library_listening.scrobble(session, Access(settings), "phone", [(track, None)], second)
+    assert client.get(HISTORY + suffix).json()["plays"] == 2
+    assert client.delete(HISTORY + suffix).status_code == 204
+    assert client.post(HISTORY + "/report" + suffix, json=body).status_code == 204
+    assert client.get(HISTORY + suffix).json()["plays"] == 0
+    assert [r["id"] for r in client.get(HISTORY).json()["history"]] == [first["id"]]

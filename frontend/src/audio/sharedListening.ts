@@ -76,12 +76,14 @@ type Visit = {
   announced?: number;
 };
 
-export function createListeningRecorder(policy: () => ListeningOptions | undefined, updated: () => void) {
+export function createListeningRecorder(policy: (profileId: number) => ListeningOptions | undefined, updated: () => void, selected: () => number = () => 1) {
+  // Keep the listener even when recording is off or its settings are still loading.
+  let owner: { track: number; profileId: number } | undefined;
   let visit: Visit | undefined;
   let previous: { at: number; clock: number } | undefined;
 
   function activeGeneration() {
-    const current = policy();
+    const current = owner && policy(owner.profileId);
     return current && (current.enabled || current.scrobbling) && !browserExcluded() ? current.generation : undefined;
   }
 
@@ -91,20 +93,20 @@ export function createListeningRecorder(policy: () => ListeningOptions | undefin
     if (current.report.seconds <= current.sent || (!final && current.report.seconds - current.sent < reportInterval)) return;
     const body = { ...current.report };
     current.sent = body.seconds;
-    void api.libraryListeningReport(body).then(updated).catch(() => {
+    void api.libraryListeningReport(body, owner?.profileId).then(updated).catch(() => {
       // A later cumulative report can catch up after network loss.
       if (current.sent === body.seconds) current.sent = 0;
     });
   }
 
   function announce(clock: number) {
-    if (!visit || !policy()?.scrobbling || visit.report.seconds < visit.announceAt) return;
+    if (!visit || !owner || !policy(owner.profileId)?.scrobbling || visit.report.seconds < visit.announceAt) return;
     visit.announceAt = Infinity;
     if (visit.announced !== undefined && clock - visit.announced < announceInterval) return;
     visit.announced = clock;
     const { track_id, generation } = visit.report;
     // Last.fm shows this for the length of the track. A late retry would be wrong.
-    void api.libraryNowPlaying({ track_id, generation }).catch(() => undefined);
+    void api.libraryNowPlaying({ track_id, generation }, owner.profileId).catch(() => undefined);
   }
 
   /** Announce again once playback resumes. */
@@ -115,6 +117,9 @@ export function createListeningRecorder(policy: () => ListeningOptions | undefin
 
   return {
     sample(audio: Pick<HTMLAudioElement, "currentTime" | "duration" | "seeking" | "playbackRate">, item?: PlayItem, final = false) {
+      if (isLibraryPlayItem(item) && owner?.track !== item.libraryId) {
+        owner = { track: item.libraryId, profileId: selected() };
+      }
       const generation = activeGeneration();
       if (generation === undefined || !isLibraryPlayItem(item) || item.previewKey || item.sourceTrackId !== undefined) {
         visit = undefined;
@@ -159,6 +164,7 @@ export function createListeningRecorder(policy: () => ListeningOptions | undefin
     finish() {
       previous = undefined;
       flush(true);
+      owner = undefined;
       visit = undefined;
     },
   };
