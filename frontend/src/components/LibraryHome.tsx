@@ -123,7 +123,7 @@ export function LibraryHome({ open, play, browse, scroll, rows }: Props) {
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold">{title}</h2>
           {key === "recent" && data.more && <Button size="sm" onClick={() => setOffset(0)}>{t("discover.all")}</Button>}
-          {shared && <small>{t("discover.period", { n: options.data!.retention_days })}</small>}
+          {shared && <small>{options.data!.retention_days ? t("discover.period", { n: options.data!.retention_days }) : t("discover.forever")}</small>}
         </div>{items}
       </section>;
       if (key === "genres") return data.genres.length ? section(<div className="discovery-genres">

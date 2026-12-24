@@ -127,7 +127,7 @@ def test_subsonic_reports_counts_with_unknown_time_and_respects_exclusions(clien
 
     assert scrobble(phone, [("id", ids["Opening"])])["status"] == "ok"
     assert client.get(HISTORY).json()["plays"] == 0
-    enable(client)
+    enable(client, 0)
     assert scrobble(phone, [("id", ids["Opening"]), ("submission", "false")])["status"] == "ok"
     assert client.get(HISTORY).json()["plays"] == 0
     assert scrobble(phone, [("id", ids["Reference"])])["error"]["code"] == 70
@@ -227,3 +227,32 @@ def test_calendar_local_midnight_and_dst(client, settings, make_flac, monkeypatc
     assert utc["timezone"] == "UTC"
     assert len(utc["calendar"]) == 2
     assert utc["history"] == result["history"]
+
+
+def test_unlimited_history_preserves_old_plays_outside_charts(client, settings, make_flac, monkeypatch):
+    now = library_listening.now_ms()
+    monkeypatch.setattr(library_listening, "now_ms", lambda: now)
+    root = settings.export_flac / "Music"
+    tagged(make_flac, root / "01.flac", GENRE="Folk")
+    add(client, root)
+    track = indexed(client)[0]["id"]
+    initial = client.get(OPTIONS).json()
+    assert not initial["enabled"] and initial["retention_days"] == 0
+    config = enable(client, 0)
+    report(client, track, config)
+    now += 800 * library_listening.DAY_MS
+    library_listening.prune(client.app.state.engine)
+    data = client.get(HISTORY, params={"days": 365}).json()
+    assert len(data["history"]) == 1 and data["rediscover"]
+    assert not data["plays"] and not data["calendar"] and not data["genres"]
+    report(client, track, config)
+    data = client.get(HISTORY).json()
+    assert len(data["history"]) == 2 and len(data["calendar"]) == 1
+    assert data["genres"] == [{"name": "Folk", "before": 0, "after": 1}]
+    enable(client, 90)
+    assert client.get(OPTIONS).json()["retention_days"] == 90
+    assert len(client.get(HISTORY).json()["history"]) == 1
+    enable(client, 0)
+    assert len(client.get(HISTORY).json()["history"]) == 1
+    for invalid in (-1, 366):
+        assert client.put(OPTIONS, json={"enabled": True, "retention_days": invalid}).status_code == 422

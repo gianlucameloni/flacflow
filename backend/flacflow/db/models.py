@@ -531,7 +531,7 @@ class LibraryTrackValue(SQLModel, table=True):
 class LibraryListeningOptions(SQLModel, table=True):
     id: int = Field(default=1, primary_key=True)
     enabled: bool = False
-    retention_days: int = 90
+    retention_days: int = 0  # No automatic expiry. Recording still requires opt-in.
     generation: int = 0
     started_at: int | None = Field(default=None, sa_type=BigInteger)
     accept_since: int = Field(default=0, sa_type=BigInteger)

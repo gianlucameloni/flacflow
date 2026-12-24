@@ -1,3 +1,4 @@
+import { CheckThreshold, HistoryDuration, useOptionalNumber } from "./OptionalNumber";
 import { MarketEditor } from "./EditionMarkets";
 import { ManagedTags } from "./ManagedTags";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -501,31 +502,28 @@ export function PerformanceSection() {
 
 function ChecksForm({ d }: { d: GeneralSettings }) {
   const t = useT();
-  const [coverMin, setCoverMin] = useState(String(d.cover_min_side));
+  const cover = useOptionalNumber(d.cover_min_side, d.default_cover_min_side, 10000, d.last_cover_min_side);
   const [auto, setAuto] = useState(d.auto_analyze);
+  useEffect(() => setAuto(d.auto_analyze), [d.auto_analyze]);
   const reset = () => {
-    setCoverMin(String(d.cover_min_side));
+    cover.reset();
     setAuto(d.auto_analyze);
   };
-  useEffect(reset, [d]); // eslint-disable-line react-hooks/exhaustive-deps
-  const coverMinNum = wholeOf(coverMin);
-  const coverMinOk = Number.isInteger(coverMinNum) && coverMinNum <= 10000;
   useGeneralForm({
     id: "general:checks",
     label: t("settingsNav.checks"),
-    dirty: auto !== d.auto_analyze || (coverMinOk && coverMinNum !== d.cover_min_side),
-    valid: coverMinOk,
-    body: () => ({ cover_min_side: coverMinNum, auto_analyze: auto }),
+    dirty: auto !== d.auto_analyze || cover.dirty,
+    valid: cover.valid,
+    body: () => ({ cover_min_side: cover.value, auto_analyze: auto }),
     reset,
   });
   return (
     <div className="space-y-4">
       <div className="card space-y-2 p-4">
         <h3 className="text-base font-semibold">{t("settingsSec.coversTitle")}</h3>
-        <Field label={t("settings.coverMinSide")} hint={t("settings.coverMinSideHint", { n: d.default_cover_min_side })} error={coverMinOk ? undefined : t("settings.coverMinSideInvalid")}>
-          <input className="input w-28 tabular-nums" inputMode="numeric" value={coverMin} data-testid="cover-min-side" aria-label={t("settings.coverMinSide")} onChange={(e) => setCoverMin(e.target.value)} />
-        </Field>
-        <RestoreDefault onClick={() => setCoverMin(String(d.default_cover_min_side))} disabled={coverMinNum === d.default_cover_min_side} testId="cover-min-side-default" />
+        <CheckThreshold control={cover} id="cover-min-side" title={t("settings.warnSmallCover")}
+          label={t("settings.coverMinSide")} defaultValue={d.default_cover_min_side}
+          hint={t("settings.coverMinSideHint", { n: d.default_cover_min_side })} error={t("settings.coverMinSideInvalid")} />
       </div>
       <div className="card space-y-2 p-4">
         <h3 className="text-base font-semibold">{t("common.analysis")}</h3>
@@ -707,28 +705,27 @@ export function OnlineSection() {
 
 function HistoryForm({ d }: { d: GeneralSettings }) {
   const t = useT();
-  const [retention, setRetention] = useState(String(d.history_retention_days));
-  const reset = () => setRetention(String(d.history_retention_days));
-  useEffect(reset, [d]); // eslint-disable-line react-hooks/exhaustive-deps
-  const num = wholeOf(retention);
-  const ok = Number.isInteger(num) && num >= 0;
+  const duration = useOptionalNumber(d.history_retention_days, d.default_history_retention_days, 36500);
+  const [confirmedDays, setConfirmedDays] = useState<number>();
+  const confirmed = confirmedDays === duration.value;
+  useEffect(() => setConfirmedDays(undefined), [duration.value, d.history_retention_days]);
   useGeneralForm({
     id: "general:history",
     label: t("settingsNav.history"),
-    dirty: ok && num !== d.history_retention_days,
-    valid: ok,
-    body: () => ({ history_retention_days: num }),
-    reset,
+    dirty: duration.dirty,
+    valid: duration.valid && (!duration.shorter || confirmed),
+    body: () => ({ history_retention_days: duration.value }),
+    reset: duration.reset,
   });
   return (
     <div className="card space-y-3 p-4" data-testid="history-settings">
-      <Field label={t("tools.keepHistoryFor")} hint={t("tools.retentionHelp", { n: d.default_history_retention_days })} error={ok ? undefined : t("settings.retentionInvalid")}>
-        <div className="flex items-center gap-2">
-          <input className="input w-24 tabular-nums" inputMode="numeric" value={retention} data-testid="history-retention-days" aria-label={t("tools.keepHistoryFor")} onChange={(e) => setRetention(e.target.value)} />
-          <span className="text-sm">{t("tools.days")}</span>
-          <RestoreDefault onClick={() => setRetention(String(d.default_history_retention_days))} disabled={num === d.default_history_retention_days} testId="history-retention-default" />
-        </div>
-      </Field>
+      <HistoryDuration control={duration} label={t("tools.keepHistoryFor")} defaultValue={d.default_history_retention_days} id="history-retention" />
+      <p className={hint}>{t("tools.retentionHelp", { n: d.default_history_retention_days })}</p>
+      {duration.shorter && <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-1" checked={confirmed} data-testid="confirm-history-expiry"
+          onChange={e => setConfirmedDays(e.target.checked ? duration.value : undefined)} />
+        {t("settings.confirmHistoryExpiry", { n: duration.value })}
+      </label>}
       <Link to="/tools/history" className="link inline-flex items-center gap-1 text-sm" data-testid="history-link">
         {t("settingsSec.openHistory")} <ArrowRight size={14} aria-hidden />
       </Link>
@@ -876,28 +873,21 @@ export function ArchiveSection() {
 
 function PurchasesForm({ d }: { d: GeneralSettings }) {
   const t = useT();
-  const [interval, setIntervalMin] = useState(String(d.purchases_interval_min));
-  const reset = () => setIntervalMin(String(d.purchases_interval_min));
-  useEffect(reset, [d]); // eslint-disable-line react-hooks/exhaustive-deps
-  const num = wholeOf(interval);
-  const ok = Number.isInteger(num) && num >= 0 && num <= 1440;
+  const interval = useOptionalNumber(d.purchases_interval_min, d.default_purchases_interval_min, 1440, d.last_purchases_interval_min);
   useGeneralForm({
     id: "general:purchases",
     label: t("common.newPurchases"),
-    dirty: ok && num !== d.purchases_interval_min,
-    valid: ok,
-    body: () => ({ purchases_interval_min: num }),
-    reset,
+    dirty: interval.dirty,
+    valid: interval.valid,
+    body: () => ({ purchases_interval_min: interval.value }),
+    reset: interval.reset,
   });
   return (
     <div className="card space-y-3 p-4" data-testid="purchases-settings">
       <p className={hint}>{t("settings.flacflowLooksNow")}</p>
-      <Field label={t("settings.checkEveryMinutes")} hint={t("settings.purchasesIntervalHint", { n: d.default_purchases_interval_min })} error={ok ? undefined : t("settings.enterAWhole")}>
-        <div className="flex items-center gap-2">
-          <input className="input w-28 tabular-nums" inputMode="numeric" value={interval} data-testid="purchases-interval" aria-label={t("settings.newPurchasesCheck")} onChange={(e) => setIntervalMin(e.target.value)} />
-          <RestoreDefault onClick={() => setIntervalMin(String(d.default_purchases_interval_min))} disabled={num === d.default_purchases_interval_min} testId="purchases-interval-default" />
-        </div>
-      </Field>
+      <CheckThreshold control={interval} id="purchases-interval" title={t("settings.autoPurchases")}
+        label={t("settings.checkEveryMinutes")} defaultValue={d.default_purchases_interval_min}
+        hint={t("settings.purchasesIntervalHint", { n: d.default_purchases_interval_min })} error={t("settings.enterAWhole")} />
     </div>
   );
 }

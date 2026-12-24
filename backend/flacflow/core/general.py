@@ -239,6 +239,14 @@ def accuraterip_enabled(session: Session) -> bool:
     return prof.get_setting(session, SETTING_ACCURATERIP_ENABLED, False) is True
 
 
+def remember_disabled(session: Session, key: str, value: int) -> None:
+    """Keep the last enabled value on this installation, outside the settings file."""
+    if value == 0:
+        previous = prof.get_setting(session, key)
+        if type(previous) is int and previous > 0:
+            prof.store_setting(session, f"last_{key}", previous)
+
+
 def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> dict[str, Any]:
     from . import (  # (purchases imports this module)
         archive_rules,
@@ -282,12 +290,14 @@ def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> di
         "encoders_managed": "max_encoders" in settings.model_fields_set,
         "audio_cpus": len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1,
         "cover_min_side": get_cover_min_side(session),
+        "last_cover_min_side": prof.get_setting(session, f"last_{SETTING_COVER_MIN_SIDE}"),
         "default_cover_min_side": DEFAULT_COVER_MIN_SIDE,
         "itunes_metadata": itunes_metadata(session),
         "itunes_covers": itunes_covers(session),
         "accuraterip_enabled": accuraterip_enabled(session),
         "auto_analyze": bool(prof.get_setting(session, "auto_analyze", False)),
         "purchases_interval_min": purchases.get_interval(session),
+        "last_purchases_interval_min": prof.get_setting(session, f"last_{purchases.SETTING_INTERVAL}"),
         "default_purchases_interval_min": purchases.DEFAULT_INTERVAL_MIN,
         "history_retention_days": history.get_retention_days(session),
         **backup.get_config(session),

@@ -900,6 +900,8 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
         }
         for k, v in p.general.items():
             if k != "album_fields":
+                if k in {"cover_min_side", "purchases_interval_min"}:
+                    general.remember_disabled(session, keys[k], v)
                 _put(session, keys[k], v)
         # the album fields of an older document (or without the schema's album list) are the schema's album list
         album = p.general.get("album_fields")

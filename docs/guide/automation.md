@@ -14,7 +14,7 @@ Open the tray icon in the header to see the **Inbox**. The counter shows new pur
 - To recover purchases, open *Ignored* or *Deferred*. Search by name or path, then tick individual rows or use the checkbox in the header to select every matching purchase. Click *Restore to inbox*. Changing the search or tab clears the selection.
 - Use *Undo* at the bottom of the dialog to reverse the last status change while the dialog is open. If someone has changed the inbox since then, FlacFlow keeps the newer decisions. These actions leave the audio files untouched.
 
-FlacFlow remembers ignored and deferred purchases and those needing attention across restarts. Automatic runs that need intervention retain their reason. Changed audio files or replaced ZIPs appear as new purchases after they settle. Set the interval in Settings › Automation › New purchases (default 5 minutes, `0` = off). The first scan sends one summary of active new purchases.
+FlacFlow remembers ignored and deferred purchases and those needing attention across restarts. Automatic runs that need intervention retain their reason. Changed audio files or replaced ZIPs appear as new purchases after they settle. In Settings › Automation › New purchases, choose whether to check automatically and set the interval (5 minutes by default). Turning the check back on restores the last saved interval. The first scan sends one summary of active new purchases.
 
 - A top-level container (`Acquisti`, `Bandcamp`) with no supported audio of its own is not a purchase: its folders and its
   ZIPs are, including when it contains only ZIPs. A folder touched less than 30 seconds ago is considered to be copying and is reported on the next check. A folder

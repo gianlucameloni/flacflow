@@ -22,7 +22,7 @@ def _private(response: Response) -> None:
 
 class ListeningOptions(BaseModel):
     enabled: bool
-    retention_days: int = Field(strict=True, ge=1, le=365)
+    retention_days: int = Field(strict=True, ge=0, le=365)
 
 
 class Exclusion(BaseModel):
