@@ -1,8 +1,8 @@
 /** Three spectrograms on the same clock, frequency grid and dBFS scale. */
 export const LOW_DB = -96;
 export const HIGH_DB = 0;
-const MAX_COLUMNS = 640;
-const ROWS = 144;
+const MAX_COLUMNS = 1280;
+const ROWS = 256;
 
 export type SpectrumPlanes = [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>];
 
@@ -134,7 +134,7 @@ export function spectrumAnalyzer(grid: SpectrumGrid): (tile: SpectrumTile) => Sp
           let peak = 0;
           for (let bin = from!; bin <= to!; bin += 1) peak = Math.max(peak, power[bin]!);
           const db = 10 * Math.log10(peak / original.length);
-          levels[col * height + row] = Number.isFinite(db) ? Math.max(LOW_DB, Math.min(HIGH_DB, db)) : LOW_DB;
+          levels[col * height + row] = Number.isFinite(db) ? Math.max(LOW_DB, db) : LOW_DB;
         }
       }
     }

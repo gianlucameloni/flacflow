@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { LOW_DB, spectrumAnalyzer, spectrumGrid, spectrumWindows } from "../src/audio/spectrum";
+import { displayScale, meanPath, pixel, variation } from "../src/audio/spectrumDisplay";
 import type { AlbumTracks } from "../src/api/types";
 import { type Api, expect, test } from "./fixtures";
 
@@ -291,4 +292,63 @@ test("a restored Library track shows its spectrum before the first Play", async 
   } finally {
     await api.json("delete", `/api/library/folders/${scan.folder_id}`);
   }
+});
+
+test("EQ display isolates filters and preserves the actual residual and transport", async ({api,page}) => {
+  await openPlayer(page, api);
+  await enableRockEq(page);
+  const open = page.getByTestId("player-spectrum-open");
+  await open.click();
+  const dialog = page.getByTestId("player-spectrum-dialog");
+  const mode = (name:string) => dialog.getByRole("radio", {name, exact:true});
+  const plot = dialog.getByTestId("spectrum-plot").first();
+  const images = () => dialog.locator("canvas").evaluateAll(items => items.map(c => (c as HTMLCanvasElement).toDataURL()));
+  await expect(mode("EQ comparison")).toBeChecked();
+  await dialog.getByRole("button",{name:"Pause"}).click();
+  const seek = dialog.getByTestId("spectrum-seek");
+  await expect(dialog.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  await seek.press("Home");
+  await expect(seek).toHaveValue("0");
+  const time = await seek.inputValue();
+  const compensated = await images();
+  await dialog.getByRole("checkbox",{name:/Exclude preamp/}).uncheck();
+  const actual = await images();
+  expect(actual[0]).toBe(compensated[0]);
+  expect(actual[1]).not.toBe(compensated[1]);
+  expect(actual[2]).not.toBe(compensated[2]);
+  await mode("EQ comparison").press("ArrowLeft");
+  await expect(mode("Contrast")).toBeChecked();
+  const contrast = await images();
+  await mode("Absolute").check();
+  const absolute = await images();
+  expect(absolute[0]).toBe(actual[0]);
+  for (const i of [0,1,2]) expect(contrast[i]).not.toBe(absolute[i]);
+  await plot.press("ArrowRight");
+  await expect(dialog.getByTestId("spectrum-reading")).toContainText("Filters");
+  await dialog.getByRole("combobox",{name:"Time zoom"}).selectOption("4");
+  await expect(dialog.getByRole("slider",{name:"Start of visible section"})).toBeVisible();
+  await expect(seek).toHaveValue(time);
+  await expect(dialog.getByTestId("spectrum-listen-equalized")).toHaveAttribute("aria-pressed","true");
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  await open.click();
+  await expect(mode("Absolute")).toBeChecked();
+});
+
+test("EQ display preserves silence, sign and levels beyond the color range", () => {
+  const grid = { ...spectrumGrid(48000, 4096), height: 1 };
+  const dry = Float32Array.of(LOW_DB, -12, -12, -12);
+  const wet = Float32Array.of(LOW_DB, -18, 6, -48);
+  const scale = displayScale(grid, dry, "compare", -6);
+  expect(variation(-12, -18, -6)).toBe(0);
+  expect(variation(-12, 6, 0)).toBe(18);
+  expect(variation(-12, -48, 0)).toBe(-36);
+  expect(variation(-81, -75, 0)).toBeNull();
+  expect(variation(-50, LOW_DB, 0)).toBeNull();
+  const color = (pane:number, column:number) => pixel([dry,wet,dry],pane,column,scale);
+  expect(color(1,0)).toEqual(color(0,0));
+  expect(color(2,0)).toEqual(color(0,0));
+  expect(color(1,1)).toEqual(color(0,1));
+  expect(color(2,2)[0]).toBeGreaterThan(color(2,2)[2]!);
+  expect(color(2,3)[2]).toBeGreaterThan(color(2,3)[0]!);
+  expect(meanPath(dry,1,0,2,0)).toBe("M0 15.01");
 });

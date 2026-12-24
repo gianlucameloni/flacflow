@@ -614,14 +614,26 @@ Choose *Start ABX* for ten blind trials. Listen to A and B, then switch to X and
 
 With EQ off, open *Spectrogram* to see the original track, even before you start playback.
 Choose *Enable EQ* to open the equalizer. Turn it on and select *Spectrogram* again to see all three plots.
-With EQ on, the player bar calls this view *Compare spectrograms*. *Original*, *Equalized* and *Difference* share the
-same time axis, frequency axis and color scale. Click any plot to seek all three, or use the position
-slider. Use the listening buttons to switch the player at its current position. Closing the comparison
-returns the player to its usual EQ setting.
+With EQ on, choose *Compare spectrograms* in the player bar. The browser remembers which view you choose.
 
-The difference subtracts each original sample from the corresponding equalized sample before the
-spectrum is calculated. Listening to the difference uses attenuation for headroom. The equalized plot
-uses the active bands and preamp at the player's sample rate during playback.
+- **EQ comparison** opens by default. The equalized plot uses blue for cuts and amber for boosts.
+  The third plot shows the change in level at each time and frequency. Gray means no change.
+  Color saturates at ±6 dB. Black marks original levels below −80 dBFS or EQ levels at or below
+  the −96 dBFS floor. The curves below compare mean power over the visible columns.
+  By default the graphs exclude preamp gain so you can see what the filters do. Clear
+  *Exclude preamp* to include it. For example, a +4 dB boost with a −6 dB preamp gives a net −2 dB.
+- **Absolute** shows the original, EQ with preamp and residual on one scale from −96 to 0 dBFS.
+- **Contrast** shows the same signals over a shared 48 dB range based on the original.
+  A display slope of +3 dB per octave around 1 kHz makes quiet high frequencies easier to see.
+
+Move the pointer or press the arrow keys on a plot to inspect all signals together. The readout
+shows actual levels, the net change and the contribution of the filters. Click or tap to seek.
+*Time zoom* enlarges the same columns across all plots. Use the adjacent slider to move the visible
+interval. Zoom does not recalculate the FFT.
+
+The listening buttons switch signals at the current position. *Residual* plays the equalized samples
+minus the aligned original samples at a reduced level for headroom. It includes phase changes.
+View settings never affect playback. Closing the comparison restores the usual EQ setting.
 
 The browser shows the whole track when it fits in memory. For larger tracks, the three plots follow
 playback together. As the cursor approaches the right edge, the player prepares the next section
