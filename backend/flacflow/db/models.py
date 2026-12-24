@@ -9,7 +9,7 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, BigInteger, Column, Index, String
+from sqlalchemy import JSON, BigInteger, Column, Index, String, text
 from sqlalchemy.types import TypeDecorator
 from sqlmodel import Field, SQLModel
 
@@ -619,3 +619,19 @@ class Activity(SQLModel, table=True):
     expires: str | None = None
     backup: str = ""
     status: str = "pending"
+
+
+class ListeningProfile(SQLModel, table=True):
+    """IDs survive renames and aren't reused by other listeners."""
+
+    __table_args__ = (
+        Index("one_default_listener", "is_default", unique=True, sqlite_where=text("is_default = 1")),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str
+    name_key: str = Field(unique=True)
+    is_default: bool = False
+    created_at: int = Field(sa_type=BigInteger)
+    updated_at: int = Field(sa_type=BigInteger)
