@@ -20,7 +20,7 @@ def enable(client, days=90):
 
 
 def indexed(client):
-    return client.get("/api/library/tracks").json()["items"]
+    return client.get("/api/library/tracks", params={"preferred_format": ""}).json()["items"]
 
 
 def report(client, track, config, seconds=4.5, coverage=0.4, *, event_id=None, started_at=None):

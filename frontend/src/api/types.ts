@@ -2464,7 +2464,7 @@ export interface LibraryScan {
   error: MsgText | null;
 }
 export interface LibraryAlbum {
-  variants?: { id: number; codec: string }[];
+  variants?: { id: number; codec: string; tracks?: number }[];
   source: string | null;
   id: number;
   folder_id: number;
@@ -2494,6 +2494,7 @@ export interface LibraryTrack {
   available: boolean;
 }
 export interface LibraryAlbumTrack extends LibraryTrack {
+  playback?: LibraryTrackResult;
   matched: boolean;
   tags: Tags;
   bitrate: number | null;
@@ -2510,6 +2511,7 @@ export interface LibraryAlbumResult extends LibraryAlbum {
   matched_tracks: number;
 }
 export interface LibraryTrackResult extends LibraryTrack {
+  variants?: { id: number; album_id: number; codec: string }[];
   album: LibraryAlbum;
   tags: Record<string, string[]>;
 }

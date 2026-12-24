@@ -10,7 +10,7 @@ import { formatDuration } from "../lib";
 import { LibraryAlbumMetadata, LibraryFiles, LibraryTrackPanel } from "./LibraryAlbumMetadata";
 import { LibraryCover } from "./LibraryNotice";
 import { albumGenres, albumTags, position } from "./libraryAlbumTags";
-import { libraryParams, libraryPlayTrack } from "./libraryBrowse";
+import { libraryParams, libraryPlayTrack, useLibraryFormat } from "./libraryBrowse";
 import { SimilarMusic } from "./SimilarMusic";
 import { usePlayer } from "./Player";
 import { Alert } from "./ui/Alert";
@@ -38,14 +38,16 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
   const router = useRouter();
   const navigate = useNavigate();
   const origin = useRouterState({ select: s => s.location.state.libraryOrigin });
-  const { query = {}, filtered = false } = origin ?? {};
+  const { preferred } = useLibraryFormat();
+  const { query = { preferred_format: preferred }, filtered = false } = origin ?? {};
+  const [override, setOverride] = useState<string>();
   const player = usePlayer();
   const [matchesOnly, setMatchesOnly] = useState(false);
   const [cover, setCover] = useState(false);
   const previous = useRef<HTMLElement | null>(null);
   const detail = useQuery({
-    queryKey: ["library", "detail", albumId, query],
-    queryFn: ({ signal }) => api.libraryBrowseAlbum(albumId, libraryParams(query), signal),
+    queryKey: ["library", "detail", albumId, query, override],
+    queryFn: ({ signal }) => api.libraryBrowseAlbum(albumId, libraryParams(override ? { ...query, preferred_format: override } : query), signal),
     retry: false,
   });
   const a = detail.data?.album;
@@ -60,9 +62,11 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
   const data = useMemo(() => albumTags(tracks, metadata.data ?? (metadata.isError ?
     { tags: {}, extras: [], album_fields: [] } : undefined)), [tracks, metadata.data, metadata.isError]);
   const selected = data.rows.find(r => r.tr.id === trackId);
-  const available = tracks.filter(tr => tr.available);
+  const available = tracks.filter(tr => tr.available || tr.playback?.available);
+  const playItem = (tr: LibraryAlbumTrack) => libraryPlayTrack(tr.playback ?? tr, tr.playback?.album ?? detail.data!.album);
+  const playingCopy = tracks.find(tr => tr.playback)?.playback?.album.id ?? a?.id;
   const matched = available.filter(tr => tr.matched);
-  const queueItems = a ? (filtered ? matched : available).map(tr => libraryPlayTrack(tr, a)) : [];
+  const queueItems = a ? (filtered ? matched : available).map(playItem) : [];
   const warnings = data.fields.filter(f => f.warning).length;
   const discs = new Map<number, LibraryAlbumTrack[]>();
   for (const tr of tracks) {
@@ -89,8 +93,8 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
   }
   function play(list: LibraryAlbumTrack[], id?: number) {
     if (!a) return;
-    const queue = list.map(tr => libraryPlayTrack(tr, a));
-    const first = id === undefined ? queue[0] : queue.find(item => item.id === -id);
+    const queue = list.map(playItem);
+    const first = id === undefined ? queue[0] : queue[list.findIndex(tr => tr.id === id)];
     if (first) player.play(first, queue, 0);
   }
   const back = <Button data-testid="library-back" size="sm" variant="ghost" icon={ArrowLeft}
@@ -133,8 +137,11 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
           onRemoved={() => void navigate({ to: "/library", replace: true })} />}
         {!!a.variants?.length && <div className="record-copies">
           <span className="record-muted">{t("library.copies")}</span>
-          {a.variants.map(v => <Button key={v.id} size="sm" aria-pressed={a.id === v.id}
-            onClick={() => show(tab, undefined, v.id)}>{v.codec}</Button>)}
+          {a.variants.map(v => <Button key={v.id} size="sm" aria-pressed={playingCopy === v.id}
+            onClick={() => {
+              setOverride(v.codec);
+              show(tab, undefined, v.tracks && v.tracks < a.track_count && query.preferred_format !== "" ? a.id : v.id);
+            }}>{v.codec}{v.tracks && v.tracks < a.track_count ? ` · ${v.tracks}/${a.track_count}` : ""}</Button>)}
         </div>}
       </div>
     </div>
@@ -166,29 +173,30 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
             {discs.size > 1 && <h3 className="flex items-center gap-2"><Disc3 size={17} aria-hidden />
               {t("record.disc", { n: disc })} <span className="record-muted">{duration(list)}</span></h3>}
             <ol>{list.map(tr => {
-              const active = player.current?.id === -tr.id;
+              const active = player.current?.id === -(tr.playback?.id ?? tr.id);
+              const playable = tr.playback?.available ?? tr.available;
               return <li key={tr.id} className="record-row" data-current={active} data-open={tr.id === trackId}>
                 <div className="record-line">
                   <span className="record-muted tabular-nums">{tr.track ?? "–"}</span>
                   <Button iconOnly size="sm" variant="ghost" icon={active && player.playing ? Pause : Play}
                     label={active && player.playing ? t("player.pause") : t("library.playTrack", { title: tr.title })}
-                    disabled={!tr.available} onClick={() => active ? player.toggle() : play(matchesOnly ? matched : available, tr.id)} />
+                    disabled={!playable} onClick={() => active ? player.toggle() : play(matchesOnly ? matched : available, tr.id)} />
                   <div className="record-title">
                     <button className="block max-w-full text-left hover:underline" onClick={() => inspect(tr.id)}>{tr.title}</button>
                     {tr.artist && tr.artist !== a.artist && <span className="record-muted block">
                       <Credits names={tr.tags.ARTIST ?? [tr.artist]} />
                     </span>}
                     {filtered && tr.matched && <Badge tone="info">{t("library.match")}</Badge>}
-                    {!tr.available && <Badge tone="warn">{t("library.offline")}</Badge>}
+                    {!playable && <Badge tone="warn">{t("library.offline")}</Badge>}
                   </div>
-                  <span className="record-format record-muted">{tr.format}</span>
+                  <span className="record-format record-muted">{tr.playback?.format ?? tr.format}</span>
                   <span className="tabular-nums">{formatDuration(tr.duration)}</span>
                   <Button iconOnly size="sm" icon={Info} variant="ghost" label={t("norm.inspect", { n: position(tr) })} onClick={() => inspect(tr.id)} />
-                  {tr.available && <>
+                  {playable && <>
                     <Button icon={ListStart} size="sm" variant="ghost" iconOnly label={t("player.playNextTrack", { title: tr.title })}
-                      onClick={() => player.playNext([libraryPlayTrack(tr, a)])} />
+                      onClick={() => player.playNext([playItem(tr)])} />
                     <Button icon={ListEnd} size="sm" variant="ghost" iconOnly label={t("player.appendTrack", { title: tr.title })}
-                      onClick={() => player.append([libraryPlayTrack(tr, a)])} />
+                      onClick={() => player.append([playItem(tr)])} />
                   </>}
                 </div>
                 {tr.available && <SimilarMusic compact trackId={tr.id} artist={tr.artist} title={tr.title} />}

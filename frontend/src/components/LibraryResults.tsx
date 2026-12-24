@@ -1,4 +1,4 @@
-import { Play } from "lucide-react";
+import { Check, Play } from "lucide-react";
 import type { LibraryAlbumResult, LibraryTrackResult } from "../api/types";
 import { type MessageKey, useT } from "../i18n";
 import { formatDuration } from "../lib";
@@ -33,17 +33,26 @@ function SelectPage({ ids, selected, toggle }: Selection & { ids: number[] }) {
 const muted = "text-xs text-zinc-500 dark:text-zinc-400";
 const cell = "px-3 py-2 align-top";
 
+function AlbumFormats({ album }: { album: LibraryAlbumResult }) {
+  const formats = album.variants?.length ? album.variants.map(v =>
+    v.tracks && v.tracks < album.track_count ? `${v.codec} ${v.tracks}/${album.track_count}` : v.codec
+  ) : album.formats;
+  return <span className="inline-flex max-w-full flex-wrap items-center gap-1">
+    {formats.map((format, i) => <span key={format}>{i > 0 && " / "}<Badge className="whitespace-normal wrap-anywhere">{format}</Badge></span>)}
+  </span>;
+}
+
 function AlbumCardMetadata({ album }: { album: LibraryAlbumResult }) {
   // DATE comes first in the edition summary. Keep the full summary in the album detail and table.
   const parts = album.edition?.split(" · ") ?? [];
   const date = parts[0]?.match(/^(\d{4})(?:[-./]\d{1,2}){0,2}$/);
   if (date && date[1] === album.year) parts.shift();
   const edition = [...parts, album.provider].filter(Boolean).join(" · ");
-  const formats = album.variants?.length ? album.variants.map(v => v.codec).join(" / ") : album.formats.join(" · ");
-  const summary = [album.year, formats].filter(Boolean).join(" · ");
   return <>
     {edition && <span className={`line-clamp-2 w-full break-words ${muted}`}>{edition}</span>}
-    {summary && <span className={`line-clamp-2 w-full break-words ${muted}`}>{summary}</span>}
+    <span className={`flex w-full flex-wrap items-center gap-1 ${muted}`}>
+      {album.year && <span>{album.year} · </span>}<AlbumFormats album={album} />
+    </span>
   </>;
 }
 
@@ -102,7 +111,7 @@ export function LibraryAlbumResults({ albums, grid, open, selected, toggle, size
           </td>
           <td className={cell}>{a.artist}</td>
           <td className={cell}>{[a.edition, a.provider].filter(Boolean).join(" · ")}</td>
-          <td className={cell}>{a.variants?.length ? a.variants.map(v => v.codec).join(" / ") : a.formats.join(" · ")}</td>
+          <td className={cell}><AlbumFormats album={a} /></td>
           <td className={cell}>{t("library.matchCount", { n: a.matched_tracks, total: a.track_count })}</td>
         </tr>)}
       </tbody>
@@ -127,7 +136,8 @@ function trackValue(tr: LibraryTrackResult, column: TrackColumn) {
   }
 }
 
-export function LibraryTrackResults({ tracks, columns, open, selected, toggle }: Selection & {
+export function LibraryTrackResults({ tracks, columns, open, selected, toggle, playCopy }: Selection & {
+  playCopy: (id: number) => void;
   tracks: LibraryTrackResult[];
   columns: TrackColumn[];
   open: (album: LibraryTrackResult["album"], track: number) => void;
@@ -145,7 +155,7 @@ export function LibraryTrackResults({ tracks, columns, open, selected, toggle }:
         {columns.map((col) => <th scope="col" key={col} className={cell}>{t(trackColumns[col])}</th>)}
       </tr></thead>
       <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
-        {tracks.map((tr) => <tr key={tr.id} data-testid="library-track" aria-current={player.current?.libraryId === tr.id ? "true" : undefined} className="aria-current:bg-(--surface-selected)">
+        {tracks.map((tr) => <tr key={tr.id} data-testid="library-track" aria-current={player.current?.libraryId === tr.id || tr.variants?.some(v => v.id === player.current?.libraryId) ? "true" : undefined} className="aria-current:bg-(--surface-selected)">
           <td className={cell}><SelectRow id={tr.id} title={tr.title} selected={selected} toggle={toggle} /></td>
           <td className={`${cell} min-w-44`}>
             <div className="flex items-start gap-2">
@@ -162,7 +172,15 @@ export function LibraryTrackResults({ tracks, columns, open, selected, toggle }:
               </div>
             </div>
           </td>
-          {columns.map((col) => <td key={col} className={`${cell} break-words`}>{trackValue(tr, col)}</td>)}
+          {columns.map((col) => <td key={col} className={`${cell} break-words`}>
+            {col === "format" && tr.variants?.length ? <div className="flex flex-wrap gap-1">
+              {tr.variants.map(v => <Button key={v.id} size="sm" icon={tr.id === v.id ? Check : undefined}
+                aria-label={t("library.playCopy", { title: tr.title, codec: v.codec })}
+                aria-current={v.id === tr.id ? "true" : undefined}
+                title={t("library.playCopy", { title: tr.title, codec: v.codec })}
+                onClick={() => playCopy(v.id)}>{v.codec}</Button>)}
+            </div> : trackValue(tr, col)}
+          </td>)}
         </tr>)}
       </tbody>
     </table>

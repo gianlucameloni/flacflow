@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from typing import Annotated, Any, Literal, get_args
 
 import mutagen
 from pydantic import BaseModel, Field, StringConstraints, field_validator
-from sqlalchemy import func, or_
+from sqlalchemy import Integer, cast, func, or_
 from sqlmodel import Session, col, select
 
 from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack, LibraryTrackValue
@@ -16,7 +17,7 @@ from ..i18n import LocalizedValueError, Msg
 from . import library_media, library_stats, tag_schema
 from .library import Access, album_view, track_view
 from .library_credits import ROLE_FIELDS
-from .library_formats import Variant, grouped, selected_ids
+from .library_formats import Variant, grouped, selected_ids, track_choices
 from .scan import natural_key
 from .versions import normalized
 
@@ -27,9 +28,12 @@ _DRILL_FIELDS = frozenset((*ROLE_FIELDS, *get_args(TagField), *get_args(ArtistRo
 Value = Annotated[str, StringConstraints(max_length=1000)]
 
 
+PlaybackFormat = Literal["", "FLAC", "ALAC", "MP3", "Opus", "AAC", "Vorbis"]
+
+
 class Browse(BaseModel):
     metric: Value = ""
-    preferred_format: Literal["", "FLAC", "ALAC", "MP3", "Opus", "AAC", "Vorbis"] = ""
+    preferred_format: PlaybackFormat = "FLAC"
     q: str = Field("", max_length=300)
     folder_id: int | None = Field(None, ge=1)
     artist: list[Value] = Field(default_factory=list, max_length=100)
@@ -145,6 +149,8 @@ def _available(
 
 
 def _format_groups(session: Session, conditions: list, query: Browse) -> dict[int, list[Variant]]:
+    if query.metric.partition(":")[0] in library_stats.FILES:
+        return {}
     groups = grouped(session, conditions, query.preferred_format)
     hidden = [variant.id for variants in groups.values() for variant in variants[1:]]
     if hidden:
@@ -181,14 +187,14 @@ def albums(session: Session, access: Access, query: Page) -> dict[str, Any]:
             available.add(album.id)
     return {"items": [
         {**album_view(album, folder, album.id in available), "matched_tracks": count, "year": album_year,
-         "variants": [{"id": v.id, "codec": v.codec} for v in groups.get(album.id, [])]}
+         "variants": [{"id": v.id, "codec": v.codec, "tracks": v.track_count} for v in groups.get(album.id, [])]}
         for album, folder, count, _, album_year in rows
     ], "total": total}
 
 
 def tracks(session: Session, access: Access, query: Page) -> dict[str, Any]:
     conditions = _conditions(session, query)
-    _format_groups(session, conditions, query)
+    groups = _format_groups(session, conditions, query)
     # Reuse the text matches for the page and its total without materializing full track rows.
     if query.q.strip():
         matches = (select(LibraryTrack.id, func.count().over().label("total"))
@@ -202,19 +208,65 @@ def tracks(session: Session, access: Access, query: Page) -> dict[str, Any]:
     else:
         total = session.exec(select(func.count()).select_from(LibraryTrack).join(LibraryAlbum).where(*conditions)).one()
         rows = session.exec(_track_rows().where(*conditions).order_by(*_TRACK_ORDER).offset(query.offset).limit(query.limit))
+    rows = list(rows)
+    choices = track_choices({a.id: groups[a.id] for _, a, _ in rows if a.id in groups}, query.preferred_format)
     roots: dict[int | None, Path | None] = {}
-    return {"items": [
-        _track_item(track, album, folder, _available(access, roots, folder, track)) for track, album, folder in rows
-    ], "total": total}
+    items = []
+    for track, album, folder, copies in _playback_rows(session, rows, choices):
+        item = _track_item(track, album, folder, _available(access, roots, folder, track))
+        if copies:
+            item["variants"] = copies
+        items.append(item)
+    return {"items": items, "total": total}
 
 
-def facet_choices(session: Session) -> dict[str, Any]:
+def _playback_rows(session: Session, rows, choices: dict[int, list[dict]]):
+    """Substitute preferred files from shorter copies without changing album order."""
+    replacements = [copies[0]["id"] for tid, copies in choices.items() if copies[0]["id"] != tid]
+    others = {}
+    if replacements:
+        others = {row[0].id: row for row in session.exec(
+            _track_rows().where(col(LibraryTrack.id).in_(selected_ids(replacements))))}
+    for track, album, folder in rows:
+        copies = choices.get(track.id, [])
+        if copies and copies[0]["id"] in others:
+            track, album, folder = others[copies[0]["id"]]
+        yield track, album, folder, copies
+
+
+def _tag_rows(groups: dict[int, list[Variant]], fields, conditions: list):
+    """Count a credit on either copy once, even if the preferred file lacks that tag."""
+    value = LibraryTrackValue
+    track = LibraryTrack
+    constraints = [col(value.field).in_(fields), *conditions]
+    direct = select(value.field, value.key, value.value, value.track_id, track.album_id).select_from(
+        value).join(track).join(LibraryAlbum).where(*constraints)
+    if not groups:
+        return direct.subquery()
+    # Resolve duplicate IDs in bulk. Technical filters always describe physical files.
+    mapping = [(tid, group[0].tracks[pos], aid) for aid, group in groups.items()
+               for v in group[1:] for pos, tid in v.tracks.items()]
+    rows = func.json_each(json.dumps(mapping)).table_valued("value")
+    # Materialize once so SQLite can index the join instead of scanning JSON for each tag.
+    copies = select(*[
+        cast(func.json_extract(rows.c.value, f"$[{i}]"), Integer).label(name)
+        for i, name in enumerate(("id", "track", "album"))
+    ]).cte().prefix_with("MATERIALIZED")
+    return select(
+        value.field, value.key, value.value,
+        func.coalesce(copies.c.track, value.track_id).label("track_id"),
+        func.coalesce(copies.c.album, track.album_id).label("album_id"),
+    ).select_from(value).join(track).join(LibraryAlbum).outerjoin(copies, (
+        (copies.c.id == track.id) & col(value.field).not_in(("format", "resolution", "source", "missing"))
+    )).where(*constraints).subquery()
+
+
+def facet_choices(session: Session, preferred: str = "FLAC") -> dict[str, Any]:
+    values = _tag_rows(grouped(session, [], preferred), FACETS, []).c
     groups: dict[str, list[dict[str, Any]]] = {field: [] for field in FACETS}
     rows = session.exec(
-        select(LibraryTrackValue.field, LibraryTrackValue.key, func.min(LibraryTrackValue.value), func.count())
-        .where(col(LibraryTrackValue.field).in_(FACETS))
-        .group_by(col(LibraryTrackValue.field), col(LibraryTrackValue.key))
-        .order_by(col(LibraryTrackValue.key))
+        select(values.field, values.key, func.min(values.value), func.count(func.distinct(values.track_id)))
+        .group_by(values.field, values.key).order_by(values.key)
     )
     for field, key, value, count in rows:
         groups[field].append({"key": key, "value": value, "tracks": count})
@@ -223,33 +275,25 @@ def facet_choices(session: Session) -> dict[str, Any]:
 
 
 def browse_values(session: Session, field: TagField | ArtistRole, query: GroupPage) -> dict[str, Any]:
-    groups = (
-        select(
-            col(LibraryTrackValue.key).label("key"),
-            func.min(LibraryTrackValue.value).label("value"),
-            func.count().label("tracks"),
-            func.count(func.distinct(LibraryTrack.album_id)).label("albums"),
-        ).select_from(LibraryTrackValue).join(LibraryTrack).join(LibraryAlbum)
-        .where(
-            LibraryTrackValue.field == field,
-            col(LibraryTrackValue.key).contains(normalized(query.value_search), autoescape=True),
-            *_conditions(session, query),
-        ).group_by(col(LibraryTrackValue.key)).subquery()
-    )
+    conditions = _conditions(session, query)
+    variants = _format_groups(session, conditions.copy(), query)
+    values = _tag_rows(variants, [field], conditions).c
+    groups = select(
+        values.key, func.min(values.value).label("value"),
+        func.count(func.distinct(values.track_id)).label("tracks"),
+        func.count(func.distinct(values.album_id)).label("albums"),
+    ).where(values.key.contains(normalized(query.value_search), autoescape=True)).group_by(values.key).subquery()
     total = session.exec(select(func.count()).select_from(groups)).one()
     rows = session.exec(
         select(groups.c.key, groups.c.value, groups.c.tracks, groups.c.albums)
         .order_by(groups.c.key).offset(query.offset).limit(query.limit),
-    )
-    rows = rows.all()
+    ).all()
     roles: dict[str, dict[str, int]] = {}
     if field == "credit" and rows:
+        credits = _tag_rows(variants, ROLE_FIELDS, conditions).c
         counts = session.exec(select(
-            LibraryTrackValue.key, LibraryTrackValue.field, func.count(),
-        ).select_from(LibraryTrackValue).join(LibraryTrack).join(LibraryAlbum).where(
-            col(LibraryTrackValue.key).in_([r[0] for r in rows]),
-            col(LibraryTrackValue.field).in_(ROLE_FIELDS), *_conditions(session, query),
-        ).group_by(LibraryTrackValue.key, LibraryTrackValue.field))
+            credits.key, credits.field, func.count(func.distinct(credits.track_id)),
+        ).where(credits.key.in_([r[0] for r in rows])).group_by(credits.key, credits.field))
         for key, role, count in counts:
             roles.setdefault(key, {})[role] = count
     return {"items": [{"key": key, "value": value, "tracks": tracks, "albums": albums,
@@ -298,10 +342,13 @@ def detail(session: Session, access: Access, album: LibraryAlbum, folder: Librar
     ))
     root = access.indexed_root(folder)
     variants = []
+    choices = {}
     if album.metadata_key and folder.kind == "export":
         groups = grouped(session, [*conditions, LibraryAlbum.metadata_key == album.metadata_key],
                          query.preferred_format or "FLAC")
-        variants = [{"id": v.id, "codec": v.codec} for group in groups.values()
+        if album.id in groups and query.preferred_format:
+            choices = track_choices({album.id: groups[album.id]}, query.preferred_format)
+        variants = [{"id": v.id, "codec": v.codec, "tracks": v.track_count} for group in groups.values()
                     if any(item.id == album.id for item in group) for v in group]
     values = [
         {**track_view(track, access.file(root, track.path, track.signature) is not None), "matched": track.id in matches,
@@ -309,6 +356,14 @@ def detail(session: Session, access: Access, album: LibraryAlbum, folder: Librar
          "bitrate_mode": track.bitrate_mode, "embedded_cover": track.embedded_cover}
         for track in rows
     ]
+    # Keep file inspection tied to the opened copy even when playback can use a partial export.
+    if choices:
+        roots = {}
+        by_id = {v["id"]: v for v in values}
+        for track, source, parent, copies in _playback_rows(session, [(tr, album, folder) for tr in rows], choices):
+            if source.id != album.id and _available(access, roots, parent, track):
+                original = next(c["id"] for c in copies if c["album_id"] == album.id)
+                by_id[original]["playback"] = _track_item(track, source, parent, True)
     return {
         "album": {**album_view(album, folder, any(v["available"] for v in values)), "matched_tracks": len(matches),
                   "variants": variants},
@@ -352,11 +407,19 @@ def album_metadata(session: Session, access: Access, album: LibraryAlbum, folder
 
 def queue(session: Session, access: Access, query: Queue) -> dict[str, Any]:
     conditions = _conditions(session, query)
-    _format_groups(session, conditions, query)
+    groups = _format_groups(session, conditions, query)
     if query.album_ids is not None:
-        conditions.append(col(LibraryAlbum.id).in_(selected_ids(query.album_ids)))
+        representatives = {v.id: aid for aid, group in groups.items() for v in group}
+        albums = {representatives.get(i, i) for i in query.album_ids}
+        conditions.append(col(LibraryAlbum.id).in_(selected_ids(list(albums))))
+        groups = {aid: groups[aid] for aid in albums if aid in groups}
+    # A resume request can refer to a different copy of the same track.
+    single_album = query.album_ids is not None and len(query.album_ids) == 1
+    needed = {aid: group for aid, group in groups.items() if single_album or group[-1].track_count < group[0].track_count}
+    choices = track_choices(needed, query.preferred_format)
     if query.track_ids is not None:
-        conditions.append(col(LibraryTrack.id).in_(selected_ids(query.track_ids)))
+        original = {tid: group[0].tracks[pos] for group in groups.values() for v in group[1:] for pos, tid in v.tracks.items()}
+        conditions.append(col(LibraryTrack.id).in_(selected_ids([original.get(i, i) for i in query.track_ids])))
     if query.scope == "albums":
         conditions = [col(LibraryAlbum.id).in_(
             select(LibraryTrack.album_id).join(LibraryAlbum).where(*conditions),
@@ -365,9 +428,12 @@ def queue(session: Session, access: Access, query: Queue) -> dict[str, Any]:
     rows = session.exec(_track_rows().where(*conditions).order_by(*_TRACK_ORDER)).yield_per(256)
     items = []
     skipped = 0
-    for track, album, folder in rows:
+    for track, album, folder, copies in _playback_rows(session, rows, choices):
         if _available(access, roots, folder, track):
-            items.append(_track_item(track, album, folder, True))
+            item = _track_item(track, album, folder, True)
+            if single_album and copies:
+                item["variants"] = copies
+            items.append(item)
         else:
             skipped += 1
     return {"items": items, "unavailable": skipped}

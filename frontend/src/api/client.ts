@@ -285,8 +285,8 @@ export const api = {
       method: "POST", ...json({ workspace_id, album_ids, token }),
     }),
   closeWorkspace: (discard = false, id?: number) => request<void>(`api/workspace${discard ? "?discard=true" : ""}`, { method: "DELETE", headers: id ? { "X-FlacFlow-Workspace": String(id) } : {} }),
-  libraryDiscovery: (offset: number, signal: AbortSignal) =>
-    request<Discovery>(`api/library/discovery?offset=${offset}`, { signal }),
+  libraryDiscovery: (offset: number, signal: AbortSignal, preferred: string) =>
+    request<Discovery>(`api/library/discovery?offset=${offset}&preferred_format=${preferred}`, { signal }),
   libraryFolderArtists: () => request<{ total: number; folders: Record<number, number> }>("api/library/folders/artists"),
   libraryFolders: () => request<LibraryFolder[]>("api/library/folders"),
   libraryScan: () => request<LibraryScan>("api/library/scan"),
@@ -305,8 +305,8 @@ export const api = {
     }>("api/library/statistics", { signal }),
   libraryGenres: (signal: AbortSignal) =>
     request<{ value: string; albums: number }[]>("api/library/genres", { signal }),
-  libraryFacets: (signal: AbortSignal) =>
-    request<{ facets: Record<LibraryFacet, LibraryFacetValue[]>; legacy_tracks: number }>("api/library/facets", { signal }),
+  libraryFacets: (signal: AbortSignal, preferred: string) =>
+    request<{ facets: Record<LibraryFacet, LibraryFacetValue[]>; legacy_tracks: number }>(`api/library/facets?preferred_format=${preferred}`, { signal }),
   libraryArtists: (role: LibraryArtistRole, query: URLSearchParams, signal: AbortSignal) =>
     request<{ items: LibraryGroup[]; total: number }>(`api/library/artists/${role}?${query}`, { signal }),
   libraryTagValues: (field: LibraryTagField, query: URLSearchParams, signal: AbortSignal) =>

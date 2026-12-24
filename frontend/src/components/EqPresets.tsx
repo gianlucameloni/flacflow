@@ -1,3 +1,5 @@
+import { playbackFormats, useLibraryFormat } from "./libraryBrowse";
+import { Field } from "./ui/Field";
 import { ReplayGainSetting } from "./ReplayGainSetting";
 import { usePlayer } from "./Player";
 import { EqFiles, EqPresetActions } from "./EqFiles";
@@ -14,8 +16,15 @@ import { Button } from "./ui/Button";
 export function PlaybackSection() {
   const t = useT();
   const player = usePlayer();
+  const { format, save } = useLibraryFormat();
   return <SectionShell testId="section-playback" scope="device" related={{ group: "library", section: "equalizer" }} title={t("settingsNav.playback")} intro={t("settingsSec.playbackIntro")} effect={t("player.deviceSettings")}>
     <div className="card space-y-3 p-4">
+      <Field label={t("library.playbackFormat")} hint={t("library.playbackFormatHelp")}>
+        <select className="select max-w-full" value={format} onChange={event => save(event.target.value)}>
+          <option value="">{t("subsonic.automatic")}</option>
+          {playbackFormats.map(codec => <option key={codec} value={codec}>{codec}</option>)}
+        </select>
+      </Field>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={player.gapless}
         onChange={event => player.setGapless(event.target.checked)} />{t("player.gapless")}</label>
       <p className="text-sm opacity-80">{t("player.gaplessHelp")}</p>

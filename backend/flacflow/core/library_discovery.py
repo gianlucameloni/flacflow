@@ -7,6 +7,7 @@ from sqlmodel import Session, col, select
 
 from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack, LibraryTrackValue
 from . import library
+from .library_formats import grouped, selected_ids
 
 SIZE = 12
 
@@ -22,10 +23,13 @@ def cards(session: Session, access: library.Access, ids: list[int]) -> list[dict
     return [found[i] for i in ids if i in found]
 
 
-def home(session: Session, access: library.Access, offset: int) -> dict:
+def home(session: Session, access: library.Access, offset: int, preferred: str = "FLAC") -> dict:
+    groups = grouped(session, [], preferred)
+    hidden = [v.id for group in groups.values() for v in group[1:]]
+    visible = col(LibraryTrack.album_id).not_in(selected_ids(hidden))
     aid = col(LibraryAlbum.id)
-    albums = select(aid)
-    count = session.exec(select(func.count()).select_from(LibraryAlbum)).one()
+    albums = select(aid).where(aid.not_in(selected_ids(hidden)))
+    count = session.exec(select(func.count()).select_from(albums.subquery())).one()
     day = datetime.now(UTC).toordinal()
     featured = session.exec(albums.order_by(aid).offset(day % max(count, 1)).limit(1)).all()
     date = col(LibraryAlbum.first_indexed_at)
@@ -41,7 +45,7 @@ def home(session: Session, access: library.Access, offset: int) -> dict:
     value = LibraryTrackValue
     pairs = select(col(value.key), func.min(value.value).label("name"), LibraryTrack.album_id).join(
         LibraryTrack, col(LibraryTrack.id) == col(value.track_id)
-    ).where(value.field == "genre").group_by(value.key, LibraryTrack.album_id).subquery()
+    ).where(value.field == "genre", visible).group_by(value.key, LibraryTrack.album_id).subquery()
     ranked = select(pairs.c.name, pairs.c.album_id, func.count().over(partition_by=pairs.c.key).label("total"),
                     func.row_number().over(partition_by=pairs.c.key, order_by=pairs.c.album_id.desc()).label("pos"),
                     pairs.c.key).subquery()
@@ -57,6 +61,10 @@ def home(session: Session, access: library.Access, offset: int) -> dict:
             decades.setdefault(year[:3] + "0", []).append(year)
     ids = list(dict.fromkeys([*featured, *arrivals[:SIZE], *sample, *hires,
                               *(i for group in genres.values() for i in group["ids"])]))
-    return {"albums": cards(session, access, ids), "featured": next(iter(featured), None),
+    results = cards(session, access, ids)
+    for album in results:
+        if album["id"] in groups:
+            album["variants"] = [{"id": v.id, "codec": v.codec} for v in groups[album["id"]]]
+    return {"albums": results, "featured": next(iter(featured), None),
             "recent": arrivals[:SIZE], "more": len(arrivals) > SIZE, "sample": sample,
             "hires": hires, "genres": list(genres.values()), "decades": decades}
