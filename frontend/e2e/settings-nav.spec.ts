@@ -31,6 +31,19 @@ test("every group and section is reachable from the nav", async ({ page }) => {
   }
 });
 
+test("the wider desktop nav leaves room for encoder settings in Archivio", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.theme", "archivio"));
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await page.goto("/#/settings?tab=export&section=encoders");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "archivio");
+  await expect(page.getByTestId("section-encoders").locator("select").first()).toBeVisible();
+  const nav = page.getByTestId("settings-nav");
+  await expect(nav).toHaveCSS("width", "256px");
+  expect(await content(page).evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1023, height: 900 });
+  await expect(nav).toHaveCSS("width", "224px");
+});
+
 test("the nav is a select on narrow screens", async ({ page }) => {
   await page.setViewportSize({ width: 600, height: 900 });
   await page.goto("/#/settings?tab=albums&section=rules");
