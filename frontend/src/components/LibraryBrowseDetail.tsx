@@ -1,3 +1,4 @@
+import { audioQuality, trackQuality } from "./libraryQuality";
 import { LibraryMissing } from "./LibraryMissing";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
@@ -52,6 +53,9 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
   });
   const a = detail.data?.album;
   const tracks = detail.data?.tracks ?? empty;
+  const quality = detail.data?.quality;
+  const current = a && quality?.[a.id];
+  const summary = a?.variants?.length ? [] : current?.codec ? [current.codec, audioQuality(current)] : a?.formats ?? [];
   const inspectFiles = tab !== "tracks" || trackId !== undefined;
   const metadata = useQuery({
     queryKey: ["library", "metadata", albumId],
@@ -125,7 +129,7 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
           </span>)}
           {a.provider && <span>{a.provider}</span>}
         </div>
-        <p className="record-muted mt-1">{[t("count.track", { n: tracks.length }), duration(tracks), ...a.formats].join(" · ")}</p>
+        <p className="record-muted mt-1">{[t("count.track", { n: tracks.length }), duration(tracks), ...summary].filter(Boolean).join(" · ")}</p>
       </div>
       <div className="record-actions">
         {filtered && <Button icon={Play} variant="primary" disabled={!matched.length} onClick={() => play(matched)}>{t("library.playMatches")}</Button>}
@@ -137,11 +141,16 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
           onRemoved={() => void navigate({ to: "/library", replace: true })} />}
         {!!a.variants?.length && <div className="record-copies">
           <span className="record-muted">{t("library.copies")}</span>
-          {a.variants.map(v => <Button key={v.id} size="sm" aria-pressed={playingCopy === v.id}
-            onClick={() => {
+          {a.variants.map(v => {
+            const partial = v.tracks && v.tracks < a.track_count;
+            const count = partial ? `${v.tracks}/${a.track_count}` : "";
+            return <Button key={v.id} size="sm" aria-pressed={playingCopy === v.id} onClick={() => {
               setOverride(v.codec);
-              show(tab, undefined, v.tracks && v.tracks < a.track_count && query.preferred_format !== "" ? a.id : v.id);
-            }}>{v.codec}{v.tracks && v.tracks < a.track_count ? ` · ${v.tracks}/${a.track_count}` : ""}</Button>)}
+              show(tab, undefined, partial && query.preferred_format !== "" ? a.id : v.id);
+            }}>
+              {[v.codec, audioQuality(quality?.[v.id]), count].filter(Boolean).join(" · ")}
+            </Button>;
+          })}
         </div>}
       </div>
     </div>
@@ -189,7 +198,7 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
                     {filtered && tr.matched && <Badge tone="info">{t("library.match")}</Badge>}
                     {!playable && <Badge tone="warn">{t("library.offline")}</Badge>}
                   </div>
-                  <span className="record-format record-muted">{tr.playback?.format ?? tr.format}</span>
+                  <span className="record-format record-muted">{trackQuality(tr.playback ?? tr, true)}</span>
                   <span className="tabular-nums">{formatDuration(tr.duration)}</span>
                   <Button iconOnly size="sm" icon={Info} variant="ghost" label={t("norm.inspect", { n: position(tr) })} onClick={() => inspect(tr.id)} />
                   {playable && <>

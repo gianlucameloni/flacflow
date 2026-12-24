@@ -2,7 +2,7 @@ import type { PresetCollection } from "../hooks/useEqPresets";
 import type { AlbumCredits, WorkspaceArtistCredits, WorkspaceArtistDecision } from "./artistCredits";
 import type {
   CheckPolicy, ConsistencyOptions, ConsistencyReport, UsbPreview, LibraryFolder, LibraryScan, LibraryAlbum, LibraryTrack, LibraryMatches, LibraryTrackAvailability,
-  LibraryAlbumResult, LibraryAlbumTrack, LibraryMetadata, LibraryTrackResult, LibraryFacet, LibraryFacetValue, LibraryQueueQuery,
+  LibraryAlbumResult, LibraryAlbumTrack, LibraryQuality, LibraryMetadata, LibraryTrackResult, LibraryFacet, LibraryFacetValue, LibraryQueueQuery,
   LibraryArtistRole, LibraryDirectory, LibraryGroup, LibraryTagField,
   Discovery, ListeningDashboard, ListeningOptions, ListeningReport,
   SharedCollections, SharedFavoriteStatus, SharedPlaylist, SharedPlaylistDetail,
@@ -327,7 +327,7 @@ export const api = {
       `api/library/tracks/${id}/similar/${kind}`, { method: "POST" }),
   libraryAlbum: (id: number) => request<{ album: LibraryAlbum; tracks: LibraryTrack[] }>(`api/library/albums/${id}`),
   libraryBrowseAlbum: (id: number, query: URLSearchParams, signal: AbortSignal) =>
-    request<{ album: LibraryAlbumResult; tracks: LibraryAlbumTrack[] }>(
+    request<{ album: LibraryAlbumResult; tracks: LibraryAlbumTrack[]; quality: Record<number, LibraryQuality> }>(
       `api/library/albums/${id}?${query}`, { signal },
     ),
   libraryMetadata: (id: number, signal: AbortSignal) =>

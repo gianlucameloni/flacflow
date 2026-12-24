@@ -158,8 +158,13 @@ list of the songs that match your choices.
 
 Library groups matching exports by default. If you have an album in FLAC
 and MP3, you see one album and one row per track. Artist and tag counts
-follow this view. The album shows both formats. In *Tracks*, a checkmark
-marks the preferred copy. Choose a format on a row to play that file once.
+follow this view. In *Tracks*, the highlighted format is the one the Play
+button uses. Choose another format on the row to play that copy once.
+
+*Audio quality* shows the sample rate and bit depth for FLAC. For MP3 it
+shows the bitrate, encoding mode (CBR, VBR or ABR) and sample rate when
+available. A VBR track shows its average bitrate. Open an album to compare
+formats. Each format shows only the details shared by all its tracks.
 
 Set *Preferred Library format* under *Settings → Library → Playback*.
 The choice stays on this device. *Automatic* prefers lossless files.
@@ -168,7 +173,7 @@ limits the results to the formats you select. Open an album to change
 the copy for that visit. Existing queues, saved tracks and Subsonic device
 preferences keep their own choices.
 
-Use *Export copies → Show every format* to inspect separate copies.
+Use *Formats → Show every format* to inspect separate copies.
 Folder totals and storage statistics always count the indexed files.
 If FLAC and MP3 files sit side by side in the same album directory,
 refresh the folder once so the index can separate the copies. Exports in
