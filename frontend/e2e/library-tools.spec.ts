@@ -18,7 +18,7 @@ test("Tag coverage explains how to open a workspace from both tool lists", async
 
 test("Library controls and calendar use server dates and retained history", async ({ page }) => {
   await page.route("**/api/library/folders", r => r.fulfill({ json: [{ id: 1, path: "/music", available: true, kind: "export", scanned_at: null, albums: 1, tracks: 1 }] }));
-  await page.route("**/api/library/listening/options", r => r.fulfill({ json: { enabled: true, started_at: 1, retention_days: 365 } }));
+  await page.route("**/api/library/listening/options?profile_id=1", r => r.fulfill({ json: { enabled: true, started_at: 1, retention_days: 365 } }));
   await page.route("**/api/library/listening?*", async r => {
     const response = await r.fetch();
     const row = { title: "2026-01-03", plays: 2, seconds: 120, unknown: 1 };
