@@ -1,4 +1,5 @@
-import { Check, Play } from "lucide-react";
+import { trackQuality } from "./libraryQuality";
+import { Play } from "lucide-react";
 import type { LibraryAlbumResult, LibraryTrackResult } from "../api/types";
 import { type MessageKey, useT } from "../i18n";
 import { formatDuration } from "../lib";
@@ -11,7 +12,7 @@ import { Button } from "./ui/Button";
 export const trackColumns = {
   album: "common.album", artist: "builder.artist", albumartist: "library.albumArtist",
   duration: "library.duration", genre: "library.genre", year: "library.year", label: "edition.factLabel",
-  format: "library.format", resolution: "library.resolution", source: "common.source", path: "library.path",
+  format: "library.format", resolution: "library.audioQuality", source: "common.source", path: "library.path",
 } as const satisfies Record<string, MessageKey>;
 export type TrackColumn = keyof typeof trackColumns;
 type Selection = { selected: number[]; toggle: (ids: number[], checked: boolean) => void };
@@ -129,7 +130,7 @@ function trackValue(tr: LibraryTrackResult, column: TrackColumn) {
     case "year": return tr.tags.DATE?.join(" · ");
     case "label": return tr.tags.LABEL?.join(" · ");
     case "format": return tr.format.split(" ", 1)[0];
-    case "resolution": return tr.format.split(" ").slice(1).join(" ") || (tr.sample_rate ? `${tr.sample_rate / 1000} kHz` : "");
+    case "resolution": return trackQuality(tr) || "—";
     case "source": return [...new Set([...(tr.tags.SOURCE ?? []), ...(tr.tags.PROVIDER ?? []),
       tr.album.provider, tr.album.source].filter(Boolean))].join(" · ");
     case "path": return tr.path;
@@ -174,10 +175,10 @@ export function LibraryTrackResults({ tracks, columns, open, selected, toggle, p
           </td>
           {columns.map((col) => <td key={col} className={`${cell} break-words`}>
             {col === "format" && tr.variants?.length ? <div className="flex flex-wrap gap-1">
-              {tr.variants.map(v => <Button key={v.id} size="sm" icon={tr.id === v.id ? Check : undefined}
+              {tr.variants.map(v => <Button key={v.id} size="sm" className="library-copy"
                 aria-label={t("library.playCopy", { title: tr.title, codec: v.codec })}
                 aria-current={v.id === tr.id ? "true" : undefined}
-                title={t("library.playCopy", { title: tr.title, codec: v.codec })}
+                title={t(tr.id === v.id ? "library.preferredCopy" : "library.playCopy", { title: tr.title, codec: v.codec })}
                 onClick={() => playCopy(v.id)}>{v.codec}</Button>)}
             </div> : trackValue(tr, col)}
           </td>)}

@@ -19,7 +19,8 @@
   display:flex; align-items:center; gap:8px;
 }
 .record-actions,.record-copies { flex-wrap:wrap }
-.record-copies { margin-left:auto }
+.record-copies { margin-left:auto; min-width:0; max-width:100% }
+.record-copies .btn { max-width:100%; white-space:normal; height:auto; text-align:left }
 .record-tabs { margin:26px 0 18px; border-bottom:1px solid var(--rule); gap:28px }
 .record-tabs button { font-weight:550; padding:13px 0; border-bottom:2px solid transparent; margin-bottom:-1px }
 .record-tabs button[aria-current],.record-tabs button:hover { color:var(--accent); border-color:currentColor }

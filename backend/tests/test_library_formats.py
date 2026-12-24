@@ -104,3 +104,37 @@ def test_mixed_export_tree_and_partial_formats(client, settings, make_flac):
     old = get("tracks", preferred_format="")["items"]
     refresh(client, folder_id)
     assert [row["id"] for row in old] == [row["id"] for row in get("tracks", preferred_format="")["items"]]
+
+
+def test_audio_quality_keeps_only_common_fields_per_copy(client, settings, library):
+    open_ws(client)
+    run_export(client, plan(client, album_ids=[album_id(client, "Night")]))
+    for root in (settings.export_flac, settings.export_mp3):
+        add(client, root)
+    [album] = client.get(ALBUMS).json()["items"]
+    flac, mp3 = [v["id"] for v in album["variants"]]
+    with Session(client.app.state.engine) as session:
+        tracks = session.exec(select(LibraryTrack).where(LibraryTrack.album_id == mp3)).all()
+        assert len(tracks) > 1
+        rate = tracks[0].sample_rate
+        assert rate
+        for i, track in enumerate(tracks):
+            track.bitrate = 192 if i == 0 else 245
+            track.bitrate_mode = "VBR"
+        session.commit()
+    detail = client.get(f"{ALBUMS}/{flac}").json()
+    quality = detail["quality"]
+    assert quality[str(flac)]["codec"] == "FLAC"
+    assert quality[str(flac)]["depth"] == "16 bit"
+    assert quality[str(mp3)] == {"codec": "MP3", "sample_rate": rate,
+                                  "bitrate": None, "bitrate_mode": "VBR", "depth": None}
+    rows = client.get("/api/library/tracks", params={"preferred_format": "MP3"}).json()["items"]
+    assert {row["bitrate"] for row in rows} == {192, 245}
+    assert all(row["bitrate_mode"] == "VBR" for row in rows)
+    with Session(client.app.state.engine) as session:
+        track = session.exec(select(LibraryTrack).where(LibraryTrack.album_id == mp3)).first()
+        track.bitrate_mode = None
+        track.sample_rate = None
+        session.commit()
+    incomplete = client.get(f"{ALBUMS}/{mp3}").json()["quality"][str(mp3)]
+    assert incomplete["sample_rate"] is None and incomplete["bitrate_mode"] is None

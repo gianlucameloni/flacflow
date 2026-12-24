@@ -134,7 +134,7 @@ _TRACK_ORDER = (
 def _track_item(track: LibraryTrack, album: LibraryAlbum, folder: LibraryFolder, available: bool) -> dict[str, Any]:
     tags = track.browse_tags if track.browse_tags is not None else track.album_tags
     return {
-        **track_view(track, available),
+        **track_view(track, available), "bitrate": track.bitrate, "bitrate_mode": track.bitrate_mode,
         "album": album_view(album, folder, available),
         "tags": tags,
     }
@@ -331,6 +331,24 @@ def browse_folders(session: Session, query: Browse) -> dict[str, Any]:
                       for name, tracks, albums in dirs]}
 
 
+def _album_quality(session: Session, album_ids: list[int]) -> dict[int, dict]:
+    """Report each property only when every track of that copy shares it."""
+    tracks = session.exec(select(
+        LibraryTrack.album_id, LibraryTrack.format, LibraryTrack.sample_rate, LibraryTrack.bitrate, LibraryTrack.bitrate_mode,
+    ).where(col(LibraryTrack.album_id).in_(album_ids)))
+    result = {}
+    for aid, fmt, rate, bitrate, mode in tracks:
+        codec, _, resolution = fmt.partition(" ")
+        depth = resolution.partition("/")[2] or None
+        values = {"codec": codec, "sample_rate": rate, "depth": depth,
+                  "bitrate": bitrate or None, "bitrate_mode": mode}
+        common = result.setdefault(aid, values)
+        for key, value in values.items():
+            if value != common[key]:
+                common[key] = None
+    return result
+
+
 def detail(session: Session, access: Access, album: LibraryAlbum, folder: LibraryFolder, query: Browse) -> dict[str, Any]:
     conditions = _conditions(session, query)
     rows = sorted(
@@ -367,6 +385,7 @@ def detail(session: Session, access: Access, album: LibraryAlbum, folder: Librar
     return {
         "album": {**album_view(album, folder, any(v["available"] for v in values)), "matched_tracks": len(matches),
                   "variants": variants},
+        "quality": _album_quality(session, [v["id"] for v in variants] or [album.id]),
         "tracks": values,
     }
 

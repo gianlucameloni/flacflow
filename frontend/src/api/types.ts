@@ -2493,6 +2493,13 @@ export interface LibraryTrack {
   duration: number;
   available: boolean;
 }
+export interface LibraryQuality {
+  codec: string | null;
+  sample_rate: number | null;
+  depth: string | null;
+  bitrate: number | null;
+  bitrate_mode: string | null;
+}
 export interface LibraryAlbumTrack extends LibraryTrack {
   playback?: LibraryTrackResult;
   matched: boolean;
@@ -2511,6 +2518,8 @@ export interface LibraryAlbumResult extends LibraryAlbum {
   matched_tracks: number;
 }
 export interface LibraryTrackResult extends LibraryTrack {
+  bitrate: number | null;
+  bitrate_mode: string | null;
   variants?: { id: number; album_id: number; codec: string }[];
   album: LibraryAlbum;
   tags: Record<string, string[]>;

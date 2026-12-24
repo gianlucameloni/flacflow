@@ -41,6 +41,12 @@
   box-shadow:none;
   border-color:transparent;
 }
+.library-copy[aria-current=true] {
+  background:var(--surface-selected);
+  border-color:var(--accent);
+  font-weight:700;
+  box-shadow:inset 0 0 0 1px var(--accent);
+}
 .library-group > .btn:hover, .library-group > div > .btn:hover {background:var(--surface-raised)}
 .library-group > .btn[aria-pressed=true], .library-search .btn[aria-pressed=true] {
   background:var(--surface-selected);

@@ -29,20 +29,33 @@ test("one row per track, device preference and explicit copies", async ({ api, p
     const card = page.getByTestId("library-album");
     await expect(card).toHaveCount(1);
     await expect(card).toContainText("MP3 / FLAC");
-    const copies = page.getByRole("combobox", { name: "Export copies" });
+    const copies = page.getByRole("combobox", { name: "Formats" });
     await copies.selectOption("each");
     await expect(card).toHaveCount(2);
     await copies.selectOption("group");
     await card.press("Enter");
     const detail = page.getByTestId("library-detail");
-    await expect(detail.getByRole("button", { name: "MP3", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await detail.getByRole("button", { name: "FLAC", exact: true }).click();
-    await expect(detail.getByRole("button", { name: "FLAC", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(detail.getByRole("button", { name: /^MP3 · .*kbps.*48 kHz/ })).toHaveAttribute("aria-pressed", "true");
+    await detail.getByRole("button", { name: /^FLAC · 48 kHz \/ 16 bit/ }).click();
+    await expect(detail.getByRole("button", { name: /^FLAC · 48 kHz \/ 16 bit/ })).toHaveAttribute("aria-pressed", "true");
+    await checkMobileThemes(page, async () => {
+      const selector = detail.locator(".record-copies");
+      await expect(selector.getByText("Formats", { exact: true })).toBeVisible();
+      expect(await selector.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    });
     await detail.getByTestId("library-back").click();
     await page.getByRole("button", { name: "Tracks", exact: true }).click();
     const row = page.getByTestId("library-track");
     await expect(row).toHaveCount(1);
+    await expect(page.getByRole("columnheader", { name: "Audio quality" })).toBeVisible();
+    await expect(row).toContainText(/\d+ kbps.*48 kHz/);
     const check = async () => {
+      const preferred = row.getByRole("button", { name: "Play Opening in MP3" });
+      await expect(preferred).toHaveAttribute("title", /format used when you press Play/);
+      await expect(preferred.locator("svg")).toHaveCount(0);
+      const colors = await row.locator(".library-copy").evaluateAll(buttons => buttons.map(b => getComputedStyle(b).backgroundColor));
+      expect(new Set(colors).size).toBe(2);
       await expect(row.getByRole("button", { name: "Play Opening in MP3" })).toBeVisible();
       await expect(row.getByRole("button", { name: "Play Opening in FLAC" })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
