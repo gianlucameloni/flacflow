@@ -1,7 +1,7 @@
 import { destLabel, type ExportPlan } from "../api/types";
 import { useT } from "../i18n";
 import { fmtSize } from "../lib";
-import { actions, type Policy, type summarize } from "./exportPreviewModel";
+import { actions, type Policy, type PreviewSelection, type summarize } from "./exportPreviewModel";
 import { Badge } from "./ui/Badge";
 
 interface Props {
@@ -9,9 +9,10 @@ interface Props {
   policy: Policy;
   groups: ReturnType<typeof summarize>["groups"];
   fresh: boolean;
+  onShow: (selection: PreviewSelection) => void;
 }
 
-export function ExportSpace({ plan, policy, groups, fresh }: Props) {
+export function ExportSpace({ plan, policy, groups, fresh, onShow }: Props) {
   const t = useT();
   const ready = fresh && plan.ok;
   return (
@@ -44,9 +45,12 @@ export function ExportSpace({ plan, policy, groups, fresh }: Props) {
                       <div key={category} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 tabular-nums">
                         <strong>{t(`preview.${category}`)}</strong>
                         {visible.map((a) => (
-                          <span key={a} className={a === "replace" || a === "blocked" ? "font-semibold" : ""}>
+                          <button key={a} type="button" className="link text-left" disabled={!fresh}
+                            aria-label={t("preview.show", { destination: destLabel(dest, plan.labels),
+                              kind: t(`preview.${category}`), action: t(`preview.${a}`), n: counts[a]! })}
+                            onClick={() => onShow({ destination: dest, category, action: a })}>
                             {t(`preview.${a}`)} {counts[a]}
-                          </span>
+                          </button>
                         ))}
                       </div>
                     );

@@ -81,3 +81,28 @@ export function summarize(rows: PreviewRow[]) {
   }
   return { groups, errors, existing, existingAudio };
 }
+
+export interface PreviewSelection {
+  destination: Destination;
+  category: Category;
+  action: Action;
+}
+
+export function previewAction(row: PreviewRow, t: TFn) {
+  const keys = {
+    create: "preview.newFile", replace: "preview.replaceFile", skip: "preview.skipFile",
+    shared: "export.shared", blocked: "preview.blockedFile", unavailable: "preview.unavailable",
+  } as const;
+  const label = t(keys[row.action]);
+  return row.category === "extras" && (row.action === "create" || row.action === "replace")
+    ? `${label} · ${t("preview.pendingExtra")}` : label;
+}
+
+export function matchesPreview(row: PreviewRow, destination: Destination | "all", category: Category | "all",
+  action: Action | "all", filter: "all" | "errors" | "existing", needle: string) {
+  return (destination === "all" || row.destination === destination) &&
+    (category === "all" || row.category === category) &&
+    (action === "all" || row.action === action) &&
+    (filter === "all" || (filter === "errors" ? row.errors.length > 0 : row.exists && !row.shared)) &&
+    (!needle || row.path.toLowerCase().includes(needle) || row.src_rel.toLowerCase().includes(needle));
+}
