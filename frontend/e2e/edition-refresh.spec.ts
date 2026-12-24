@@ -29,13 +29,23 @@ test("identification keeps country preferences separate from hits and refreshes 
 
     await expect(summary).toBeHidden();
     await expect(form).toBeHidden();
-    await dialog.getByTestId("norm-search-options").press("Enter");
+    const toggle = dialog.getByTestId("norm-search-options");
+    const lookup = dialog.getByTestId("norm-lookup");
+    const height = (element: HTMLElement) => element.offsetHeight;
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(await toggle.evaluate(height)).toBe(await lookup.locator("..").evaluate(height));
+    await toggle.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(toggle.locator("svg")).toHaveCSS("transform", "matrix(-1, 0, 0, -1, 0, 0)");
     await add("XW");
     expect(calls).toHaveLength(0);
     await dialog.getByTestId("norm-lookup").click();
     await expect(retry).toBeEnabled();
-    await expect(summary).toContainText("MusicBrainz · US → JP → XW");
-    await expect(summary.getByText("iTunes · US → JP", { exact: true })).toBeVisible();
+    await expect(summary).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.click();
+    await expect(summary.locator("dt")).toHaveText(["MusicBrainz", "Discogs", "iTunes"]);
+    await expect(summary.locator("dd")).toHaveText(["US→JP→XW", "US→JP→XW", "US→JP"]);
     await expect(changed).toBeHidden();
     await add("IT");
     await expect(changed).toBeVisible();
@@ -46,9 +56,12 @@ test("identification keeps country preferences separate from hits and refreshes 
       expect(calls).toHaveLength(count);
       expect(calls.at(-1)?.get("refresh")).toBe("true");
     }
+    await toggle.click();
     await form.locator("summary").click();
     await form.locator("input").first().fill("Rokudenashi");
     await form.locator("button[type=submit]").click();
+    await expect(form).toBeHidden();
+    await expect(toggle).toBeFocused();
     await expect(retry).toBeEnabled();
     await retry.click();
     await expect(retry).toBeEnabled();
