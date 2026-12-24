@@ -102,6 +102,8 @@ bits. Check the measurements before deciding which edition to keep.
 
 Open an album and choose *Album quality report* next to *Album info*. The *Summary* tab groups tracks by the checks that need attention. A track with both a spectral clue and a peak warning counts once in *Tracks to review*. Incomplete checks and missing measurements have separate counts. A missing audio MD5 can prevent verification even when the file decodes correctly.
 
+In *Charts*, choose DR, true peak, cutoff or clipped runs. Each disc uses the same scale. The vertical line marks zero for true peak and half the track’s sample rate for cutoff. Clipped runs are counts, so check the duration next to each value. A dash means the current measurement is unavailable. Select a track to see its row in the full table. *Back to charts* returns to that track and measure.
+
 Select a count to open the corresponding rows in *Details*. Choose *All tracks* to clear the filter. Each track has a row with its integrity status, resolution, spectral finding, DR, true peak and clipped runs. Resolution describes the audio FlacFlow reads, including any conversion at import. Spectral findings are clues about the signal and leave its mastering history uncertain.
 
 The report uses the checks already available for that album. Pending checks, errors and lossy sources have their own status. *Not measured* means a value is missing, for instance when an older spectral result has no DR. To fill in the available measurements, use the usual *Start spectral analysis* action and reopen the report after it finishes.

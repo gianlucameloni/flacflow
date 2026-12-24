@@ -3,6 +3,8 @@ import { Download } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
+import { QualityChart } from "./QualityChart";
+import type { Metric } from "./qualityChartModel";
 import { Tabs, TabPanel } from "./ui/Tabs";
 import { api } from "../api/client";
 import type { AlbumSummary, RipNotes, TrackView } from "../api/types";
@@ -264,7 +266,7 @@ function MeasurementsTable({ album, tracks, t }: { album: AlbumSummary; tracks: 
             const missing = track.lossy ? notApplicable : notMeasured;
             return (
               <tr key={track.id}>
-                <th scope="row" className={`${cell} min-w-40 wrap-anywhere font-medium`}>
+                <th scope="row" tabIndex={-1} data-quality-row={track.id} className={`${cell} min-w-40 wrap-anywhere font-medium`}>
                   {number && <span className="mr-2 tabular-nums">{number}</span>}
                   {displayTitle}
                   {displayTitle !== track.filename && <small className={detail}>{track.filename}</small>}
@@ -320,13 +322,27 @@ function MeasurementsTable({ album, tracks, t }: { album: AlbumSummary; tracks: 
 }
 
 type QualityModel = ReturnType<typeof albumMeasurements>;
-type View = "summary" | "details";
+type View = "summary" | "charts" | "details";
 
 function QualityViews({ album, model }: { album: AlbumSummary; model: QualityModel }) {
   const t = useT();
   const id = useId();
   const [view, setView] = useState<View>("summary");
   const [filter, setFilter] = useState<QualityGroup | null>(null);
+  const [metric, setMetric] = useState<Metric | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
+  const container = useRef<HTMLDivElement>(null);
+  function navigate(target: "charts" | "details", trackId: number) {
+    setView(target);
+    setFilter(null);
+    setSelected(trackId);
+    requestAnimationFrame(() => {
+      const field = target === "charts" ? "chart" : "row";
+      const item = container.current?.querySelector<HTMLElement>(`[data-quality-${field}="${trackId}"]`);
+      item?.focus({ preventScroll: true });
+      item?.scrollIntoView({ block: "center", inline: "nearest" });
+    });
+  }
   const title = useRef<HTMLHeadingElement>(null);
   const tracks = filter ? (model.groups.get(filter) ?? []) : model.ordered;
   const label = (group: QualityGroup) =>
@@ -341,6 +357,7 @@ function QualityViews({ album, model }: { album: AlbumSummary; model: QualityMod
         className="link text-left"
         key={group}
         onClick={() => {
+          setSelected(null);
           setFilter(group);
           setView("details");
           requestAnimationFrame(() => title.current?.focus());
@@ -350,7 +367,7 @@ function QualityViews({ album, model }: { album: AlbumSummary; model: QualityMod
       </button>
     );
   return (
-    <div className="space-y-3">
+    <div ref={container} className="space-y-3">
       <Tabs<View>
         idPrefix={id}
         label={t("qualityReport.title")}
@@ -359,6 +376,7 @@ function QualityViews({ album, model }: { album: AlbumSummary; model: QualityMod
         onChange={setView}
         items={[
           { value: "summary", label: t("qualityReport.summary") },
+          { value: "charts", label: t("qualityReport.charts") },
           { value: "details", label: t("qualityReport.details") },
         ]}
       />
@@ -375,11 +393,25 @@ function QualityViews({ album, model }: { album: AlbumSummary; model: QualityMod
           {checkStates.map(button)}
         </section>
       </TabPanel>
+      <TabPanel idPrefix={id} value="charts" active={view === "charts"}>
+        <QualityChart
+          tracks={model.ordered}
+          multiDisc={album.disc_count > 1 || model.ordered.some(track => track.disc !== model.ordered[0]?.disc)}
+          metric={metric}
+          choose={setMetric}
+          inspect={trackId => navigate("details", trackId)}
+        />
+      </TabPanel>
       <TabPanel idPrefix={id} value="details" active={view === "details"} className="space-y-2">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <h4 ref={title} tabIndex={-1} className="font-semibold">
             {filter ? label(filter) : t("qualityReport.all")}
           </h4>
+          {selected !== null && (
+            <Button size="sm" onClick={() => navigate("charts", selected)}>
+              {t("qualityReport.back")}
+            </Button>
+          )}
           {filter && (
             <Button size="sm" onClick={() => setFilter(null)}>
               {t("qualityReport.all")}

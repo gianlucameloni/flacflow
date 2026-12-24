@@ -235,3 +235,71 @@ test("summary counts each flagged track once and separates missing checks from w
   await expect(report.getByRole("row")).toHaveCount(4);
   await expect(report.getByRole("table")).toContainText("Misura precedente");
 });
+
+test("charts keep track identity across discs and return to the chosen metric", async ({api, page, context}) => {
+  await api.openWorkspace("Acquisti/HDtracks/Aria Nova - Spectrum");
+  const [album] = await api.albums();
+  let selected = -1;
+  await page.route(`**/api/albums/${album!.id}/tracks`, async route => {
+    const response = await route.fetch();
+    const json = await response.json() as AlbumTracks;
+    selected = json.tracks[1]!.id;
+    json.tracks.forEach((track, i) => {
+      Object.assign(track, {disc:[1,2,null][i]});
+      Object.assign(track.tags, {TITLE:["Same title"]});
+      Object.assign(track.integrity, {status:"ok"});
+      Object.assign(track.analysis, {status:"done", data:{
+        verdict:"inconclusive", confidence:"low", findings:i ? [] : ["upsampled"],
+        sample_rate:[44100,96000,44100][i], cutoff_hz:[20000,24000,null][i],
+        levels:{dr:null,true_peak_db:[-1,0.1,0][i],clipped_runs:[0,11,10][i]},
+      }});
+    });
+    await route.fulfill({response,json});
+  });
+  await page.goto(`/#/album/${album!.id}`);
+  await page.getByTestId("more-button").click();
+  await page.getByTestId("advanced-check").click();
+  await page.getByRole("menuitem", {name:"Report qualità album"}).click();
+  const report = page.getByTestId("album-quality-report");
+  await report.getByRole("button",{name:"Indizi spettrali (1)"}).click();
+  const requests: string[] = [];
+  // The album grid independently requests export hints after opening.
+  page.on("request", r => {
+    if (r.method() !== "GET" && !r.url().endsWith("/api/tracks/export-hints")) requests.push(r.url());
+  });
+  let downloads = 0;
+  page.on("download", () => { downloads++; });
+  await page.emulateMedia({forcedColors:"active"});
+  await report.getByRole("tab",{name:"Grafici"}).click();
+  const measure = report.getByRole("combobox",{name:"Misura"});
+  await expect(measure).toHaveValue("truePeak");
+  await measure.press("Enter");
+  const bars = report.locator("[data-quality-chart]");
+  await expect(bars).toHaveCount(3);
+  await expect(bars).toHaveText([/-1,0 dBTP/,/\+0,1 dBTP/,/0,0 dBTP/]);
+  for (const label of ["Disco 1","Disco 2","Disco non indicato"]) await expect(report.getByText(label,{exact:true})).toBeVisible();
+  await measure.selectOption("dr");
+  await expect(report.getByText(/Nessun valore attuale/)).toBeVisible();
+  await measure.selectOption("clipping");
+  await expect(bars.locator("strong:last-of-type").filter({hasText:/^\d+$/})).toHaveText(["0","11","10"]);
+  await measure.selectOption("cutoff");
+  await expect(bars).toHaveText([/22,05 kHz/,/48 kHz/,/Non misurato/]);
+  await bars.nth(1).press("Enter");
+  await expect(report.getByRole("row")).toHaveCount(4);
+  await expect(report.locator(`[data-quality-row="${selected}"]`)).toBeFocused();
+  const measurements = await report.getByRole("row").allTextContents();
+  await report.getByRole("button",{name:"Torna ai grafici"}).press("Enter");
+  await expect(bars.nth(1)).toBeFocused();
+  await expect(measure).toHaveValue("cutoff");
+  expect(downloads).toBe(0);
+  expect(requests).toEqual([]);
+  const download = page.waitForEvent("download");
+  await report.getByRole("button",{name:"Scarica HTML"}).click();
+  const offline = await context.newPage();
+  const html = test.info().outputPath("charts.html");
+  await (await download).saveAs(html);
+  await offline.goto(pathToFileURL(html).href);
+  await expect(offline.getByRole("row")).toHaveCount(4);
+  await expect(offline.getByRole("table")).toContainText("24,0 kHz");
+  expect(await offline.getByRole("row").allTextContents()).toEqual(measurements);
+});
