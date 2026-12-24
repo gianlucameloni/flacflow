@@ -16,6 +16,7 @@ test("Subsonic settings enable playback access and manage per-device credentials
     const section = page.getByTestId("section-subsonic");
     await expect(section.getByRole("heading", { name: "Subsonic server" })).toBeVisible();
     await expect(section.getByRole("textbox", { name: "Server URL" })).toHaveValue(`${state.baseURL}/music/`);
+    await expect(section.getByText(/enable scrobbling on the playback device/)).toBeVisible();
     const toggle = section.getByRole("checkbox", { name: "Enable Subsonic server" });
     await expect(toggle).not.toBeChecked();
     await toggle.click();

@@ -33,6 +33,8 @@ from . import (
 )
 from .versions import normalized
 
+# Browser reports use UUIDs. Subsonic submissions have always had this prefix.
+SUBSONIC_PREFIX = "client-"
 DAY_MS = 86_400_000
 COMPLETE = 0.9
 PAGE_SIZE = 25
@@ -184,7 +186,7 @@ def scrobble(
         if when < max(config.accept_since, _cutoff(config, now)) or when > now + 30_000:
             continue
         track, album = _indexed_song(session, access, track_id, exports_only=True)
-        event_id = "client-" + (
+        event_id = SUBSONIC_PREFIX + (
             uuid4().hex if played_at is None else hashlib.sha256(f"{username}:{track_id}:{when}".encode()).hexdigest()
         )
         if session.get(LibraryListen, event_id) is None:
@@ -194,6 +196,7 @@ def scrobble(
 
 def _event_view(event: LibraryListen, available: bool) -> dict:
     return {
+        "source": "subsonic" if event.id.startswith(SUBSONIC_PREFIX) else "flacflow",
         "id": event.id, "played_at": event.played_at, "seconds": event.seconds, "coverage": event.coverage,
         "track_id": event.track_id, "album_id": event.album_id, "title": event.title, "artist": event.artist,
         "album": event.album, "duration": event.duration, "available": available,
