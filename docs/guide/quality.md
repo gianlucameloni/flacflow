@@ -100,11 +100,13 @@ bits. Check the measurements before deciding which edition to keep.
 
 ## Album quality report
 
-Open an album and choose *Album quality report* next to *Album info*. Each track has a row with its integrity status, resolution, spectral finding, DR, true peak and clipped runs. Resolution describes the audio FlacFlow reads, including any conversion at import. Spectral findings are clues about the signal and leave its mastering history uncertain.
+Open an album and choose *Album quality report* next to *Album info*. The *Summary* tab groups tracks by the checks that need attention. A track with both a spectral clue and a peak warning counts once in *Tracks to review*. Incomplete checks and missing measurements have separate counts. A missing audio MD5 can prevent verification even when the file decodes correctly.
+
+Select a count to open the corresponding rows in *Details*. Choose *All tracks* to clear the filter. Each track has a row with its integrity status, resolution, spectral finding, DR, true peak and clipped runs. Resolution describes the audio FlacFlow reads, including any conversion at import. Spectral findings are clues about the signal and leave its mastering history uncertain.
 
 The report uses the checks already available for that album. Pending checks, errors and lossy sources have their own status. *Not measured* means a value is missing, for instance when an older spectral result has no DR. To fill in the available measurements, use the usual *Start spectral analysis* action and reopen the report after it finishes.
 
-*Download HTML* saves a copy of the results shown at that moment, with the album name in the filename. Open the file in any browser to read it offline, print it, or save it as a PDF through the browser’s print dialog.
+*Download HTML* saves the current results for every track, even when the table is filtered or closed, with the album name in the filename. Open the file in any browser to read it offline, print it, or save it as a PDF through the browser’s print dialog.
 
 ### Compare two editions
 

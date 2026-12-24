@@ -32,6 +32,8 @@ test("quality report shows measured and pending tracks and downloads an offline 
   await page.getByRole("menuitem", { name: "Report qualità album" }).press("Enter");
   const report = page.getByRole("dialog", { name: "Report qualità album" });
   await expect(report).toContainText("Strumenti avanzati › Analisi e integrità › Avvia analisi spettrale");
+  await expect(report.getByRole("tab", {name: "Sintesi"})).toHaveAttribute("aria-selected","true");
+  await report.getByRole("tab", {name: "Dettaglio"}).click();
   const table = report.getByRole("table", { name: "Misure di qualità per traccia" });
   const heading = report.getByRole("heading", { name: longName, exact: true });
   const region = report.getByRole("region", { name: "Misure di qualità per traccia" });
@@ -55,6 +57,9 @@ test("quality report shows measured and pending tracks and downloads an offline 
   await expect(pending.getByText("Non misurato", { exact: true })).toHaveCount(3);
   await expect(report).toContainText("Risultati spettrali disponibili per 1 su 3 tra le tracce analizzabili.");
 
+  await report.getByRole("tab", {name: "Sintesi"}).click();
+  await report.getByRole("button", {name:/Verifiche in attesa/}).click();
+  await expect(rows).toHaveCount(3);
   const downloading = page.waitForEvent("download");
   await report.getByRole("button", { name: "Scarica HTML" }).click();
   const download = await downloading;
@@ -82,6 +87,8 @@ test("quality report shows measured and pending tracks and downloads an offline 
   await expect(offlineAlbum).toBeVisible();
   expect(await offlineAlbum.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(await offline.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expect(offline.getByRole("row")).toHaveCount(4);
+  await expect(offline.locator("script,button,input")).toHaveCount(0);
   await expect(offline.getByRole("table")).toContainText("96 kHz");
   await expect(offline.getByRole("table")).toContainText("Non misurato");
   expect(network).toEqual([]);
@@ -98,6 +105,7 @@ test("the English report shows that lossy tracks have no spectral or level measu
   await page.getByTestId("advanced-check").click();
   await page.getByRole("menuitem", { name: "Album quality report" }).click();
   const report = page.getByRole("dialog", { name: "Album quality report" });
+  await report.getByRole("tab", {name:"Details"}).click();
   const row = report.getByRole("row", { name: /Folded/ });
   await expect(row).toContainText("MP3 320 kbps CBR · 44.1 kHz");
   await expect(row).toContainText("Not applicable (lossy source)");
@@ -130,6 +138,7 @@ test("rip declarations stay distinct from measurements in the dialog and offline
   await expect(declarations).toContainText("FLAGS PRE sulle tracce CUE 1");
   await expect(declarations).toContainText("non applica la de-enfasi");
   await expect(declarations).toContainText("Non ha verificato");
+  await report.getByRole("tab", {name:"Dettaglio"}).click();
   await expect(report.getByRole("table")).not.toContainText("EAC");
   const download = page.waitForEvent("download");
   await report.getByRole("button", { name: "Scarica HTML" }).click();
@@ -187,8 +196,42 @@ test("the grid and offline report distinguish spectral findings from provenance"
   const download = page.waitForEvent("download");
   await report.getByRole("button", { name: "Scarica HTML" }).click();
   const html = fs.readFileSync(await (await download).path(), "utf8");
+  await report.getByRole("tab", {name:"Dettaglio"}).click();
   for (const label of ["Spettro esteso", "Possibile upsampling", "≤ 16 bit effettivi"]) {
     await expect(report.getByRole("table")).toContainText(label);
     expect(html).toContain(label);
   }
+});
+
+test("summary counts each flagged track once and separates missing checks from warnings", async ({api,page}) => {
+  await api.openWorkspace("Acquisti/HDtracks/Aria Nova - Spectrum");
+  const [album] = await api.albums();
+  await page.route(`**/api/albums/${album!.id}/tracks`, async route => {
+    const response = await route.fetch();
+    const json = await response.json() as AlbumTracks;
+    const [a,b,c] = json.tracks;
+    Object.assign(a!.integrity, {status:"ok"});
+    Object.assign(a!.analysis,{status:"done",data:{verdict:"inconclusive",confidence:"low",findings:["upsampled"],
+      cutoff_hz:20000,levels:{dr:0,true_peak_db:0.1,clipped_runs:11}}});
+    Object.assign(b!.integrity,{status:"unverifiable"});
+    Object.assign(b!.analysis,{status:"done",data:{verdict:"inconclusive",confidence:"low",findings:[],
+      cutoff_hz:20000,levels:{dr:0,true_peak_db:0,clipped_runs:10}}});
+    Object.assign(c!.integrity,{status:"ok",stale:true});
+    Object.assign(c!.analysis,{status:"done",data:{verdict:"upsampled",confidence:"low",cutoff_hz:18000}});
+    await route.fulfill({response,json});
+  });
+  await page.goto(`/#/album/${album!.id}`);
+  await page.getByTestId("more-button").click();
+  await page.getByTestId("advanced-check").click();
+  await page.getByRole("menuitem", { name: "Report qualità album" }).click();
+  const report = page.getByTestId("album-quality-report");
+  await expect(report).toContainText("Tracce da esaminare (2)");
+  await expect(report).toContainText("Sorgente da ricaricare (1)");
+  await expect(report).toContainText("Integrità non verificabile (1)");
+  await expect(report).toContainText("Avvisi su picco o clipping (1)");
+  await report.getByRole("button",{name:"Indizi spettrali (1)"}).press("Enter");
+  await expect(report.getByRole("row")).toHaveCount(2);
+  await report.getByRole("button",{name:"Tutte le tracce"}).click();
+  await expect(report.getByRole("row")).toHaveCount(4);
+  await expect(report.getByRole("table")).toContainText("Misura precedente");
 });
