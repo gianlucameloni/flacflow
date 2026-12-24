@@ -29,6 +29,7 @@ def test_devices_opt_in_and_revoke(client, settings):
     assert client.post(DEVICES, json={"name": "Phone", "format": "bad"}).status_code == 422
     state = client.put(ADMIN, json={"enabled": True})
     assert "password" not in state.text and phone["password"] not in state.text
+    assert all("profile_id" not in d for d in state.json()["devices"])
     assert [d["format"] for d in state.json()["devices"]] == ["MP3", "FLAC"]
     private = Devices(settings.config)
     assert private.read().find(first["u"]).accepts(first)

@@ -1,4 +1,4 @@
-"""Installation-owned playlists and favorites for verified exports in the Library index."""
+"""Shared and personal playlists and favorites for verified exports in the Library index."""
 
 from __future__ import annotations
 
@@ -68,22 +68,24 @@ def require_exports(session: Session, access: Access, ids: Iterable[int]) -> Non
         raise FileNotFoundError
 
 
-def playlists(session: Session) -> list[LibrarySharedPlaylist]:
-    return list(session.exec(select(LibrarySharedPlaylist).order_by(col(LibrarySharedPlaylist.name_key))))
+def playlists(session: Session, scope: int = 0) -> list[LibrarySharedPlaylist]:
+    return list(session.exec(select(LibrarySharedPlaylist).where(LibrarySharedPlaylist.scope == scope).order_by(col(LibrarySharedPlaylist.name_key))))
 
 
-def playlist(session: Session, playlist_id: int) -> LibrarySharedPlaylist:
+def playlist(session: Session, playlist_id: int, scope: int = 0) -> LibrarySharedPlaylist:
     row = session.get(LibrarySharedPlaylist, playlist_id)
-    if row is None:
+    if row is None or row.scope != scope:
         raise KeyError(playlist_id)
     return row
 
 
 def save(
     session: Session, access: Access, *, name: str, ids: list[int], row: LibrarySharedPlaylist | None = None,
-    expected_revision: int | None = None, comment: str | None = None,
+    expected_revision: int | None = None, comment: str | None = None, scope: int = 0,
 ) -> LibrarySharedPlaylist:
     """Stage an edit in a write transaction. Previously stored, now unavailable entries may remain."""
+    if row is not None and row.scope != scope:
+        raise KeyError(row.id)
     if row is not None and expected_revision is not None and row.revision != expected_revision:
         raise ConcurrentEdit
     name = name.strip()
@@ -94,7 +96,7 @@ def save(
         raise ValueError("tracks")
     if comment is not None and len(comment) > COMMENT_LIMIT:
         raise ValueError("comment")
-    query = select(LibrarySharedPlaylist.id).where(LibrarySharedPlaylist.name_key == key)
+    query = select(LibrarySharedPlaylist.id).where(LibrarySharedPlaylist.name_key == key, LibrarySharedPlaylist.scope == scope)
     if row is not None:
         query = query.where(LibrarySharedPlaylist.id != row.id)
     if session.exec(query).first() is not None:
@@ -103,7 +105,7 @@ def save(
     require_exports(session, access, added)
     now = _now()
     if row is None:
-        row = LibrarySharedPlaylist(name=name, name_key=key, track_ids=ids, created_at=now, updated_at=now)
+        row = LibrarySharedPlaylist(scope=scope, name=name, name_key=key, track_ids=ids, created_at=now, updated_at=now)
     else:
         row.name, row.name_key, row.track_ids, row.updated_at = name, key, ids, now
         row.revision += 1
@@ -114,22 +116,22 @@ def save(
     return row
 
 
-def favorites(session: Session) -> list[LibrarySharedFavorite]:
+def favorites(session: Session, scope: int = 0) -> list[LibrarySharedFavorite]:
     return list(session.exec(
-        select(LibrarySharedFavorite).order_by(col(LibrarySharedFavorite.created_at).desc(),
+        select(LibrarySharedFavorite).where(LibrarySharedFavorite.scope == scope).order_by(col(LibrarySharedFavorite.created_at).desc(),
                                                 col(LibrarySharedFavorite.track_id).desc()),
     ))
 
 
-def set_favorites(session: Session, access: Access, ids: Iterable[int], starred: bool, *, verify_removal: bool) -> None:
+def set_favorites(session: Session, access: Access, ids: Iterable[int], starred: bool, *, verify_removal: bool, scope: int = 0) -> None:
     ids = set(ids)
     if starred or verify_removal:
         require_exports(session, access, ids)
     now = _now()
     for track_id in ids:
-        row = session.get(LibrarySharedFavorite, track_id)
+        row = session.get(LibrarySharedFavorite, (track_id, scope))
         if starred and row is None:
-            session.add(LibrarySharedFavorite(track_id=track_id, created_at=now))
+            session.add(LibrarySharedFavorite(track_id=track_id, scope=scope, created_at=now))
         elif not starred and row is not None:
             session.delete(row)
 

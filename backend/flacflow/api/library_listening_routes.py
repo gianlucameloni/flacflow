@@ -9,6 +9,7 @@ from sqlmodel import Session
 from ..core import lastfm, library, listening_profiles
 from ..core import library_listening as listening
 from ..db.models import LibraryListeningOptions
+from ..db.session import begin_write
 from ..i18n import fail
 from ..settings import Settings
 from .deps import get_session, get_settings_dep
@@ -20,7 +21,9 @@ def _private(response: Response) -> None:
     response.headers["Cache-Control"] = "private, no-store"
 
 
-def listener(profile_id: int = Query(1, ge=1, le=2**53 - 1), session: Session = Depends(get_session)) -> int:
+def listener(request: Request, profile_id: int = Query(1, ge=1, le=2**53 - 1), session: Session = Depends(get_session)) -> int:
+    if request.method not in {"GET", "HEAD"} and "/devices/" not in request.url.path:
+        begin_write(session)
     try:
         listening_profiles.require(session, profile_id)
     except KeyError as exc:
@@ -71,7 +74,8 @@ def exclude_device(
 ) -> dict:
     devices = request.app.state.subsonic
     with devices.lock:
-        if devices.read().find(username) is None:
+        device = devices.read().find(username)
+        if device is None or (device.profile_id or 1) != profile_id:
             raise fail(404, "subsonic.device_missing")
         return _options(session, listening.exclude(session, username, body.excluded, profile_id))
 

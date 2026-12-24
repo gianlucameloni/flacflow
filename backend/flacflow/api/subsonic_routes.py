@@ -14,11 +14,13 @@ from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MultiDict
 
-from ..core import library, library_listening, subsonic_collections
+from ..core import library, library_listening, listening_profiles, subsonic_collections
 from ..core.subsonic_catalog import _integer, catalog
 from ..core.subsonic_devices import DeviceOptions, Devices
 from ..core.subsonic_media import media
+from ..db.session import begin_write
 from ..i18n import fail
+from .deps import get_session
 
 router = APIRouter()
 PRIVATE = {"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"}
@@ -61,9 +63,18 @@ def configure(body: Switch, devices: Devices = Depends(store)) -> dict:
         return state.public()
 
 
+def validate_listener(session: Session, body: DeviceOptions) -> None:
+    if body.profile_id is not None:
+        try:
+            listening_profiles.require(session, body.profile_id)
+        except KeyError as exc:
+            raise fail(404, "library.listener_missing") from exc
+
+
 @router.post("/api/subsonic/devices")
-def issue(body: DeviceOptions, devices: Devices = Depends(store)) -> dict:
+def issue(body: DeviceOptions, devices: Devices = Depends(store), session: Session = Depends(get_session)) -> dict:
     with devices.lock:
+        validate_listener(session, body)
         state = devices.read()
         device = state.issue(body)
         devices.save(state)
@@ -71,15 +82,18 @@ def issue(body: DeviceOptions, devices: Devices = Depends(store)) -> dict:
 
 
 @router.put("/api/subsonic/devices/{username}")
-def update(username: str, body: DeviceOptions, devices: Devices = Depends(store)) -> dict:
+def update(username: str, body: DeviceOptions, devices: Devices = Depends(store), session: Session = Depends(get_session)) -> dict:
     with devices.lock:
+        validate_listener(session, body)
         state = devices.read()
         device = state.find(username)
         if not device:
             raise fail(404, "subsonic.device_missing")
         device.name, device.format = body.name, body.format
+        if "profile_id" in body.model_fields_set:
+            device.profile_id = body.profile_id
         devices.save(state)
-        return device.model_dump(exclude={"password"})
+        return device.model_dump(exclude={"password"}, exclude_none=True)
 
 
 @router.delete("/api/subsonic/devices/{username}")
@@ -136,6 +150,13 @@ def dispatch(request: Request, method: str, values: MultiDict[str, str]) -> Resp
         return reply(params, {"license": {"valid": True}})
     try:
         with Session(app.engine) as session:
+            scope = device.profile_id or 0
+            if method in subsonic_collections.MUTATIONS or method == "scrobble":
+                begin_write(session)
+                if app.subsonic.read().find(device.username) != device:
+                    return error(params, 40, "Device access changed.")
+            if scope:
+                listening_profiles.require(session, scope)
             if method in {"stream", "download", "getCoverArt"}:
                 result = media(
                     session, app.settings, method, params, device.format, gate=app.gate,
@@ -154,15 +175,15 @@ def dispatch(request: Request, method: str, values: MultiDict[str, str]) -> Resp
                 reports = [(_integer({"id": track_id}, "id", minimum=1),
                             _integer({"time": times[i]}, "time", minimum=1) if times else None)
                            for i, track_id in enumerate(ids)]
-                library_listening.scrobble(session, library.Access(app.settings), device.username, reports)
+                library_listening.scrobble(session, library.Access(app.settings), device.username, reports, scope or 1)
                 return reply(params, {})
             if method in subsonic_collections.METHODS:
                 if request.method == "HEAD" and method in subsonic_collections.MUTATIONS:
                     return error(params, 10, "Use GET or POST to edit collections.")
                 access = library.Access(app.settings)
-                payload = subsonic_collections.dispatch(session, access, method, device.username, values)
+                payload = subsonic_collections.dispatch(session, access, method, device.username, values, scope)
                 if method in {"getPlaylist", "createPlaylist"}:
-                    subsonic_collections.decorate_favorites(session, access, payload)
+                    subsonic_collections.decorate_favorites(session, access, payload, scope)
                 return reply(params, payload)
             if method == "getUser":
                 if params.get("username", device.username) != device.username:
@@ -174,7 +195,7 @@ def dispatch(request: Request, method: str, values: MultiDict[str, str]) -> Resp
                 }})
 
             payload = catalog(session, app.settings, method, params, device.format)
-            return reply(params, subsonic_collections.decorate_favorites(session, library.Access(app.settings), payload))
+            return reply(params, subsonic_collections.decorate_favorites(session, library.Access(app.settings), payload, scope))
     except NotImplementedError:
         return error(params, 0, "Unsupported method.")
     except PermissionError:

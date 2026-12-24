@@ -16,6 +16,8 @@ from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
 
 class DeviceOptions(BaseModel):
+    # Missing in pre-profile device files. Keep those credentials in shared mode.
+    profile_id: int | None = Field(default=None, strict=True, ge=1, le=2**53 - 1)
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
     format: Literal["", "MP3", "FLAC"] = ""
 
@@ -38,7 +40,7 @@ class State(BaseModel):
     devices: list[Device] = Field(default_factory=list)
 
     def public(self) -> dict:
-        return self.model_dump(exclude={"devices": {"__all__": {"password"}}})
+        return self.model_dump(exclude_none=True, exclude={"devices": {"__all__": {"password"}}})
 
     def find(self, username: str) -> Device | None:
         return next((d for d in self.devices if d.username == username), None)
