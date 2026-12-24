@@ -365,6 +365,24 @@ plays to the original profile until you edit them. You can also choose
 changes what the client sees without moving old playlists or plays.
 Refresh the client cache after a change.
 
+Devices can access all indexed exports by default. To limit a phone to MP3s,
+index the MP3 and FLAC folders separately in Library. Edit the phone under
+*Subsonic server*, choose *Selected folders only* and tick the MP3 folder.
+The selection applies to every file in that folder, including other formats.
+If you remove a selected folder from Library, select it again after adding it
+back. A device cannot replace or delete a playlist with hidden entries.
+
+For offline listening in Symfonium, refresh the provider after saving, choose
+original quality for downloads and enable automatic offline caching for that
+provider. Sync again on your home Wi-Fi after adding music. The player manages
+downloads and keeps its own copies. Changing folder access cannot erase files
+already downloaded. Test a new album in airplane mode before leaving home.
+
+In Submariner, *Scan Server Library* asks FlacFlow to refresh the index.
+Any authenticated device can start a scan of its accessible export folders.
+FlacFlow queues them alongside export refreshes and leaves the audio files
+unchanged. Refresh the player's catalog afterwards to see new tracks.
+
 Choose a default format for each device. For example, use FLAC on your desktop and MP3
 on your phone. A format or bitrate requested by the player takes priority. If a
 matching export exists, FlacFlow can stream that copy without encoding it again.
@@ -383,8 +401,7 @@ authentication or additional Subsonic features may not work.
 
 **Keep administration private.** FlacFlow itself has no login. For remote use,
 route only `/rest/` through a dedicated HTTPS reverse proxy. Keep the application
-port private and omit query strings from proxy logs. Credentials authorize access
-to all indexed exports. Protect `subsonic-devices.json` in the configuration
+port private and omit query strings from proxy logs. Each device can access all indexed exports unless you limit its folders. Protect `subsonic-devices.json` in the configuration
 directory and any copies of it. The server needs the device secrets to verify
 Subsonic tokens. They are excluded from settings transfers. Removing a device
 blocks new requests. A stream already in progress may finish.

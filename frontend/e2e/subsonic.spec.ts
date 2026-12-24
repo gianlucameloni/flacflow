@@ -1,5 +1,10 @@
-import type { SubsonicSettings } from "../src/api/types";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { checkMobileThemes } from "./mobileThemes";
+import type { LibraryScan, SubsonicSettings } from "../src/api/types";
 import { expect, test } from "./fixtures";
+
+test.use({ hasTouch: true, viewport: { width: 1440, height: 900 } });
 
 test("Subsonic settings enable playback access and manage per-device credentials", async ({ api, page, state }) => {
   const settings = () => api.json<SubsonicSettings>("get", "/api/subsonic");
@@ -11,7 +16,11 @@ test("Subsonic settings enable playback access and manage per-device credentials
     await route.continue({ url: url.href });
   });
 
+  const path = join(state.exportMp3, "Mobile".repeat(12));
+  mkdirSync(path, { recursive: true });
+  const scan = await api.json<LibraryScan>("post", "/api/library/folders", { path });
   try {
+    await expect.poll(async () => (await api.json<LibraryScan>("get", "/api/library/scan")).status).toBe("done");
     await page.goto("/music/#/settings?tab=system&section=subsonic");
     const section = page.getByTestId("section-subsonic");
     await expect(section.getByRole("heading", { name: "Subsonic server" })).toBeVisible();
@@ -55,6 +64,33 @@ test("Subsonic settings enable playback access and manage per-device credentials
     await expect(device).toContainText("MP3");
     expect((await settings()).devices).toContainEqual({ username, profile_id: 1, name: "Living room player", format: "MP3" });
 
+    await device.getByRole("button", { name: "Edit device" }).click();
+    await edit.getByRole("radio", { name: "All indexed exports" }).press("ArrowDown");
+    const save = edit.getByRole("button", { name: "Save" });
+    await expect(save).toBeDisabled();
+    const folder = edit.getByRole("checkbox", { name: path });
+    await page.keyboard.press("Tab");
+    await expect(folder).toBeFocused();
+    await folder.press("Space");
+    await expect(save).toBeEnabled();
+    await checkMobileThemes(page, async () => {
+      await expect(folder).toBeChecked();
+      expect(await edit.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      expect(await edit.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await page.setViewportSize({ width: 390, height: 844 });
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = "125%"; });
+    await folder.tap();
+    await expect(save).toBeDisabled();
+    await folder.tap();
+    await save.tap();
+    await expect(device).toContainText("Selected folders only");
+    expect((await settings()).devices.find(d => d.username === username)?.folder_ids).toEqual([scan.folder_id]);
+    await device.getByRole("button", { name: "Edit device" }).tap();
+    await expect(folder).toBeChecked();
+    await edit.getByRole("button", { name: "Cancel" }).tap();
     await toggle.click();
     await expect(toggle).not.toBeChecked();
     await expect.poll(async () => (await settings()).enabled).toBe(false);
@@ -70,5 +106,6 @@ test("Subsonic settings enable playback access and manage per-device credentials
       }
     }
     await api.json("put", "/api/subsonic", { enabled: initial.enabled });
+    await api.json("delete", `/api/library/folders/${scan.folder_id}`);
   }
 });

@@ -159,9 +159,10 @@ def _genre_tracks(genre: str):
 
 
 class _Catalog:
-    def __init__(self, session: Session, settings: Settings, preferred: str, folder_id: int | None = None):
+    def __init__(self, session: Session, settings: Settings, preferred: str, folder_id: int | None = None,
+                 *, access: Access | None = None):
         self.session = session
-        self.access = Access(settings)
+        self.access = access or Access(settings)
         self.preferred = preferred or PREFERENCE[0]
         folders = select(LibraryFolder).where(LibraryFolder.kind == "export").order_by(col(LibraryFolder.id))
         if folder_id is not None:
@@ -352,12 +353,13 @@ class _Catalog:
         return self.access.file(root, track.path, track.signature) is not None
 
 
-def catalog(session: Session, settings: Settings, method: str, params: dict[str, str], preferred: str) -> dict[str, object]:
+def catalog(session: Session, settings: Settings, method: str, params: dict[str, str], preferred: str,
+            *, access: Access | None = None) -> dict[str, object]:
     folder_id = None
     if method in {"getArtists", "getIndexes", "getAlbumList", "getAlbumList2", "getRandomSongs", "getSongsByGenre",
                   "search2", "search3"} and "musicFolderId" in params:
         folder_id = _integer(params, "musicFolderId", minimum=1)
-    index = _Catalog(session, settings, preferred, folder_id)
+    index = _Catalog(session, settings, preferred, folder_id, access=access)
     match method:
         case "getMusicFolders":
             return {"musicFolders": index.music_folders()}
@@ -391,8 +393,9 @@ def catalog(session: Session, settings: Settings, method: str, params: dict[str,
             raise NotImplementedError(method)
 
 
-def variants(session: Session, settings: Settings, song_id: int, preferred: str) -> list[int]:
-    index = _Catalog(session, settings, preferred)
+def variants(session: Session, settings: Settings, song_id: int, preferred: str,
+             *, access: Access | None = None) -> list[int]:
+    index = _Catalog(session, settings, preferred, access=access)
     try:
         track, album = index.song(song_id)
     except KeyError:

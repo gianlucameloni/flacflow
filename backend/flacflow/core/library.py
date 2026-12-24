@@ -59,7 +59,8 @@ def _dir_identity(info: os.stat_result) -> str:
 class Access:
     """Use current permissions for each read, including lookups of previously indexed files."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, *, folder_ids: list[int] | None = None) -> None:
+        self.folder_ids = frozenset(folder_ids) if folder_ids is not None else None
         self.exports = [r.resolve() for r in settings.allowed_roots]
         self.references = [r.resolve() for r in dst.effective_reference_roots(settings)]
         self.guard = dst.Guard(settings, with_reference=False)
@@ -85,6 +86,8 @@ class Access:
             raise LibraryError(Msg("library.folder_unavailable"), 404) from exc
 
     def indexed_root(self, folder: LibraryFolder) -> Path | None:
+        if self.folder_ids is not None and folder.id not in self.folder_ids:
+            return None
         try:
             path, _ = self.select(folder.path)
             if str(path) == folder.path and (folder.identity is None or _dir_identity(path.stat()) == folder.identity):
@@ -429,6 +432,18 @@ class LibraryIndex:
         with self._lock:
             self._pending_exports.update(affected)
             self._start_pending()
+
+    def export_scan(self, folders: set[int], *, start: bool) -> dict[str, Any]:
+        """Share the export refresh queue without exposing other folders or paths."""
+        with self._lock:
+            current = self._state.folder_id if self._state.status == "running" else None
+            if start:
+                self._pending_exports.update(fid for fid in folders if fid != current)
+                self._start_pending()
+            visible = self._state.folder_id in folders
+            running = visible and self._state.status == "running"
+            return {"scanning": running or bool(self._pending_exports & folders),
+                    "count": self._state.files if visible else 0}
 
     def _start_pending(self) -> None:
         while self._pending_exports and self._state.status != "running":

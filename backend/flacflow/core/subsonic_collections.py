@@ -68,6 +68,13 @@ def dispatch(
     params = dict(values)
     if method in MUTATIONS:
         begin_write(session)
+    # Replacing or deleting a filtered playlist would discard invisible entries.
+    if access.folder_ids is not None and (method == "deletePlaylist" or
+                                          (method == "createPlaylist" and "playlistId" in params)):
+        key = "id" if method == "deletePlaylist" else "playlistId"
+        existing = shared.playlist(session, _integer(params, key, minimum=1), scope)
+        if set(existing.track_ids) - shared.exports(session, access, existing.track_ids).keys():
+            raise PermissionError("playlist")
     match method:
         case "getStarred" | "getStarred2":
             favorites = shared.favorites(session, scope)

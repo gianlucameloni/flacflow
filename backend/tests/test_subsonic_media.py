@@ -218,3 +218,60 @@ def test_disconnect_reaps_transcoder_and_releases_gate(tmp_path, monkeypatch):
     anyio.run(disconnect_after_output)
     assert gate.active == 0
     assert len(process_handles) == 1 and process_handles[0].returncode is not None
+
+
+def test_offline_device_sees_only_selected_exports(client, disc):
+    from test_library import refresh
+    from test_subsonic import ADMIN, DEVICES, credentials
+
+    flac, mp3 = disc
+    with Session(client.app.state.engine) as session:
+        hidden, visible = _track(session, flac), _track(session, mp3)
+    folders = {f["path"]: f["id"] for f in client.get("/api/library/folders").json()}
+    selected = folders[str(mp3.parent.parent)]
+    phone, auth = credentials(client, fmt="FLAC")
+    client.put(ADMIN, json={"enabled": True})
+    url = DEVICES + "/" + phone["username"]
+
+    def get(method, **params):
+        return client.get(f"/rest/{method}.view", params=auth | params)
+
+    def call(method, **params):
+        return get(method, **params).json()["subsonic-response"]
+
+    playlist = call("createPlaylist", name="Both", songId=[hidden.id, visible.id])["playlist"]
+    assert call("star", id=hidden.id)["status"] == "ok"
+    options = {"name": "Phone", "format": "FLAC"}
+    assert client.put(url, json=options | {"folder_ids": []}).status_code == 422
+    assert client.put(url, json=options | {"folder_ids": [9999]}).status_code == 404
+    assert client.put(url, json=options | {"folder_ids": [selected]}).is_success
+    assert client.put(url, json=options).json()["folder_ids"] == [selected]
+    assert call("getUser")["user"]["folder"] == [selected]
+    assert [f["id"] for f in call("getMusicFolders")["musicFolders"]["musicFolder"]] == [selected]
+    assert call("search3", query="", musicFolderId=folders[str(flac.parent.parent)])["searchResult3"]["song"] == []
+    for method in ("getSong", "stream", "download", "star"):
+        assert call(method, id=hidden.id)["status"] == "failed"
+    for method in ("getAlbum", "getCoverArt"):
+        assert call(method, id=hidden.album_id)["status"] == "failed"
+    assert call("stream", id=visible.id, format="flac")["status"] == "failed"
+    assert call("getStarred2")["starred2"]["song"] == []
+    assert call("getPlaylist", id=playlist["id"])["playlist"]["songCount"] == 1
+    assert call("deletePlaylist", id=playlist["id"])["error"]["code"] == 50
+    assert call("createPlaylist", playlistId=playlist["id"], songId=visible.id)["error"]["code"] == 50
+
+    def snapshot():
+        return {s["id"]: s["suffix"] for s in call("search3", query="")["searchResult3"]["song"]}
+
+    first = snapshot()
+    assert first == {str(visible.id): "mp3"}
+    assert get("download", id=visible.id).content == mp3.read_bytes()
+    second = mp3.parent.parent / "New" / "02.mp3"
+    second.parent.mkdir()
+    second.write_bytes(mp3.read_bytes())
+    refresh(client, selected)
+    updated = snapshot()
+    assert updated.items() >= first.items()
+    [added] = updated.keys() - first.keys()
+    assert get("download", id=added).content == second.read_bytes()
+    assert client.put(url, json=options | {"folder_ids": None}).is_success
+    assert call("getPlaylist", id=playlist["id"])["playlist"]["songCount"] == 2
