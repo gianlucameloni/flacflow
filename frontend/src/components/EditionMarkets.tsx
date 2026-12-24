@@ -159,7 +159,7 @@ export function useEditionMarkets(items: IntlRelease[] = [], selected?: string |
       <Button onClick={() => save.mutate(draft)}>{t("common.save")}</Button>
       <Button variant="ghost" onClick={() => setDraft(undefined)}>{t("common.cancel")}</Button>
     </fieldset>}
-    {changed && <p role="status" data-testid="edition-markets-changed">{t("markets.saved")}</p>}
+    {changed && <p role="status" data-testid="edition-markets-changed">{t(applied !== undefined ? "markets.changed" : "markets.saved")}</p>}
   </div>;
   return { controls, editing: !!draft, list: all ? allowed : visible, prioritized: ranks.size > 0 };
 }
