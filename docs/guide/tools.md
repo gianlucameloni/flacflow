@@ -347,6 +347,11 @@ Turn the server on and add a device. Enter the server URL, username and password
 in your player. Use the base URL without `/rest` and select token authentication.
 The password appears once. If you lose it, remove that device and create another.
 
+Submariner for macOS checks for OpenSubsonic extensions when it connects.
+While the server is on, anyone who can reach it can request this empty list
+without signing in. Browsing and playback still require device credentials.
+Requests for unsupported features return HTTP 501.
+
 Choose a listening profile for each new device. Stars and playlists follow
 that profile. Existing devices keep using shared collections and reporting
 plays to the original profile until you edit them. You can also choose

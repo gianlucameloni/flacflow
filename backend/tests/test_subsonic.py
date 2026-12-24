@@ -96,3 +96,68 @@ def test_authenticated_client_stream_and_browse(client, settings, make_flac):
     assert client.get("/rest/stream", params=params | {"id": "123456"}).json()["subsonic-response"]["error"]["code"] == 70
     xml = ET.fromstring(client.get("/rest/getGenres", params=auth | {"f": "xml"}).content)
     assert xml[0][0].text == "Soundtrack"
+
+
+def test_submariner_startup_and_playback(client, settings, make_flac):
+    from test_library import add, tagged
+
+    tagged(make_flac, settings.export_flac / "Music" / "01.flac")
+    add(client, settings.export_flac)
+    _, auth = credentials(client)
+    del auth["f"]  # Submariner parses XML.
+    auth["c"] = "Submariner"
+    client.put(ADMIN, json={"enabled": True})
+    ns = "{http://subsonic.org/restapi}"
+
+    def call(method, **params):
+        response = client.get(f"/rest/{method}.view", params=auth | params)
+        assert response.status_code == 200
+        root = ET.fromstring(response.content)
+        assert root.get("status") == "ok", (method, response.text)
+        return root
+
+    for profile in (None, 1):
+        if profile:
+            result = client.put(f"{DEVICES}/{auth['u']}", json={"name": "Mac", "profile_id": profile})
+            assert result.is_success
+        call("ping")
+        assert call("getLicense")[0].get("valid") == "true"
+        assert call("getOpenSubsonicExtensions")[0].tag == ns + "openSubsonicExtensions"
+        artist = call("getArtists")[0][0][0]
+        assert artist.get("name") == "Künstler"
+        assert call("getPlaylists")[0].tag == ns + "playlists"
+        album = call("getArtist", id=artist.attrib["id"])[0][0]
+        song = call("getAlbum", id=album.attrib["id"])[0][0]
+        stream = client.get("/rest/stream.view", params=auth | {"id": song.attrib["id"], "format": "raw"},
+                            headers={"Range": "bytes=0-3"})
+        assert stream.status_code == 206 and stream.content == b"fLaC"
+
+
+def test_public_extension_list_is_empty_and_only_available_when_enabled(client):
+    url = "/rest/getOpenSubsonicExtensions"
+    assert client.get(url).status_code == 404
+    client.put(ADMIN, json={"enabled": True})
+    expected = {"status": "ok", "version": "1.16.1", "openSubsonicExtensions": []}
+    for path in (url, url + ".view"):
+        result = client.get(path, params={"f": "json"})
+        assert result.json() == {"subsonic-response": expected}
+        assert "no-store" in result.headers["cache-control"]
+        assert client.post(path, data={"f": "json"}).json()["subsonic-response"] == expected
+        xml = ET.fromstring(client.get(path).content)
+        assert len(xml) == 1 and not list(xml[0]) and not xml[0].attrib
+        assert xml[0].tag == "{http://subsonic.org/restapi}openSubsonicExtensions"
+    for method in ("ping", "getArtists", "getPlaylists", "stream", "getOpenSubsonicExtensionsExtra"):
+        result = client.get("/rest/" + method, params={"f": "json"})
+        assert result.json()["subsonic-response"]["error"]["code"] == 40
+    client.put(ADMIN, json={"enabled": False})
+    assert client.get(url + ".view").status_code == 404
+
+
+def test_unsupported_features_are_distinct_from_authentication_failures(client):
+    _, auth = credentials(client)
+    client.put(ADMIN, json={"enabled": True})
+    for method in ("getNowPlaying", "getPodcasts", "getScanStatus", "startScan"):
+        response = client.get(f"/rest/{method}.view", params=auth)
+        assert response.status_code == 501
+        assert response.json()["subsonic-response"]["status"] == "failed"
+        assert "no-store" in response.headers["cache-control"]

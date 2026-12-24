@@ -141,6 +141,11 @@ def dispatch(request: Request, method: str, values: MultiDict[str, str]) -> Resp
         return Response(status_code=503)
     if not state.enabled:
         return Response(status_code=404, headers=PRIVATE)
+    # OpenSubsonic discovery is public. Do not expose server or library details.
+    if method == "getOpenSubsonicExtensions":
+        # An empty list normally emits no XML elements. Clients expect a container here.
+        extensions = [] if params.get("f") == "json" else {}
+        return reply(params, {"openSubsonicExtensions": extensions})
     device = state.find(params.get("u", ""))
     if not device or not device.accepts(params):
         return error(params, 40, "Use a valid device username and token.")
@@ -197,7 +202,10 @@ def dispatch(request: Request, method: str, values: MultiDict[str, str]) -> Resp
             payload = catalog(session, app.settings, method, params, device.format)
             return reply(params, subsonic_collections.decorate_favorites(session, library.Access(app.settings), payload, scope))
     except NotImplementedError:
-        return error(params, 0, "Unsupported method.")
+        # Submariner treats HTTP 200 with a generic error as a connection failure.
+        response = error(params, 0, "Unsupported method.")
+        response.status_code = 501
+        return response
     except PermissionError:
         return error(params, 50, "Access denied.")
     except (KeyError, FileNotFoundError):
