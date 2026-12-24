@@ -52,6 +52,8 @@ test("shared history measures actual browser playback, excludes seeks and respec
     await open.click();
     await panel.getByRole("button", { name: "Recent plays", exact: true }).click();
     await expect(panel.getByText("Opening", { exact: true })).toBeVisible();
+    await expect(panel.getByText("FlacFlow", { exact: true })).toBeVisible();
+    await expect(panel.getByText(/Subsonic clients report/)).toHaveCount(0);
     await panel.getByRole("navigation").getByRole("button", { name: "Listening privacy", exact: true }).click();
     await panel.getByLabel("Exclude this browser from listening history").check();
     await panel.getByRole("button", { name: "Close", exact: true }).click();

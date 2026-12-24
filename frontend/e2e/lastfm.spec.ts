@@ -28,6 +28,8 @@ test("save a key, authorize in the browser and turn scrobbling on", async ({ pag
   });
   await page.goto("/#/settings?tab=library&section=lastfm");
   const card = page.getByTestId("lastfm-settings");
+  await expect(card.getByText(/original listening profile.*Library.*web or desktop player/)).toBeVisible();
+  await expect(card.getByText(/Subsonic plays.*never sends them to Last.fm/)).toBeVisible();
   await expect(card.getByRole("button", { name: "Connect Last.fm" })).toBeDisabled();
   await card.getByLabel("API key").fill("key123");
   await card.getByLabel("Shared secret").fill("secret123");

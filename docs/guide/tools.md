@@ -294,14 +294,17 @@ Before reverting to a version that only supports 1 to 365 days, back up
 the configuration database. Older versions can interpret *Forever* as a
 zero-day limit and delete listening history at startup.
 
-Subsonic clients can report plays with a scrobble submission. FlacFlow counts
-these plays with unknown time and completion. Now-playing notices, stream
-requests and downloads alone do not contribute a play.
+In *Recent plays*, the **FlacFlow** badge marks web and desktop playback.
+The **Subsonic** badge marks plays reported by a client. These count as plays,
+but the report omits listening time and completion, so the row shows neither.
+A now-playing notice, stream request or download alone does not count.
 
 ### Scrobble to Last.fm
 
-Only the original listening profile can send plays from the FlacFlow player to Last.fm. Changing the default listener leaves this connection in place. Scrobbling
-starts off and works with or without listening history.
+FlacFlow sends plays to Last.fm only when you use the original listening
+profile to play music from Library in the web or desktop player. Changing
+the default listener leaves this connection in place. Scrobbling starts off
+and works with or without listening history.
 
 1. Find the API key and shared secret of an application registered to your Last.fm
    account. You can reuse the pair from another player, such as Navidrome. Since
@@ -331,10 +334,13 @@ written as a single value, such as “Kazuma Jinnouchi, RADWIMPS”, is sent who
 change which artist Last.fm receives, reorder the names in the tags and export the
 album again.
 
-The profile belongs to the whole installation. Everyone who plays music there
-scrobbles to it. *Exclude this browser* under *Listening privacy* applies to Last.fm
-too. Plays from Subsonic clients are not sent, because many of those players
-scrobble on their own.
+Anyone using the original listening profile can send plays to the linked
+Last.fm account. *Exclude this browser* under *Listening privacy* also
+stops Last.fm submissions from that browser.
+
+FlacFlow never forwards Subsonic plays to Last.fm. To send those plays,
+enable Last.fm in your client if it supports scrobbling, or use a scrobbler
+on the playback device. Choose one to avoid duplicate plays.
 
 If Last.fm is unavailable, plays wait in the database for up to 14 days. Turning
 scrobbling off, disconnecting or clearing the listening history discards plays that

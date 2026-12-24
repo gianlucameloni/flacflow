@@ -52,6 +52,7 @@ def test_browser_opt_in_cumulative_reports_and_privacy(client, settings, make_fl
     assert data["plays"] == 2 and data["seconds"] == 17.0 and data["completed"] == 1
     assert {row["id"]: row["seconds"] for row in data["history"]} == {first["id"]: 14.5, second["id"]: 2.5}
     assert data["artists"][0]["title"] == "Künstler"
+    assert all(row["source"] == "flacflow" for row in data["history"])
     assert "path" not in data["history"][0]
     assert client.post(HISTORY + "/report", json={**first, "track_id": 666}).status_code == 404
 
@@ -140,6 +141,7 @@ def test_subsonic_reports_counts_with_unknown_time_and_respects_exclusions(clien
     assert scrobble(desktop, [("id", ids["Opening"])])["status"] == "ok"
     result = client.get(HISTORY).json()
     assert result["plays"] == 3 and result["unknown"] == 3 and result["seconds"] == 0
+    assert all(row["source"] == "subsonic" for row in result["history"])
     assert all(row["seconds"] is None and row["coverage"] is None for row in result["history"])
     assert result["unfinished"] == []
 

@@ -143,6 +143,7 @@ export function SubsonicSection() {
             <Field label={t("subsonic.serverUrl")} hint={t.rich("subsonic.serverUrlHelp", { path: <code>{restPath}</code> })}>
               <input className="input w-full font-mono" value={serverUrl} readOnly />
             </Field>
+            <p className={muted}>{t("lastfm.subsonic")}</p>
             <Alert tone="warn">{t.rich("subsonic.proxyHelp", { path: <code>{restPath}</code> })}</Alert>
           </div>
           <div className="card space-y-3 p-4">

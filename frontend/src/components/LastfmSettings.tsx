@@ -52,6 +52,8 @@ export function LastfmSettings() {
   return (
     <section className="card space-y-3 p-4" data-testid="lastfm-settings">
       <h3 className="text-base font-semibold">{t("lastfm.title")}</h3>
+      <p className="text-sm">{t("lastfm.scope")}</p>
+      <p className={muted}>{t("lastfm.subsonic")}</p>
       <p className={muted}>{t("lastfm.help")}</p>
       {error && <Alert tone="error">{errMsg(error)}</Alert>}
       {state.isPending && <Loading />}
@@ -111,7 +113,7 @@ export function LastfmSettings() {
             {t("lastfm.enable")}
           </label>
           {original && <p className="break-words text-sm">{t("listeners.lastfm", { name: original.name })}</p>}
-          <p className={muted}>{t("lastfm.sharedAccount")}</p>
+          <p className={muted}>{t("lastfm.excludeBrowser")}</p>
           {data.pending > 0 && <p className={muted} role="status">{t("lastfm.pending", { n: data.pending })}</p>}
         </>}
       </>}

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, History, Play, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
-import type { ListeningDashboard, ListeningOptions, ListeningSummary, ListeningTrack } from "../api/types";
+import type { ListeningDashboard, ListeningEvent, ListeningOptions, ListeningSummary, ListeningTrack } from "../api/types";
 import { libraryAudioUrl } from "../audio/playQueue";
 import {
   listeningDataKey, listeningOptionsKey, setBrowserExcluded, useListeningExclusion,
@@ -12,6 +12,7 @@ import {
 import { fmtDateTime, fmtNumber, type MessageKey, useT } from "../i18n";
 import { usePlayer } from "./Player";
 import { Alert } from "./ui/Alert";
+import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 
@@ -104,15 +105,18 @@ function ListeningPanel({ close, initialTab = "overview" }: { close?: () => void
     {tab === "recent" && stats.data && <>
       {stats.data.history.length ? <ul className="divide-y divide-zinc-500/25">
         {stats.data.history.map((entry) => <TrackRow key={entry.id} track={entry} available={entry.available}
-          detail={entry.seconds === null
-            ? `${fmtDateTime(new Date(entry.played_at).toISOString())} · ${t("listening.unknownTime")}`
-            : `${fmtDateTime(new Date(entry.played_at).toISOString())} · ${t("listening.minutes", {
-              n: fmtNumber(entry.seconds / 60, 1),
-            })} · ${t("listening.coverage", { n: Math.round((entry.coverage ?? 0) * 100) })}`}>
+          source={entry.source}
+          detail={[
+            fmtDateTime(new Date(entry.played_at).toISOString()),
+            entry.seconds !== null && t("listening.minutes", { n: fmtNumber(entry.seconds / 60, 1) }),
+            entry.coverage !== null && t("listening.coverage", { n: Math.round(entry.coverage * 100) }),
+          ].filter(Boolean).join(" · ")}>
           <Button size="sm" icon={Trash2} iconOnly label={t("listening.removeEntry", { title: entry.title })}
             onClick={() => { apply.reset(); setRemove(entry.id); }} />
         </TrackRow>)}
       </ul> : <p className={muted}>{t("listening.empty")}</p>}
+      {stats.data.history.some(entry => entry.source === "subsonic") &&
+        <p className={muted}>{t("listening.subsonicTime")}</p>}
       {(page > 0 || stats.data.more) && <div className="flex justify-center gap-2">
         <Button size="sm" disabled={page === 0} onClick={() => setPage(page - 1)}>{t("tools.previousPage")}</Button>
         <Button size="sm" disabled={!stats.data.more} onClick={() => setPage(page + 1)}>{t("tools.nextPage")}</Button>
@@ -276,14 +280,17 @@ function TrackGroup<T extends ListeningTrack>({ title, tracks, detail }: {
   </section>;
 }
 
-function TrackRow({ track, detail, available = true, children }: {
-  track: ListeningTrack; detail?: string; available?: boolean; children?: React.ReactNode;
+function TrackRow({ track, detail, source, available = true, children }: {
+  track: ListeningTrack; detail?: string; source?: ListeningEvent["source"]; available?: boolean; children?: React.ReactNode;
 }) {
   const t = useT();
   const player = usePlayer();
   return <li className="flex items-center gap-2 py-1">
     <div className="min-w-0 flex-1">
-      <p className="break-words text-sm font-medium">{track.title}</p>
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
+        <span className="min-w-0 break-words">{track.title}</span>
+        {source && <Badge>{t(source === "subsonic" ? "listening.sourceSubsonic" : "listening.sourceFlacFlow")}</Badge>}
+      </p>
       <p className={muted}>{[track.artist, track.album, detail].filter(Boolean).join(" · ")}</p>
     </div>
     <Button size="sm" icon={Play} iconOnly label={t("player.queuePlay", { title: track.title })} disabled={!available}
