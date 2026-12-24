@@ -1,3 +1,4 @@
+import { ListenerSelect } from "../components/Listeners";
 import { LibraryMissing } from "../components/LibraryMissing";
 import "../components/libraryControls.css";
 import "./library.css";
@@ -307,7 +308,7 @@ export function LibraryPage() {
   const add = <Button size={roots.length ? "sm" : "md"} icon={FolderPlus} disabled={busy} variant="primary" data-testid="library-add"
     onClick={() => setPicker(true)}>{t("library.add")}</Button>;
   return <div className="library-page space-y-3">
-    <PageHeader title={t("nav.library")} subtitle={t("library.intro")} actions={!roots.length && <><LibraryListening /><SharedLibraryCollections /></>} />
+    <PageHeader title={t("nav.library")} subtitle={t("library.intro")} actions={<><ListenerSelect />{!roots.length && <><LibraryListening /><SharedLibraryCollections /></>}</>} />
     {error && !remove && <Alert tone="error">{error.message}</Alert>}
     {folders.isPending && <p role="status">{t("common.loading")}</p>}
     {state && running && <Alert data-testid="library-scanning">

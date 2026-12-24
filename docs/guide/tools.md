@@ -25,10 +25,10 @@ goes straight to browsing. Move sections up or down and hide any you don't
 use. These choices and your local favorites belong to this device.
 
 *Continue listening* shows your current Library track and position. With
-shared history enabled, it also offers the first unfinished track of each
+profile history enabled, it also offers the first unfinished track of each
 partly played album. *Rediscover* looks for albums last played at least 30
 days ago. *Still to explore* lists albums without a play in the retained
-history. Excluding this browser hides these shared suggestions.
+history. Excluding this browser hides these suggestions.
 
 Choose *Artists* to see an artist’s albums by year. In the cover grid, use the
 slider next to search to resize the covers. Your browser remembers the size.
@@ -193,17 +193,50 @@ uses standard playback for larger files, other formats and browsers that
 cannot decode the FLAC in time. You may hear a pause in those cases.
 Workspace playback and export previews use standard playback.
 
+### Listening profiles
+
+Every installation starts with *Default*. You can listen without creating an
+account. To keep your plays separate from someone else's, open *Settings →
+Library → Listening profiles* and choose *Add listening profile*. Both of you
+see the same music. Anyone who can open FlacFlow can switch profiles and
+manage them. Keep the management interface private.
+
+With two or more profiles, choose a listener in Library or *Now playing*.
+The browser remembers your choice. A new browser starts with the default.
+If you switch during a track, the track stays with the person who started
+it, even after a pause. The next track uses your new choice. The queue and
+audio settings stay on the device.
+
+Use *Private listening in this tab* in the player to stop sending listening
+reports and Last.fm announcements and skip new entries in the browser's
+recent list. Reloading the tab ends private listening. Earlier reports and
+queued submissions can still reach Last.fm. This setting leaves the queue
+and other devices alone.
+
+*Profile details* lists linked devices and counts your saved plays, favorites
+and playlists. Before deleting a profile, choose a different default and
+reassign or revoke its devices. Deletion removes these records permanently.
+It leaves shared collections, browser data and music files in place. The
+original profile can be renamed and stays available for older clients and
+Last.fm. Existing listening history stays together there and may include
+plays by several people.
+
 ### Playlists and favorites
 
 Save the queue as a named playlist in *Now playing*. The playlist keeps the
 order and repeated entries you choose. You can rename, replace or remove it.
 *Save playlist in this browser* and *Add to favorites* use this browser's storage.
 
+Use *Save queue to profile*, *Copy to profile* beside a browser playlist
+or *Add to profile favorites* to keep indexed exports with the selected
+listener. Find them in *Library → Profile collections* and on Subsonic
+devices linked to that profile. Browser lists stay local until you copy them.
+
 Choose *Share queue as playlist*, *Share a copy* beside an existing playlist, or
 *Add to shared favorites* to save indexed exports on the FlacFlow server.
 Open *Library → Shared collections*. Choose *Shared playlists* to play, edit
 or remove a playlist, or *Shared favorites* to manage favorite tracks. The same collections are available to other FlacFlow
-browsers and authenticated Subsonic clients. A playlist you share as a copy
+browsers and Subsonic devices configured for shared collections. A playlist you share as a copy
 has its own name and entries. Shared collections accept indexed exports.
 For a playlist or favorite that includes reference tracks, use browser storage.
 
@@ -211,10 +244,10 @@ Download a playlist as M3U8 for a player that can read the same paths. If FlacFl
 runs in Docker, these are container paths. Check the skipped count for tracks that
 moved, changed or went offline. The playlist contains paths and no audio.
 
-### Shared listening history
+### Listening history
 
 Open *Library → Listening history → Listening privacy* and enable server
-history. It starts off. The server stores listening dates, track details and
+history for the selected profile. Each new profile starts with recording off. The server stores listening dates, track details and
 time measured by the web player in the FlacFlow database. Browser playback is
 measured while indexed music advances. Pauses, seeks, previews and workspace
 playback are excluded. Your browser's recent list and queue have their own
@@ -240,12 +273,12 @@ with several genres counts toward each. Only retained plays are available.
 Equivalent format copies group together when the index identifies the same
 edition. Repeated plays still count separately. *Rediscover* offers tracks with
 no retained plays, tracks last played more than 30 days ago, and unfinished
-tracks and albums. Shared favorites saved at least 30 days ago also appear
+tracks and albums. Profile and shared favorites saved at least 30 days ago also appear
 if they have no recent play. A web play completes after at least 90% of the
 track has been heard.
 
 Use *Listening privacy* to exclude this browser or individual Subsonic devices,
-stop recording, change the retention period, or clear all shared history.
+stop recording, change the retention period, or clear the selected profile’s history.
 Remove individual plays from *Recent plays*. Recording starts off. New
 configurations keep plays *Forever* once you enable recording. Existing
 installations keep their saved duration. To set a limit, choose *For*, enter
@@ -267,8 +300,8 @@ requests and downloads alone do not contribute a play.
 
 ### Scrobble to Last.fm
 
-FlacFlow can send music played in its own player to one Last.fm profile. Scrobbling
-starts off and works with or without shared listening history.
+Only the original listening profile can send plays from the FlacFlow player to Last.fm. Changing the default listener leaves this connection in place. Scrobbling
+starts off and works with or without listening history.
 
 1. Find the API key and shared secret of an application registered to your Last.fm
    account. You can reuse the pair from another player, such as Navidrome. Since
@@ -314,7 +347,14 @@ Turn the server on and add a device. Enter the server URL, username and password
 in your player. Use the base URL without `/rest` and select token authentication.
 The password appears once. If you lose it, remove that device and create another.
 
-Choose a default for each device. For example, use FLAC on your desktop and MP3
+Choose a listening profile for each new device. Stars and playlists follow
+that profile. Existing devices keep using shared collections and reporting
+plays to the original profile until you edit them. You can also choose
+*Shared collections · original history* explicitly. Switching the assignment
+changes what the client sees without moving old playlists or plays.
+Refresh the client cache after a change.
+
+Choose a default format for each device. For example, use FLAC on your desktop and MP3
 on your phone. A format or bitrate requested by the player takes priority. If a
 matching export exists, FlacFlow can stream that copy without encoding it again.
 A player that requests `raw` gets the exact file it selected. Downloads also
@@ -326,8 +366,7 @@ the player's cached library.
 
 The server is disabled by default. It provides browsing, search, artwork,
 downloads and streaming for indexed exports. A compatible client can create,
-edit or remove a shared playlist, or star and unstar an exported song. All
-authenticated devices can use these shared collections. Listening history
+edit or remove a playlist in its assigned collections, or star and unstar an exported song. Listening history
 records submitted plays if you enable it. Players that require legacy password
 authentication or additional Subsonic features may not work.
 

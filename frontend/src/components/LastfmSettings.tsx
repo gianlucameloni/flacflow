@@ -1,3 +1,4 @@
+import { useListeners } from "../audio/listeners";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { api } from "../api/client";
@@ -15,6 +16,7 @@ const muted = "text-sm text-zinc-500 dark:text-zinc-400";
 export function LastfmSettings() {
   const t = useT();
   const qc = useQueryClient();
+  const original = useListeners().profiles.find(row => row.id === 1);
   const state = useQuery({ queryKey, queryFn: api.lastfm, refetchOnWindowFocus: true });
   const [key, setKey] = useState("");
   const [secret, setSecret] = useState("");
@@ -108,6 +110,7 @@ export function LastfmSettings() {
               onChange={(event) => { const next = event.target.checked; act(() => api.setLastfmEnabled(next)); }} />
             {t("lastfm.enable")}
           </label>
+          {original && <p className="break-words text-sm">{t("listeners.lastfm", { name: original.name })}</p>}
           <p className={muted}>{t("lastfm.sharedAccount")}</p>
           {data.pending > 0 && <p className={muted} role="status">{t("lastfm.pending", { n: data.pending })}</p>}
         </>}

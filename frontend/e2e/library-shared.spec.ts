@@ -25,6 +25,16 @@ test("share a copy of a private playlist and manage it in a second browser", asy
     await player.getByRole("button", { name: "Save playlist in this browser", exact: true }).click();
     expect(await api.json<SharedCollections>("get", shared)).toEqual({ playlists: [], favorites: [] });
 
+    await player.getByRole("button", { name: "Copy to profile", exact: true }).click();
+    const personal = page.getByRole("dialog", { name: "Save playlist to profile" });
+    await personal.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(personal).toHaveCount(0);
+    await player.getByRole("button", { name: "Add to profile favorites", exact: true }).click();
+    await expect(player.getByRole("button", { name: "Remove from profile favorites", exact: true })).toBeVisible();
+    expect(await api.json<SharedCollections>("get", shared)).toEqual({ playlists: [], favorites: [] });
+    const mine = await api.json<SharedCollections>("get", shared + "?profile_id=1");
+    expect(mine.playlists[0]?.name).toBe("Private road");
+    expect(mine.favorites).toHaveLength(1);
     await player.getByRole("button", { name: "Share a copy of Private road" }).click();
     const sharing = page.getByRole("dialog", { name: "Share playlist on this server" });
     await sharing.getByLabel("Playlist name").fill("Shared road");
@@ -59,6 +69,13 @@ test("share a copy of a private playlist and manage it in a second browser", asy
     await expect(player.getByTestId("library-playlist")).toContainText("Private road");
   } finally {
     await second.close();
+    const personal = await api.json<SharedCollections>("get", shared + "?profile_id=1");
+    for (const list of personal.playlists) {
+      await api.json("delete", `${shared}/playlists/${list.id}?revision=${list.revision}&profile_id=1`);
+    }
+    for (const row of personal.favorites) {
+      await api.json("put", `${shared}/favorites/${row.track_id}?profile_id=1`, { starred: false });
+    }
     const collections = await api.json<SharedCollections>("get", shared);
     for (const playlist of collections.playlists) {
       await api.json("delete", `${shared}/playlists/${playlist.id}?revision=${playlist.revision}`);

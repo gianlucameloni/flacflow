@@ -1,3 +1,4 @@
+import { ListenerSelect } from "./Listeners";
 import { Link } from "@tanstack/react-router";
 import { LiveSpectrum, useListeningView } from "./ListeningView";
 import { PlayerEqualizer } from "./PlayerEqualizer";
@@ -168,6 +169,7 @@ const ListeningQueue = memo(function ListeningQueue() {
         })}
       </ol> : <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("player.queueEmpty")}</p>}
     </section>
+    {song?.libraryId && <ListenerSelect player trackListener={p.trackListener} />}
     <PlayerCollections />
     {song && <div className="flex flex-wrap gap-3 text-sm">
         {libraryActive && <>

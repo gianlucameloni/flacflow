@@ -1,3 +1,4 @@
+import { useListeners } from "../audio/listeners";
 import { eligible, Gapless } from "../audio/gapless";
 import { PlayerSeek } from "./PlayerSeek";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,7 +13,7 @@ import {
   readLibraryPlayback, storeLibraryPlayback, type PlayItem, type PlayQueue, type QueueEntry, type RepeatMode, type ShuffleMode,
 } from "../audio/playQueue";
 import { replayGainTrackPeak, resolveReplayGain, type AppliedReplayGain, type ReplayGainMode } from "../audio/replayGain";
-import { createListeningRecorder, listeningDataKey, listeningOptionsKey } from "../audio/sharedListening";
+import { privateListening, createListeningRecorder, listeningDataKey, listeningOptionsKey } from "../audio/sharedListening";
 import { useAbRepeat } from "../audio/useAbRepeat";
 import { useMediaSession } from "../audio/useMediaSession";
 import { usePlayerEqualizer } from "../audio/usePlayerEqualizer";
@@ -69,6 +70,7 @@ export const albumQueue = (all: readonly TrackRow[], track: TrackRow, albumName?
   all.filter((t) => t.album_id === track.album_id).map((t) => toPlayItem(t, albumName));
 
 interface PlayerState {
+  trackListener?: number;
   prepareAudio: () => void;
   holdForComparison: (interrupt: () => void) => () => void;
   repeat: ReturnType<typeof useAbRepeat>["controls"];
@@ -201,13 +203,18 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const idx = queue.entries.findIndex((entry) => entry.key === queue.active);
   const current = queue.entries[idx]?.item ?? null;
   const libraryId = current?.libraryId;
+  const { id: listener } = useListeners();
+  const [trackListener, setTrackListener] = useState<number>();
+  const listenerRef = useRef(listener);
+  listenerRef.current = listener;
   useQuery({
-    queryKey: listeningOptionsKey, queryFn: api.libraryListeningOptions, enabled: !!libraryId,
+    queryKey: [...listeningOptionsKey, listener], queryFn: () => api.libraryListeningOptions(listener), enabled: !!libraryId && !!listener,
     staleTime: 5000, refetchInterval: playing ? 15_000 : false, retry: false,
   });
   const listening = useMemo(() => createListeningRecorder(
-    () => qc.getQueryData<ListeningOptions>(listeningOptionsKey),
+    (id) => qc.getQueryData<ListeningOptions>([...listeningOptionsKey, id]),
     () => { void qc.invalidateQueries({ queryKey: listeningDataKey }); },
+    () => listenerRef.current ?? 0, setTrackListener,
   ), [qc]);
   const loopQueue = !!libraryId && repeatMode === "all";
   const following = queue.entries[idx + 1] ?? (loopQueue ? queue.entries[0] : undefined);
@@ -359,7 +366,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       stream.addEventListener("seeking", listening.suspend);
       stream.addEventListener("playing", () => {
         setPlaying(true);
-        if (heard.current !== stream.entry.key && recordLibraryListening(stream.entry.item)) heard.current = stream.entry.key;
+        if (heard.current !== stream.entry.key && !privateListening() && recordLibraryListening(stream.entry.item)) heard.current = stream.entry.key;
         update();
       });
       stream.addEventListener("pause", () => {
@@ -573,7 +580,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         playing: () => {
           if (buffered.current || a !== audio.current || a.paused) return;
           restart();
-          if (heard.current !== queueRef.current.active && recordLibraryListening(item())) heard.current = queueRef.current.active;
+          if (heard.current !== queueRef.current.active && !privateListening() && recordLibraryListening(item())) heard.current = queueRef.current.active;
         },
         waiting: interrupt,
         seeking: interrupt,
@@ -736,12 +743,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate, monitorOutput, appliedReplayGain, replayGainPeak,
       audioReady, audioUnavailable, volume, setVolume, queue, playNow, playNext, append, playEntry, moveEntry, removeEntry,
       shuffle, setShuffle, repeatMode, setRepeatMode, rememberQueue, setRememberQueue, gapless, setGapless, replayGain, setReplayGain, hasLibraryQueue, restoreLibraryQueue,
-      detailsOpen, openDetails, closeDetails }),
+      trackListener, detailsOpen, openDetails, closeDetails }),
     [resumeAudio, holdForComparison, repeat, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
       eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate, monitorOutput, appliedReplayGain, replayGainPeak,
       audioReady, audioUnavailable, volume, setVolume, queue, playNow, playNext, append, playEntry, moveEntry, removeEntry,
       shuffle, setShuffle, repeatMode, setRepeatMode, rememberQueue, setRememberQueue, gapless, setGapless, replayGain, setReplayGain, hasLibraryQueue, restoreLibraryQueue,
-      detailsOpen, openDetails, closeDetails],
+      trackListener, detailsOpen, openDetails, closeDetails],
   );
   return (
     <StateCtx.Provider value={state}>

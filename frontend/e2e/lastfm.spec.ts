@@ -60,7 +60,7 @@ test("scrobbling measures playback while shared history is off", async ({ api, p
     await expect.poll(async () => (await api.json<LibraryScan>("get", "/api/library/scan")).status).toBe("done");
     const options = await api.json<ListeningOptions>("get", "/api/library/listening/options");
     expect(options).toMatchObject({ enabled: false, scrobbling: false });
-    await page.route("**/api/library/listening/options", (route) => route.fulfill({ json: { ...options, scrobbling: true } }));
+    await page.route("**/api/library/listening/options?profile_id=1", (route) => route.fulfill({ json: { ...options, scrobbling: true } }));
     const reported = page.waitForRequest((request) => request.url().endsWith("/api/library/listening/report"));
     const announced = page.waitForRequest((request) => request.url().endsWith("/api/library/listening/now-playing"));
     await page.goto("/#/library");

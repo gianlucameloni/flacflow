@@ -104,7 +104,7 @@ test("a saved System section follows the move to Library", async ({ page }) => {
 test("listening privacy remembers the local exclusion and asks before shortening retention", async ({ page }) => {
   await page.goto("/#/settings?tab=library&section=privacy");
   const section = page.getByTestId("section-privacy");
-  const excluded = section.getByLabel("Exclude this browser from shared history and Last.fm");
+  const excluded = section.getByLabel("Exclude this browser from listening history and Last.fm");
   await excluded.check();
   await page.reload();
   await expect(excluded).toBeChecked();
@@ -149,7 +149,7 @@ test("the sidebar and command menu find the same settings by keyword", async ({ 
 test("Library preferences fit narrow and wide layouts in every theme", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/#/settings?tab=library&section=home");
-  for (const id of ["home", "playback", "equalizer", "privacy", "lastfm", "subsonic"]) {
+  for (const id of ["home", "playback", "equalizer", "listeners", "privacy", "lastfm", "subsonic"]) {
     await page.goto(`/#/settings?tab=library&section=${id}`);
     const section = page.getByTestId(`section-${id}`);
     await expect(section).toBeVisible();

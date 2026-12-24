@@ -1,3 +1,4 @@
+import { useListeners } from "../audio/listeners";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { api } from "../api/client";
@@ -22,12 +23,16 @@ function DeviceEditor({ device, onClose, onSaved }: {
 }) {
   const t = useT();
   const formId = useId();
+  const { profiles, id } = useListeners();
+  const [listener, setListener] = useState<number | undefined>(device ? device.profile_id ?? 0 : undefined);
+  const scope = listener ?? id;
   const [name, setName] = useState(device?.name ?? "");
   const [format, setFormat] = useState<SubsonicFormat>(device?.format ?? "");
   const save = useMutation({
     meta: { inline: true },
     mutationFn: async () => {
-      const input = { name: name.trim(), format };
+      if (scope === undefined) return;
+      const input = { name: name.trim(), format, profile_id: scope || null };
       if (device) {
         await api.updateSubsonicDevice(device.username, input);
         onSaved();
@@ -48,7 +53,7 @@ function DeviceEditor({ device, onClose, onSaved }: {
       footer={
         <>
           <Button onClick={onClose} disabled={save.isPending}>{t("common.cancel")}</Button>
-          <Button type="submit" form={formId} variant="primary" disabled={!name.trim() || save.isPending}>
+          <Button type="submit" form={formId} variant="primary" disabled={!name.trim() || save.isPending || scope === undefined}>
             {t(device ? "common.save" : "subsonic.createDevice")}
           </Button>
         </>
@@ -60,6 +65,12 @@ function DeviceEditor({ device, onClose, onSaved }: {
       }}>
         <Field label={t("subsonic.deviceName")}>
           <input className="input w-full" value={name} onChange={(event) => setName(event.target.value)} maxLength={80} disabled={save.isPending} required />
+        </Field>
+        <Field label={t("listeners.select")}>
+          <select className="select w-full" value={scope ?? ""} onChange={(e) => setListener(Number(e.target.value))} disabled={save.isPending}>
+            {profiles.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+            <option value={0}>{t("listeners.legacy")}</option>
+          </select>
         </Field>
         <Field label={t("subsonic.format")}>
           <select className="select w-full" value={format} onChange={(event) => setFormat(event.target.value as SubsonicFormat)} disabled={save.isPending}>
@@ -92,6 +103,7 @@ function CredentialsDialog({ credentials, onClose }: { credentials: SubsonicCred
 export function SubsonicSection() {
   const t = useT();
   const qc = useQueryClient();
+  const { profiles } = useListeners();
   const query = useQuery({ queryKey, queryFn: api.subsonicSettings });
   const [editing, setEditing] = useState<SubsonicDevice | "new" | null>(null);
   const [credentials, setCredentials] = useState<SubsonicCredentials | null>(null);
@@ -145,6 +157,7 @@ export function SubsonicSection() {
                   <li key={device.username} className="flex flex-wrap items-center justify-between gap-2 py-2">
                     <div className="min-w-0">
                       <p className="wrap-break-word text-sm font-medium">{device.name}</p>
+                      <p className="break-words text-sm">{device.profile_id ? profiles.find(row => row.id === device.profile_id)?.name ?? t("listeners.unavailable") : t("listeners.legacy")}</p>
                       <p className={muted}><code>{device.username}</code> · {device.format || t("subsonic.automatic")}</p>
                     </div>
                     <div className="flex flex-wrap gap-2">

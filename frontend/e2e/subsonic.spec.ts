@@ -38,7 +38,7 @@ test("Subsonic settings enable playback access and manage per-device credentials
     await expect(password).toHaveCount(0);
     expect(await settings()).toEqual({
       enabled: true,
-      devices: [...initial.devices, { username, name: "Kitchen player", format: "" }],
+      devices: [...initial.devices, { username, profile_id: 1, name: "Kitchen player", format: "" }],
     });
 
     await page.reload();
@@ -52,7 +52,7 @@ test("Subsonic settings enable playback access and manage per-device credentials
     await edit.getByRole("button", { name: "Save" }).click();
     await expect(device).toContainText("Living room player");
     await expect(device).toContainText("MP3");
-    expect((await settings()).devices).toContainEqual({ username, name: "Living room player", format: "MP3" });
+    expect((await settings()).devices).toContainEqual({ username, profile_id: 1, name: "Living room player", format: "MP3" });
 
     await toggle.click();
     await expect(toggle).not.toBeChecked();
