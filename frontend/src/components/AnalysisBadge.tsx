@@ -1,20 +1,14 @@
 import { CircleAlert, Loader2, TriangleAlert } from "lucide-react";
-import type { TrackAnalysis, TrackLevels } from "../api/types";
+import type { TrackAnalysis } from "../api/types";
 import {
   ANALYSIS_STATUS_LABEL,
   CONFIDENCE_LABEL,
   VERDICT_LABEL,
   formatKhz,
 } from "../lib";
-import { qualityFindings } from "./qualityMeasurements";
+import { levelsWarn, qualityFindings } from "./qualityMeasurements";
 import { VerdictIcon } from "./StatusIcons";
 import { fmtNumber, useT } from "../i18n";
-
-const CLIP_WARN_RUNS = 10; // same threshold as the backend (core/dynamics.py)
-
-/** True when the levels deserve an attention mark: true peak above 0 dBTP or clipping. */
-export const levelsWarn = (lv: TrackLevels | undefined) =>
-  !!lv && ((lv.true_peak_db != null && lv.true_peak_db > 0) || lv.clipped_runs > CLIP_WARN_RUNS);
 
 /** Grid cell: verdict icon + label + cutoff + DR. */
 export function AnalysisCell({ analysis }: { analysis: TrackAnalysis }) {
