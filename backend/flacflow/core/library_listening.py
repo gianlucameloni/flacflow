@@ -28,6 +28,7 @@ from . import (
     library_formats,
     library_playlist,
     library_shared,
+    listening_profiles,
     subsonic_catalog,
 )
 from .versions import normalized
@@ -42,8 +43,9 @@ def now_ms() -> int:
     return time.time_ns() // 1_000_000
 
 
-def options(session: Session) -> LibraryListeningOptions:
-    return session.get(LibraryListeningOptions, 1) or LibraryListeningOptions()
+def options(session: Session, profile_id: int = 1) -> LibraryListeningOptions:
+    listening_profiles.require(session, profile_id)
+    return session.get(LibraryListeningOptions, profile_id) or LibraryListeningOptions(id=profile_id)
 
 
 def _cutoff(config: LibraryListeningOptions, now: int) -> int:
@@ -52,19 +54,21 @@ def _cutoff(config: LibraryListeningOptions, now: int) -> int:
 
 def _prune(session: Session, config: LibraryListeningOptions, now: int) -> None:
     if config.retention_days:
-        session.exec(delete(LibraryListen).where(col(LibraryListen.played_at) < _cutoff(config, now)))
+        session.exec(delete(LibraryListen).where(LibraryListen.profile_id == config.id, col(LibraryListen.played_at) < _cutoff(config, now)))
 
 
 def prune(engine: Engine) -> None:
     with Session(engine) as session:
         begin_write(session)
-        _prune(session, options(session), now_ms())
+        now = now_ms()
+        for config in session.exec(select(LibraryListeningOptions)):
+            _prune(session, config, now)
         session.commit()
 
 
-def configure(session: Session, enabled: bool, retention_days: int) -> LibraryListeningOptions:
+def configure(session: Session, enabled: bool, retention_days: int, profile_id: int = 1) -> LibraryListeningOptions:
     begin_write(session)
-    config = options(session)
+    config = options(session, profile_id)
     now = now_ms()
     if config.enabled != enabled:
         config.generation += 1
@@ -79,9 +83,9 @@ def configure(session: Session, enabled: bool, retention_days: int) -> LibraryLi
     return config
 
 
-def exclude(session: Session, username: str, excluded: bool) -> LibraryListeningOptions:
+def exclude(session: Session, username: str, excluded: bool, profile_id: int = 1) -> LibraryListeningOptions:
     begin_write(session)
-    config = options(session)
+    config = options(session, profile_id)
     other_devices = [device for device in config.excluded_devices if device != username]
     config.excluded_devices = [*other_devices, username] if excluded else other_devices
     session.add(config)
@@ -90,14 +94,15 @@ def exclude(session: Session, username: str, excluded: bool) -> LibraryListening
     return config
 
 
-def purge(session: Session, event_id: str | None = None) -> None:
+def purge(session: Session, event_id: str | None = None, profile_id: int = 1) -> None:
     begin_write(session)
-    config = options(session)
+    config = options(session, profile_id)
     # In-flight reports for existing visits must not bring deleted rows back.
     config.generation += 1
     config.accept_since = now_ms()
-    rows = delete(LibraryListen)
-    lastfm.forget(session, event_id)
+    rows = delete(LibraryListen).where(LibraryListen.profile_id == profile_id)
+    if profile_id == 1:
+        lastfm.forget(session, event_id)
     if event_id is None:
         config.started_at = config.accept_since if config.enabled else None
     else:
@@ -121,9 +126,9 @@ def _indexed_song(
     raise FileNotFoundError(track_id)
 
 
-def _entry(event_id: str, played_at: int, track: LibraryTrack, album: LibraryAlbum) -> LibraryListen:
+def _entry(event_id: str, played_at: int, track: LibraryTrack, album: LibraryAlbum, profile_id: int = 1) -> LibraryListen:
     return LibraryListen(
-        id=event_id, played_at=played_at, track_id=track.id, album_id=album.id, title=track.title,
+        id=event_id, profile_id=profile_id, played_at=played_at, track_id=track.id, album_id=album.id, title=track.title,
         artist=track.artist or album.artist, album=album.title, album_artist=album.artist,
         disc=track.disc, track=track.track, duration=track.duration,
     )
@@ -131,23 +136,23 @@ def _entry(event_id: str, played_at: int, track: LibraryTrack, album: LibraryAlb
 
 def browser_report(
     session: Session, access: library.Access, event_id: str, track_id: int, generation: int, started_at: int,
-    seconds: float, coverage: float,
+    seconds: float, coverage: float, profile_id: int = 1,
 ) -> bool:
     """Save a report in the shared history and queue it for Last.fm, each only if enabled. ``True``: play queued."""
     begin_write(session)
-    config = options(session)
+    config = options(session, profile_id)
     now = now_ms()
     if config.generation != generation or started_at > now + 30_000:
         return False
     history = config.enabled and started_at >= _cutoff(config, now)
-    scrobbling = lastfm.accepts(session, started_at, now)
+    scrobbling = profile_id == 1 and lastfm.accepts(session, started_at, now)
     if not history and not scrobbling:
         return False
     track, album = _indexed_song(session, access, track_id, exports_only=False)
     event = session.get(LibraryListen, event_id)
-    if event is not None and (event.track_id != track_id or event.seconds is None):
+    if event is not None and (event.profile_id != profile_id or event.track_id != track_id or event.seconds is None):
         raise ValueError(event_id)
-    event = event or _entry(event_id, min(started_at, now), track, album)
+    event = event or _entry(event_id, min(started_at, now), track, album, profile_id)
     # Reports accumulate over a visit and can arrive twice or out of order.
     event.seconds = max(event.seconds or 0, seconds)
     event.coverage = max(event.coverage or 0, coverage)
@@ -158,19 +163,19 @@ def browser_report(
     return queued
 
 
-def now_playing(session: Session, access: library.Access, track_id: int, generation: int) -> dict[str, str] | None:
+def now_playing(session: Session, access: library.Access, track_id: int, generation: int, profile_id: int = 1) -> dict[str, str] | None:
     """Details of the track to announce on Last.fm, or ``None`` when scrobbling is off. Nothing is stored."""
-    if not lastfm.active(session) or options(session).generation != generation:
+    if profile_id != 1 or not lastfm.active(session) or options(session).generation != generation:
         return None
     track, album = _indexed_song(session, access, track_id, exports_only=False)
     return lastfm.details(lastfm.play_of(_entry("", now_ms(), track, album), track, album))
 
 
 def scrobble(
-    session: Session, access: library.Access, username: str, reports: list[tuple[int, int | None]],
+    session: Session, access: library.Access, username: str, reports: list[tuple[int, int | None]], profile_id: int = 1,
 ) -> None:
     begin_write(session)
-    config = options(session)
+    config = options(session, profile_id)
     if not config.enabled or username in config.excluded_devices:
         return
     now = now_ms()
@@ -183,7 +188,7 @@ def scrobble(
             uuid4().hex if played_at is None else hashlib.sha256(f"{username}:{track_id}:{when}".encode()).hexdigest()
         )
         if session.get(LibraryListen, event_id) is None:
-            session.add(_entry(event_id, min(when, now), track, album))
+            session.add(_entry(event_id, min(when, now), track, album, profile_id))
     session.commit()
 
 
@@ -247,8 +252,8 @@ def _listening_zone() -> tzinfo | None:
         return UTC
 
 
-def dashboard(session: Session, access: library.Access, days: int, page: int) -> dict:
-    config = options(session)
+def dashboard(session: Session, access: library.Access, days: int, page: int, profile_id: int = 1) -> dict:
+    config = options(session, profile_id)
     now = now_ms()
     zone = _listening_zone()
 
@@ -260,7 +265,7 @@ def dashboard(session: Session, access: library.Access, days: int, page: int) ->
     calendar_cutoff = max(cutoff, now - 365 * DAY_MS)
     first = max(config.started_at or now, calendar_cutoff)
     period_start = max(cutoff, now - days * DAY_MS)
-    retained = select(LibraryListen).where(LibraryListen.played_at >= cutoff)
+    retained = select(LibraryListen).where(LibraryListen.profile_id == profile_id, LibraryListen.played_at >= cutoff)
     date_order = (col(LibraryListen.played_at).desc(), col(LibraryListen.id).desc())
     recent = session.exec(retained.order_by(*date_order).offset(page * PAGE_SIZE).limit(PAGE_SIZE + 1)).all()
     entries = library_playlist.resolve(session, access, [event.track_id for event in recent[:PAGE_SIZE]])
@@ -291,7 +296,7 @@ def dashboard(session: Session, access: library.Access, days: int, page: int) ->
         LibraryListen.played_at, LibraryListen.album_id, LibraryListen.track_id, LibraryListen.disc,
         LibraryListen.track, LibraryListen.title, LibraryListen.artist, LibraryListen.album,
         LibraryListen.album_artist, LibraryListen.coverage, LibraryListen.seconds,
-    ).where(LibraryListen.played_at >= cutoff).order_by(*date_order)
+    ).where(LibraryListen.profile_id == profile_id, LibraryListen.played_at >= cutoff).order_by(*date_order)
     for event in session.exec(visits).yield_per(256):
         album_id = representatives.get(event.album_id, event.album_id)
         key = _track_key(
@@ -339,7 +344,7 @@ def dashboard(session: Session, access: library.Access, days: int, page: int) ->
     later = func.count().filter(col(LibraryListen.played_at) >= midpoint)
     rows = session.exec(select(func.min(genre.value), plays, later).select_from(LibraryListen).join(
         genre, col(genre.track_id) == col(LibraryListen.track_id)
-    ).where(genre.field == "genre", LibraryListen.played_at >= period_start)
+    ).where(LibraryListen.profile_id == profile_id, genre.field == "genre", LibraryListen.played_at >= period_start)
         .group_by(genre.key).order_by(plays.desc(), genre.key).limit(6))
     result["genres"] = [{"name": name, "before": total - after, "after": after} for name, total, after in rows]
     if config.enabled:

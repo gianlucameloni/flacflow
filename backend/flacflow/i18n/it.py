@@ -490,6 +490,7 @@ IT: dict[str, Any] = {
     "library.similar_unavailable": "ListenBrainz non è disponibile. Riprova più tardi.",
     "library.invalid_filter": "Scegli un artista o un valore di tag valido.",
     "library.listening_conflict": "Questa voce di ascolto appartiene a un altro brano.",
+    "library.listener_missing": "Questo profilo di ascolto non esiste più.",
     "library.shared_missing": "Questa playlist condivisa è stata rimossa.",
     "library.shared_changed": "La playlist è cambiata su un altro dispositivo. Riaprila prima di riprovare.",
     "library.shared_duplicate": "Una playlist condivisa ha già questo nome.",

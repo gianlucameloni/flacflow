@@ -542,6 +542,7 @@ class LibraryListen(SQLModel, table=True):
     """Metadata snapshot. Track IDs can outlive an indexed folder without retaining paths."""
 
     id: str = Field(primary_key=True)
+    profile_id: int = Field(default=1, index=True, foreign_key="listeningprofile.id")
     played_at: int = Field(sa_type=BigInteger, index=True)
     track_id: int
     album_id: int

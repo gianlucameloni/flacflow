@@ -15,11 +15,11 @@ globalThis.nowPlayingTest = { api: {
 } };
 const { createListeningRecorder } = await import("data:text/javascript;base64," + Buffer.from(prelude + js).toString("base64"));
 
-function player(t, options = { enabled: false, scrobbling: true, generation: 1 }) {
+function player(t, options = { enabled: false, scrobbling: true, generation: 1 }, selected) {
   let clock = 0;
   t.mock.method(performance, "now", () => clock * 1000);
   calls.length = 0;
-  const recorder = createListeningRecorder(() => options, () => {});
+  const recorder = createListeningRecorder((id) => options[id] ?? options, () => {}, selected);
   const audio = { currentTime: 0, duration: 200, seeking: false, playbackRate: 1 };
   return {
     recorder, audio,
@@ -58,4 +58,22 @@ test("stay silent when only shared history is on", (t) => {
   const p = player(t, { enabled: true, scrobbling: false, generation: 1 });
   p.play(1, 10);
   assert.deepEqual(calls, []);
+});
+
+test("switching listeners does not announce a silent listener's track after resume", (t) => {
+  let selected = 2;
+  const p = player(t, {
+    1: { enabled: false, scrobbling: true, generation: 1 },
+    2: { enabled: false, scrobbling: false, generation: 1 },
+  }, () => selected);
+  p.play(4, 1);
+  p.recorder.suspend();
+  selected = 1;
+  p.play(4, 5);
+  assert.deepEqual(calls, []);
+  p.recorder.finish();
+  p.play(4, 1);
+  selected = 2;
+  p.play(4, 5);
+  assert.deepEqual(calls, [4]);
 });
