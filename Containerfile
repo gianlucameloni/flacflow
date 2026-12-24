@@ -49,7 +49,7 @@ ENV PYTHONUNBUFFERED=1 \
 
 # util-linux provides setpriv (privilege drop in the entrypoint)
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends flac lame util-linux ca-certificates \
+    && apt-get install -y --no-install-recommends flac lame util-linux ca-certificates tzdata \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/*
 
 WORKDIR /app

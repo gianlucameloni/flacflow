@@ -1,6 +1,8 @@
 # Tools
 
 Use Tools to [check tag coverage](workspace.md#tag-coverage-and-online-fill) in an open workspace, compare files, check folders, apply structure and tags, copy to a player or open export history.
+You can open any tool from the menu or *All tools*. If Compare or Tag coverage
+needs a workspace, follow the link to open one.
 
 Open a tool from the *Tools* menu or see the available tools under *All tools*. The old `#/compare`, `#/export?view=verify` and `#/export?view=history` addresses redirect to their current pages.
 
@@ -199,8 +201,8 @@ order and repeated entries you choose. You can rename, replace or remove it.
 
 Choose *Share queue as playlist*, *Share a copy* beside an existing playlist, or
 *Add to shared favorites* to save indexed exports on the FlacFlow server.
-In *Library → Shared collections*, play, edit, or remove shared playlists and
-manage shared favorites. The same collections are available to other FlacFlow
+Open *Library → Shared collections*. Choose *Shared playlists* to play, edit
+or remove a playlist, or *Shared favorites* to manage favorite tracks. The same collections are available to other FlacFlow
 browsers and authenticated Subsonic clients. A playlist you share as a copy
 has its own name and entries. Shared collections accept indexed exports.
 For a playlist or favorite that includes reference tracks, use browser storage.
@@ -219,8 +221,20 @@ playback are excluded. Your browser's recent list and queue have their own
 local storage.
 
 *Listening statistics* ranks artists, albums and tracks by plays over the
-selected period and shows measured minutes and listening patterns in UTC.
-The calendar shows plays by day. The percentage counts distinct indexed
+selected period. Plays without a measured duration count toward plays only.
+A note under *Measured time* tells you how many.
+
+The calendar shows the current month and the previous two, independently of
+the selected period. Use the arrows to browse retained history (up to 365 days).
+Hover over a day, focus it with the keyboard or tap it to see plays and measured
+minutes. Dates outside the available history are dimmed.
+
+The time zone beside the calendar applies to daily, hourly and weekday charts.
+Docker uses the configured `TZ`, and Desktop uses the system time zone. If the
+configured zone is invalid, FlacFlow uses UTC. Changing zones regroups the
+plays without changing their recorded timestamps.
+
+The percentage counts distinct indexed
 albums played in the period. Genre counts compare its two halves. A track
 with several genres counts toward each. Only retained plays are available.
 Equivalent format copies group together when the index identifies the same

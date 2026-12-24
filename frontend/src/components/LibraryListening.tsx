@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { History, Play, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, History, Play, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 import type { ListeningDashboard, ListeningOptions, ListeningSummary, ListeningTrack } from "../api/types";
@@ -194,17 +194,21 @@ function ListeningPanel({ close, initialTab = "overview" }: { close?: () => void
   </Dialog>;
 }
 
-function Overview({ data, period }: { data: ListeningDashboard; period: number }) {
+function Overview({ data }: { data: ListeningDashboard }) {
   const t = useT();
-  if (!data.plays) return <p className={muted}>{t("listening.empty")}</p>;
+  if (!data.plays) return <>
+    <p className={muted}>{t("listening.empty")}</p>
+    {!!data.calendar.length && <Calendar data={data} />}
+  </>;
   const dates = new Intl.DateTimeFormat(t.lang, { month: "short", day: "numeric", timeZone: "UTC" });
   const days = new Intl.DateTimeFormat(t.lang, { weekday: "short", timeZone: "UTC" });
   return <>
-    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+    <dl className="grid gap-2 sm:grid-cols-3">
       <div className="card p-3"><dt>{t("listening.plays")}</dt><dd className="text-xl">{fmtNumber(data.plays)}</dd></div>
-      <div className="card p-3"><dt>{t("listening.measuredTime")}</dt><dd className="text-xl"><Time seconds={data.seconds} /></dd></div>
+      <div className="card p-3"><dt>{t("listening.measuredTime")}</dt><dd className="text-xl"><Time seconds={data.seconds} /></dd>
+        {data.unknown > 0 && <dd className={muted}>{t("listening.notMeasured", { n: data.unknown })}</dd>}
+      </div>
       <div className="card p-3"><dt>{t("listening.complete")}</dt><dd className="text-xl">{fmtNumber(data.completed)}</dd></div>
-      <div className="card p-3"><dt>{t("listening.unknownTime")}</dt><dd className="text-xl">{fmtNumber(data.unknown)}</dd></div>
     </dl>
     <div className="grid gap-3 md:grid-cols-3">
       <TopTable title="listening.topArtists" rows={data.artists} />
@@ -212,10 +216,7 @@ function Overview({ data, period }: { data: ListeningDashboard; period: number }
       <TopTable title="listening.topTracks" rows={data.tracks} />
     </div>
     {data.indexed > 0 && <p>{t("discover.explored", { n: fmtNumber(100 * data.explored / data.indexed, 1) })}</p>}
-    <section className="card p-3">
-      <h3 className="text-sm font-semibold">{t("discover.calendar")}</h3>
-      <Calendar rows={data.trend} period={period} />
-    </section>
+    <Calendar data={data} />
     {!!data.genres?.length && <section className="card p-3">
       <h3 className="text-sm font-semibold">{t("discover.change")}</h3>
       {data.genres.map(row => <div key={row.name} className="flex justify-between gap-2 text-sm">
@@ -297,24 +298,6 @@ function TrackRow({ track, detail, available = true, children }: {
 }
 
 
-function Calendar({ rows, period }: { rows: ListeningSummary[]; period: number }) {
-  const t = useT();
-  const [now] = useState(Date.now);
-  const counts = new Map(rows.map(row => [row.title, row.plays]));
-  const peak = Math.max(1, ...counts.values());
-  const first = new Date(now - period * 86400000);
-  return <div className="discovery-calendar">
-    {Array.from({ length: period + 1 }, (_, i) => {
-      const date = new Date(first.getTime() + i * 86400000).toISOString().slice(0, 10);
-      const n = counts.get(date) ?? 0;
-      const label = date + " · " + t("listening.plays") + " " + n;
-      return <span key={date} role="img" aria-label={label} title={label}
-        style={{ gridRowStart: i === 0 ? (first.getUTCDay() + 6) % 7 + 1 : undefined,
-          background: n ? "var(--accent)" : "currentColor", opacity: n ? 0.4 + 0.6 * n / peak : 0.09 }} />;
-    })}
-  </div>;
-}
-
 function PeriodOverview({ data, period, setPeriod }: {
   data: ListeningDashboard; period: number; setPeriod: (period: number) => void;
 }) {
@@ -325,7 +308,7 @@ function PeriodOverview({ data, period, setPeriod }: {
           {[7, 30, 90, 365].map((days) => <option key={days} value={days}>{t("listening.lastDays", { n: days })}</option>)}
         </select>
       </label>
-      <Overview data={data} period={period} />
+      <Overview data={data} />
   </>;
 }
 
@@ -352,5 +335,75 @@ export function ListeningStats() {
           detail={row => t("listening.albumProgress", { n: row.completed, total: row.total })} />
       </> : excluded ? <p>{t("listening.excludeBrowser")}</p> : <HistoryOff openPrivacy={() => setPrivacyOpen(true)} />}
     {privacyOpen && <ListeningPanel initialTab="privacy" close={() => setPrivacyOpen(false)} />}
+  </section>;
+}
+
+// These are calendar dates in the server's zone. UTC arithmetic keeps the browser
+// from shifting them by a day when it is in another zone.
+function Calendar({ data }: { data: ListeningDashboard }) {
+  const t = useT();
+  const [offset, setOffset] = useState(0);
+  const [active, setActive] = useState("");
+  const [hovered, setHovered] = useState("");
+  const [focused, setFocused] = useState("");
+  const today = new Date(data.today);
+  const month = (delta: number, day = 1) => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + delta, day));
+  const iso = (date: Date) => date.toISOString().slice(0, 10);
+  const last = offset === 0 ? data.today : iso(month(offset + 1, 0));
+  const tabStop = focused >= iso(month(offset - 2)) && focused >= data.calendar_start && focused <= last ? focused : last;
+  const rows = new Map(data.calendar.map(row => [row.title, row]));
+  const peak = Math.max(1, ...data.calendar.map(row => row.plays));
+  const heading = new Intl.DateTimeFormat(t.lang, { month: "long", year: "numeric", timeZone: "UTC" });
+  const weekday = new Intl.DateTimeFormat(t.lang, { weekday: "short", timeZone: "UTC" });
+  const fullDate = new Intl.DateTimeFormat(t.lang, { dateStyle: "long", timeZone: "UTC" });
+  const zone = t("listening.zone", { zone: data.timezone });
+  return <section className="card p-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="text-sm font-semibold">{t("discover.calendar")}</h3>
+      <div className="flex items-center gap-2">
+        <span className="text-xs" title={zone} aria-label={zone}>{data.timezone}</span>
+        <Button iconOnly icon={ChevronLeft} label={t("listening.previousMonth")}
+          disabled={iso(month(offset - 2)) <= data.calendar_start} onClick={() => setOffset(offset - 1)} />
+        <Button iconOnly icon={ChevronRight} label={t("listening.nextMonth")}
+          disabled={offset === 0} onClick={() => setOffset(offset + 1)} />
+      </div>
+    </div>
+    <div className="discovery-calendar">
+      {[offset - 2, offset - 1, offset].map(delta => {
+        const first = month(delta);
+        const count = month(delta + 1, 0).getUTCDate();
+        return <div key={iso(first)} className="min-w-0">
+          <h4 className="mb-2 text-center font-medium">{heading.format(first)}</h4>
+          <div className="listening-month" onPointerLeave={() => setHovered("")}>
+            {Array.from({ length: 7 }, (_, i) => <span key={i}>{weekday.format(Date.UTC(2024, 0, i + 1))}</span>)}
+            {Array.from({ length: count }, (_, i) => {
+              const date = month(delta, i + 1);
+              const key = iso(date);
+              const row = rows.get(key);
+              const label = [fullDate.format(date), t("listening.playCount", { n: row?.plays ?? 0 }),
+                row && (row.plays > row.unknown ? t("listening.minutes", { n: fmtNumber(row.seconds / 60, 1) }) : t("listening.unknownTime")),
+              ].filter(Boolean).join(" · ");
+              return <button key={key} type="button" aria-label={label} disabled={key < data.calendar_start || key > data.today}
+                style={{ gridColumnStart: i === 0 ? (first.getUTCDay() + 6) % 7 + 1 : undefined }}
+                data-level={row ? Math.ceil(3 * row.plays / peak) : undefined}
+                tabIndex={key === tabStop ? 0 : -1}
+                onPointerMove={e => { if (e.pointerType === "mouse") setHovered(e.currentTarget.disabled ? "" : key); }}
+                onFocus={() => { setHovered(""); setFocused(key); setActive(key); }} onBlur={() => setActive("")}
+                onClick={() => { setHovered(""); setActive(key); }} onKeyDown={e => {
+                  if (e.key === "Escape") { setHovered(""); setActive(""); }
+                  const step = { ArrowRight: 1, ArrowLeft: -1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+                  if (!step) return;
+                  e.preventDefault();
+                  const target = iso(month(delta, i + 1 + step));
+                  e.currentTarget.closest(".discovery-calendar")?.querySelector<HTMLButtonElement>(`[data-date="${target}"]`)?.focus();
+                }} data-date={key}>
+                {i + 1}
+                {(hovered || active) === key && <span role="tooltip">{label}</span>}
+              </button>;
+            })}
+          </div>
+        </div>;
+      })}
+    </div>
   </section>;
 }

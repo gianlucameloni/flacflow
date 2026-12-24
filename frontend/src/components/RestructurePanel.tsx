@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Check, ChevronDown, ChevronRight, Download, FolderOpen, Search, Square, Wand2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -561,6 +562,7 @@ export function RestructurePanel() {
             <Field label={t("tools.derivedFolders")} hint={t("tools.derivedHint")}>
               <div className="space-y-2">
                 {enabledDests.length === 0 && <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("tools.noDerivedDest")}</p>}
+                {profiles.data && !enabledDests.length && <Link className="link text-sm" to="/settings" search={{ tab: "export", section: "profiles" }}>{t("tools.configureProfile")}</Link>}
                 {enabledDests.map((d) => (
                   <div key={d} className="flex flex-wrap items-center gap-2" data-testid={`restructure-derived-${d}`}>
                     <label className="flex min-w-32 items-center gap-2 text-sm">

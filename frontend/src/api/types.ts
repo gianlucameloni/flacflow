@@ -2612,6 +2612,10 @@ export interface Discovery {
 }
 
 export interface ListeningDashboard {
+  timezone: string;
+  today: string;
+  calendar_start: string;
+  calendar: ListeningSummary[];
   explored: number;
   indexed: number;
   genres: { name: string; before: number; after: number }[];
