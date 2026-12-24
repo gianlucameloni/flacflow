@@ -7,7 +7,7 @@ import { api } from "../api/client";
 import { hasAnyIntl } from "../grid/intl";
 import { DESTINATIONS, destLabel, type Destination } from "../api/types";
 import { TRACK_TAGS_DRAWER_ID, TrackTagsDrawer, type TrackTagsSide } from "../components/TrackTagsDrawer";
-import type { AlbumSummary, Tier, DestAlbumCheck, DestCheckState, ExportPlan, PlanItem, ProjectedImage, RunAlbum } from "../api/types";
+import type { AlbumSummary, Tier, DestAlbumCheck, DestCheckState, ExportPlan, PlanItem, RunAlbum } from "../api/types";
 import { LinerNotes } from "../components/LinerNotes";
 import { AlbumFolderSuffix } from "../components/AlbumFolderSuffix";
 import { AlbumStatus } from "../components/AlbumStatus";
@@ -17,6 +17,7 @@ import { RunOutcomes } from "../components/ExportOutcomes";
 import { runOutcomeWarnings } from "../components/exportWarnings";
 import { ExportRecovery } from "../components/ExportRecovery";
 import { ExportAudit } from "../components/ExportAudit";
+import { previewRows, summarize, type PreviewRow } from "../components/exportPreviewModel";
 import { ExportSpace } from "../components/ExportSpace";
 import { useExportListen } from "../components/ExportListen";
 import { ExportTree } from "../components/ExportTree";
@@ -406,6 +407,7 @@ function PlanTable({
   onForce,
   onOpenTags,
   openTags,
+  allRows,
   initialFilter,
 }: {
   plan: ExportPlan;
@@ -414,6 +416,7 @@ function PlanTable({
   onForce: (trackId: number, on: boolean) => void;
   onOpenTags: (side: TrackTagsSide, item: TagsItem, opener: HTMLButtonElement) => void;
   openTags: TagsSelection | null;
+  allRows: PreviewRow[];
   initialFilter: "all" | "errors" | "existing";
 }) {
   const t = useT();
@@ -430,40 +433,13 @@ function PlanTable({
   }, [plan.error_count]);
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    const items = plan.items.map((i) => ({ ...i, kind: "track" as const, shared: false }));
-    const aux = <K extends "cover" | "extra" | "manifest" | "playlist" | "checksum" | "lrc">(
-      kind: K,
-      list: { album_id: number; destination: Destination; path: string; errors: MsgText[]; exists: boolean; src_rel?: string; shared?: boolean; artwork?: ProjectedImage }[],
-      label: string,
-    ) =>
-      list.map((c) => ({
-        track_id: -1,
-        album_id: c.album_id,
-        destination: c.destination,
-        src_rel: c.src_rel ?? label,
-        path: c.path,
-        errors: c.errors,
-        warnings: [] as string[],
-        exists: c.exists,
-        integrity: "ok" as PlanItem["integrity"],
-        forced: false,
-        kind,
-        shared: c.shared ?? false,
-        artwork: c.artwork,
-      }));
-    const covers = aux("cover", plan.covers, t("tools.cover"));
-    const extras = aux("extra", plan.extras ?? [], t("tools.extra"));
-    const manifests = aux("manifest", plan.manifests ?? [], t("tools.manifest"));
-    const playlists = aux("playlist", plan.playlists ?? [], t("tools.playlist"));
-    const checksums = aux("checksum", plan.checksums ?? [], t("tools.checksum"));
-    const lrcs = aux("lrc", plan.lrcs ?? [], t("tools.lrc"));
-    return [...items, ...covers, ...extras, ...manifests, ...playlists, ...checksums, ...lrcs].filter(
+    return allRows.filter(
       (r) =>
         (dest === "all" || r.destination === dest) &&
         (filter === "all" || (filter === "errors" ? r.errors.length > 0 : r.exists)) &&
         (!needle || r.path.toLowerCase().includes(needle) || r.src_rel.toLowerCase().includes(needle)),
     );
-  }, [plan, filter, dest, q]);
+  }, [allRows, filter, dest, q]);
   const shown = rows.slice(0, limit);
   const label = useDestLabel();
   const dests = DESTINATIONS.filter((d) => plan.destinations.includes(d));
@@ -476,8 +452,8 @@ function PlanTable({
           value={filter}
           onChange={setFilter}
           items={[
-            { value: "all", label: t("export.filterAll", { n: plan.item_count + (plan.extras?.length ?? 0) + (plan.manifests?.length ?? 0) + (plan.playlists?.length ?? 0) + (plan.checksums?.length ?? 0) + (plan.lrcs?.length ?? 0) }) },
-            { value: "errors", label: t("export.filterErrors", { n: plan.error_count }) },
+            { value: "all", label: t("export.filterAll", { n: allRows.length }) },
+            { value: "errors", label: t("export.filterErrors", { n: allRows.filter(r => r.errors.length).length }) },
             { value: "existing", label: t("export.filterExisting", { n: plan.existing_count }) },
           ]}
         />
@@ -854,6 +830,10 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
     if (request) void computePreview(request);
   };
   const fresh = currentPreview?.status === "ready";
+  const preview = useMemo(() => {
+    const rows = plan ? previewRows(plan, conflict, t) : [];
+    return { rows, ...summarize(rows) };
+  }, [plan, conflict, t]);
   const planToken = plan?.token;
   const planProfileId = plan?.profile_id;
   const openTags = tagsOf && tagsOf.token === planToken && tagsOf.profileId === planProfileId && (tagsOf.side === "source" || fresh)
@@ -1006,7 +986,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
   const excludeAlbums = (ids: number[]) => setSelected(new Set([...sel].filter((id) => !ids.includes(id))));
   const canStart = !!plan && fresh && plan.ok && plan.items.length > 0 && !start.isPending;
   const overwriteCurrent = canStart && confirmOverwrite !== null && confirmOverwrite === plan && conflict === "overwrite";
-  const existingAudio = plan?.items.filter((item) => item.exists).length ?? 0;
+  const existingAudio = preview.existingAudio;
   const existingAccessories = (plan?.existing_count ?? 0) - existingAudio;
   const audioToSkip = conflict === "skip" ? existingAudio : 0;
   const groups = plan ? groupPlanErrors(plan, list) : [];
@@ -1187,14 +1167,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
         {plan && (
           <div className={`space-y-3 ${fresh ? "" : "opacity-60"}`} data-testid="plan">
             {!fresh && <p className="text-sm font-medium" data-testid="plan-previous">{t("export.previousPreview")}</p>}
-            <ul className="space-y-0.5 text-sm" data-testid="plan-bases">
-              {plan.destinations.map((d) => (
-                <li key={d}>
-                  <Badge className="mr-2">{destLabel(d, plan.labels)}</Badge>
-                  <span className="text-zinc-500 dark:text-zinc-400">{t("export.baseFolder")}</span> <code className="break-all">{plan.bases[d] ?? "—"}</code>
-                </li>
-              ))}
-            </ul>
+            <ExportSpace plan={plan} policy={conflict} groups={preview.groups} fresh={fresh} />
 
             {Object.keys(plan.edition_folders).length > 0 && (
               <div className="space-y-1 text-sm" data-testid="edition-folders">
@@ -1331,7 +1304,6 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
               </details>
             )}
 
-            <ExportSpace plan={plan} policy={conflict} />
             {fresh && request && <ExportAudit key={plan.token} input={{ ...request, workspace_id: workspaceId }} plan={plan}
               onPreview={(albumId, destination) => {
                 setSelected(new Set([albumId]));
@@ -1342,7 +1314,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
                 setTick((n) => n + 1);
               }} />}
             <details open={rowsOpen} onToggle={(e) => setRowsOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="plan-rows">
-              <summary className="cursor-pointer text-sm font-medium">{t("export.fileDetailsN", { n: plan.item_count })}</summary>
+              <summary className="cursor-pointer text-sm font-medium">{t("export.fileDetailsN", { n: preview.rows.length })}</summary>
               <div className="mt-2">
                 <p className="mb-2 text-sm text-zinc-500 dark:text-zinc-400">{t("listen.help")}</p>
                 <PlanTable
@@ -1352,7 +1324,8 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
                   onForce={(id, on) => (on ? setForceAsk([id]) : setForce([id], false))}
                   onOpenTags={selectTags}
                   openTags={openTags}
-                  initialFilter={plan.error_count ? "errors" : "all"}
+                  allRows={preview.rows}
+                  initialFilter={preview.errors ? "errors" : "all"}
                 />
               </div>
             </details>

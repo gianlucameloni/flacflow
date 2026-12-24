@@ -17,6 +17,10 @@ test("the preview counts audio writes and skips separately from accessory confli
   const start = page.getByTestId("start-export");
   const run = page.getByTestId("run-view");
   await expect(workload).toHaveText("6 file audio previsti · 6 file da scrivere");
+  const archive = page.getByTestId("preview-flac");
+  await expect(archive).toContainText("Nuovi 3");
+  await expect(page.getByTestId("plan-bases")).toContainText("flacflow.json");
+  await expect(page.getByTestId("plan-rows").locator("summary")).toContainText("(7)");
   await start.click();
   await expect(run).toHaveAttribute("data-status", "done", { timeout: 30_000 });
   await page.getByRole("button", { name: "Nuovo export" }).click();
@@ -24,11 +28,15 @@ test("the preview counts audio writes and skips separately from accessory confli
   const conflicts = page.getByTestId("plan-conflicts");
   await expect(conflicts).toContainText("1 file accessorio già presente");
   await expect(workload).toHaveText("6 file audio previsti · 0 file da scrivere · 6 da saltare");
+  await expect(archive).toContainText("Da saltare 3");
+  await expect(archive).toContainText("Da saltare 1");
   await conflicts.getByRole("button", { name: "Confronta i file audio esistenti" }).click();
   await expect(conflicts.getByRole("status").filter({ hasText: "6 / 6" })).toBeVisible();
   await expect(conflicts.getByText("Audio, tag e copertina coincidono", { exact: false }).first()).toBeVisible();
   await conflicts.getByRole("radio", { name: "Sovrascrivi" }).check();
   await expect(workload).toHaveText("6 file audio previsti · 6 file da scrivere");
+  await expect(archive).toContainText("Da sostituire 3");
+  await expect(archive).toContainText("Da sostituire 1");
   await start.click();
   await expect(page.getByRole("dialog").getByRole("button", { name: "Sovrascrivi ed esporta" })).toBeVisible();
   await page.keyboard.press("Escape");
