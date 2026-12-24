@@ -517,3 +517,14 @@ def test_cleanup_warns_only_for_extras_without_an_identical_copy(client, library
     changed = client.get(url).json()
     assert changed["uncopied_count"] == 2
     assert changed["delete_token"] != preview["delete_token"]
+
+
+def test_missing_manifest_is_not_created_for_skipped_tracks(client, library, settings):
+    open_ws(client)
+    go(client, profile(client), names=["Blue"])
+    preview, run = go(client, profile(client, manifest=True), conflict="skip", names=["Blue"])
+    manifest, = preview["manifests"]
+    assert not manifest["exists"]
+    rows = client.get(f"/api/export/runs/{run['id']}/items").json()["items"]
+    assert next(row for row in rows if row["kind"] == "manifest")["status"] == "skipped"
+    assert not (flac_root(settings) / manifest["path"]).exists()
