@@ -105,7 +105,7 @@ function ListeningPanel({ close, initialTab = "overview" }: { close?: () => void
     {tab === "recent" && stats.data && <>
       {stats.data.history.length ? <ul className="divide-y divide-zinc-500/25">
         {stats.data.history.map((entry) => <TrackRow key={entry.id} track={entry} available={entry.available}
-          source={entry.source}
+          source={entry.source} sourceFormat={entry.source_format}
           detail={[
             fmtDateTime(new Date(entry.played_at).toISOString()),
             entry.seconds !== null && t("listening.minutes", { n: fmtNumber(entry.seconds / 60, 1) }),
@@ -280,8 +280,9 @@ function TrackGroup<T extends ListeningTrack>({ title, tracks, detail }: {
   </section>;
 }
 
-function TrackRow({ track, detail, source, available = true, children }: {
-  track: ListeningTrack; detail?: string; source?: ListeningEvent["source"]; available?: boolean; children?: React.ReactNode;
+function TrackRow({ track, detail, source, sourceFormat, available = true, children }: {
+  track: ListeningTrack; detail?: string; source?: ListeningEvent["source"]; sourceFormat?: string | null;
+  available?: boolean; children?: React.ReactNode;
 }) {
   const t = useT();
   const player = usePlayer();
@@ -290,6 +291,7 @@ function TrackRow({ track, detail, source, available = true, children }: {
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
         <span className="min-w-0 break-words">{track.title}</span>
         {source && <Badge>{t(source === "subsonic" ? "listening.sourceSubsonic" : "listening.sourceFlacFlow")}</Badge>}
+        {sourceFormat && <Badge>{source === "subsonic" ? t("listening.sourceFormat", { format: sourceFormat }) : sourceFormat}</Badge>}
       </p>
       <p className={muted}>{[track.artist, track.album, detail].filter(Boolean).join(" · ")}</p>
     </div>

@@ -2591,6 +2591,7 @@ export interface ListeningTrack {
 
 export interface ListeningEvent extends ListeningTrack {
   source: "flacflow" | "subsonic";
+  source_format: string | null;
   id: string;
   played_at: number;
   available: boolean;

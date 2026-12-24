@@ -132,7 +132,7 @@ def _entry(event_id: str, played_at: int, track: LibraryTrack, album: LibraryAlb
     return LibraryListen(
         id=event_id, profile_id=profile_id, played_at=played_at, track_id=track.id, album_id=album.id, title=track.title,
         artist=track.artist or album.artist, album=album.title, album_artist=album.artist,
-        disc=track.disc, track=track.track, duration=track.duration,
+        disc=track.disc, track=track.track, duration=track.duration, source_format=track.format.partition(" ")[0] or None,
     )
 
 
@@ -196,6 +196,7 @@ def scrobble(
 
 def _event_view(event: LibraryListen, available: bool) -> dict:
     return {
+        "source_format": event.source_format,
         "source": "subsonic" if event.id.startswith(SUBSONIC_PREFIX) else "flacflow",
         "id": event.id, "played_at": event.played_at, "seconds": event.seconds, "coverage": event.coverage,
         "track_id": event.track_id, "album_id": event.album_id, "title": event.title, "artist": event.artist,
