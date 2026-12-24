@@ -156,8 +156,68 @@ def test_public_extension_list_is_empty_and_only_available_when_enabled(client):
 def test_unsupported_features_are_distinct_from_authentication_failures(client):
     _, auth = credentials(client)
     client.put(ADMIN, json={"enabled": True})
-    for method in ("getNowPlaying", "getPodcasts", "getScanStatus", "startScan"):
+    for method in ("getNowPlaying", "getPodcasts"):
         response = client.get(f"/rest/{method}.view", params=auth)
         assert response.status_code == 501
         assert response.json()["subsonic-response"]["status"] == "failed"
         assert "no-store" in response.headers["cache-control"]
+
+
+def test_scan_visible_exports_only(client, settings, make_flac, monkeypatch):
+    from threading import Event
+
+    from test_library import add, done, tagged
+
+    from flacflow.core import library
+
+    visible = settings.export_flac / "One"
+    hidden = settings.export_flac / "Two"
+    visible.mkdir(parents=True)
+    hidden.mkdir()
+    folder = add(client, visible)
+    other = add(client, hidden)
+    tagged(make_flac, visible / "New" / "01.flac")
+    tagged(make_flac, hidden / "Hidden" / "01.flac", title="Hidden")
+    phone, auth = credentials(client)
+    desktop, second = credentials(client, "Desktop")
+    client.put(ADMIN, json={"enabled": True})
+    for device, fid in ((phone, folder), (desktop, other)):
+        assert client.put(DEVICES + "/" + device["username"], json={"name": "Player", "folder_ids": [fid]}).is_success
+
+    started, release = Event(), Event()
+    calls = []
+    scan = library._scan
+
+    def pause(root, *args):
+        calls.append(root)
+        started.set()
+        assert release.wait(5)
+        return scan(root, *args)
+
+    monkeypatch.setattr(library, "_scan", pause)
+    start, status = "/rest/startScan.view", "/rest/getScanStatus.view"
+
+    def poll(params):
+        return client.get(status, params=params).json()["subsonic-response"]["scanStatus"]
+
+    try:
+        assert client.get(start, params={"f": "json"}).json()["subsonic-response"]["error"]["code"] == 40
+        client.head(start, params=auth)
+        assert not poll(auth)["scanning"]
+        xml = ET.fromstring(client.get(start, params=auth | {"f": "xml", "c": "Submariner"}).content)
+        assert xml.get("status") == "ok" and xml[0].tag.endswith("}scanStatus")
+        assert xml[0].get("scanning") == "true" and started.wait(3)
+        assert client.post(start, data=auth).json()["subsonic-response"]["scanStatus"]["scanning"]
+        assert poll(auth)["scanning"]
+        assert poll(second) == {"scanning": False, "count": 0}
+    finally:
+        release.set()
+    assert done(client)["status"] == "done"
+    assert calls == [visible]
+    assert poll(auth) == {"scanning": False, "count": 1}
+    assert [s["title"] for s in client.get("/rest/search3", params=auth | {"query": ""}).json()[
+        "subsonic-response"]["searchResult3"]["song"]] == ["Opening"]
+    assert client.put(DEVICES + "/" + phone["username"], json={"name": "Player", "folder_ids": None}).is_success
+    assert client.get(start, params=auth).json()["subsonic-response"]["scanStatus"]["scanning"]
+    assert done(client)["status"] == "done"
+    assert sorted(calls[1:]) == [visible, hidden]

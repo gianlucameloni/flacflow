@@ -2369,6 +2369,7 @@ export interface MediaServerInput {
 
 export type SubsonicFormat = "" | "FLAC" | "MP3";
 export interface SubsonicDeviceInput {
+  folder_ids?: number[] | null;
   profile_id?: number | null;
   name: string;
   format: SubsonicFormat;

@@ -313,13 +313,14 @@ class _TranscodeResponse(Response):
 
 def media(
     session: Session, settings: Settings, method: str, params: dict[str, str], preferred: str, *,
+    access: library.Access | None = None,
     gate: ProcessGate | None = None, error: Callable[[int, str], Response] | None = None,
 ) -> Response:
     """Resolve physical IDs against the current export roots and honor explicit stream options."""
     if method not in METHODS:
         raise NotImplementedError(method)
     item_id = _integer(params, "id", minimum=1)
-    access = library.Access(settings)
+    access = access or library.Access(settings)
     if method == "getCoverArt":
         return _cover(session, access, item_id, min(_integer(params, "size", minimum=1, default=320), 1024))
 
@@ -338,7 +339,7 @@ def media(
     if not target and not bitrate:
         return _file(requested)
 
-    ids = subsonic_catalog.variants(session, settings, item_id, _FORMAT_PREFERENCE[target or "mp3"])
+    ids = subsonic_catalog.variants(session, settings, item_id, _FORMAT_PREFERENCE[target or "mp3"], access=access)
     if not ids:
         raise KeyError(item_id)
     candidates = [requested]

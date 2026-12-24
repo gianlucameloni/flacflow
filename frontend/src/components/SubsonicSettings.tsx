@@ -28,11 +28,17 @@ function DeviceEditor({ device, onClose, onSaved }: {
   const scope = listener ?? id;
   const [name, setName] = useState(device?.name ?? "");
   const [format, setFormat] = useState<SubsonicFormat>(device?.format ?? "");
+  const folders = useQuery({ queryKey: ["library", "folders"], queryFn: api.libraryFolders });
+  const exports = folders.data?.filter(folder => folder.kind === "export") ?? [];
+  const [limited, setLimited] = useState(device?.folder_ids != null);
+  const [selected, setSelected] = useState(device?.folder_ids ?? []);
+  const folderIds = exports.filter(folder => selected.includes(folder.id)).map(folder => folder.id);
+  const invalidFolders = limited && (!folderIds.length || folders.isError || folders.isPending);
   const save = useMutation({
     meta: { inline: true },
     mutationFn: async () => {
       if (scope === undefined) return;
-      const input = { name: name.trim(), format, profile_id: scope || null };
+      const input = { name: name.trim(), format, profile_id: scope || null, folder_ids: limited ? folderIds : null };
       if (device) {
         await api.updateSubsonicDevice(device.username, input);
         onSaved();
@@ -53,7 +59,7 @@ function DeviceEditor({ device, onClose, onSaved }: {
       footer={
         <>
           <Button onClick={onClose} disabled={save.isPending}>{t("common.cancel")}</Button>
-          <Button type="submit" form={formId} variant="primary" disabled={!name.trim() || save.isPending || scope === undefined}>
+          <Button type="submit" form={formId} variant="primary" disabled={!name.trim() || invalidFolders || save.isPending || scope === undefined}>
             {t(device ? "common.save" : "subsonic.createDevice")}
           </Button>
         </>
@@ -61,7 +67,7 @@ function DeviceEditor({ device, onClose, onSaved }: {
     >
       <form id={formId} className="space-y-3" onSubmit={(event) => {
         event.preventDefault();
-        if (name.trim() && !save.isPending) save.mutate();
+        if (name.trim() && !invalidFolders && !save.isPending) save.mutate();
       }}>
         <Field label={t("subsonic.deviceName")}>
           <input className="input w-full" value={name} onChange={(event) => setName(event.target.value)} maxLength={80} disabled={save.isPending} required />
@@ -72,6 +78,31 @@ function DeviceEditor({ device, onClose, onSaved }: {
             <option value={0}>{t("listeners.legacy")}</option>
           </select>
         </Field>
+        <fieldset className="min-w-0 space-y-1 text-sm" disabled={save.isPending}>
+          <legend className="font-medium">{t("subsonic.folders")}</legend>
+          <label className="flex min-h-9 items-center gap-2">
+            <input type="radio" name="folders" checked={!limited} onChange={() => setLimited(false)} />
+            {t("subsonic.allFolders")}
+          </label>
+          <label className="flex min-h-9 items-center gap-2">
+            <input type="radio" name="folders" checked={limited} onChange={() => setLimited(true)} />
+            {t("subsonic.selectedFolders")}
+          </label>
+          {limited && <div className="space-y-1 pl-5">
+            {folders.isPending ? <Loading /> : folders.error ? <Alert tone="error">{errMsg(folders.error)}</Alert> :
+              !exports.length ? <p className={muted}>{t("subsonic.noFolders")}</p> : <>
+                {exports.map(folder => (
+                  <label key={folder.id} className="flex min-h-10 items-center gap-2">
+                    <input type="checkbox" checked={selected.includes(folder.id)}
+                      onChange={event => setSelected(event.target.checked ? [...selected, folder.id] : selected.filter(fid => fid !== folder.id))} />
+                    <span className="font-mono text-xs [overflow-wrap:anywhere]">{folder.path}</span>
+                  </label>
+                ))}
+                {selected.length > folderIds.length && <Alert tone="warn">{t("subsonic.removedFolder")}</Alert>}
+                <p className={muted}>{t("subsonic.folderHelp")}</p>
+              </>}
+          </div>}
+        </fieldset>
         <Field label={t("subsonic.format")}>
           <select className="select w-full" value={format} onChange={(event) => setFormat(event.target.value as SubsonicFormat)} disabled={save.isPending}>
             <option value="">{t("subsonic.automatic")}</option>
@@ -160,6 +191,7 @@ export function SubsonicSection() {
                       <p className="wrap-break-word text-sm font-medium">{device.name}</p>
                       <p className="break-words text-sm">{device.profile_id ? profiles.find(row => row.id === device.profile_id)?.name ?? t("listeners.unavailable") : t("listeners.legacy")}</p>
                       <p className={muted}><code>{device.username}</code> · {device.format || t("subsonic.automatic")}</p>
+                      <p className={muted}>{t(device.folder_ids ? "subsonic.selectedFolders" : "subsonic.allFolders")}</p>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <Button size="sm" onClick={() => setEditing(device)}>{t("subsonic.editDevice")}</Button>

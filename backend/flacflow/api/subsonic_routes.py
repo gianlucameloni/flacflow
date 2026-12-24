@@ -18,6 +18,7 @@ from ..core import library, library_listening, listening_profiles, subsonic_coll
 from ..core.subsonic_catalog import _integer, catalog
 from ..core.subsonic_devices import DeviceOptions, Devices
 from ..core.subsonic_media import media
+from ..db.models import LibraryFolder
 from ..db.session import begin_write
 from ..i18n import fail
 from .deps import get_session
@@ -63,7 +64,11 @@ def configure(body: Switch, devices: Devices = Depends(store)) -> dict:
         return state.public()
 
 
-def validate_listener(session: Session, body: DeviceOptions) -> None:
+def validate_options(session: Session, body: DeviceOptions) -> None:
+    for folder_id in set(body.folder_ids or []):
+        folder = session.get(LibraryFolder, folder_id)
+        if folder is None or folder.kind != "export":
+            raise fail(404, "library.not_found")
     if body.profile_id is not None:
         try:
             listening_profiles.require(session, body.profile_id)
@@ -74,7 +79,7 @@ def validate_listener(session: Session, body: DeviceOptions) -> None:
 @router.post("/api/subsonic/devices")
 def issue(body: DeviceOptions, devices: Devices = Depends(store), session: Session = Depends(get_session)) -> dict:
     with devices.lock:
-        validate_listener(session, body)
+        validate_options(session, body)
         state = devices.read()
         device = state.issue(body)
         devices.save(state)
@@ -84,12 +89,14 @@ def issue(body: DeviceOptions, devices: Devices = Depends(store), session: Sessi
 @router.put("/api/subsonic/devices/{username}")
 def update(username: str, body: DeviceOptions, devices: Devices = Depends(store), session: Session = Depends(get_session)) -> dict:
     with devices.lock:
-        validate_listener(session, body)
+        validate_options(session, body)
         state = devices.read()
         device = state.find(username)
         if not device:
             raise fail(404, "subsonic.device_missing")
         device.name, device.format = body.name, body.format
+        if "folder_ids" in body.model_fields_set:
+            device.folder_ids = body.folder_ids
         if "profile_id" in body.model_fields_set:
             device.profile_id = body.profile_id
         devices.save(state)
@@ -162,9 +169,19 @@ def dispatch(request: Request, method: str, values: MultiDict[str, str]) -> Resp
                     return error(params, 40, "Device access changed.")
             if scope:
                 listening_profiles.require(session, scope)
+            access = library.Access(app.settings, folder_ids=device.folder_ids)
+            if method in {"startScan", "getScanStatus"}:
+                start = method == "startScan"
+                if start and request.method == "HEAD":
+                    return error(params, 10, "Use GET or POST to start a scan.")
+                if start and app.subsonic.read().find(device.username) != device:
+                    return error(params, 40, "Device access changed.")
+                folders = catalog(session, app.settings, "getMusicFolders", {}, device.format, access=access)
+                ids = {f["id"] for f in folders["musicFolders"]["musicFolder"]}
+                return reply(params, {"scanStatus": app.library.export_scan(ids, start=start)})
             if method in {"stream", "download", "getCoverArt"}:
                 result = media(
-                    session, app.settings, method, params, device.format, gate=app.gate,
+                    session, app.settings, method, params, device.format, gate=app.gate, access=access,
                     error=lambda code, message: error(params, code, message),
                 )
                 result.headers.update(PRIVATE)
@@ -180,12 +197,11 @@ def dispatch(request: Request, method: str, values: MultiDict[str, str]) -> Resp
                 reports = [(_integer({"id": track_id}, "id", minimum=1),
                             _integer({"time": times[i]}, "time", minimum=1) if times else None)
                            for i, track_id in enumerate(ids)]
-                library_listening.scrobble(session, library.Access(app.settings), device.username, reports, scope or 1)
+                library_listening.scrobble(session, access, device.username, reports, scope or 1)
                 return reply(params, {})
             if method in subsonic_collections.METHODS:
                 if request.method == "HEAD" and method in subsonic_collections.MUTATIONS:
                     return error(params, 10, "Use GET or POST to edit collections.")
-                access = library.Access(app.settings)
                 payload = subsonic_collections.dispatch(session, access, method, device.username, values, scope)
                 if method in {"getPlaylist", "createPlaylist"}:
                     subsonic_collections.decorate_favorites(session, access, payload, scope)
@@ -193,14 +209,14 @@ def dispatch(request: Request, method: str, values: MultiDict[str, str]) -> Resp
             if method == "getUser":
                 if params.get("username", device.username) != device.username:
                     return error(params, 50, "Access denied.")
-                folders = catalog(session, app.settings, "getMusicFolders", {}, device.format)
+                folders = catalog(session, app.settings, "getMusicFolders", {}, device.format, access=access)
                 return reply(params, {"user": {
                     "username": device.username, "streamRole": True, "downloadRole": True,
                     "adminRole": False, "playlistRole": True, "folder": [f["id"] for f in folders["musicFolders"]["musicFolder"]],
                 }})
 
-            payload = catalog(session, app.settings, method, params, device.format)
-            return reply(params, subsonic_collections.decorate_favorites(session, library.Access(app.settings), payload, scope))
+            payload = catalog(session, app.settings, method, params, device.format, access=access)
+            return reply(params, subsonic_collections.decorate_favorites(session, access, payload, scope))
     except NotImplementedError:
         # Submariner treats HTTP 200 with a generic error as a connection failure.
         response = error(params, 0, "Unsupported method.")
