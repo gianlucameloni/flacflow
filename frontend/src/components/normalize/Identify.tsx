@@ -1,7 +1,7 @@
 import { useEditionMarkets } from "../EditionMarkets";
 import { Spinner } from "../ui/Spinner";
-import { Search } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ChevronDown, Search } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { AlbumTracks, IntlRelease, OnlineFill, TrackView } from "../../api/types";
 import { lookup } from "../../grid/tags";
 import { useT } from "../../i18n";
@@ -72,7 +72,8 @@ interface Props {
   searching: boolean;
   selected: string;
   select: (ref: string) => void;
-  search: (term: string) => void;
+  lastTerm: string;
+  search: (term: string, fresh: boolean) => void;
 }
 
 const warning = "text-amber-800 dark:text-amber-300";
@@ -167,7 +168,7 @@ function SearchProgress() {
   return <span className="inline-flex items-center gap-2"><Spinner />{t("norm.searchingEditions")}</span>;
 }
 
-function ManualSearch({ search, busy, searching }: Pick<Props, "search" | "busy" | "searching">) {
+function ManualSearch({ search, busy, searching }: Pick<Props, "busy" | "searching"> & { search: (term: string) => void }) {
   const t = useT();
   const [query, setQuery] = useState({ artist: "", album: "", tracks: "", id: "" });
   const [invalid, setInvalid] = useState(false);
@@ -325,14 +326,18 @@ function Comparison({
   );
 }
 
-export function Identify({ album, result, busy, searching, selected, select, search, required, includeRules }: Props) {
+export function Identify({ album, result, busy, searching, selected, select, search, lastTerm, required, includeRules }: Props) {
   const t = useT();
   const [comparison, setComparison] = useState<{ mode: EditionComparison; other?: string }>();
   const opener = useRef<HTMLElement | null>(null);
   const explicit = useRef(false);
   const automatic = useRef(false);
   const local = selected === "none";
-  const { controls: marketControls, list: options } = useEditionMarkets(result?.release_candidates, selected);
+  const [expanded, setExpanded] = useState(false);
+  const panelId = useId();
+  const { controls: marketControls, list: options, editing } = useEditionMarkets(
+    result?.release_candidates, selected, { applied: result?.edition_markets, busy });
+  const showOptions = !local || expanded || editing;
   const matched = options.find((r) => r.id === selected);
   const missing = !result && !busy && selected === "none" ? missingOnlineTags(album, required) : [];
   const a = album.album;
@@ -361,7 +366,8 @@ export function Identify({ album, result, busy, searching, selected, select, sea
     explicit.current = false;
     automatic.current = !term;
     select("");
-    search(term);
+    setExpanded(false);
+    search(term, command !== "online");
   };
   const open = (mode: EditionComparison, other?: string) => {
     opener.current = document.activeElement as HTMLElement;
@@ -437,23 +443,29 @@ export function Identify({ album, result, busy, searching, selected, select, sea
               onChange={() => choose("none")} />
             {t("norm.local")}
           </label>
-          <label className="norm-card flex cursor-pointer items-center gap-2" data-active={!local}>
-            <input type="radio" name="norm-reference" data-testid="norm-lookup" checked={!local}
-              aria-describedby={missing.length ? "norm-missing" : undefined}
-              onChange={() => lookup("", "online")} />
-            {searchingOnline ? <SearchProgress /> : t("metadata.lookup")}
-          </label>
+          <div className="flex items-center gap-1">
+            <label className={`norm-card flex items-center gap-2 ${editing || (local && searching) ? "cursor-not-allowed" : "cursor-pointer"}`} data-active={!local}>
+              <input type="radio" name="norm-reference" data-testid="norm-lookup" checked={!local}
+                disabled={editing || (local && searching)} aria-describedby={missing.length ? "norm-missing" : undefined}
+                onChange={() => lookup("", "online")} />
+              {searchingOnline ? <SearchProgress /> : t("metadata.lookup")}
+            </label>
+            {local && <Button icon={ChevronDown} iconOnly label={t("markets.options")} data-testid="norm-search-options"
+              aria-expanded={showOptions} aria-controls={panelId} disabled={editing} onClick={() => setExpanded(!expanded)} />}
+          </div>
           {!local && !searchingOnline && (
             <Button data-testid="norm-search-retry" icon={searching && origin === "retry" ? undefined : Search}
-              disabled={busy} onClick={() => lookup("", "retry")}>
+              disabled={busy || editing} onClick={() => lookup(lastTerm, "retry")}>
               {searching && origin === "retry" ? <SearchProgress /> : t("norm.retry")}
             </Button>
           )}
           {!!options.length && <Button onClick={() => open("workspace")}>{t("norm.compare")}</Button>}
           {options.length > 1 && <Button onClick={() => open("online")}>{t("norm.compareTwo")}</Button>}
         </fieldset>
-        {marketControls}
-        <ManualSearch busy={busy} searching={searching && origin === "advanced"} search={term => lookup(term, "advanced")} />
+        <div id={panelId} hidden={!showOptions} className="space-y-3">
+          {marketControls}
+          <ManualSearch busy={busy || editing} searching={searching && origin === "advanced"} search={term => lookup(term, "advanced")} />
+        </div>
         {result?.asked?.length ? (
           <small>
             {t("norm.source")} · {result.asked.join(" · ")}

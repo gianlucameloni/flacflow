@@ -176,7 +176,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   const [prompt, setModal] = useState<
     "prepare" | "baseline" | "local" | "change" | "close" | "apply" | "restart" | null
   >(null);
-  const [search, setSearch] = useState<string>();
+  const [search, setSearch] = useState<{ term: string; fresh: boolean; attempt: number }>();
   const [selected, setSelected] = useState(draft.reference);
   const [editing, setEditing] = useState(false);
   const [parts, setParts] = useState<Parts>({});
@@ -196,7 +196,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   };
   const lookup = useQuery({
     queryKey: ["normalize-search", id, ctx.review_revision, search, refresh],
-    queryFn: () => api.onlineFill(id, search ?? "", "none", "validate", includeRules),
+    queryFn: ({ signal }) => api.onlineFill(id, search?.term ?? "", "none", "validate", includeRules, signal, { refresh: search?.fresh }),
     enabled: search !== undefined && !revision,
     ...keep,
   });
@@ -886,12 +886,13 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                       album={data}
                       busy={busy}
                       searching={lookup.isFetching}
-                      result={selected === "none" ? undefined : found ?? album}
+                      result={selected === "none" ? undefined : search ? found : album}
+                      lastTerm={search?.term ?? ""}
                       selected={selected}
                       select={setSelected}
-                      search={(term) => {
-                        if (term === search) void lookup.refetch();
-                        else setSearch(term);
+                      search={(term, fresh) => {
+                        void qc.invalidateQueries({ queryKey: ["general-settings"] });
+                        setSearch(previous => ({ term, fresh, attempt: (previous?.attempt ?? 0) + 1 }));
                       }}
                     />
                   )}

@@ -158,7 +158,7 @@ export function IntlTitlesReview({ albumId, onClose, release, choose: setRelease
     setIncludeArtistEdits(false);
   };
 
-  const markets = useEditionMarkets(data?.release_candidates, data?.chosen);
+  const markets = useEditionMarkets(data?.release_candidates, data?.chosen, { resultsAt: q.dataUpdatedAt });
   const chosen = data?.release_candidates.find((candidate) => candidate.id === data.chosen);
   const noMatch = !!data && fields.every((field) => field.candidates.length === 0);
   const albumFields = visibleFields.filter((field) => field.tag !== "TITLE");

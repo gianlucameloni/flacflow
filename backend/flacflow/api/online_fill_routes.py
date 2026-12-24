@@ -3,6 +3,7 @@ and write the ticked values as ONE undoable changeset. Never overwrites a value;
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -16,7 +17,7 @@ from ..core import tags as T
 from ..core.album_context import album_in as _album_in
 from ..core.events import EventBus
 from ..core.jobslot import JOB_SLOT
-from ..core.online import edition
+from ..core.online import edition, http
 from ..core.online.identity import SOURCE_NAMES
 from ..core.workspace import WorkspaceManager
 from ..db.models import Workspace
@@ -41,6 +42,7 @@ def lookup(
     selected_only: bool = False,
     store: str = "",
     mode: str = "fill",
+    refresh: bool = False,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
@@ -59,28 +61,30 @@ def lookup(
     ref = picked or (of.stored_release(session, album.id, itunes=itunes) if mode != "edition" else None) or None  # type: ignore[arg-type]
     if release == "none" or (selected_only and not picked):
         ref = None
+    preferences = general.edition_markets(session)
     if not tracks:
         return {
-            **snapshot,
+            **snapshot, "edition_markets": preferences,
             "release_candidates": [], "chosen": None, "confirmed": False, "by_barcode": False, "barcode": None,
             "fields": [], "differs": [], "errors": [], "sources": {"discogs": "ok"}, "asked": [],
         }
     token, _origin = general.discogs_token(session)
-    result = of.lookup(
-        _album_in(tracks, markets=general.edition_markets(session), duration_percent=general.duration_percent(session)),
-        {t.id: t.current_tags for t in tracks},  # type: ignore[misc]
-        settings.version,
-        tag_schema.get_schema(session),
-        tag_formats.get_date_precision(session),
-        token=token,
-        query=q.strip() or None,
-        release=ref,
-        validate=mode == "validate",
-        edition=mode == "edition",
-        selected_only=selected_only,
-        storefront=store,
-        itunes=itunes,
-    )
+    with http.refresh_catalogs() if refresh else nullcontext():
+        result = of.lookup(
+            _album_in(tracks, markets=preferences, duration_percent=general.duration_percent(session)),
+            {t.id: t.current_tags for t in tracks},  # type: ignore[misc]
+            settings.version,
+            tag_schema.get_schema(session),
+            tag_formats.get_date_precision(session),
+            token=token,
+            query=q.strip() or None,
+            release=ref,
+            validate=mode == "validate",
+            edition=mode == "edition",
+            selected_only=selected_only,
+            storefront=store,
+            itunes=itunes,
+        )
 
     if request.method == "POST" and not include_rules and picked and result["chosen"] == picked:
         # Legacy explicit POST. Current clients preview with GET and commit via metadata-review.
@@ -106,7 +110,7 @@ def lookup(
                 if ops and of.blank(track.current_tags, tag):
                     projected.append(track.model_copy(update={"current_tags": overlay.apply_ops(track.current_tags, ops)}))
             field["credits"] = [c for c in album_credits.review(album_id, projected) if c["tag"] == tag]
-    return {**result, **snapshot}
+    return {**result, **snapshot, "edition_markets": preferences}
 
 
 @router.get("/albums/{album_id}/edition-evidence")

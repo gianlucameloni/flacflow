@@ -959,6 +959,7 @@ export interface OnlineFillDiff extends OnlineFillField {
   reason: "year_differs" | "value_differs" | "count_differs";
 }
 export interface OnlineFill extends ReviewContext {
+  edition_markets?: GeneralSettings["edition_markets"];
   release_candidates: IntlRelease[];
   chosen: string | null;
   /** the match is full confidence or the user's pick: edition fields are offered */

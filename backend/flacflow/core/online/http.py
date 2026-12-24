@@ -13,8 +13,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import OrderedDict, deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from .. import cover_search as cs_
@@ -56,6 +58,20 @@ NEGATIVE_TTL = 90
 _cache_lock = threading.Lock()
 
 
+# An explicit refresh rereads each resource once. Other reviews and background
+# jobs can still use their cached responses while the lookup is in progress.
+_refreshed: ContextVar[dict[_Key, Any] | None] = ContextVar("refreshed", default=None)
+
+
+@contextmanager
+def refresh_catalogs() -> Iterator[None]:
+    token = _refreshed.set({})
+    try:
+        yield
+    finally:
+        _refreshed.reset(token)
+
+
 def clear_cache() -> None:
     with _cache_lock:
         _cache.clear()
@@ -89,8 +105,11 @@ def _json(url: str, ua: str, headers: dict[str, str] | None = None, gate: Callab
     """GET + JSON with the per-query cache. ``gate`` is the politeness limiter, called only for a real request."""
     # URL already includes the endpoint, market and language. Never retain credentials.
     key = (url, hashlib.sha256(json.dumps(headers or {}, sort_keys=True).encode()).digest())
+    fresh = _refreshed.get()
+    if fresh is not None and key in fresh:
+        return fresh[key]
     with _cache_lock:
-        if key in _cache:
+        if fresh is None and key in _cache:
             expires, cached = _cache[key]
             if expires > _monotonic():
                 _cache.move_to_end(key)
@@ -99,7 +118,10 @@ def _json(url: str, ua: str, headers: dict[str, str] | None = None, gate: Callab
         leader = key not in _pending
         future = _pending.setdefault(key, Future())
     if not leader:
-        return future.result()
+        data = future.result()
+        if fresh is not None:
+            fresh[key] = data
+        return data
     try:
         for attempt in range(MB_RETRIES):
             if gate is not None:
@@ -121,6 +143,8 @@ def _json(url: str, ua: str, headers: dict[str, str] | None = None, gate: Callab
             _cache[key] = (_monotonic() + (NEGATIVE_TTL if empty else POSITIVE_TTL), data)
             while len(_cache) > CACHE_SIZE:
                 _cache.popitem(last=False)
+        if fresh is not None:
+            fresh[key] = data
         future.set_result(data)
         return data
     except BaseException as exc:
