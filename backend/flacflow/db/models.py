@@ -553,6 +553,7 @@ class LibraryListen(SQLModel, table=True):
     duration: float
     disc: int | None = None
     track: int | None = None
+    source_format: str | None = None
     seconds: float | None = None
     coverage: float | None = None
 

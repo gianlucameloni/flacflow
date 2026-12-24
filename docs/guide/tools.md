@@ -253,6 +253,11 @@ measured while indexed music advances. Pauses, seeks, previews and workspace
 playback are excluded. Your browser's recent list and queue have their own
 local storage.
 
+*Recent plays* shows the file format saved with each new play. For Subsonic,
+*Source* identifies the indexed file reported by the player. A transcoded
+stream or offline copy may use another format. Older plays without a saved
+format keep their original details.
+
 *Listening statistics* ranks artists, albums and tracks by plays over the
 selected period. Plays without a measured duration count toward plays only.
 A note under *Measured time* tells you how many.

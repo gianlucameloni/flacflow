@@ -53,6 +53,7 @@ def test_browser_opt_in_cumulative_reports_and_privacy(client, settings, make_fl
     assert {row["id"]: row["seconds"] for row in data["history"]} == {first["id"]: 14.5, second["id"]: 2.5}
     assert data["artists"][0]["title"] == "Künstler"
     assert all(row["source"] == "flacflow" for row in data["history"])
+    assert all(row["source_format"] == "FLAC" for row in data["history"])
     assert "path" not in data["history"][0]
     assert client.post(HISTORY + "/report", json={**first, "track_id": 666}).status_code == 404
 
@@ -60,6 +61,7 @@ def test_browser_opt_in_cumulative_reports_and_privacy(client, settings, make_fl
     audio.rename(root / "Moved.flac")
     assert client.post(HISTORY + "/report", json=first).status_code == 404
     assert not client.get(HISTORY).json()["history"][0]["available"]
+    assert client.get(HISTORY).json()["history"][0]["source_format"] == "FLAC"
     assert client.delete(f"{HISTORY}/{first['id']}").status_code == 204
     assert client.post(HISTORY + "/report", json=first).status_code == 204
     assert [row["id"] for row in client.get(HISTORY).json()["history"]] == [second["id"]]
@@ -142,6 +144,8 @@ def test_subsonic_reports_counts_with_unknown_time_and_respects_exclusions(clien
     result = client.get(HISTORY).json()
     assert result["plays"] == 3 and result["unknown"] == 3 and result["seconds"] == 0
     assert all(row["source"] == "subsonic" for row in result["history"])
+    # The MP3 preference on the client does not identify the delivered stream.
+    assert all(row["source_format"] == "FLAC" for row in result["history"])
     assert all(row["seconds"] is None and row["coverage"] is None for row in result["history"])
     assert result["unfinished"] == []
 
@@ -293,3 +297,22 @@ def test_listener_isolation(client, settings, make_flac, monkeypatch):
     assert client.post(HISTORY + "/report" + suffix, json=body).status_code == 204
     assert client.get(HISTORY + suffix).json()["plays"] == 0
     assert [r["id"] for r in client.get(HISTORY).json()["history"]] == [first["id"]]
+
+
+def test_existing_listens_keep_unknown_format(tmp_path):
+    from alembic import command
+
+    from flacflow.db.session import alembic_config, make_engine, run_migrations
+
+    engine = make_engine(tmp_path / "existing.db")
+    command.upgrade(alembic_config(str(engine.url)), "0060")
+    with engine.begin() as conn:
+        conn.exec_driver_sql(
+            "INSERT INTO librarylisten (id, played_at, track_id, album_id, title, artist, album, album_artist, duration) "
+            "VALUES ('client-old', 100, 1, 2, 'Opening', 'Artist', 'Album', 'Artist', 125)"
+        )
+    run_migrations(engine)
+    with Session(engine) as session:
+        event = session.exec(select(LibraryListen)).one()
+        assert event.id == "client-old" and event.profile_id == 1 and event.title == "Opening"
+        assert event.source_format is None
