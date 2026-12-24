@@ -54,8 +54,11 @@ test("one row per track, device preference and explicit copies", async ({ api, p
       const preferred = row.getByRole("button", { name: "Play Opening in MP3" });
       await expect(preferred).toHaveAttribute("title", /format used when you press Play/);
       await expect(preferred.locator("svg")).toHaveCount(0);
-      const colors = await row.locator(".library-copy").evaluateAll(buttons => buttons.map(b => getComputedStyle(b).backgroundColor));
-      expect(new Set(colors).size).toBe(2);
+      const colors = await row.locator(".library-copy").evaluateAll(async buttons => {
+        await Promise.all(buttons.flatMap(b => b.getAnimations().map(animation => animation.finished)));
+        return buttons.map(b => getComputedStyle(b).backgroundColor);
+      });
+      expect(new Set(colors).size, await page.locator("html").getAttribute("data-theme") ?? "").toBe(2);
       await expect(row.getByRole("button", { name: "Play Opening in MP3" })).toBeVisible();
       await expect(row.getByRole("button", { name: "Play Opening in FLAC" })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
