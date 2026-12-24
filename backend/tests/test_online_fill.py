@@ -155,7 +155,7 @@ def test_proposed_fields_are_in_the_schema_missing_and_ticked_by_confidence(clie
     configure_discogs(client)
     net = use(monkeypatch, mb_night(), discogs_night())
     body = lookup(client, night)
-    assert set(body) == {"release_candidates", "chosen", "confirmed", "by_barcode", "barcode", "fields", "differs", "errors", "sources", "asked", "review_revision", "saved_release", "observed_tracks", "declared_tracks", "unavailable_release"}
+    assert set(body) == {"edition_markets", "release_candidates", "chosen", "confirmed", "by_barcode", "barcode", "fields", "differs", "errors", "sources", "asked", "review_revision", "saved_release", "observed_tracks", "declared_tracks", "unavailable_release"}
     assert body["chosen"] == MB_REF and body["confirmed"] is True and body["by_barcode"] is False
     assert body["asked"] == ["MusicBrainz", "Discogs"] and body["errors"] == []
     f = by_tag(body)
@@ -634,3 +634,37 @@ def test_standard_names_respect_alignment_and_local_credits():
         ([1], "style", True), ([2], "warning", False), ([3], "warning", False), ([4], "missing", True),
     ]
     assert album_credits.edition_ops({"ARTIST": ["A & B"], "ARTISTS": ["A", "B"]}, "ARTIST", "B & A") is None
+
+
+def test_refresh_uses_saved_markets_and_rechecks_each_catalog(client, night, monkeypatch):
+    from flacflow.core.online import http
+
+    english(client, night)
+    configure_discogs(client)
+    gates = []
+    monkeypatch.setattr(http._itunes_window, "wait", lambda: gates.append("itunes"))
+    net = use(monkeypatch, lambda url: {"releases": []} if urlsplit(url).netloc == "musicbrainz.org" else {"results": []})
+    prefs = {"global": ["US", "JP"], "strict": True}
+
+    def save():
+        assert client.put("/api/settings/general", json={"edition_markets": prefs, "itunes_metadata": True}).is_success
+
+    save()
+    assert lookup(client, night)["edition_markets"] == prefs
+    net.calls.clear()
+    lookup(client, night)
+    assert not net.calls
+    prefs["global"].append("XW")
+    save()
+    for _ in range(2):
+        gates.clear()
+        net.calls.clear()
+        result = lookup(client, night, refresh="true", mode="validate", q="artist:Yuki")
+        assert result["edition_markets"] == prefs
+        assert {urlsplit(u).netloc for u in net.calls} == {"musicbrainz.org", "api.discogs.com", "itunes.apple.com"}
+        assert any("country:XW" in _q(u).get("query", "") for u in net.calls)
+        stores = [_q(u)["country"] for u in net.calls if urlsplit(u).netloc == "itunes.apple.com"]
+        assert set(stores) == {"us", "jp"} and len(gates) == len(stores)
+    net.calls.clear()
+    lookup(client, night, mode="validate", q="artist:Yuki")
+    assert not net.calls

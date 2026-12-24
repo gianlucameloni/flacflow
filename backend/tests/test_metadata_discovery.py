@@ -343,3 +343,17 @@ def test_strict_markets_skip_unlisted_and_unknown_editions(monkeypatch):
     assert not itunes.stores(album)
     album.markets["itunes"] = []
     assert itunes.stores(album) == list(itunes.STORES)
+
+
+def test_refresh_replaces_cached_hit_without_flushing_other_queries(monkeypatch):
+    net = use(monkeypatch, lambda url: {"releases": [version]})
+    first, other = (http.MUSICBRAINZ_URL + suffix for suffix in ("?q=a", "?q=b"))
+    version = 1
+    assert http._json(first, "") == http._json(other, "") == {"releases": [1]}
+    version = 2
+    with http.refresh_catalogs():
+        assert http._json(first, "") == {"releases": [2]}
+        assert http._json(first, "") == {"releases": [2]}
+    assert http._json(first, "") == {"releases": [2]}
+    assert http._json(other, "") == {"releases": [1]}
+    assert len(net.calls) == 3

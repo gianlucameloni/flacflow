@@ -35,7 +35,6 @@ const bigger = (a: Real, b: Real) => a.width * a.height - b.width * b.height || 
 export function CoverReview({ albumId, onClose, release, setParts, includeRules, folderCover }: ReviewBodyProps & { includeRules?: boolean; folderCover?: FolderCover }) {
   const t = useT();
   const qc = useQueryClient();
-  const markets = useEditionMarkets([], null, true);
   const [previous, setPrevious] = useState(release);
   const [submitted, setSubmitted] = useState("");
   const [text, setText] = useState<string | null>(null);
@@ -84,6 +83,7 @@ export function CoverReview({ albumId, onClose, release, setParts, includeRules,
     gcTime: 0,
     refetchOnWindowFocus: false,
   });
+  const markets = useEditionMarkets([], null, { covers: true, resultsAt: q.dataUpdatedAt });
   const data = q.data;
   const existing = data?.current ?? folderCover;
   const busy = q.isFetching;

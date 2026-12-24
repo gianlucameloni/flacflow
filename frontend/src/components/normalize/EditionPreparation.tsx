@@ -52,7 +52,7 @@ export function useEditionData(request: Request, release: string, enabled: boole
   const fill = useQuery({
     ...options,
     queryKey: ["normalize-release", ...key],
-    queryFn: ({ signal }) => api.onlineFill(id, "", release, "validate", includeRules, signal, true, request.store),
+    queryFn: ({ signal }) => api.onlineFill(id, "", release, "validate", includeRules, signal, { selectedOnly: true, store: request.store }),
   });
   const names = useQuery({
     ...options,

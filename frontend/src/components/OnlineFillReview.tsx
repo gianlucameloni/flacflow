@@ -132,7 +132,7 @@ export function OnlineFillReview({ albumId, onClose, release, field, mode, choos
   };
 
   const { controls: marketControls, list: candidates } = useEditionMarkets(
-    [...new Map(data?.release_candidates.map((r) => [r.id, r]) ?? []).values()], data?.chosen);
+    [...new Map(data?.release_candidates.map((r) => [r.id, r]) ?? []).values()], data?.chosen, { resultsAt: q.dataUpdatedAt });
   const chosen: IntlRelease | undefined = candidates.find((r) => r.id === data?.chosen);
   const sourcesAsked = (data?.asked ?? []).join(", ");
 
