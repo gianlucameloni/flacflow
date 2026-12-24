@@ -61,6 +61,14 @@ a different audience and operating model. Leave recording and mastering
 to audio editors. File operations need a music-specific purpose. Before
 adding another tool, explain why the existing workflow cannot do the job.
 
+Listening profiles let people keep their listening history, favorites and
+playlists separate while using one collection. Every installation starts with
+one profile and works without an account. Choosing a listener grants no
+permissions. Anyone with access to the management interface can switch
+profiles. Keep shared collections available and ask before copying anything
+from browser storage to the server. A new listener must opt in separately
+to recording history or sending plays to an outside service.
+
 Last.fm scrobbling sends listening data to an outside service. It serves
 collectors who already keep their listening record there. It starts off and needs
 the installation owner's own API key and an authorized profile. Only plays that
