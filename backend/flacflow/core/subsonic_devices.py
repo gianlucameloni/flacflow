@@ -40,7 +40,7 @@ class State(BaseModel):
     devices: list[Device] = Field(default_factory=list)
 
     def public(self) -> dict:
-        return self.model_dump(exclude={"devices": {"__all__": {"password"}}})
+        return self.model_dump(exclude_none=True, exclude={"devices": {"__all__": {"password"}}})
 
     def find(self, username: str) -> Device | None:
         return next((d for d in self.devices if d.username == username), None)
