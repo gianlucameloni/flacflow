@@ -1,3 +1,4 @@
+import { useListeners } from "../audio/listeners";
 import { useQuery } from "@tanstack/react-query";
 import { ListEnd, Pause, Play, Shuffle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -43,12 +44,13 @@ export function LibraryHome({ open, play, browse, scroll, rows }: Props) {
   const p = usePlayer();
   const { favorites } = useLibraryListening();
   const excluded = useListeningExclusion();
-  const options = useQuery({ queryKey: listeningOptionsKey, queryFn: api.libraryListeningOptions, enabled: !excluded });
+  const { id: listener } = useListeners();
+  const options = useQuery({ queryKey: [...listeningOptionsKey, listener], queryFn: () => api.libraryListeningOptions(listener), enabled: !!listener && !excluded });
   const personal = !excluded && options.data?.enabled && ["resume", "forgotten", "unplayed"].some(
     key => !prefs.hidden.some(k => k === key));
   const stats = useQuery({
-    queryKey: [...listeningDataKey, 30, 0],
-    queryFn: ({ signal }) => api.libraryListening(30, 0, signal), enabled: !!personal,
+    queryKey: [...listeningDataKey, listener, 30, 0],
+    queryFn: ({ signal }) => api.libraryListening(30, 0, signal, listener), enabled: !!personal,
   });
   const history = personal ? stats.data : undefined;
   const query = (page: number) => ({

@@ -24,7 +24,7 @@ test("shared history measures actual browser playback, excludes seeks and respec
     const open = page.getByRole("button", { name: "Listening history", exact: true });
     const panel = page.getByRole("dialog", { name: "Listening history", exact: true });
     await open.click();
-    await expect(panel.getByText("Shared listening history is off.")).toBeVisible();
+    await expect(panel.getByText("Listening history is off.")).toBeVisible();
     await panel.getByRole("button", { name: "Enable listening history…" }).press("Enter");
     await expect(panel.getByLabel("Save listening history on this server")).not.toBeChecked();
     await panel.getByLabel("Save listening history on this server").click();
@@ -53,7 +53,7 @@ test("shared history measures actual browser playback, excludes seeks and respec
     await panel.getByRole("button", { name: "Recent plays", exact: true }).click();
     await expect(panel.getByText("Opening", { exact: true })).toBeVisible();
     await panel.getByRole("navigation").getByRole("button", { name: "Listening privacy", exact: true }).click();
-    await panel.getByLabel("Exclude this browser from shared history").check();
+    await panel.getByLabel("Exclude this browser from listening history").check();
     await panel.getByRole("button", { name: "Close", exact: true }).click();
     const atExclusion = await read();
     let reports = 0;
@@ -67,12 +67,56 @@ test("shared history measures actual browser playback, excludes seeks and respec
     await open.click();
     await panel.getByRole("button", { name: "Recent plays", exact: true }).click();
     await panel.getByRole("button", { name: "Remove listening entry for Opening" }).click();
-    await page.getByRole("dialog", { name: "Remove this play from shared history?" }).getByRole("button", { name: "Remove" }).click();
+    await page.getByRole("dialog", { name: "Remove this play from listening history?" }).getByRole("button", { name: "Remove" }).click();
     await expect(panel.getByText("No listening data here yet.")).toBeVisible();
     expect((await read()).history).toHaveLength(0);
   } finally {
     await api.json("put", `${history}/options`, { enabled: false, retention_days: 90 });
     await api.json("delete", history);
     await api.json("delete", `/api/library/folders/${scan.folder_id}`);
+  }
+});
+
+test("switching listeners mid-track keeps the original history and respects private listening", async ({ api, page, state }) => {
+  const root = path.join(state.exportFlac, "Listener switch");
+  fs.mkdirSync(root);
+  const album = path.join(state.source, "Acquisti/2026-12 OTOTOY/Night Signals");
+  const source = fs.readdirSync(album).find((file) => file.includes("Opening") && file.endsWith(".flac"));
+  execFileSync("ffmpeg", ["-v", "error", "-i", path.join(album, source!), "-af", "apad=pad_dur=30",
+    "-c:a", "flac", path.join(root, "01.flac")], { timeout: 15_000 });
+  const scan = await api.json<LibraryScan>("post", "/api/library/folders", { path: root });
+  const profiles = "/api/library/listeners";
+  const { id } = await api.json<{ id: number }>("post", profiles, { name: "Kitchen" });
+  const read = () => api.json<ListeningDashboard>("get", history + "?profile_id=" + id);
+  try {
+    await api.json("put", history + "/options?profile_id=" + id, { enabled: true, retention_days: 0 });
+    await expect.poll(async () => (await api.json<LibraryScan>("get", "/api/library/scan")).status).toBe("done");
+    await page.goto("/#/library");
+    await page.getByRole("combobox", { name: "Listening profile", exact: true }).selectOption(String(id));
+    await page.getByTestId("library-album").click();
+    await page.getByTestId("library-detail").getByRole("button", { name: "Play album", exact: true }).click();
+    const bar = page.getByTestId("player-bar");
+    await expect(bar.getByTestId("player-time")).not.toHaveText("0:00");
+    const details = page.getByTestId("player-details");
+    await bar.getByRole("button", { name: "Now playing" }).click();
+    await details.getByRole("combobox", { name: "Profile for the next track" }).selectOption("1");
+    await expect(details.getByText("Current track · Kitchen")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await bar.getByRole("button", { name: "Pause", exact: true }).click();
+    await expect.poll(async () => (await read()).plays).toBe(1);
+    const before = (await read()).seconds;
+    await bar.getByRole("button", { name: "Now playing" }).click();
+    await details.getByLabel("Private listening in this tab").check();
+    await page.keyboard.press("Escape");
+    const time = await bar.getByTestId("player-time").innerText();
+    await bar.getByRole("button", { name: "Play", exact: true }).click();
+    await expect(bar.getByTestId("player-time")).not.toHaveText(time);
+    await bar.getByRole("button", { name: "Pause", exact: true }).click();
+    expect((await read()).seconds).toBe(before);
+    expect((await api.json<ListeningDashboard>("get", history)).plays).toBe(0);
+  } finally {
+    const item = profiles + "/" + id;
+    await api.json("delete", item, await api.json("get", item));
+    await api.json("delete", "/api/library/folders/" + scan.folder_id);
   }
 });

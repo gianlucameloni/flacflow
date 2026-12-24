@@ -7,7 +7,7 @@ const SECTIONS: Record<string, string[]> = {
   albums: ["source", "recognition", "rules", "tags", "formats", "checks", "online"],
   export: ["profiles", "encoders", "names", "history"],
   cleanup: ["archive"],
-  library: ["home", "playback", "equalizer", "privacy", "lastfm", "subsonic"],
+  library: ["home", "playback", "equalizer", "listeners", "privacy", "lastfm", "subsonic"],
   automation: ["purchases", "auto", "notifications", "media", "hooks"],
   system: ["language", "appearance", "performance", "backup", "transfer", "experimental", "info"],
 };

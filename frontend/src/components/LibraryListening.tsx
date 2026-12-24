@@ -1,3 +1,4 @@
+import { useListeners } from "../audio/listeners";
 import { HistoryDuration, useOptionalNumber } from "./OptionalNumber";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, History, Play, Trash2 } from "lucide-react";
@@ -42,7 +43,8 @@ function HistoryOff({ openPrivacy }: { openPrivacy: () => void }) {
 }
 
 export function ListeningPrivacy() {
-  return <ListeningPanel initialTab="privacy" />;
+  const { id } = useListeners();
+  return <ListeningPanel key={id} initialTab="privacy" />;
 }
 
 function ListeningPanel({ close, initialTab = "overview" }: { close?: () => void; initialTab?: keyof typeof tabs }) {
@@ -55,10 +57,11 @@ function ListeningPanel({ close, initialTab = "overview" }: { close?: () => void
   const [retention, setRetention] = useState<number>();
   const [localError, setLocalError] = useState(false);
   const excluded = useListeningExclusion();
-  const options = useQuery({ queryKey: listeningOptionsKey, queryFn: api.libraryListeningOptions });
+  const { id: listener } = useListeners();
+  const options = useQuery({ queryKey: [...listeningOptionsKey, listener], queryFn: () => api.libraryListeningOptions(listener), enabled: !!listener });
   const stats = useQuery({
-    queryKey: [...listeningDataKey, period, page],
-    queryFn: ({ signal }) => api.libraryListening(period, page, signal),
+    queryKey: [...listeningDataKey, listener, period, page],
+    queryFn: ({ signal }) => api.libraryListening(period, page, signal, listener),
     enabled: tab !== "privacy" && !!options.data?.started_at,
   });
   const devices = useQuery({
@@ -68,7 +71,7 @@ function ListeningPanel({ close, initialTab = "overview" }: { close?: () => void
     meta: { inline: true },
     mutationFn: (run: () => Promise<ListeningOptions | void>) => run(),
     onSuccess: async (current) => {
-      if (current) qc.setQueryData(listeningOptionsKey, current);
+      if (current) qc.setQueryData([...listeningOptionsKey, listener], current);
       else {
         setPage(0);
         await qc.invalidateQueries({ queryKey: listeningOptionsKey });
@@ -81,7 +84,7 @@ function ListeningPanel({ close, initialTab = "overview" }: { close?: () => void
   const config = options.data;
   const duration = useOptionalNumber(config?.retention_days ?? 0, 90, 365);
   const setOptions = (enabled: boolean, retention_days: number) => {
-    apply.mutate(() => api.configureLibraryListening({ enabled, retention_days }));
+    apply.mutate(() => api.configureLibraryListening({ enabled, retention_days }, listener));
   };
   const confirmation = remove !== undefined || retention !== undefined;
   const changeTab = (next: keyof typeof tabs) => {
@@ -148,13 +151,13 @@ function ListeningPanel({ close, initialTab = "overview" }: { close?: () => void
         <Button type="submit" size="sm" disabled={apply.isPending || !duration.valid || !duration.dirty}>{t("common.save")}</Button>
       </form>
       {devices.error && <Alert tone="error">{devices.error.message}</Alert>}
-      {!!devices.data?.devices.length && <fieldset className="space-y-2 border-y border-zinc-500/25 py-3">
+      {devices.data?.devices.some(d => (d.profile_id ?? 1) === listener) && <fieldset className="space-y-2 border-y border-zinc-500/25 py-3">
         <legend className="text-sm font-semibold">{t("listening.excludeDevices")}</legend>
-        {devices.data.devices.map((device) => <label key={device.username} className="flex items-center gap-2 text-sm">
+        {devices.data.devices.filter(d => (d.profile_id ?? 1) === listener).map((device) => <label key={device.username} className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={config.excluded_devices.includes(device.username)} disabled={apply.isPending}
             onChange={(e) => {
               const next = e.target.checked;
-              apply.mutate(() => api.excludeListeningDevice(device.username, next));
+              apply.mutate(() => api.excludeListeningDevice(device.username, next, listener));
             }} />
           {device.name}
         </label>)}
@@ -173,7 +176,7 @@ function ListeningPanel({ close, initialTab = "overview" }: { close?: () => void
         <Button onClick={() => { setRemove(undefined); setRetention(undefined); }} disabled={apply.isPending}>{t("common.cancel")}</Button>
         <Button variant="danger" disabled={apply.isPending} onClick={() => {
           if (retention !== undefined && config) setOptions(config.enabled, retention);
-          else apply.mutate(() => api.clearLibraryListening(remove || undefined));
+          else apply.mutate(() => api.clearLibraryListening(remove || undefined, listener));
         }}>{t("common.remove")}</Button>
       </>}>
       {apply.error && <Alert tone="error">{apply.error.message}</Alert>}
@@ -315,11 +318,12 @@ export function ListeningStats() {
   const t = useT();
   const [period, setPeriod] = useState(30);
   const excluded = useListeningExclusion();
-  const options = useQuery({ queryKey: listeningOptionsKey, queryFn: api.libraryListeningOptions });
+  const { id: listener } = useListeners();
+  const options = useQuery({ queryKey: [...listeningOptionsKey, listener], queryFn: () => api.libraryListeningOptions(listener), enabled: !!listener });
   const enabled = !!options.data?.enabled && !excluded;
   const stats = useQuery({
-    queryKey: [...listeningDataKey, period, 0],
-    queryFn: ({ signal }) => api.libraryListening(period, 0, signal), enabled,
+    queryKey: [...listeningDataKey, listener, period, 0],
+    queryFn: ({ signal }) => api.libraryListening(period, 0, signal, listener), enabled,
   });
   const error = options.error ?? stats.error;
   return <section className="space-y-4" data-testid="listening-stats">
@@ -332,7 +336,7 @@ export function ListeningStats() {
         <TrackGroup title="listening.unfinishedAlbums" tracks={stats.data.unfinished_albums}
           detail={row => t("listening.albumProgress", { n: row.completed, total: row.total })} />
       </> : excluded ? <p>{t("listening.excludeBrowser")}</p> : <HistoryOff openPrivacy={() => setPrivacyOpen(true)} />}
-    {privacyOpen && <ListeningPanel initialTab="privacy" close={() => setPrivacyOpen(false)} />}
+    {privacyOpen && <ListeningPanel key={listener} initialTab="privacy" close={() => setPrivacyOpen(false)} />}
   </section>;
 }
 

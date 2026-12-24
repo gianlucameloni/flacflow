@@ -13,6 +13,13 @@ const announceInterval = 30;
 export const listeningOptionsKey = ["library", "listening-options"] as const;
 export const listeningDataKey = ["library", "listening"] as const;
 
+let privateMode = false;
+export const privateListening = () => privateMode;
+export function setPrivateListening(enabled: boolean) {
+  privateMode = enabled;
+  window.dispatchEvent(new Event(localChange));
+}
+
 export function browserExcluded() {
   try {
     return localStorage.getItem(excludedKey) === "1";
@@ -31,6 +38,7 @@ function subscribe(listener: () => void) {
   };
 }
 
+export const usePrivateListening = () => useSyncExternalStore(subscribe, privateListening, () => false);
 export const useListeningExclusion = () => useSyncExternalStore(subscribe, browserExcluded, () => false);
 
 export function setBrowserExcluded(excluded: boolean): boolean {
@@ -76,7 +84,7 @@ type Visit = {
   announced?: number;
 };
 
-export function createListeningRecorder(policy: (profileId: number) => ListeningOptions | undefined, updated: () => void, selected: () => number = () => 1) {
+export function createListeningRecorder(policy: (profileId: number) => ListeningOptions | undefined, updated: () => void, selected: () => number = () => 1, onListener?: (id?: number) => void) {
   // Keep the listener even when recording is off or its settings are still loading.
   let owner: { track: number; profileId: number } | undefined;
   let visit: Visit | undefined;
@@ -84,7 +92,7 @@ export function createListeningRecorder(policy: (profileId: number) => Listening
 
   function activeGeneration() {
     const current = owner && policy(owner.profileId);
-    return current && (current.enabled || current.scrobbling) && !browserExcluded() ? current.generation : undefined;
+    return current && (current.enabled || current.scrobbling) && !privateListening() && !browserExcluded() ? current.generation : undefined;
   }
 
   function flush(final = false) {
@@ -119,6 +127,7 @@ export function createListeningRecorder(policy: (profileId: number) => Listening
     sample(audio: Pick<HTMLAudioElement, "currentTime" | "duration" | "seeking" | "playbackRate">, item?: PlayItem, final = false) {
       if (isLibraryPlayItem(item) && owner?.track !== item.libraryId) {
         owner = { track: item.libraryId, profileId: selected() };
+        onListener?.(owner.profileId);
       }
       const generation = activeGeneration();
       if (generation === undefined || !isLibraryPlayItem(item) || item.previewKey || item.sourceTrackId !== undefined) {
@@ -164,6 +173,7 @@ export function createListeningRecorder(policy: (profileId: number) => Listening
     finish() {
       previous = undefined;
       flush(true);
+      if (owner) onListener?.();
       owner = undefined;
       visit = undefined;
     },

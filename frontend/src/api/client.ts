@@ -205,7 +205,22 @@ export type SavedWorkspace = {
   archives: number; released?: boolean; restore_bytes?: number; id: number; saved: string; name: string; roots: string[]; albums: number; pending: number; size: number;
 };
 
+export interface Listener { id: number; name: string; is_default: boolean }
+export interface ListenerContents { name: string; devices: string[]; favorites: number; playlists: number; plays: number }
+
+const listeners = "api/library/listeners";
+const scopeQuery = (scope: number, sep = "?") => scope ? sep + "profile_id=" + scope : "";
+
 export const api = {
+  listeners: () => request<Listener[]>(listeners, { cache: "no-store" }),
+  listenerContents: (id: number) => request<ListenerContents>(listeners + "/" + id, { cache: "no-store" }),
+  saveListener: (name: string, id?: number) => request(listeners + (id ? "/" + id : ""), {
+    method: id ? "PUT" : "POST", ...json({ name }),
+  }),
+  defaultListener: (id: number) => request(listeners + "/" + id + "/default", { method: "PUT" }),
+  removeListener: (id: number, contents: ListenerContents) => request(listeners + "/" + id, {
+    method: "DELETE", ...json(contents),
+  }),
   retentionDays: () => request<number>("api/export-history/activity/retention"),
   saveRetentionDays: (days: number) => request<number>(`api/export-history/activity/retention?days=${days}`, { method: "PUT" }),
   replacePurchase: (id: number, other: number, options: { comparison: string; pairs: PurchaseChoice["pairs"]; audio: boolean; cover: boolean; tags: boolean; keep_tags?: string[]; token?: string; selected?: number[]; same_edition?: boolean; confirm_replace?: boolean }) =>
@@ -317,32 +332,32 @@ export const api = {
     ),
   libraryMetadata: (id: number, signal: AbortSignal) =>
     request<LibraryMetadata>(`api/library/albums/${id}/metadata`, { signal, cache: "no-store" }),
-  libraryListeningOptions: () => request<ListeningOptions>("api/library/listening/options", { cache: "no-store" }),
-  configureLibraryListening: (body: Pick<ListeningOptions, "enabled" | "retention_days">) =>
-    request<ListeningOptions>("api/library/listening/options", { method: "PUT", ...json(body) }),
-  excludeListeningDevice: (username: string, excluded: boolean) =>
-    request<ListeningOptions>(`api/library/listening/devices/${encodeURIComponent(username)}`, { method: "PUT", ...json({ excluded }) }),
+  libraryListeningOptions: (scope = 0) => request<ListeningOptions>("api/library/listening/options" + scopeQuery(scope), { cache: "no-store" }),
+  configureLibraryListening: (body: Pick<ListeningOptions, "enabled" | "retention_days">, scope = 0) =>
+    request<ListeningOptions>("api/library/listening/options" + scopeQuery(scope), { method: "PUT", ...json(body) }),
+  excludeListeningDevice: (username: string, excluded: boolean, scope = 0) =>
+    request<ListeningOptions>(`api/library/listening/devices/${encodeURIComponent(username)}` + scopeQuery(scope), { method: "PUT", ...json({ excluded }) }),
   libraryListeningReport: (body: ListeningReport, profileId = 1) =>
     request<void>(`api/library/listening/report${profileId === 1 ? "" : `?profile_id=${profileId}`}`, { method: "POST", ...json(body), keepalive: true }),
   libraryNowPlaying: (body: Pick<ListeningReport, "track_id" | "generation">, profileId = 1) =>
     request<void>(`api/library/listening/now-playing${profileId === 1 ? "" : `?profile_id=${profileId}`}`, { method: "POST", ...json(body) }),
-  libraryListening: (days: number, page: number, signal: AbortSignal) =>
-    request<ListeningDashboard>(`api/library/listening?days=${days}&page=${page}`, { signal, cache: "no-store" }),
-  clearLibraryListening: (id?: string) =>
-    request<void>(`api/library/listening${id ? `/${encodeURIComponent(id)}` : ""}`, { method: "DELETE" }),
-  sharedCollections: () => request<SharedCollections>("api/library/shared", { cache: "no-store" }),
-  sharedPlaylist: (id: number, signal?: AbortSignal) =>
-    request<SharedPlaylistDetail>(`api/library/shared/playlists/${id}`, { signal, cache: "no-store" }),
-  createSharedPlaylist: (name: string, track_ids: number[]) =>
-    request<SharedPlaylist>("api/library/shared/playlists", { method: "POST", ...json({ name, track_ids }) }),
-  updateSharedPlaylist: (id: number, body: { name: string; revision: number; track_ids: number[] }) =>
-    request<SharedPlaylist>(`api/library/shared/playlists/${id}`, { method: "PUT", ...json(body) }),
-  removeSharedPlaylist: (id: number, revision: number) =>
-    request<void>(`api/library/shared/playlists/${id}?revision=${revision}`, { method: "DELETE" }),
-  sharedFavorite: (id: number) =>
-    request<SharedFavoriteStatus>(`api/library/shared/favorites/${id}`, { cache: "no-store" }),
-  setSharedFavorite: (id: number, starred: boolean) =>
-    request<void>(`api/library/shared/favorites/${id}`, { method: "PUT", ...json({ starred }) }),
+  libraryListening: (days: number, page: number, signal: AbortSignal, scope = 0) =>
+    request<ListeningDashboard>(`api/library/listening?days=${days}&page=${page}` + scopeQuery(scope, "&"), { signal, cache: "no-store" }),
+  clearLibraryListening: (id?: string, scope = 0) =>
+    request<void>(`api/library/listening${id ? `/${encodeURIComponent(id)}` : ""}` + scopeQuery(scope), { method: "DELETE" }),
+  sharedCollections: (scope = 0) => request<SharedCollections>("api/library/shared" + scopeQuery(scope), { cache: "no-store" }),
+  sharedPlaylist: (id: number, signal?: AbortSignal, scope = 0) =>
+    request<SharedPlaylistDetail>(`api/library/shared/playlists/${id}` + scopeQuery(scope), { signal, cache: "no-store" }),
+  createSharedPlaylist: (name: string, track_ids: number[], scope = 0) =>
+    request<SharedPlaylist>("api/library/shared/playlists" + scopeQuery(scope), { method: "POST", ...json({ name, track_ids }) }),
+  updateSharedPlaylist: (id: number, body: { name: string; revision: number; track_ids: number[] }, scope = 0) =>
+    request<SharedPlaylist>(`api/library/shared/playlists/${id}` + scopeQuery(scope), { method: "PUT", ...json(body) }),
+  removeSharedPlaylist: (id: number, revision: number, scope = 0) =>
+    request<void>(`api/library/shared/playlists/${id}?revision=${revision}` + scopeQuery(scope, "&"), { method: "DELETE" }),
+  sharedFavorite: (id: number, scope = 0) =>
+    request<SharedFavoriteStatus>(`api/library/shared/favorites/${id}` + scopeQuery(scope), { cache: "no-store" }),
+  setSharedFavorite: (id: number, starred: boolean, scope = 0) =>
+    request<void>(`api/library/shared/favorites/${id}` + scopeQuery(scope), { method: "PUT", ...json({ starred }) }),
   libraryTrackAvailability: (track_ids: number[], signal?: AbortSignal) =>
     request<Record<number, LibraryTrackAvailability>>("api/library/tracks/availability", { method: "POST", ...json({ track_ids }), signal }),
   libraryPlaylistM3u8: (track_ids: number[]) =>

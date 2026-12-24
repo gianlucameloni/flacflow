@@ -1,3 +1,4 @@
+import { ListenerSettings, ListenerSelect } from "../components/Listeners";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArchiveSection, PerformanceSection, ChecksSection, FormatsSection, HistorySection, OnlineSection, PurchasesSection, RecognitionSection, SourceSection, TagsSection } from "../components/GeneralSections";
@@ -103,9 +104,13 @@ function Section({ id }: { id: SectionId }): ReactNode {
       return <SectionShell testId="section-home" scope="device" title={t("settingsNav.home")} intro={t("settingsSec.homeIntro")} effect={t("settingsSec.appearanceEffect")}>
         <DiscoverySettings />
       </SectionShell>;
+    case "listeners":
+      return <SectionShell testId="section-listeners" title={t("settingsNav.listeners")} intro={t("listeners.intro")} effect={t("listeners.effect")}>
+        <ListenerSettings />
+      </SectionShell>;
     case "privacy":
       return <SectionShell testId="section-privacy" related={{ group: "library", section: "lastfm" }} title={t("settingsNav.privacy")} intro={t("settingsSec.privacyIntro")} effect={t("settingsSec.privacyEffect")}>
-        <div className="card p-4"><ListeningPrivacy /></div>
+        <div className="card p-4"><ListenerSelect /><ListeningPrivacy /></div>
       </SectionShell>;
     case "lastfm":
       return <SectionShell testId="section-lastfm" scope="external" related={{ group: "library", section: "privacy" }} title={t("settingsNav.lastfm")} intro={t("settingsSec.lastfmIntro")} effect={t("settingsSec.lastfmEffect")}>

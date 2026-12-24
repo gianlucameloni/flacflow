@@ -6,7 +6,7 @@ How the settings are organised, the interface language, import and export of the
 
 Use **Search settings** above the sidebar or the menu on smaller screens. The same names and keywords work in **Ctrl+K** or **⌘K** anywhere in FlacFlow. Try **Discogs** for *Online metadata* or **scrobbling** for *Last.fm*. The sidebar keeps your search while you open different results. Clear it to see every section.
 
-Check the label beside the heading before changing a preference. *This device* covers local choices such as playback. *Entire installation* covers shared settings such as EQ presets. Other labels flag external services and changes that need a restart. In *History and privacy*, the server keeps shared history, while the browser exclusion applies only to the browser you’re using.
+Check the label beside the heading before changing a preference. *This device* covers local choices such as playback. *Entire installation* covers shared settings such as EQ presets. Other labels flag external services and changes that need a restart. In *History and privacy*, the server keeps each profile’s history, while the browser exclusion applies only to the browser you’re using.
 
 **Workspace**
 
@@ -44,8 +44,9 @@ Check the label beside the heading before changing a preference. *This device* c
 - *Home and browsing* sets the opening view and the order and visibility of Home sections on this device.
 - *Playback* controls gapless playback, ReplayGain and the saved queue on this device.
 - *Equalizer* manages [shared presets](#eq-presets).
-- *History and privacy* opens the same controls as [Listening privacy](tools.md#shared-listening-history) in Library. Excluding this browser also stops it sending plays to Last.fm.
-- *Last.fm* connects one profile for the installation. See [Scrobble to Last.fm](tools.md#scrobble-to-lastfm). Its key, shared secret and connection stay out of the settings JSON, even if you include secrets. `FLACFLOW_LASTFM_API_KEY` and `FLACFLOW_LASTFM_SECRET` override the saved values.
+- [Listening profiles](tools.md#listening-profiles) lets you add listeners and choose a default for new browsers.
+- *History and privacy* opens the same controls as [Listening privacy](tools.md#listening-history) in Library. Excluding this browser also stops it sending plays to Last.fm.
+- *Last.fm* connects the original listening profile. See [Scrobble to Last.fm](tools.md#scrobble-to-lastfm). Its key, shared secret and connection stay out of the settings JSON, even if you include secrets. `FLACFLOW_LASTFM_API_KEY` and `FLACFLOW_LASTFM_SECRET` override the saved values.
 - [Subsonic server](tools.md#listen-with-a-subsonic-client) lets players browse and stream indexed exports.
 
 **Automation**
@@ -204,7 +205,7 @@ These copies contain saved credentials. Keep them private. Scheduled backup rete
 An older version may refuse to open a newer database. If you see “Can't locate revision” or a message about an unknown revision, use the version that last opened the database or restore a compatible copy.
 
 1. Stop FlacFlow, including any containers using this configuration. Save the current configuration folder separately. Restoring an older copy loses database changes made since that copy.
-2. Choose a database from `migration-backups` or `backups` that predates the incompatible change. For a full configuration backup, restore the matching folder instead. Importing the settings JSON alone cannot restore the library.
+2. Choose a database from `migration-backups` or `backups` that predates the incompatible change. For a full configuration backup, restore the matching folder instead. Restore the database and `subsonic-devices.json` from the same backup to keep device assignments consistent. Importing the settings JSON alone cannot restore the library.
 3. Move the current `flacflow.db` and any `flacflow.db-wal` and `flacflow.db-shm` files out of the config folder together. Copy the chosen database into that folder as `flacflow.db`. Keep the original backup.
 4. Start the compatible release and check your library, export profiles and pending edits before writing files. A database restore cannot undo changes to audio files on disk.
 

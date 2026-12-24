@@ -1,3 +1,5 @@
+import { createContext, useContext } from "react";
+import { useListeners } from "../audio/listeners";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, Download, Heart, ListEnd, ListMusic, Pencil, Play, Trash2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -14,19 +16,42 @@ import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 
+const Scope = createContext(0);
+const personal = {
+  "shared.title": "personal.title", "shared.playlists": "personal.playlists", "shared.favorites": "personal.favorites",
+  "shared.shareTitle": "personal.shareTitle", "shared.share": "common.save", "shared.shareHelp": "personal.help",
+  "shared.saved": "personal.saved", "shared.new": "personal.new", "shared.emptyPlaylists": "personal.emptyPlaylists",
+  "shared.emptyFavorites": "personal.emptyFavorites", "shared.addFavorite": "personal.addFavorite",
+  "shared.removeFavorite": "personal.removeFavorite", "shared.edit": "personal.edit",
+  "shared.removePlaylist": "personal.removePlaylist",
+} as const;
+
+function label<K extends keyof typeof personal>(scope: number, key: K): K | typeof personal[K] {
+  return scope ? personal[key] : key;
+}
+
 const muted = "text-sm text-zinc-500 dark:text-zinc-400";
 
 export function SharedFavoriteButton({ item }: { item: PlayItem }) {
+  const { id } = useListeners();
+  return <>
+    {id && <Scope.Provider value={id}><Favorite item={item} /></Scope.Provider>}
+    <Favorite item={item} />
+  </>;
+}
+
+function Favorite({ item }: { item: PlayItem }) {
   const t = useT();
+  const scope = useContext(Scope);
   const qc = useQueryClient();
   const id = item.libraryId;
   const query = useQuery({
-    queryKey: [...sharedCollectionsKey, "favorite", id], queryFn: () => api.sharedFavorite(id!),
+    queryKey: [...sharedCollectionsKey, scope, "favorite", id], queryFn: () => api.sharedFavorite(id!, scope),
     enabled: isLibraryPlayItem(item),
   });
   const starred = query.data?.starred === true;
   const change = useMutation({
-    mutationFn: () => api.setSharedFavorite(id!, !starred),
+    mutationFn: () => api.setSharedFavorite(id!, !starred, scope),
     onSuccess: async () => {
       await Promise.all([
         qc.invalidateQueries({ queryKey: sharedCollectionsKey }),
@@ -36,29 +61,37 @@ export function SharedFavoriteButton({ item }: { item: PlayItem }) {
   });
   if (!query.data?.available && !starred) return null;
   return <Button icon={Heart} size="sm" variant="ghost" aria-pressed={starred} disabled={change.isPending}
-    onClick={() => change.mutate()}>{t(starred ? "shared.removeFavorite" : "shared.addFavorite")}</Button>;
+    onClick={() => change.mutate()}>{t(starred ? label(scope, "shared.removeFavorite") : label(scope, "shared.addFavorite"))}</Button>;
 }
 
-export function SharePlaylistDialog({ initialName, items, close }: {
+export function SharePlaylistDialog(props: {
+  initialName: string; items: PlayItem[]; close: () => void; personalId?: number;
+}) {
+  const scope = useContext(Scope);
+  return <Scope.Provider value={props.personalId ?? scope}><SaveDialog {...props} /></Scope.Provider>;
+}
+
+function SaveDialog({ initialName, items, close }: {
   initialName: string; items: PlayItem[]; close: () => void;
 }) {
   const t = useT();
+  const scope = useContext(Scope);
   const qc = useQueryClient();
   const [name, setName] = useState(initialName);
   const save = useMutation({
     meta: { inline: true },
-    mutationFn: () => api.createSharedPlaylist(name.trim(), items.filter(isLibraryPlayItem).map((item) => item.libraryId)),
+    mutationFn: () => api.createSharedPlaylist(name.trim(), items.filter(isLibraryPlayItem).map((item) => item.libraryId), scope),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: sharedCollectionsKey });
       close();
-      toast(t("shared.saved"));
+      toast(t(label(scope, "shared.saved")));
     },
   });
-  return <Dialog enterPrimary open size="sm" busy={save.isPending} title={t("shared.shareTitle")} onClose={close}
+  return <Dialog enterPrimary open size="sm" busy={save.isPending} title={t(label(scope, "shared.shareTitle"))} onClose={close}
     footer={<><Button onClick={close} disabled={save.isPending}>{t("common.cancel")}</Button>
       <Button type="submit" form="share-library-playlist" variant="primary"
-        disabled={save.isPending || !name.trim()}>{t("shared.share")}</Button></>}>
-    <p className={muted}>{t("shared.shareHelp")}</p>
+        disabled={save.isPending || !name.trim()}>{t(label(scope, "shared.share"))}</Button></>}>
+    <p className={muted}>{t(label(scope, "shared.shareHelp"))}</p>
     <form id="share-library-playlist" onSubmit={(event) => {
       event.preventDefault();
       if (name.trim()) save.mutate();
@@ -74,24 +107,34 @@ export function SharePlaylistDialog({ initialName, items, close }: {
 type CollectionTab = "playlists" | "favorites";
 
 export function SharedLibraryCollections() {
+  const { id } = useListeners();
+  return <>
+    {id && <Scope.Provider key={id} value={id}><CollectionButton /></Scope.Provider>}
+    <CollectionButton />
+  </>;
+}
+
+function CollectionButton() {
   const t = useT();
+  const scope = useContext(Scope);
   const [open, setOpen] = useState(false);
   return <>
-    <Button size="sm" icon={ListMusic} onClick={() => setOpen(true)}>{t("shared.title")}</Button>
+    <Button size="sm" icon={ListMusic} onClick={() => setOpen(true)}>{t(label(scope, "shared.title"))}</Button>
     {open && <CollectionsDialog close={() => setOpen(false)} />}
   </>;
 }
 
 function CollectionsDialog({ close }: { close: () => void }) {
   const t = useT();
+  const scope = useContext(Scope);
   const qc = useQueryClient();
   const player = usePlayer();
   const [selected, setSelected] = useState<number>();
   const [tab, setTab] = useState<CollectionTab>("playlists");
   const [create, setCreate] = useState(false);
-  const query = useQuery({ queryKey: sharedCollectionsKey, queryFn: api.sharedCollections, refetchInterval: 15_000 });
+  const query = useQuery({ queryKey: [...sharedCollectionsKey, scope], queryFn: () => api.sharedCollections(scope), refetchInterval: 15_000 });
   const unstar = useMutation({
-    mutationFn: (id: number) => api.setSharedFavorite(id, false),
+    mutationFn: (id: number) => api.setSharedFavorite(id, false, scope),
     onSuccess: async () => {
       await Promise.all([
         qc.invalidateQueries({ queryKey: sharedCollectionsKey }),
@@ -99,20 +142,20 @@ function CollectionsDialog({ close }: { close: () => void }) {
       ]);
     },
   });
-  return <Dialog open size="lg" title={t("shared.title")} onClose={close}
+  return <Dialog open size="lg" title={t(label(scope, "shared.title"))} onClose={close}
     footer={<Button onClick={close}>{t("common.close")}</Button>}>
-    <p className={muted}>{t("shared.shareHelp")}</p>
-    <nav className="flex flex-wrap gap-2" aria-label={t("shared.title")}>
+    <p className={muted}>{t(label(scope, "shared.shareHelp"))}</p>
+    <nav className="flex flex-wrap gap-2" aria-label={t(label(scope, "shared.title"))}>
       {(["playlists", "favorites"] as const).map((kind) => <Button key={kind} size="sm" aria-pressed={tab === kind}
         variant={tab === kind ? "primary" : "secondary"} onClick={() => { setTab(kind); setSelected(undefined); }}>
-        {t(kind === "playlists" ? "shared.playlists" : "shared.favorites")}
+        {t(kind === "playlists" ? label(scope, "shared.playlists") : label(scope, "shared.favorites"))}
       </Button>)}
     </nav>
     {query.isPending && <p role="status">{t("common.loading")}</p>}
     {query.error && <Alert tone="error">{query.error.message}</Alert>}
     {tab === "playlists" && <>
-      <Button size="sm" onClick={() => setCreate(true)}>{t("shared.new")}</Button>
-      {query.data?.playlists.length === 0 && <p className={muted}>{t("shared.emptyPlaylists")}</p>}
+      <Button size="sm" onClick={() => setCreate(true)}>{t(label(scope, "shared.new"))}</Button>
+      {query.data?.playlists.length === 0 && <p className={muted}>{t(label(scope, "shared.emptyPlaylists"))}</p>}
       <ul className="divide-y divide-zinc-500/25">
         {query.data?.playlists.map((playlist) => <li key={playlist.id} className="py-2">
           <button type="button" className="flex w-full items-center gap-2 rounded text-left text-sm hover:bg-zinc-500/10"
@@ -126,13 +169,13 @@ function CollectionsDialog({ close }: { close: () => void }) {
       </ul>
     </>}
     {tab === "favorites" && <>
-      {query.data?.favorites.length === 0 && <p className={muted}>{t("shared.emptyFavorites")}</p>}
+      {query.data?.favorites.length === 0 && <p className={muted}>{t(label(scope, "shared.emptyFavorites"))}</p>}
       <ul className="divide-y divide-zinc-500/25">
         {query.data?.favorites.map((entry) => <EntryRow key={entry.track_id} entry={entry} onPlay={(item) => {
           player.prepareAudio();
           player.playNow([item]);
         }}>
-          <Button size="sm" icon={Trash2} label={t("shared.removeFavorite")} iconOnly disabled={unstar.isPending}
+          <Button size="sm" icon={Trash2} label={t(label(scope, "shared.removeFavorite"))} iconOnly disabled={unstar.isPending}
             onClick={() => unstar.mutate(entry.track_id)} />
         </EntryRow>)}
       </ul>
@@ -143,18 +186,19 @@ function CollectionsDialog({ close }: { close: () => void }) {
 
 function PlaylistDetails({ id, deleted }: { id: number; deleted: () => void }) {
   const t = useT();
+  const scope = useContext(Scope);
   const qc = useQueryClient();
   const player = usePlayer();
   const query = useQuery({
-    queryKey: [...sharedCollectionsKey, "playlist", id],
-    queryFn: ({ signal }) => api.sharedPlaylist(id, signal), refetchInterval: 15_000,
+    queryKey: [...sharedCollectionsKey, scope, "playlist", id],
+    queryFn: ({ signal }) => api.sharedPlaylist(id, signal, scope), refetchInterval: 15_000,
   });
   const [editing, setEditing] = useState<SharedPlaylistDetail>();
   const [confirm, setConfirm] = useState<SharedPlaylistDetail>();
   const [exporting, setExporting] = useState(false);
   const remove = useMutation({
     meta: { inline: true },
-    mutationFn: (playlist: SharedPlaylistDetail) => api.removeSharedPlaylist(playlist.id, playlist.revision),
+    mutationFn: (playlist: SharedPlaylistDetail) => api.removeSharedPlaylist(playlist.id, playlist.revision, scope),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: sharedCollectionsKey });
       deleted();
@@ -179,7 +223,7 @@ function PlaylistDetails({ id, deleted }: { id: number; deleted: () => void }) {
         }).catch((error) => toast(error instanceof Error ? error.message : t("player.collectionExportError"), "error"))
           .finally(() => setExporting(false));
       }}>{t("shared.export")}</Button>
-      <Button size="sm" icon={Pencil} onClick={() => setEditing(playlist)}>{t("shared.edit")}</Button>
+      <Button size="sm" icon={Pencil} onClick={() => setEditing(playlist)}>{t(label(scope, "shared.edit"))}</Button>
       <Button size="sm" icon={Trash2} onClick={() => { remove.reset(); setConfirm(playlist); }}>{t("common.remove")}</Button>
     </div>
     <ol className="max-h-64 divide-y divide-zinc-500/25 overflow-y-auto">
@@ -189,7 +233,7 @@ function PlaylistDetails({ id, deleted }: { id: number; deleted: () => void }) {
       }} />)}
     </ol>
     {editing && <EditSharedPlaylist original={editing} close={() => setEditing(undefined)} />}
-    {confirm && <Dialog open destructive busy={remove.isPending} title={t("shared.removePlaylist", { name: confirm.name })}
+    {confirm && <Dialog open destructive busy={remove.isPending} title={t(label(scope, "shared.removePlaylist"), { name: confirm.name })}
       onClose={() => setConfirm(undefined)} footer={<>
         <Button onClick={() => setConfirm(undefined)} disabled={remove.isPending}>{t("common.cancel")}</Button>
         <Button variant="danger" onClick={() => remove.mutate(confirm)} disabled={remove.isPending}>{t("common.remove")}</Button>
@@ -201,6 +245,7 @@ function PlaylistDetails({ id, deleted }: { id: number; deleted: () => void }) {
 
 function EditSharedPlaylist({ original, close }: { original: SharedPlaylistDetail; close: () => void }) {
   const t = useT();
+  const scope = useContext(Scope);
   const qc = useQueryClient();
   const player = usePlayer();
   const [name, setName] = useState(original.name);
@@ -212,12 +257,12 @@ function EditSharedPlaylist({ original, close }: { original: SharedPlaylistDetai
     meta: { inline: true },
     mutationFn: () => api.updateSharedPlaylist(original.id, {
       name: name.trim(), revision: original.revision, track_ids: entries.map((entry) => entry.track_id),
-    }),
+    }, scope),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: sharedCollectionsKey });
       close();
     },
-    onError: () => { void qc.invalidateQueries({ queryKey: [...sharedCollectionsKey, "playlist", original.id] }); },
+    onError: () => { void qc.invalidateQueries({ queryKey: [...sharedCollectionsKey, scope, "playlist", original.id] }); },
   });
   function move(index: number, offset: -1 | 1) {
     setEntries((old) => {
@@ -226,7 +271,7 @@ function EditSharedPlaylist({ original, close }: { original: SharedPlaylistDetai
       return current;
     });
   }
-  return <Dialog enterPrimary open busy={save.isPending} title={t("shared.edit")} onClose={close} size="lg"
+  return <Dialog enterPrimary open busy={save.isPending} title={t(label(scope, "shared.edit"))} onClose={close} size="lg"
     footer={<><Button onClick={close} disabled={save.isPending}>{t("common.cancel")}</Button>
       <Button type="submit" form="edit-library-playlist" variant="primary"
         disabled={save.isPending || !name.trim()}>{t("common.save")}</Button></>}>
