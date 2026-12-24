@@ -26,7 +26,7 @@ def _ids(values: MultiDict[str, str], key: str, *, minimum: int = 1) -> list[int
 def _playlist(row: LibrarySharedPlaylist, owner: str, tracks: dict[int, shared.Export], *, details: bool) -> dict:
     entries = [tracks[track_id] for track_id in row.track_ids if track_id in tracks]
     info = {
-        "id": str(row.id), "name": row.name, "owner": owner, "public": True, "comment": row.comment,
+        "id": str(row.id), "name": row.name, "owner": owner, "public": row.scope == 0, "comment": row.comment,
         "created": shared.formatted_time(row.created_at), "changed": shared.formatted_time(row.updated_at),
         "songCount": len(entries), "duration": round(sum(entry.track.duration for entry in entries)),
     }
@@ -47,13 +47,13 @@ def _songs(payload: dict) -> Iterable[dict]:
                     yield from _songs(entry)
 
 
-def decorate_favorites(session: Session, access: Access, payload: dict) -> dict:
+def decorate_favorites(session: Session, access: Access, payload: dict, scope: int = 0) -> dict:
     songs = list(_songs(payload))
     ids = {int(song["id"]) for song in songs}
     if ids:
         dates = dict(session.exec(select(
             LibrarySharedFavorite.track_id, LibrarySharedFavorite.created_at,
-        ).where(col(LibrarySharedFavorite.track_id).in_(selected(ids)))).all())
+        ).where(LibrarySharedFavorite.scope == scope, col(LibrarySharedFavorite.track_id).in_(selected(ids)))).all())
         verified = shared.exports(session, access, dates)
         for song in songs:
             track_id = int(song["id"])
@@ -63,14 +63,14 @@ def decorate_favorites(session: Session, access: Access, payload: dict) -> dict:
 
 
 def dispatch(
-    session: Session, access: Access, method: str, owner: str, values: MultiDict[str, str],
+    session: Session, access: Access, method: str, owner: str, values: MultiDict[str, str], scope: int = 0,
 ) -> dict:
     params = dict(values)
     if method in MUTATIONS:
         begin_write(session)
     match method:
         case "getStarred" | "getStarred2":
-            favorites = shared.favorites(session)
+            favorites = shared.favorites(session, scope)
             tracks = shared.exports(session, access, (row.track_id for row in favorites))
             songs = [
                 {**_song_item(tracks[row.track_id].track, tracks[row.track_id].album),
@@ -82,32 +82,32 @@ def dispatch(
             ids = _ids(values, "id")
             if not ids or "albumId" in params or "artistId" in params:
                 raise ValueError("id")
-            shared.set_favorites(session, access, ids, method == "star", verify_removal=True)
+            shared.set_favorites(session, access, ids, method == "star", verify_removal=True, scope=scope)
             session.commit()
             return {}
         case "getPlaylists":
             if params.get("username", owner) != owner:
                 raise PermissionError("username")
-            rows = shared.playlists(session)
+            rows = shared.playlists(session, scope)
             tracks = shared.exports(session, access, (track_id for row in rows for track_id in row.track_ids))
             return {"playlists": {"playlist": [_playlist(row, owner, tracks, details=False) for row in rows]}}
         case "getPlaylist":
-            row = shared.playlist(session, _integer(params, "id", minimum=1))
+            row = shared.playlist(session, _integer(params, "id", minimum=1), scope)
             return {"playlist": _playlist(row, owner, shared.exports(session, access, row.track_ids), details=True)}
         case "createPlaylist":
-            if params.get("public", "true").lower() != "true":
+            if not scope and params.get("public", "true").lower() != "true":
                 raise ValueError("public")
-            row = shared.playlist(session, _integer(params, "playlistId", minimum=1)) if "playlistId" in params else None
+            row = shared.playlist(session, _integer(params, "playlistId", minimum=1), scope) if "playlistId" in params else None
             ids = _ids(values, "songId")
             shared.require_exports(session, access, ids)
-            saved = shared.save(session, access, name=row.name if row else params.get("name", ""), ids=ids, row=row)
+            saved = shared.save(session, access, scope=scope, name=row.name if row else params.get("name", ""), ids=ids, row=row)
             result = _playlist(saved, owner, shared.exports(session, access, ids), details=True)
             session.commit()
             return {"playlist": result}
         case "updatePlaylist":
-            if params.get("public", "true").lower() != "true":
+            if not scope and params.get("public", "true").lower() != "true":
                 raise ValueError("public")
-            row = shared.playlist(session, _integer(params, "playlistId", minimum=1))
+            row = shared.playlist(session, _integer(params, "playlistId", minimum=1), scope)
             indices = set(_ids(values, "songIndexToRemove", minimum=0))
             added = _ids(values, "songIdToAdd")
             shared.require_exports(session, access, added)
@@ -120,12 +120,12 @@ def dispatch(
                 removed_positions = {exposed_positions[index] for index in indices}
                 ids = [track_id for index, track_id in enumerate(ids) if index not in removed_positions]
             shared.save(
-                session, access, name=params.get("name", row.name), ids=[*ids, *added], row=row, comment=params.get("comment"),
+                session, access, scope=scope, name=params.get("name", row.name), ids=[*ids, *added], row=row, comment=params.get("comment"),
             )
             session.commit()
             return {}
         case "deletePlaylist":
-            session.delete(shared.playlist(session, _integer(params, "id", minimum=1)))
+            session.delete(shared.playlist(session, _integer(params, "id", minimum=1), scope))
             session.commit()
             return {}
         case _:

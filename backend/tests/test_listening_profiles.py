@@ -53,3 +53,26 @@ def test_lifecycle_and_rollback(tmp_path):
         session.commit()
         with pytest.raises(IntegrityError):
             session.connection().exec_driver_sql("UPDATE listeningprofile SET is_default = 1")
+
+
+def test_web_profile_lifecycle_and_delete_preview(client):
+    url = "/api/library/listeners"
+    assert client.get(url).json() == [{"name": "Default", "id": 1, "is_default": True}]
+    assert client.post(url, json={"name": "default"}).status_code == 409
+    assert client.post(url, json={"name": "  "}).status_code == 422
+    new = client.post(url, json={"name": "Anna"}).json()["id"]
+    item = f"{url}/{new}"
+    assert client.put(item + "/default").is_success
+    assert client.get(url).json()[0]["id"] == new
+    old = client.get(item).json()
+    assert client.request("DELETE", item, json=old).status_code == 409
+    assert client.put(url + "/1/default").is_success
+    assert client.put(item, json={"name": "Home"}).is_success
+    assert client.request("DELETE", item, json=old).status_code == 409
+    device = client.post("/api/subsonic/devices", json={"name": "Phone", "profile_id": new}).json()
+    preview = client.get(item).json()
+    assert preview["devices"] == ["Phone"]
+    assert client.request("DELETE", item, json=preview).status_code == 409
+    assert client.delete("/api/subsonic/devices/" + device["username"]).is_success
+    assert client.request("DELETE", item, json=client.get(item).json()).is_success
+    assert client.get(item).status_code == 404

@@ -4,11 +4,12 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Query, Response
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
 from ..core import library_shared as shared
+from ..core import listening_profiles
 from ..core.library import Access
 from ..db.models import LibrarySharedFavorite
 from ..db.session import begin_write
@@ -24,6 +25,18 @@ PRIVATE = {"Cache-Control": "private, no-store"}
 
 def _private(response: Response) -> None:
     response.headers.update(PRIVATE)
+
+
+def collection_scope(request: Request, profile_id: int | None = Query(None, ge=1, le=2**53 - 1), session: Session = Depends(get_session)) -> int:
+    if request.method not in {'GET', 'HEAD'}:
+        begin_write(session)
+    if profile_id is None:
+        return 0
+    try:
+        listening_profiles.require(session, profile_id)
+    except KeyError as exc:
+        raise fail(404, "library.listener_missing") from exc
+    return profile_id
 
 
 class CreatePlaylist(BaseModel):
@@ -58,11 +71,11 @@ def _issues() -> Iterator[None]:
 
 
 @router.get("", dependencies=[Depends(_private)])
-def collections(session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep)) -> dict:
-    favorites = shared.favorites(session)
+def collections(scope: int = Depends(collection_scope), session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep)) -> dict:
+    favorites = shared.favorites(session, scope)
     tracks = shared.exports(session, Access(settings), (row.track_id for row in favorites))
     return {
-        "playlists": [shared.playlist_summary(row) for row in shared.playlists(session)],
+        "playlists": [shared.playlist_summary(row) for row in shared.playlists(session, scope)],
         "favorites": [
             {"track_id": row.track_id, "item": shared.export_info(tracks[row.track_id]) if row.track_id in tracks else None}
             for row in favorites
@@ -72,12 +85,12 @@ def collections(session: Session = Depends(get_session), settings: Settings = De
 
 @router.post("/playlists", status_code=201, dependencies=[Depends(_private)])
 def create_playlist(
-    body: CreatePlaylist, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+    body: CreatePlaylist, scope: int = Depends(collection_scope), session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
 ) -> dict:
     with _issues():
         begin_write(session)
         access = Access(settings)
-        row = shared.save(session, access, name=body.name, ids=body.track_ids)
+        row = shared.save(session, access, name=body.name, ids=body.track_ids, scope=scope)
         result = shared.playlist_summary(row)
         session.commit()
         return result
@@ -85,22 +98,22 @@ def create_playlist(
 
 @router.get("/playlists/{playlist_id}", dependencies=[Depends(_private)])
 def playlist(
-    playlist_id: RouteID, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+    playlist_id: RouteID, scope: int = Depends(collection_scope), session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
 ) -> dict:
     with _issues():
-        return shared.playlist_info(session, Access(settings), shared.playlist(session, playlist_id))
+        return shared.playlist_info(session, Access(settings), shared.playlist(session, playlist_id, scope))
 
 
 @router.put("/playlists/{playlist_id}", dependencies=[Depends(_private)])
 def update_playlist(
-    playlist_id: RouteID, body: UpdatePlaylist, session: Session = Depends(get_session),
+    playlist_id: RouteID, body: UpdatePlaylist, scope: int = Depends(collection_scope), session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
 ) -> dict:
     with _issues():
         begin_write(session)
-        row = shared.playlist(session, playlist_id)
+        row = shared.playlist(session, playlist_id, scope)
         shared.save(
-            session, Access(settings), row=row, expected_revision=body.revision, name=body.name,
+            session, Access(settings), row=row, scope=scope, expected_revision=body.revision, name=body.name,
             ids=row.track_ids if body.track_ids is None else body.track_ids,
         )
         result = shared.playlist_summary(row)
@@ -111,11 +124,11 @@ def update_playlist(
 @router.delete("/playlists/{playlist_id}", status_code=204)
 def delete_playlist(
     playlist_id: RouteID, revision: int = Query(ge=1, le=2**53 - 1),
-    session: Session = Depends(get_session),
+    scope: int = Depends(collection_scope), session: Session = Depends(get_session),
 ) -> Response:
     with _issues():
         begin_write(session)
-        row = shared.playlist(session, playlist_id)
+        row = shared.playlist(session, playlist_id, scope)
         if row.revision != revision:
             raise shared.ConcurrentEdit
         session.delete(row)
@@ -125,19 +138,19 @@ def delete_playlist(
 
 @router.get("/favorites/{track_id}", dependencies=[Depends(_private)])
 def favorite(
-    track_id: RouteID, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+    track_id: RouteID, scope: int = Depends(collection_scope), session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
 ) -> dict:
-    return {"starred": session.get(LibrarySharedFavorite, track_id) is not None,
+    return {"starred": session.get(LibrarySharedFavorite, (track_id, scope)) is not None,
             "available": track_id in shared.exports(session, Access(settings), [track_id])}
 
 
 @router.put("/favorites/{track_id}", status_code=204)
 def set_favorite(
-    track_id: RouteID, body: Favorite, session: Session = Depends(get_session),
+    track_id: RouteID, body: Favorite, scope: int = Depends(collection_scope), session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
 ) -> Response:
     with _issues():
         begin_write(session)
-        shared.set_favorites(session, Access(settings), [track_id], body.starred, verify_removal=False)
+        shared.set_favorites(session, Access(settings), [track_id], body.starred, verify_removal=False, scope=scope)
         session.commit()
     return Response(status_code=204, headers=PRIVATE)

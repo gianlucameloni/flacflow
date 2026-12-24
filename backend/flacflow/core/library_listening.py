@@ -371,7 +371,8 @@ def dashboard(session: Session, access: library.Access, days: int, page: int, pr
         result["rediscover"] = _pick_matching(session, access, (
             row for row in session.exec(ordered).yield_per(128) if key_for(row[0], row[1]) in old
         ))
-    old_favorites = [row for row in library_shared.favorites(session) if row.created_at <= now - 30 * DAY_MS]
+    favorites = {row.track_id: row for scope in (0, profile_id) for row in library_shared.favorites(session, scope)}
+    old_favorites = [row for row in favorites.values() if row.created_at <= now - 30 * DAY_MS]
     available_favorites = library_shared.exports(session, access, (row.track_id for row in old_favorites))
     for favorite in old_favorites:
         entry = available_favorites.get(favorite.track_id)

@@ -114,9 +114,64 @@ def test_old_shared_favorites_in_rediscovery(client, settings, make_flac):
     assert client.put(f"{SHARED}/favorites/{opening}", json={"starred": True}).status_code == 204
     assert client.put(f"{SHARED}/favorites/{ids['Reference']}", json={"starred": True}).status_code == 422
     with Session(client.app.state.engine) as session:
-        favorite = session.get(LibrarySharedFavorite, opening)
+        favorite = session.get(LibrarySharedFavorite, (opening, 0))
         favorite.created_at = library_listening.now_ms() - 40 * library_listening.DAY_MS
         session.add(favorite)
         session.commit()
     assert client.put("/api/library/listening/options", json={"enabled": True, "retention_days": 90}).is_success
     assert [row["title"] for row in client.get("/api/library/listening").json()["old_favorites"]] == ["Opening"]
+
+
+def test_personal_collections_follow_credentials_and_reject_other_ids(client, settings, make_flac):
+    from flacflow.core import listening_profiles
+
+    ids, _, _ = seed(client, settings, make_flac)
+    track = ids["Opening"]
+    with Session(client.app.state.engine) as session:
+        anna = listening_profiles.save(session, "Anna").id
+        session.commit()
+    _, phone = credentials(client)
+    _, other = credentials(client, "Desktop")
+    assert client.put(ADMIN, json={"enabled": True}).is_success
+    url = f"{ADMIN}/devices/{phone['u']}"
+    assert client.put(url, json={"name": "Phone", "profile_id": 999}).status_code == 404
+    assert client.put(url, json={"name": "Phone", "profile_id": anna}).is_success
+    assert client.put(url, json={"name": "Phone 2"}).json()["profile_id"] == anna
+
+    def wire(method, auth, **params):
+        return client.get(f"/rest/{method}", params=auth | params).json()["subsonic-response"]
+
+    private = wire("createPlaylist", phone, name="Drive", songId=track)["playlist"]
+    assert not private["public"]
+    for scope in ("", "?profile_id=1"):
+        assert client.post(SHARED + "/playlists" + scope, json={"name": "Drive", "track_ids": []}).is_success
+        assert client.get(f"{SHARED}/playlists/{private['id']}" + scope).status_code == 404
+    assert wire("getPlaylist", other, id=private["id"], profile_id=anna)["error"]["code"] == 70
+    assert wire("deletePlaylist", other, id=private["id"])["error"]["code"] == 70
+    assert wire("updatePlaylist", other, playlistId=private["id"], name="No")["error"]["code"] == 70
+    assert wire("star", phone, id=track)["status"] == "ok"
+    assert wire("getPlaylist", phone, id=private["id"])["playlist"]["entry"][0]["starred"]
+    assert not wire("getStarred2", other)["starred2"]["song"]
+    assert client.get(SHARED + f"?profile_id={anna}").json()["favorites"][0]["track_id"] == track
+    assert wire("star", other, id=track)["status"] == "ok"
+    assert wire("unstar", phone, id=track)["status"] == "ok"
+    assert wire("getStarred2", other)["starred2"]["song"]
+    assert client.delete(url).is_success
+    assert wire("getPlaylists", phone)["error"]["code"] == 40
+    assert client.get(SHARED + f"?profile_id={anna}").json()["playlists"][0]["name"] == "Drive"
+
+
+def test_migrate_shared_collections(tmp_path):
+    from alembic import command
+
+    from flacflow.db.session import alembic_config, make_engine, run_migrations
+
+    engine = make_engine(tmp_path / "existing.db")
+    command.upgrade(alembic_config(str(engine.url)), "0059")
+    with engine.begin() as conn:
+        conn.exec_driver_sql("INSERT INTO librarysharedplaylist VALUES (12,'Mix','mix','[1,2,1]','',10,20,3)")
+        conn.exec_driver_sql("INSERT INTO librarysharedfavorite VALUES (1,10)")
+    run_migrations(engine)
+    with engine.connect() as conn:
+        assert conn.exec_driver_sql("SELECT id,track_ids,revision,scope FROM librarysharedplaylist").one() == (12, "[1,2,1]", 3, 0)
+        assert conn.exec_driver_sql("SELECT track_id,created_at,scope FROM librarysharedfavorite").one() == (1, 10, 0)

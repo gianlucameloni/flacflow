@@ -16,6 +16,8 @@ from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
 
 class DeviceOptions(BaseModel):
+    # Missing in pre-profile device files. Keep those credentials in shared mode.
+    profile_id: int | None = Field(default=None, strict=True, ge=1, le=2**53 - 1)
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
     format: Literal["", "MP3", "FLAC"] = ""
 

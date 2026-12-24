@@ -9,7 +9,7 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, BigInteger, Column, Index, String, text
+from sqlalchemy import JSON, BigInteger, Column, Index, String, UniqueConstraint, text
 from sqlalchemy.types import TypeDecorator
 from sqlmodel import Field, SQLModel
 
@@ -572,11 +572,12 @@ class LastfmPlay(SQLModel, table=True):
 
 
 class LibrarySharedPlaylist(SQLModel, table=True):
-    __table_args__ = {"sqlite_autoincrement": True}
+    __table_args__ = (UniqueConstraint("scope", "name_key", name="uq_scope_name"), {"sqlite_autoincrement": True})
 
     id: int | None = Field(default=None, primary_key=True)
     name: str
-    name_key: str = Field(unique=True)
+    scope: int = 0
+    name_key: str
     track_ids: list[int] = Field(sa_column=Column(JSON, nullable=False))
     comment: str = ""
     created_at: int = Field(sa_type=BigInteger)
@@ -586,6 +587,7 @@ class LibrarySharedPlaylist(SQLModel, table=True):
 
 class LibrarySharedFavorite(SQLModel, table=True):
     track_id: int = Field(primary_key=True)
+    scope: int = Field(default=0, primary_key=True)
     created_at: int = Field(sa_type=BigInteger)
 
 
