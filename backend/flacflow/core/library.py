@@ -266,6 +266,7 @@ def _scan(
     root: Path, access: Access, previous: dict[str, dict[str, Any]], disc_regex: str, cover_names: list[str],
     cancel: threading.Event, progress: Callable[..., None],
 ) -> list[tuple[dict[str, Any], list[dict[str, Any]]]]:
+    kind = access.kind(root)
     disc_re = re.compile(disc_regex, re.IGNORECASE)
     families: dict[Path, list[dict[str, Any]]] = {}
     covers: dict[Path, str] = {}
@@ -335,7 +336,24 @@ def _scan(
         _alive(cancel)
         manifest = _manifest(folder / MANIFEST_NAME)
         for partition, group in _partition(tracks):
-            catalog.append((_album(folder, partition, group, covers.get(folder), manifest), group))
+            # Keep mixed-codec albums intact unless positions recur across formats.
+            copies: dict[str, list[dict[str, Any]]] = {}
+            positions: dict[tuple[int, int], str] = {}
+            repeated = False
+            for row in group:
+                codec = row["format"].partition(" ")[0]
+                copies.setdefault(codec, []).append(row)
+                if row["track"]:
+                    position = (row["disc"] or 1, row["track"])
+                    repeated |= positions.setdefault(position, codec) != codec
+            if repeated and kind == "export":
+                for i, codec in enumerate(sorted(copies)):
+                    copy = _album(folder, partition, copies[codec], covers.get(folder), manifest)
+                    if i:
+                        copy["key"] += "-" + codec
+                    catalog.append((copy, copies[codec]))
+            else:
+                catalog.append((_album(folder, partition, group, covers.get(folder), manifest), group))
     progress(files=files, skipped=skipped, albums=len(catalog), force=True)
     return catalog
 

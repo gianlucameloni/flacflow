@@ -9,6 +9,7 @@ import { libraryCoverUrl } from "../audio/playQueue";
 import { listeningDataKey, listeningOptionsKey, useListeningExclusion } from "../audio/sharedListening";
 import { useT } from "../i18n";
 import { formatDuration } from "../lib";
+import { useLibraryFormat } from "./libraryBrowse";
 import { useDiscoverySettings } from "./DiscoverySettings";
 import { SettingsLink } from "./SettingsLink";
 import { LibraryCover } from "./LibraryNotice";
@@ -40,6 +41,7 @@ type Props = {
 export function LibraryHome({ open, play, browse, scroll, rows }: Props) {
   const t = useT();
   const [prefs] = useDiscoverySettings();
+  const { preferred } = useLibraryFormat();
   const [offset, setOffset] = useState<number>();
   const p = usePlayer();
   const { favorites } = useLibraryListening();
@@ -54,8 +56,8 @@ export function LibraryHome({ open, play, browse, scroll, rows }: Props) {
   });
   const history = personal ? stats.data : undefined;
   const query = (page: number) => ({
-    queryKey: ["library", "discovery", page],
-    queryFn: ({ signal }: { signal: AbortSignal }) => api.libraryDiscovery(page, signal),
+    queryKey: ["library", "discovery", page, preferred],
+    queryFn: ({ signal }: { signal: AbortSignal }) => api.libraryDiscovery(page, signal, preferred),
   });
   const home = useQuery(query(0));
   const arrivals = useQuery({ ...query(offset ?? 0), enabled: offset !== undefined });
@@ -101,7 +103,7 @@ export function LibraryHome({ open, play, browse, scroll, rows }: Props) {
         <p className="discovery-label">{t("discover.featured")}</p>
         <h2><button className="text-left hover:underline" onClick={() => open(album)}>{album.title}</button></h2>
         <p className="text-lg">{album.artist}</p>
-        <p className="mt-2 text-xs opacity-80">{t("count.track", { n: album.track_count })} · {album.formats.join(" · ")}</p>
+        <p className="mt-2 text-xs opacity-80">{t("count.track", { n: album.track_count })} · {album.variants?.map(v => v.codec).join(" · ") || album.formats.join(" · ")}</p>
         <div className="mt-5 flex flex-wrap gap-2">
           <Button icon={Play} variant="primary" disabled={!album.available} onClick={() => play(album)}>{t("player.play")}</Button>
           <Button icon={ListEnd} disabled={!album.available} onClick={() => play(album, true)}>{t("player.appendQueue")}</Button>

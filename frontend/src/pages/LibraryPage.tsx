@@ -24,7 +24,7 @@ import {
   LibraryArtists, LibraryDirectories, LibraryTags, releasePath, type BrowseDirectory, type DrillValue,
 } from "../components/LibraryNavigation";
 import { LibraryAlbumResults, LibraryTrackResults, trackColumns, type TrackColumn } from "../components/LibraryResults";
-import { libraryParams, libraryPlayTrack } from "../components/libraryBrowse";
+import { libraryParams, libraryPlayTrack, useLibraryFormat } from "../components/libraryBrowse";
 import { usePlayer } from "../components/Player";
 import { SharedLibraryCollections } from "../components/SharedLibraryCollections";
 import { Alert } from "../components/ui/Alert";
@@ -45,7 +45,7 @@ const modes = {
 
 type BrowseView = {
   metric?: Metric;
-  preferred?: string;
+  separateCopies?: boolean;
   mode: keyof typeof modes;
   layout: "grid" | "table";
   text: string;
@@ -60,11 +60,11 @@ type BrowseView = {
 };
 type SavedView = { name: string; view: BrowseView };
 
-function playlistQuery(view: BrowseView): LibraryQuery {
+function playlistQuery(view: BrowseView, preferred: string): LibraryQuery {
   const dir = view.directories?.at(-1);
   const trail = [view.artist, ...(view.tagTrail ?? [])];
   return {
-    ...view.filters, metric: view.metric?.metric, preferred_format: view.preferred, q: view.text.trim(),
+    ...view.filters, metric: view.metric?.metric, preferred_format: view.separateCopies ? "" : preferred, q: view.text.trim(),
     folder_id: dir?.folder_id ?? (view.folder ? Number(view.folder) : undefined), directory: dir?.path,
     drill: trail.flatMap(val => val ? [`${val.field}:${val.key}`] : []),
   };
@@ -96,6 +96,7 @@ export function LibraryPage() {
   const [restore] = useState(() => lastResults?.key === entry.key ? lastResults : undefined);
   const player = usePlayer();
   const [prefs] = useDiscoverySettings();
+  const { preferred } = useLibraryFormat();
   const [panel, setPanel] = useState<"home" | "stats" | "browse">(() =>
     (restore?.home ?? (prefs.start && !entry.libraryFind && !entry.libraryDiscography)) ? "home" : "browse");
   const rows = useRef<Record<string, number>>(restore?.rows ?? {});
@@ -176,15 +177,16 @@ export function LibraryPage() {
   const directories = view.directories?.filter((dir) => roots.some((root) => root.id === dir.folder_id)) ?? [];
   const directory = directories.at(-1);
   const tagDrill = trail.map((value) => `${value.field}:${value.key}`);
+  const browseFormat = view.separateCopies ? "" : preferred;
   const query: LibraryQuery = {
-    ...filters, metric: view.metric?.metric, preferred_format: view.preferred, q: search, folder_id: directory?.folder_id ?? active?.id, directory: directory?.path,
+    ...filters, metric: view.metric?.metric, preferred_format: browseFormat, q: search, folder_id: directory?.folder_id ?? active?.id, directory: directory?.path,
     drill: view.artist ? [`${view.artist.field}:${view.artist.key}`, ...tagDrill] : tagDrill,
   };
   const filtered = !!view.metric || !!search || !!query.directory || !!query.drill?.length || Object.values(filters).some((values) => values.length > 0);
   function openAlbum(album: LibraryAlbum, track?: number) {
     lastResults = { rows: rows.current, home, key: entry.key, scroll: window.scrollY, selected, view };
     void navigate({ to: "/library/album/$albumId", params: { albumId: String(album.id) },
-      search: { track }, state: { libraryOrigin: home ? { query: {}, filtered: false } : { query, filtered } } });
+      search: { track }, state: { libraryOrigin: home ? { query: { preferred_format: preferred }, filtered: false } : { query, filtered } } });
   }
   const queryPage = (offset: number, limit: number) => {
     const params = libraryParams(query);
@@ -199,7 +201,7 @@ export function LibraryPage() {
     (offset, limit, signal) => api.libraryTracks(queryPage(offset, limit), signal),
     browsing && roots.length > 0 && mode === "tracks");
   const facets = useQuery({
-    queryKey: ["library", "facets"], queryFn: ({ signal }) => api.libraryFacets(signal), enabled: browsing && roots.length > 0,
+    queryKey: ["library", "facets", browseFormat], queryFn: ({ signal }) => api.libraryFacets(signal, browseFormat), enabled: browsing && roots.length > 0,
   });
   const results = !browsing ? undefined : mode === "albums" ? albums : mode === "tracks" ? tracks : undefined;
   const restored = useRef(false);
@@ -217,7 +219,8 @@ export function LibraryPage() {
     mutationFn: ({ params }: { params: LibraryQueueQuery; track?: number; action: "playNow" | "playNext" | "append" }) => api.libraryQueue(params),
     onSuccess: ({ items }, { action, track }) => {
       const queue = items.map((item) => libraryPlayTrack(item, item.album));
-      const resume = queue.find(item => item.libraryId === track);
+      const resume = track === undefined ? undefined : queue[items.findIndex(item =>
+        item.id === track || item.variants?.some(copy => copy.id === track))];
       if (resume) player.play(resume, queue, 0);
       else if (queue.length) player[action](queue);
     },
@@ -417,15 +420,15 @@ export function LibraryPage() {
         browse={startBrowse}
         play={(album, append, track) => {
           player.prepareAudio();
-          playback.mutate({ params: { scope: "albums", album_ids: [album.id] }, track, action: append ? "append" : "playNow" });
+          playback.mutate({ params: { preferred_format: preferred, scope: "albums", album_ids: [album.id] }, track, action: append ? "append" : "playNow" });
         }} /> : <>
       <div className="flex flex-wrap items-center gap-2 empty:hidden">
-        {((facets.data?.facets.format.length ?? 0) > 1 || view.preferred) && <label className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="whitespace-nowrap">{t("library.copies")}</span>
-          <select className="select" value={view.preferred ?? ""} onChange={(e) => update({ preferred: e.target.value }, true)}>
-            <option value="">{t("library.eachFormat")}</option>
-            {(facets.data?.facets.format ?? []).map(({ value: codec }) =>
-              <option key={codec} value={codec}>{t("library.preferFormat", { codec })}</option>)}
+        {((facets.data?.facets.format.length ?? 0) > 1 || view.separateCopies) && <label className="flex flex-wrap items-center gap-2 text-sm">
+          <span>{t("library.copies")}</span>
+          <select className="select max-w-full" value={view.separateCopies ? "each" : "group"}
+            onChange={e => update({ separateCopies: e.target.value === "each" }, true)}>
+            <option value="group">{t("library.groupFormats")}</option>
+            <option value="each">{t("library.eachFormat")}</option>
           </select>
         </label>}
         {roots.length > 1 && <select className="select max-w-full sm:max-w-xs" value={active?.id ?? ""} aria-label={t("library.all")}
@@ -479,7 +482,11 @@ export function LibraryPage() {
           playback.mutate({ params: { ...query, album_ids: [album.id], scope: "albums" }, action: "playNow" });
         }} albums={albums.items} grid={view.layout === "grid"}
         open={openAlbum} selected={selected} toggle={toggle} />}
-      {mode === "tracks" && <LibraryTrackResults tracks={tracks.items} columns={columns} open={openAlbum} selected={selected} toggle={toggle} />}
+      {mode === "tracks" && <LibraryTrackResults tracks={tracks.items} columns={columns}
+        playCopy={id => {
+          player.prepareAudio();
+          playback.mutate({ params: { preferred_format: "", track_ids: [id] }, action: "playNow" });
+        }} open={openAlbum} selected={selected} toggle={toggle} />}
       {results && <LibraryMore results={results} />}
       {results && selected.length > 0 && <div data-testid="library-selection" role="group"
         aria-label={t("library.selected", { n: selected.length })}
@@ -494,7 +501,7 @@ export function LibraryPage() {
       footer={<Button onClick={() => setSmart(false)}>{t("common.close")}</Button>}>
       <p className={muted}>{t("smart.help")}</p>
       {saved.map(entry => {
-        const params = playlistQuery(entry.view);
+        const params = playlistQuery(entry.view, preferred);
         const missing = params.folder_id != null && !roots.some(r => r.id === params.folder_id);
         return <div key={entry.name} className="flex flex-wrap items-center gap-2 border-b border-zinc-500/25 py-2">
           <strong className="min-w-32 flex-1 break-words">{entry.name}</strong>

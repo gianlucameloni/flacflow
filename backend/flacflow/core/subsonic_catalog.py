@@ -175,7 +175,7 @@ class _Catalog:
 
     @cached_property
     def visible(self):
-        groups = grouped(self.session, [self.in_exports], self.preferred)
+        groups = grouped(self.session, [self.in_exports], self.preferred, partial=False)
         hidden = [variant.id for group in groups.values() for variant in group[1:]]
         return self.in_exports & col(LibraryAlbum.id).not_in(_selected(hidden)) if hidden else self.in_exports
 
@@ -406,7 +406,7 @@ def variants(session: Session, settings: Settings, song_id: int, preferred: str,
         return [song_id]
     groups = grouped(session, [
         index.in_exports, LibraryAlbum.metadata_key == album.metadata_key, LibraryAlbum.track_count == album.track_count,
-    ], index.preferred)
+    ], index.preferred, partial=False)
     group = next((group for group in groups.values() if any(item.id == album.id for item in group)), None)
     if group is None:
         return [song_id]

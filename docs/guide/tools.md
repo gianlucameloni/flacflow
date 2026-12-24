@@ -156,14 +156,30 @@ list of the songs that match your choices.
 
 ### Choose a playback format
 
-If you index both FLAC and MP3, *Export copies* can show one album and add just one
-copy to the queue. Choose your preferred format. Open the album to switch to another
-copy, or choose *Show every format* to see all files again. The choice only affects
-browsing and playback.
+Library groups matching exports by default. If you have an album in FLAC
+and MP3, you see one album and one row per track. Artist and tag counts
+follow this view. The album shows both formats. In *Tracks*, a checkmark
+marks the preferred copy. Choose a format on a row to play that file once.
 
-FlacFlow checks the artist, album, track list, durations and available edition
-details. Conflicting editions, multiple copies in the same format and reference
-folders stay separate. Matching tags do not establish that the masters sound alike.
+Set *Preferred Library format* under *Settings → Library → Playback*.
+The choice stays on this device. *Automatic* prefers lossless files.
+Choosing MP3 keeps FLAC-only albums in the results. The *Format* filter
+limits the results to the formats you select. Open an album to change
+the copy for that visit. Existing queues, saved tracks and Subsonic device
+preferences keep their own choices.
+
+Use *Export copies → Show every format* to inspect separate copies.
+Folder totals and storage statistics always count the indexed files.
+If FLAC and MP3 files sit side by side in the same album directory,
+refresh the folder once so the index can separate the copies. Exports in
+separate directories already work with the existing index.
+
+FlacFlow compares the artist, album, edition details, numbered positions,
+titles, credits and durations. A shorter copy can supply individual tracks
+when every position matches a longer copy. The remaining tracks play from
+the longer copy. Conflicting editions, ambiguous positions, multiple copies
+in the same format and reference folders stay separate. Matching tags do
+not establish that the masters sound alike. Grouping leaves files untouched.
 
 ### Listen and manage the queue
 

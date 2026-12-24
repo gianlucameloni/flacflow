@@ -46,9 +46,10 @@ def index_dep(request: Request) -> library.LibraryIndex:
 
 @router.get("/discovery")
 def discovery(
-    offset: int = Query(0, ge=0), session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+    preferred_format: library_browse.PlaybackFormat = "FLAC", offset: int = Query(0, ge=0),
+    session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
 ) -> dict:
-    return library_discovery.home(session, library.Access(settings), offset)
+    return library_discovery.home(session, library.Access(settings), offset, preferred_format)
 
 
 @router.get("/folders")
@@ -143,8 +144,8 @@ def list_genres(session: Session = Depends(get_session)) -> list[dict[str, Any]]
 
 
 @router.get("/facets")
-def list_facets(session: Session = Depends(get_session)) -> dict[str, Any]:
-    return library_browse.facet_choices(session)
+def list_facets(query: Annotated[library_browse.Browse, Query()], session: Session = Depends(get_session)) -> dict[str, Any]:
+    return library_browse.facet_choices(session, query.preferred_format)
 
 
 @router.get("/artists/{role}")
