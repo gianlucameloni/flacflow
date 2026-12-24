@@ -981,7 +981,7 @@ function EncoderProfiles() {
       </p>
     );
   return (
-    <div className="grid gap-4 lg:grid-cols-[220px_1fr]">
+    <div className="grid gap-4 lg:@2xl:grid-cols-[220px_1fr]">
       <SideList items={list} selected={current?.id ?? null} onSelect={setSel} onCreate={(n) => create.mutate(n)} placeholder={t("exportSettings.newProfile")} />
       <section className="min-w-0">{current && <EncoderEditor profile={current} settings={settings.data} />}</section>
     </div>
@@ -1206,7 +1206,9 @@ export function EncoderProfilesSection() {
       intro={t("settingsSec.encodersIntro")}
       effect={t.rich("settingsSec.encodersEffect", { link: <SettingsLink group="export" section="profiles">{t("settingsNav.profiles")}</SettingsLink> })}
     >
-      <EncoderProfiles />
+      <div className="@container">
+        <EncoderProfiles />
+      </div>
     </SectionShell>
   );
 }
