@@ -95,7 +95,7 @@ export function PlayerAnalysis({ item, tab, onTab, onClose }: Props) {
     </>} footer={comparing && loopActive ? null : transport}>
     {/* Keep draft fields alive across tab changes. Mount expensive analysis only on demand. */}
     <div hidden={tab !== "eq"} id={id + "-panel-eq"} aria-labelledby={id + "-tab-eq"} role="tabpanel">
-      <PlayerEqualizer embedded onCompare={canCompare ? () => change("compare") : undefined}
+      <PlayerEqualizer live={tab==="eq" && !!p.sampleRate} embedded onCompare={canCompare ? () => change("compare") : undefined}
         onProfileChange={setProfile} sampleRate={p.sampleRate} settings={p.eqSettings} onChange={p.setEqSettings}
         bypass={p.listenMode === "original"} onBypass={original => setListenMode(original ? "original" : "normal")} available={!p.audioUnavailable} onClose={onClose} />
     </div>

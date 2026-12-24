@@ -1,9 +1,10 @@
+import {PRESETS,presetNames} from "../audio/builtinPresets";
 import { EqNumber, FilterSettings } from "./FilterSettings";
 import { EqFiles, EqPresetActions } from "./EqFiles";
 
 import { useState, useRef, useEffect } from "react";
 import {
-  EQ_LIMITS, type EqBand, type EqSettings,
+  EQ_LIMITS, type EqSettings,
 } from "../audio/equalizer";
 import { MAX_EQ_PRESET_NAME, MAX_EQ_PRESETS, type SavedPreset } from "../audio/eqFiles";
 import { BrowserPresets } from "./BrowserPresets";
@@ -17,17 +18,7 @@ import { Field } from "./ui/Field";
 
 type Preset = Pick<EqSettings, "bands" | "preampDb">;
 
-const band = (type: EqBand["type"], frequency: number, gain: number, q = 1): EqBand => ({ type, frequency, gain, q });
-
-const PRESETS = {
-  flat: { preampDb: 0, bands: [] },
-  rock: { preampDb: -6, bands: [band("lowshelf", 110, 4), band("peaking", 500, -2, 0.9), band("highshelf", 4200, 3)] },
-  jazz: { preampDb: -4, bands: [band("lowshelf", 130, 2), band("peaking", 1000, 1.5, 0.8), band("highshelf", 5200, 2)] },
-  pop: { preampDb: -5, bands: [band("lowshelf", 100, 2), band("peaking", 1800, 3, 0.9), band("highshelf", 7000, 1)] },
-  classical: { preampDb: -4, bands: [band("lowshelf", 140, 1.5), band("peaking", 650, -1.5, 0.8), band("highshelf", 6000, 2)] },
-} satisfies Record<string, Preset>;
-
-export function PlayerEqualizer({ embedded, onCompare, onProfileChange, bypass, onBypass, sampleRate, onAdvanced, settings, onChange, available, onClose, editing = false, initialName = "" }: {
+export function PlayerEqualizer({ live, embedded, onCompare, onProfileChange, bypass, onBypass, sampleRate, onAdvanced, settings, onChange, available, onClose, editing = false, initialName = "" }: {
   embedded?: boolean;
   onCompare?: () => void;
   onProfileChange?: (name: string) => void;
@@ -37,6 +28,7 @@ export function PlayerEqualizer({ embedded, onCompare, onProfileChange, bypass, 
   initialName?: string;
   settings: EqSettings;
   onChange: (settings: EqSettings) => void;
+  live?: boolean;
   bypass?: boolean;
   onBypass?: (original: boolean) => void;
   available: boolean;
@@ -53,10 +45,7 @@ export function PlayerEqualizer({ embedded, onCompare, onProfileChange, bypass, 
   }, []);
   const { presets } = store;
   const [name, setName] = useState("");
-  const names = {
-    flat: t("player.eqFlat"), rock: t("player.eqRock"), jazz: t("player.eqJazz"),
-    pop: t("player.eqPop"), classical: t("player.eqClassical"),
-  };
+  const names=presetNames(t);
   const matches = (preset: Preset) => preset.preampDb === settings.preampDb
     && preset.bands.length === settings.bands.length && preset.bands.every((b, i) => {
       const current = settings.bands[i]!;
@@ -159,8 +148,9 @@ export function PlayerEqualizer({ embedded, onCompare, onProfileChange, bypass, 
           <Button size="sm" variant={!bypass ? "primary" : "secondary"} aria-pressed={!bypass} onClick={() => onBypass(false)}>{t("spectrumSignal.equalized")}</Button>
         </>}
         {onCompare && <Button size="sm" onClick={onCompare}>{t("comparison.eq")}</Button>}
+        {onCompare && settings.enabled && <small className="basis-full">{t("eqView.listen")}</small>}
       </div>}
-      <FilterSettings key={profileLoadKey} settings={settings} rate={sampleRate} onChange={onChange} compact={!!onAdvanced} />
+      <FilterSettings live={live} key={profileLoadKey} settings={settings} rate={sampleRate} onChange={onChange} compact={!!onAdvanced} />
     </>;
   if (onAdvanced) return <div className="space-y-4">{controls}
     <Button onClick={onAdvanced} aria-haspopup="dialog">{t("player.advanced")}</Button>

@@ -93,10 +93,11 @@ export function usePlayerEqualizer(audio: RefObject<HTMLAudioElement | null>) {
     return { context: ctx, connect: live.connect };
   }, [resumeAudio]);
 
+  const monitorEq = useCallback((channels:number,size:number)=>graph.current?.monitorEq(channels,size),[]);
   const monitorOutput = useCallback((channels: number) => graph.current?.monitorOutput(channels), []);
   const sampleRate = audio.current && attached.current.has(audio.current) ? context.current?.sampleRate ?? null : null;
   return {
     eqSettings, setEqSettings, listenMode, setListenMode, volume, setVolume,
-    sampleRate, audioReady: sampleRate !== null, audioUnavailable, resumeAudio, bufferOutput, setPlaybackGain, monitorOutput,
+    sampleRate, audioReady: sampleRate !== null, audioUnavailable, resumeAudio, bufferOutput, setPlaybackGain, monitorOutput, monitorEq,
   };
 }

@@ -14,18 +14,18 @@ type Pair<T> = [T, T];
 
 type Window = { start: number; length: number; rate: number };
 type EncodedAudio = (window: Window, signal: AbortSignal) => Promise<Response>;
-type ComparisonSource = { eq: EqSettings } | { encoded: EncodedAudio };
+type ComparisonSource = { eq: EqSettings; reference?: EqSettings } | { encoded: EncodedAudio };
 export type MatchMode = "lufs" | "rms" | "off";
-export type PassageLevel = { lufs: number | null; gainDb: number };
-export type ComparisonAudio = { levels: Pair<PassageLevel>; matched: boolean; mode: MatchMode; codec?: string; loop: ReturnType<typeof createLoop> };
+export type PassageLevel = { lufs: number | null; rmsDb: number | null; gainDb: number; adjustment: number };
+export type ComparisonAudio = { levels: Pair<PassageLevel>; protection: number; matched: boolean; mode: MatchMode; codec?: string; loop: ReturnType<typeof createLoop> };
 
 export function passageLimit(channels: number, rate: number, eq: boolean) {
   const maxFrames = PCM_LIMIT / (Math.max(1, Math.min(8, channels || 8)) * 4);
   return Math.min(MAX_PASSAGE_SECONDS, Math.floor(maxFrames / rate) - (eq ? LEAD_IN : 0));
 }
 
-export function drawTrials(): Reference[] {
-  return Array.from(crypto.getRandomValues(new Uint8Array(ABX_TRIALS)), (draw) => draw & 1 ? 1 : 0);
+export function drawTrials(count=ABX_TRIALS): Reference[] {
+  return Array.from(crypto.getRandomValues(new Uint8Array(count)), (draw) => draw & 1 ? 1 : 0);
 }
 
 async function decodeWindow(response: Response, rate: number) {
@@ -58,7 +58,9 @@ export function loadComparison(
     const first = Math.round((start - from) * rate);
     const frames = Math.min(Math.round(length * rate), original.length - first, other.length - first);
     if (frames < Math.floor((MIN_PASSAGE_SECONDS - 0.01) * rate)) throw new Error();
-    const buffers: Pair<AudioBuffer> = [original, other];
+    const reference = "eq" in source && source.reference ? await renderEqualizer(original,source.reference) : original;
+    signal.throwIfAborted();
+    const buffers: Pair<AudioBuffer> = [reference, other];
     const stats = buffers.map((buffer) => measurePassage(buffer, first, frames)) as Pair<ReturnType<typeof measurePassage>>;
     const mode = requested === "lufs" && buffers.some(b => b.numberOfChannels > 2) ? "rms" : requested;
     const lufs = buffers.map(buffer => "eq" in source && buffer.numberOfChannels <= 2 ? passageLufs(buffer, first, frames) : null);
@@ -72,11 +74,11 @@ export function loadComparison(
     const highest = Math.max(stats[0].peak * levels[0], stats[1].peak * levels[1]);
     const headroom = highest > 0 ? Math.min(1, gainFromDb(-1) / highest) : 1;
     return {
-      matched, codec, mode,
+      matched, codec, mode, protection: 20 * Math.log10(headroom),
       // Include peak protection, but exclude the listener's master volume.
       levels: [
-        { lufs: lufs[0]!, gainDb: 20 * Math.log10(levels[0] * headroom) },
-        { lufs: lufs[1]!, gainDb: 20 * Math.log10(levels[1] * headroom) },
+        { lufs: lufs[0]!, rmsDb: stats[0]!.rms > 0 ? 20 * Math.log10(stats[0]!.rms) : null, adjustment: 20 * Math.log10(levels[0]), gainDb: 20 * Math.log10(levels[0] * headroom) },
+        { lufs: lufs[1]!, rmsDb: stats[1]!.rms > 0 ? 20 * Math.log10(stats[1]!.rms) : null, adjustment: 20 * Math.log10(levels[1]), gainDb: 20 * Math.log10(levels[1] * headroom) },
       ],
       loop: createLoop(context, buffers, first / rate, frames / rate, [levels[0] * headroom * volume, levels[1] * headroom * volume]),
     };
