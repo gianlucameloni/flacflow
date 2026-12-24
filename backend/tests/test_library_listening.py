@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+from datetime import datetime
 from uuid import uuid4
 
 from sqlmodel import Session, select
@@ -97,7 +98,9 @@ def test_stats_group_equivalent_formats_and_show_rediscovery(client, settings, m
     assert len(result["trend"]) == 2
     assert sum(row["plays"] for row in result["hours"]) == 3
     assert sum(row["plays"] for row in result["weekdays"]) == 3
-    assert client.get(HISTORY, params={"days": 30}).json()["plays"] == 2
+    short = client.get(HISTORY, params={"days": 30}).json()
+    assert short["plays"] == 2
+    assert short["calendar"] == result["trend"]
     enable(client, 30)
     assert client.get(HISTORY, params={"days": 90}).json()["plays"] == 2
     with Session(client.app.state.engine) as session:
@@ -200,3 +203,27 @@ def test_discovery_pages_and_lossless_resolution(client, settings, make_flac):
     page = client.get("/api/library/discovery?offset=12").json()
     assert not page["more"] and len(page["recent"]) == 1
     assert not set(home["recent"]).intersection(page["recent"])
+
+
+def test_calendar_local_midnight_and_dst(client, settings, make_flac, monkeypatch):
+    monkeypatch.setenv("TZ", "Europe/Rome")
+    now = int(datetime.fromisoformat("2026-03-28T23:30:00+00:00").timestamp() * 1000)
+    monkeypatch.setattr(library_listening, "now_ms", lambda: now)
+    config = enable(client)
+    tagged(make_flac, settings.export_flac / "Release/01.flac", title="Opening")
+    add(client, settings.export_flac)
+    track = indexed(client)[0]["id"]
+    report(client, track, config)
+    now += 2 * 3600_000
+    report(client, track, config)
+    result = client.get(HISTORY).json()
+    assert result["timezone"] == "Europe/Rome"
+    assert result["calendar"] == result["trend"]
+    assert result["calendar_start"] == result["today"] == result["trend"][0]["title"] == "2026-03-29"
+    assert [row["title"] for row in result["hours"]] == ["0", "3"]
+    assert result["weekdays"][0]["title"] == "6"
+    monkeypatch.setenv("TZ", "invalid/zone")
+    utc = client.get(HISTORY).json()
+    assert utc["timezone"] == "UTC"
+    assert len(utc["calendar"]) == 2
+    assert utc["history"] == result["history"]

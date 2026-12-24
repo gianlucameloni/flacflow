@@ -55,7 +55,7 @@ export function CommandMenu({ path, toClean, onShortcuts, workbenchCommands, wor
     { label: "nav.workspace", run: () => void navigate({ to: "/" }) },
     { label: "nav.library", run: () => void navigate({ to: "/library" }) },
     { label: "nav.settings", run: () => void navigate({ to: "/settings" }) },
-    ...TOOLS.filter((tool) => !tool.search || loaded).map(({ title, to, search }) => ({
+    ...TOOLS.map(({ title, to, search }) => ({
       label: title, run: () => void navigate({ to, search }),
     })),
     { label: "common.keyboardShortcuts", run: onShortcuts },

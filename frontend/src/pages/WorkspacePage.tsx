@@ -463,6 +463,13 @@ export function WorkspacePage() {
     );
   if (ws.error) return <Alert tone="error">{t("workspace.backendUnreachable", { message: ws.error.message })}</Alert>;
   const w = ws.data;
+  if (search.coverage && (!w || w.status === "empty")) return (
+    <EmptyState title={t("tools.tagCoverage")} action={
+      <Link to="/" search={{}} className="btn btn-primary">{t("compare.openAWorkspace")}</Link>
+    }>
+      {t("tools.coverageNeedsWorkspace")}
+    </EmptyState>
+  );
   if (!w || w.status === "empty") return (
     <div className="space-y-4">
       {release.error && <Alert tone="error">{release.error.message}</Alert>}

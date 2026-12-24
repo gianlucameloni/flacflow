@@ -246,22 +246,25 @@ export function LibraryPage() {
     media.addEventListener("change", updateSize);
     return () => media.removeEventListener("change", updateSize);
   }, []);
+  const [showColumns, setShowColumns] = useState(false);
   const viewActions = (
     <div className="flex flex-wrap items-start justify-end gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        {mode === "tracks" && <details className="rounded border border-zinc-200 px-2 py-1 text-sm dark:border-zinc-700">
-          <summary className="cursor-pointer">{t("library.columns")}</summary>
-          {Object.entries(trackColumns).map(([key, label]) => {
-            const col = key as TrackColumn;
-            return <label key={col} className="flex items-center gap-2 py-1">
-              <input type="checkbox" checked={columns.includes(col)} onChange={(e) => update({
-                columns: (Object.keys(trackColumns) as TrackColumn[]).filter((value) =>
-                  value === col ? e.target.checked : columns.includes(value)),
-              })} />
-              {t(label)}
-            </label>;
-          })}
-        </details>}
+        {mode === "tracks" && <div className="text-sm">
+          <Button className="py-2" aria-expanded={showColumns} onClick={() => setShowColumns(!showColumns)}>{t("library.columns")}</Button>
+          {showColumns && <div className="card mt-1 px-2">
+            {Object.entries(trackColumns).map(([key, label]) => {
+              const col = key as TrackColumn;
+              return <label key={col} className="flex items-center gap-2 py-1">
+                <input type="checkbox" checked={columns.includes(col)} onChange={(e) => update({
+                  columns: (Object.keys(trackColumns) as TrackColumn[]).filter((value) =>
+                    value === col ? e.target.checked : columns.includes(value)),
+                })} />
+                {t(label)}
+              </label>;
+            })}
+          </div>}
+        </div>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {saved.length > 0 && <Button size="sm" onClick={() => { playback.reset(); setSmart(true); }}>{t("smart.title")}</Button>}
@@ -345,7 +348,7 @@ export function LibraryPage() {
             <LibraryListening />
             <Button icon={ChartNoAxesCombined} size="sm" aria-pressed={panel === "stats"}
               onClick={() => { setPanel("stats"); window.scrollTo(0, 0); }}>{t("listening.overview")}</Button>
-            <SharedLibraryCollections shortcuts />
+            <SharedLibraryCollections />
           </div>
           <div className="library-group">
       <LibraryStats active={view.metric} choose={(metric) => {

@@ -133,7 +133,9 @@ export function HistoryPanel() {
           <Spinner /> {t("common.loading")}
         </p>
       )}
-      {q.data && runs.length === 0 && <EmptyState title={t("tools.noExportsRecorded")} />}
+      {q.data && runs.length === 0 && <EmptyState title={t("tools.noExportsRecorded")} action={
+        <Link to="/" className="btn">{t("nav.workspace")}</Link>
+      }>{t("tools.historyNeedsExport")}</EmptyState>}
       {runs.length > 0 && (
         <ul className="card divide-y divide-zinc-100 dark:divide-zinc-800">
           {runs.map((r) => (

@@ -24,7 +24,8 @@ function Destination({ policy, id }: { policy: CheckPolicy; id: string }) {
   const t = useT();
   const d = policy.destinations[id];
   const ext = id === "aac" || id === "alac" ? "m4a" : id;
-  return <Source section="profiles" focus={`${d?.profile_id}-${ext}`} title={`${d?.profile} · ${id === "flac_lite" ? t("cons.lite") : d?.codec.toUpperCase() ?? id}`} />;
+  if (!d) return <>{id}</>;
+  return <span>{t("cons.profileLabel")} <Source section="profiles" focus={`${d.profile_id}-${ext}`} title={d.profile} /> · {id === "flac_lite" ? t("cons.lite") : d.codec.toUpperCase()}</span>;
 }
 
 function Rules({ policy }: { policy: CheckPolicy }) {

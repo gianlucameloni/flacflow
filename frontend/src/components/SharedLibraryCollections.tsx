@@ -73,22 +73,21 @@ export function SharePlaylistDialog({ initialName, items, close }: {
 
 type CollectionTab = "playlists" | "favorites";
 
-export function SharedLibraryCollections({ shortcuts = false }: { shortcuts?: boolean }) {
+export function SharedLibraryCollections() {
   const t = useT();
-  const [open, setOpen] = useState<CollectionTab>();
+  const [open, setOpen] = useState(false);
   return <>
-    {shortcuts && <Button size="sm" icon={Heart} onClick={() => setOpen("favorites")}>{t("shared.favorites")}</Button>}
-    <Button size="sm" icon={ListMusic} onClick={() => setOpen("playlists")}>{t("shared.title")}</Button>
-    {open && <CollectionsDialog initial={open} close={() => setOpen(undefined)} />}
+    <Button size="sm" icon={ListMusic} onClick={() => setOpen(true)}>{t("shared.title")}</Button>
+    {open && <CollectionsDialog close={() => setOpen(false)} />}
   </>;
 }
 
-function CollectionsDialog({ close, initial }: { close: () => void; initial: CollectionTab }) {
+function CollectionsDialog({ close }: { close: () => void }) {
   const t = useT();
   const qc = useQueryClient();
   const player = usePlayer();
   const [selected, setSelected] = useState<number>();
-  const [tab, setTab] = useState<CollectionTab>(initial);
+  const [tab, setTab] = useState<CollectionTab>("playlists");
   const [create, setCreate] = useState(false);
   const query = useQuery({ queryKey: sharedCollectionsKey, queryFn: api.sharedCollections, refetchInterval: 15_000 });
   const unstar = useMutation({

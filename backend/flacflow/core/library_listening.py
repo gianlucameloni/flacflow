@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import time
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from uuid import uuid4
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import Engine, delete, func
 from sqlmodel import Session, col, select
@@ -229,14 +231,34 @@ def _pick_matching(
     return selected
 
 
+def _listening_zone() -> tzinfo | None:
+    # None asks astimezone to use the OS rules at each play, including past DST changes.
+    name = os.getenv("TZ")
+    if name is None:
+        return None
+    try:
+        return ZoneInfo(name)
+    except (ValueError, ZoneInfoNotFoundError):
+        return UTC
+
+
 def dashboard(session: Session, access: library.Access, days: int, page: int) -> dict:
     config = options(session)
     now = now_ms()
+    zone = _listening_zone()
+
+    def local(ms: int) -> datetime:
+        return datetime.fromtimestamp(ms / 1000, UTC).astimezone(zone)
+
+    today = local(now)
+    first = max(config.started_at or now, now - config.retention_days * DAY_MS)
     retained = select(LibraryListen).where(LibraryListen.played_at >= now - config.retention_days * DAY_MS)
     date_order = (col(LibraryListen.played_at).desc(), col(LibraryListen.id).desc())
     recent = session.exec(retained.order_by(*date_order).offset(page * PAGE_SIZE).limit(PAGE_SIZE + 1)).all()
     entries = library_playlist.resolve(session, access, [event.track_id for event in recent[:PAGE_SIZE]])
     result = {
+        "timezone": str(zone) if zone else today.tzname() or str(today.tzinfo),
+        "today": today.date().isoformat(), "calendar_start": local(first).date().isoformat(), "calendar": [],
         "history": [_event_view(event, entries[event.track_id].status == "available") for event in recent[:PAGE_SIZE]],
         "explored": 0, "indexed": 0, "genres": [], "resume": [], "forgotten": [], "unplayed": [],
         "more": len(recent) > PAGE_SIZE, "plays": 0, "seconds": 0.0, "unknown": 0, "completed": 0, "trend": [],
@@ -250,6 +272,7 @@ def dashboard(session: Session, access: library.Access, days: int, page: int) ->
     groups = library_formats.grouped(session, [], library_formats.PREFERENCE[0])
     representatives = {variant.id: key for key, variants in groups.items() for variant in variants}
     artists, albums, tracks, trend, hours, weekdays = {}, {}, {}, {}, {}, {}
+    calendar = {}
     latest: dict[tuple, LibraryListen] = {}
     finished: dict[int, set[tuple]] = defaultdict(set)
     last_album: dict[int, int] = {}
@@ -265,6 +288,9 @@ def dashboard(session: Session, access: library.Access, days: int, page: int) ->
             browser_albums.add(album_id)
             if event.coverage >= COMPLETE:
                 finished[album_id].add(key)
+        when = local(event.played_at)
+        day = when.date().isoformat()
+        _add_summary(calendar, day, day, event)
         if event.played_at < now - days * DAY_MS:
             continue
         result["plays"] += 1
@@ -274,13 +300,12 @@ def dashboard(session: Session, access: library.Access, days: int, page: int) ->
         _add_summary(tracks, key, event.title, event, event.artist)
         _add_summary(albums, album_id, event.album, event, event.album_artist)
         _add_summary(artists, normalized(event.artist), event.artist, event)
-        when = datetime.fromtimestamp(event.played_at / 1000, UTC)
-        day = when.date().isoformat()
         _add_summary(trend, day, day, event)
         _add_summary(hours, when.hour, str(when.hour), event)
         _add_summary(weekdays, when.weekday(), str(when.weekday()), event)
     result.update(
         tracks=_top(tracks), albums=_top(albums), artists=_top(artists),
+        calendar=[calendar[key] for key in sorted(calendar)],
         trend=[trend[key] for key in sorted(trend)],
         hours=[hours[key] for key in sorted(hours)], weekdays=[weekdays[key] for key in sorted(weekdays)],
     )

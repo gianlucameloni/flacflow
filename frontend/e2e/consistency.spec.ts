@@ -19,7 +19,7 @@ test("compare an indexed folder without a workspace, filter findings and open th
     await expect(page.getByTestId("check-path")).toHaveText(root);
     const form = page.getByTestId("consistency-form");
     await form.locator("summary").click();
-    await expect(form.getByText("Standard · FLAC", { exact: true })).toBeVisible();
+    await expect(form).toContainText("Profile: Standard · FLAC");
     await page.getByTestId("consistency-start").click();
     const report = page.getByTestId("consistency-report");
     await expect(report).toBeVisible();
@@ -31,7 +31,7 @@ test("compare an indexed folder without a workspace, filter findings and open th
     await checkMobileThemes(page, async () => {
       expect(await report.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     });
-    await report.getByTestId("compared-file").first().getByRole("link", { name: "Standard · FLAC", exact: true }).first().click();
+    await report.getByTestId("compared-file").first().getByRole("link", { name: "Standard", exact: true }).first().click();
     await expect(page.getByTestId("advanced-flac")).toHaveAttribute("open", "");
     await page.goBack();
     await expect(report).toBeVisible();
