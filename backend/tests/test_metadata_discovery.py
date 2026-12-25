@@ -357,3 +357,54 @@ def test_refresh_replaces_cached_hit_without_flushing_other_queries(monkeypatch)
     assert http._json(first, "") == {"releases": [2]}
     assert http._json(other, "") == {"releases": [1]}
     assert len(net.calls) == 3
+
+
+def test_itunes_duplicate_prefers_first_store_unless_second_is_stronger(monkeypatch):
+    album = night()
+    album.markets = {"global": ["US", "JP", "XW"], "strict": True}
+    titles = {"us": "Different", "jp": "Different"}
+
+    def records(ua, **params):
+        if params["entity"] != "album":
+            return []
+        return [{"collectionId": 87, "collectionName": titles[params["country"]], "artistName": "Yuki",
+                 "trackCount": 4, "releaseDate": "2020-05-01"}]
+
+    monkeypatch.setattr(itunes, "_records", records)
+    assert [r.info["store"] for r in itunes.releases(album, ["Yuki"], "")] == ["US"]
+    titles["jp"] = "Night"
+    assert [r.info["store"] for r in itunes.releases(album, ["Yuki"], "")] == ["JP"]
+
+
+def test_itunes_manual_title_and_storefront(monkeypatch):
+    album = identity.AlbumIn("JYOCHO", "JYOCHO", "碧い家で僕ら暮らす", "2017-09-13", [
+        identity.TrackIn(i, 1, i, 180, str(i)) for i in range(1, 8)
+    ], markets={"global": ["US", "JP", "XW"], "strict": True})
+    title = "Days in the Bluish House"
+    calls = []
+
+    def records(ua, **params):
+        calls.append((params["country"], params.get("term")))
+        return [{"wrapperType": "collection", "collectionId": 1273975257, "collectionName": title,
+                 "artistName": "JYOCHO", "trackCount": 7, "releaseDate": "2017-09-13"}]
+
+    monkeypatch.setattr(itunes, "_records", records)
+    monkeypatch.setattr(identity, "_mb_releases", lambda *args: [])
+    monkeypatch.setattr(itunes, "album_tracks", lambda *args: [])
+
+    def lookup(query, enabled=True):
+        calls.clear()
+        return online_fill.identify(album, None, None, query, "", "", itunes=enabled)[0].releases
+
+    for prefix, term in [("", title), ("artist:JYOCHO|", "JYOCHO " + title)]:
+        assert [r.info["store"] for r in lookup(prefix + "album:" + title)] == ["US"]
+        assert calls == [("us", term), ("jp", term)]
+    assert not lookup("album:" + title + "|tracks:6")
+    assert not lookup("album:" + title, False) and not calls
+    for ref in ("itunes:1273975257|store:JP", "https://music.apple.com/jp/album/a/1273975257?i=123"):
+        assert [r.info["store"] for r in lookup("id:" + ref)] == ["JP"]
+        assert calls == [("jp", None)]
+    assert not lookup("id:itunes:1273975257|store:IT") and not calls
+    album.markets["strict"] = False
+    assert lookup("id:itunes:1273975257|store:IT")[0].info["store"] == "IT"
+    assert calls == [("it", None)]

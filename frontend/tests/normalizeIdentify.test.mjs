@@ -10,7 +10,7 @@ const server = await createServer({
 const { initializeLanguage } = await server.ssrLoadModule("/src/i18n/core.ts");
 await initializeLanguage();
 const { providerDetail } = await server.ssrLoadModule("/src/components/normalize/ReviewAlerts.tsx");
-const { automaticReference, declaredTotal, identifier, missingOnlineTags, requiredOnlineTags, shouldConfirmLocal, purchaseDate } = await server
+const { automaticReference, declaredTotal, identifier, searchTerm, missingOnlineTags, requiredOnlineTags, shouldConfirmLocal, purchaseDate } = await server
   .ssrLoadModule("/src/components/normalize/Identify.tsx").finally(() => server.close());
 
 test("a single observed file cannot stand for a declared album", () => {
@@ -36,6 +36,14 @@ test("only catalog identifiers survive manual URL input", () => {
   assert.equal(identifier("https://music.apple.com.example.org/jp/album/a/1273975257"), null);
   assert.equal(identifier("https://invalid@www.discogs.com/release/123"), null);
   assert.equal(identifier("123"), null);
+});
+
+test("Apple links retain the storefront without sending the URL or its query", () => {
+  const term = id => searchTerm({ artist: "", album: "", tracks: "", id });
+  assert.equal(term("https://music.apple.com/us/album/a/1273975257?i=123"), "id:itunes:1273975257|store:US");
+  assert.equal(term("https://itunes.apple.com/jp/album/id123"), "id:itunes:123|store:JP");
+  assert.equal(term("itunes:123"), "id:itunes:123");
+  assert.equal(term("https://music.apple.com.example.org/us/album/a/123"), null);
 });
 
 test("automatic selection requires a unique verified edition and respects saved decisions", () => {

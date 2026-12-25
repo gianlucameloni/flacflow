@@ -522,7 +522,7 @@ def filters(query: str | None) -> dict[str, str]:
     if not query or not query.startswith(("artist:", "album:", "tracks:", "id:")):
         return {}
     return {key: value.strip() for part in query.split("|")
-            for key, _, value in [part.partition(":")] if key in {"artist", "album", "tracks", "id"}}
+            for key, _, value in [part.partition(":")] if key in {"artist", "album", "tracks", "id", "store"}}
 
 
 def _lucene(s: str) -> str:
@@ -716,7 +716,9 @@ def find_release(
         names = [manual.get("artist", "")] if manual else [query.strip()] if query and query.strip() else known_names
         names = [n for n in names if n]
         failures = []
-        found = attempt("itunes", lambda: store.releases(album, names, ua, failures=failures)) or []
+        found = attempt("itunes", lambda: store.releases(
+            album, names, ua, failures=failures, title=manual.get("album", ""), tracks=manual.get("tracks", ""),
+        )) or []
         if failures:
             errors.append({"source": "itunes", "error": cs_.provider_error(failures[0])})
         if verify_itunes_tracks:

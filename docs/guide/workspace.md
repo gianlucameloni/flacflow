@@ -395,7 +395,11 @@ Online fill, validation, international titles and cover search share a draft ove
 
 In *Identification*, open the arrow next to *Search online* to change [edition preferences](settings.md) or enter an advanced search before contacting a catalog. The panel closes when a search starts. Reopen it with the same arrow to check the countries configured for each catalog, even when it finds no matching editions. iTunes skips Worldwide (XW) and Europe (XE).
 
-Saving preferences updates the shared settings and keeps your current results. Under *Online editions*, you can compare a match with your purchase or compare two editions when several are available. *Refresh suggestions* asks the catalogs again with the latest saved preferences and the last search you submitted. To use different terms, submit the advanced search form. *Show all matching editions* reveals the other candidates already returned by that lookup.
+Saving preferences updates the shared settings and keeps your current results. Under *Online editions*, you can compare a match with your purchase or compare two editions when several are available. *Refresh suggestions* uses your latest saved preferences and the current advanced search fields. Clear all fields and click *Refresh suggestions* to search again using the purchase metadata.
+
+With iTunes enabled, you can search by album title alone or add the artist. When two stores return the same Apple ID with equally strong matches, the first store in your preferences wins. A stronger match can take precedence. An Apple album link requests the store in the URL. If you limit searches to configured countries, that store must be on your list.
+
+*Show all matching editions* reveals the other candidates already returned by that lookup.
 
 On demand, catalog searches may send album and artist names, track count, barcode, catalogue number, label, provider IDs or a recording identifier such as ISRC. Source links are parsed locally for supported identifiers. No audio is uploaded by this search. Check the match reasons, track positions and durations. A recording can appear on many releases. Edition-specific values come from the selected edition only. Check the source, year, country and catalogue number shown beside each field when available. A release artist ID belongs to `MUSICBRAINZ_ALBUMARTISTID`. It never populates the individual track artist ID.
 

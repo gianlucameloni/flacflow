@@ -168,26 +168,56 @@ function SearchProgress() {
   return <span className="inline-flex items-center gap-2"><Spinner />{t("norm.searchingEditions")}</span>;
 }
 
-function ManualSearch({ search, busy }: Pick<Props, "busy"> & { search: (term: string) => void }) {
+type SearchFields = Record<keyof typeof fields, string>;
+
+function restoreFields(term: string): SearchFields {
+  const values = Object.fromEntries(term.split("|").map(part => {
+    const [key, ...rest] = part.split(":");
+    return [key, rest.join(":")];
+  }));
+  const { artist = "", album = "", tracks = "", id = "", store } = values;
+  return { artist, album, tracks, id: store && id.startsWith("itunes:")
+    ? `https://music.apple.com/${store.toLowerCase()}/album/${id.slice(7)}` : id };
+}
+
+export function searchTerm(query: SearchFields) {
+  const id = identifier(query.id);
+  if (id == null) return null;
+  const store = id.startsWith("itunes:") && query.id.trim().startsWith("https:")
+    ? new URL(query.id).pathname.match(/^\/([a-z]{2})\/album\//)?.[1]?.toUpperCase() : undefined;
+  return Object.entries({ ...query, id, store: store ?? "" })
+    .filter(([, value]) => value.trim())
+    .map(([key, value]) => key + ":" + value.trim().replaceAll("|", " "))
+    .join("|");
+}
+
+function ManualSearch({ search, busy, formId, lastTerm, reveal }: Pick<Props, "busy" | "lastTerm"> & {
+  formId: string;
+  reveal: () => void;
+  search: (term: string, command: "advanced" | "retry") => void;
+}) {
   const t = useT();
-  const [query, setQuery] = useState({ artist: "", album: "", tracks: "", id: "" });
+  const [query, setQuery] = useState(() => restoreFields(lastTerm));
   const [invalid, setInvalid] = useState(false);
+  const details = useRef<HTMLDetailsElement>(null);
+  const showError = () => {
+    reveal();
+    if (details.current) details.current.open = true;
+  };
   return (
-    <details>
+    <details ref={details}>
       <summary>{t("metadata.extended")}</summary>
       <form
+        id={formId}
         className="mt-2 flex flex-wrap items-end gap-2"
+        onInvalid={showError}
         onSubmit={(e) => {
           e.preventDefault();
-          const id = identifier(query.id);
-          if (id == null) return setInvalid(true);
-          setInvalid(false);
-          search(
-            Object.entries({ ...query, id })
-              .filter(([, v]) => v.trim())
-              .map(([k, v]) => k + ":" + v.trim().replaceAll("|", " "))
-              .join("|"),
-          );
+          const term = searchTerm(query);
+          setInvalid(term == null);
+          if (term == null) return showError();
+          const submitter = (e.nativeEvent as SubmitEvent).submitter;
+          search(term, submitter?.getAttribute("name") === "retry" ? "retry" : "advanced");
         }}
       >
         {(Object.keys(fields) as (keyof typeof fields)[]).map((k) => (
@@ -335,6 +365,8 @@ export function Identify({ album, result, busy, searching, selected, select, sea
   const local = selected === "none";
   const [expanded, setExpanded] = useState(false);
   const panelId = useId();
+  const formId = useId();
+  const [automaticSearch, resetFields] = useState(0);
   const { preferences, feedback, list: options, editing } = useEditionMarkets(
     result?.release_candidates, selected, { applied: result?.edition_markets, busy });
   const showOptions = expanded || editing;
@@ -365,6 +397,7 @@ export function Identify({ album, result, busy, searching, selected, select, sea
   const toggle = useRef<HTMLButtonElement>(null);
   const lookup = (term: string, command: typeof origin) => {
     if (command === "advanced") toggle.current?.focus();
+    if (command === "online") resetFields(previous => previous + 1);
     setOrigin(command);
     explicit.current = false;
     automatic.current = !term;
@@ -460,7 +493,8 @@ export function Identify({ album, result, busy, searching, selected, select, sea
         <div id={panelId} hidden={!showOptions} className="norm-card max-w-2xl space-y-3">
           {preferences}
           <div className="border-t border-current/15 pt-3">
-            <ManualSearch busy={busy || editing} search={term => lookup(term, "advanced")} />
+            <ManualSearch key={automaticSearch} formId={formId} lastTerm={lastTerm} busy={busy || editing}
+              search={lookup} reveal={() => setExpanded(true)} />
           </div>
         </div>
         {(!local || !!options.length) && !searchingOnline && (
@@ -468,7 +502,7 @@ export function Identify({ album, result, busy, searching, selected, select, sea
             <h3>{t("norm.onlineEditions")}</h3>
             {result?.asked?.length ? <small>{t("norm.source")} · {result.asked.join(" · ")}</small> : null}
             <div className="norm-results flex flex-wrap items-center gap-2">
-              {!local && <Button data-testid="norm-search-retry" disabled={busy || editing} onClick={() => lookup(lastTerm, "retry")}>
+              {!local && <Button data-testid="norm-search-retry" disabled={busy || editing} type="submit" form={formId} name="retry">
                 <RefreshCw size={18} aria-hidden className={refreshing ? "animate-spin motion-reduce:animate-none" : ""} />
                 {refreshing ? t("norm.searchingEditions") : t("norm.retry")}
               </Button>}
