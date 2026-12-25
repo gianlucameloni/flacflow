@@ -2731,7 +2731,7 @@ export type SimilarLinks = Partial<Record<SimilarProvider, string>>;
 export interface SimilarItem {
   /** Last.fm results may have no MusicBrainz ID. */
   id: string | null;
-  source: "listenbrainz" | "lastfm";
+  sources: ("listenbrainz" | "lastfm")[];
   artist: string;
   album: string;
   detail: string;

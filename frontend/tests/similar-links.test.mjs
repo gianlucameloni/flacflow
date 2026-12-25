@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { searchLink, similarCsv, similarKey } from "../src/components/similarLinks.ts";
 
-const item = { id: "id-1", artist: "=Artist, \"A\"", album: "Früh & spät", detail: "", basis: "tracks", source: "listenbrainz" };
+const item = { id: "id-1", artist: "=Artist, \"A\"", album: "Früh & spät", detail: "", basis: "tracks", sources: ["listenbrainz"] };
 
 test("search links encode names and follow the language", () => {
   assert.equal(searchLink("qobuz", item, "it"), "https://www.qobuz.com/it-it/search?q=%3DArtist%2C%20%22A%22%20Fr%C3%BCh%20%26%20sp%C3%A4t&i=boutique");
@@ -19,7 +19,7 @@ test("CSV quotes values, disarms formulas and marks each kind of link", () => {
 });
 
 test("Last.fm results without an ID keep their own links and source", () => {
-  const first = { ...item, id: null, source: "lastfm", artist: "A" };
+  const first = { ...item, id: null, sources: ["lastfm"], artist: "A" };
   const second = { ...first, artist: "B" };
   const csv = similarCsv({ artist: "Seed" }, [first, second], { [similarKey(second)]: { tidal: "https://tidal.com/album/1" } }, "en");
   const [, a, b] = csv.split("\r\n");

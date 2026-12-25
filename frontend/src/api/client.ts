@@ -327,7 +327,7 @@ export const api = {
   similarArtists: (artist: string) =>
     request<SimilarResult>("api/library/artists/similar", { method: "POST", ...json({ artist }) }),
   similarLinks: (kind: "artist" | "album", item: SimilarItem, country: "us" | "it", signal: AbortSignal) => {
-    if (item.source === "listenbrainz")
+    if (item.sources.includes("listenbrainz"))
       return request<SimilarLinks>(`api/library/similar/${kind}/${item.id}/links?country=${country}`, { signal });
     const query = new URLSearchParams({ artist: item.artist, album: item.album, country });
     if (item.id) query.set("mbid", item.id);
