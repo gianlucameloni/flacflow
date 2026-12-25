@@ -137,7 +137,7 @@ import { getLang, msgText, type Msg, type MsgText } from "../i18n/core";
 
 const json = (body: unknown) => ({ body: JSON.stringify(body) });
 
-type ExportPlanInput = {
+export type ExportPlanInput = {
   workspace_id?: number;
   profile_id: number;
   destinations: string[];
@@ -176,7 +176,7 @@ export function errorFromDetail(status: number, detail: unknown, fallback: strin
  * `X-FlacFlow-Lang` tells the server which language to write messages in (DESIGN 15.3). */
 export const apiHeaders = (): Record<string, string> => ({ "X-FlacFlow": "1", "X-FlacFlow-Lang": getLang() });
 
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
+export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
     headers: { "Content-Type": "application/json", ...apiHeaders(), ...(init?.headers ?? {}) },
@@ -370,7 +370,7 @@ export const api = {
   libraryTrackAvailability: (track_ids: number[], signal?: AbortSignal) =>
     request<Record<number, LibraryTrackAvailability>>("api/library/tracks/availability", { method: "POST", ...json({ track_ids }), signal }),
   libraryPlaylistM3u8: (track_ids: number[]) =>
-    request<{ contents: string; skipped: number }>("api/library/playlists/m3u8", { method: "POST", ...json({ track_ids }) }),
+    request<{ contents: string; skipped: number }>(track_ids.length > 5000 ? "api/library/playlists/build" : "api/library/playlists/m3u8", { method: "POST", ...json({ track_ids }) }),
   libraryTrackReplayGain: (id: number, signal?: AbortSignal) =>
     request<Tags>(`api/library/tracks/${id}/replaygain`, { signal }),
   addPurchase: (id: number, other: number, comparison: string, pairs: PurchaseChoice["pairs"], token?: string, selected: number[] = [], same_edition = false) =>
@@ -804,7 +804,7 @@ export const api = {
   playerCopyCatalog: (folders: PlayerCopyFolders) =>
     request<PlayerCopyCatalog>("api/player-copy/catalog", { method: "POST", ...json(folders) }),
   playerCopyPreview: (folders: PlayerCopyRequest) =>
-    request<PlayerCopyPreview>("api/player-copy/preview", { method: "POST", ...json(folders) }),
+    request<PlayerCopyPreview>("api/player-copy/preview", { method: "POST", headers: { "X-Shared-Preview": "1" }, ...json(folders) }),
   playerCopyStart: (plan: PlayerCopyRequest & { token: string }) =>
     request<PlayerCopyState>("api/player-copy", { method: "POST", ...json(plan) }),
   playerCopyCancel: () => request<{ cancelling: boolean }>("api/player-copy/cancel", { method: "POST" }),

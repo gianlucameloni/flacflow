@@ -460,7 +460,39 @@ export function RestructurePanel() {
     },
   });
   const stop = useMutation({ mutationFn: api.restructureCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["restructure"] }) });
-  const idle = !running && !analyze.isPending && !waiting;
+  const resume = useMutation({
+    mutationFn: api.restructurePlan,
+    onSuccess: plan => {
+      if (plan.mode === "profile") {
+        const previous = profiles.data?.find(p => p.name === plan.profile);
+        if (!previous) return toast(t("be.export.profile_not_found"), "error");
+        const restored = { mp3: EMPTY_ROW, opus: EMPTY_ROW, flac_lite: EMPTY_ROW };
+        for (const dest of DERIVED) {
+          const folder = plan.roots?.find(r => r.name === dest);
+          if (folder && !previous[dest].enabled) return toast(t("be.restructure.stale"), "error");
+          restored[dest] = { path: folder?.path ?? "", on: !!folder, touched: true };
+        }
+        setCustom(false);
+        setProfileId(previous.id);
+        setFlacPath(plan.root);
+        setRows(restored);
+        setUpdateTags(!!plan.update_tags);
+        setApplyStructure(!!plan.apply_structure);
+      } else {
+        defaulted.current = true;
+        setCustom(true);
+        setPath(plan.root);
+        setSource("custom");
+        setTemplate(plan.template);
+      }
+      // The server holds the analysis. It has no record of another client's exclusions.
+      setConfirm(false);
+      setOffState(new Set(plan.albums.flatMap(a => a.files.flatMap(f => f.id ? [f.id] : []))));
+      setPv(plan);
+    },
+    onError: e => toast(errMsg(e), "error"),
+  });
+  const idle = !running && !analyze.isPending && !waiting && !resume.isPending;
   const canAnalyze = idle && (custom ? !!path && !tplEmpty && !tplError : profileId !== null && !!flacPath && (tagsOn || applyStructure));
   const phase = st.data?.phase;
   const previewing = !!phase && PREVIEW_PHASES.includes(phase);
@@ -606,7 +638,9 @@ export function RestructurePanel() {
           </span>
         </label>
       </details>
-      <div>
+      <div className="flex flex-wrap gap-2">
+        {st.data?.has_preview && !pv && !running && !waiting &&
+          <Button data-testid="restructure-resume" disabled={!idle || !profiles.data} onClick={() => resume.mutate()}>{t("reviews.resume")}</Button>}
         <Button variant="primary" icon={Search} disabled={!canAnalyze} onClick={() => analyze.mutate()} data-testid="restructure-analyze">
           {analyze.isPending || waiting ? t("common.analysing") : custom ? t("tools.analyseFolder") : t("tools.analyseFolders")}
         </Button>
@@ -623,6 +657,10 @@ export function RestructurePanel() {
             </Button>
           }
         >
+          {resume.data === pv && off.size > 0 && <div className="flex flex-wrap items-center gap-2 text-sm">
+            {t("reviews.select")}
+            <Button size="sm" data-testid="resume-select-all" onClick={() => setOffState(new Set())}>{t("workspace.selectAll")}</Button>
+          </div>}
           <Preview pv={pv} off={off} setOff={setOff} rootName={rootName} />
         </Section>
       )}

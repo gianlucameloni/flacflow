@@ -1,3 +1,4 @@
+import { useReviews, reviewLabels } from "../api/reviews";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CircleStop } from "lucide-react";
@@ -122,6 +123,30 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
   });
 
   const jobs: Job[] = [];
+  const scan = useQuery({queryKey: ["library", "scan"], queryFn: api.libraryScan,
+    refetchInterval: q => q.state.data?.status === "running" ? 3000 : false});
+  const stopScan = useMutation({mutationFn: api.libraryCancel, onSuccess: () => qc.invalidateQueries({queryKey: ["library", "scan"]})});
+  if (scan.data?.status === "running") jobs.push({
+    key: "library-scan", label: t("nav.library"), done: scan.data.files, total: 0, plain: true,
+    detail: t("common.filesRead", {count: String(scan.data.files)}),
+    onStop: () => stopScan.mutate(), stopping: stopScan.isPending,
+    link: <Link to="/library" className="link text-xs">{t("common.open")}</Link>,
+  });
+  const { recent, stop } = useReviews();
+  const stopCleanupPreview = useMutation({ mutationFn: (job: { run: number; key: string }) =>
+    api.stopPreview(job.run, job.key) });
+  for (const review of recent.data ?? []) {
+    if (review.status !== "running") continue;
+    jobs.push({
+      key: "review-" + review.id, label: t(reviewLabels[review.kind]),
+      done: review.done, total: review.total, plain: !review.total,
+      link: <Link to="/tools" className="link text-xs">{t("reviews.title")}</Link>,
+      onStop: review.kind === "cleanup"
+        ? () => stopCleanupPreview.mutate({ run: review.run!, key: review.key! })
+        : () => stop.mutate(review.id),
+      stopping: stop.isPending || stopCleanupPreview.isPending,
+    });
+  }
   // DESIGN 14.11: a purchase processed with no one at the keyboard, in its own workspace
   if (automatic.data?.active)
     jobs.push({

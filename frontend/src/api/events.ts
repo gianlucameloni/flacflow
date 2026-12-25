@@ -16,6 +16,9 @@ export function useServerEvents() {
   useEffect(() => {
     // EventSource cannot send headers: the language travels as a query parameter (same meaning as X-FlacFlow-Lang)
     const es = new EventSource(`api/events?lang=${lang}`);
+    for (const event of ["reviews.changed", "workspace.changed"]) {
+      es.addEventListener(event, () => void qc.invalidateQueries({queryKey: ["reviews"]}));
+    }
     es.addEventListener("workspace.progress", (e) => {
       const progress = JSON.parse((e as MessageEvent).data) as Progress;
       qc.setQueryData<WorkspaceInfo>(["workspace"], (prev) =>
@@ -219,6 +222,9 @@ export function useServerEvents() {
       void qc.invalidateQueries({ queryKey: ["restructure-report"] });
       void qc.invalidateQueries({ queryKey: ["export-history"] });
     });
+    es.addEventListener("library.progress", e => {
+      qc.setQueryData(["library", "scan"], JSON.parse((e as MessageEvent).data));
+    });
     es.addEventListener("library.changed", () => {
       void qc.invalidateQueries({ queryKey: ["library"] });
       void qc.invalidateQueries({ queryKey: ["albums"] });
@@ -255,7 +261,10 @@ export function useServerEvents() {
     };
     es.addEventListener("hello", () => {
       setDisconnected(false);
-      if (missedEvents) void qc.invalidateQueries();
+      if (missedEvents) {
+        // A dropped event stream must not turn a reconnect into a manual cleanup recheck.
+        void qc.invalidateQueries({ predicate: query => query.queryKey[0] !== "cleanup-preview" });
+      }
       missedEvents = false;
     });
     return () => {

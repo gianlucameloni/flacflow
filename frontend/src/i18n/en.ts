@@ -2,6 +2,14 @@ import type { Message, MessageKey } from "./core";
 
 /** English catalog: a missing or extra key is a type error. */
 export const en: Record<MessageKey, Message> = {
+  "reviews.resume": "Reopen last preview",
+  "reviews.select": "Select the changes to apply. Previous selections were not saved.",
+  "reviews.title": "Recent checks",
+  "reviews.stopped": "Stopped",
+  "reviews.done": "Complete",
+  "reviews.error": "Failed",
+  "reviews.running": "Running",
+  "reviews.help": "Anyone with management access can see results and file paths for up to 15 minutes after each check finishes.",
   "reset.title": "Restore defaults",
   "reset.preview": "Preview reset",
   "reset.scope": "This resets settings for everyone on this server. Music, edits, history, playlists and folder paths stay in place. Profiles with distinct destinations keep their paths and return to default options.",
@@ -5817,6 +5825,9 @@ export const en: Record<MessageKey, Message> = {
   "be.restructure.template_invalid": "Invalid template: {error}",
   "be.restructure.too_many": "Too many files in the folder (over {max}): choose a smaller folder",
   "be.restructure.unmovable": "Files that cannot be moved: {file}",
+  "be.reviews.busy": "A check of this kind is already running. Open Tools to follow it.",
+  "be.reviews.expired": "This result is no longer available. Run the check again.",
+  "be.reviews.stopped": "Check stopped.",
   "be.rg.album_failed": "Album ReplayGain not computed ({error})",
   "be.rg.album_not_written": "Album ReplayGain not written: one or more tracks of the album were not measured",
   "be.rg.album_silent": "Silent album: album ReplayGain not written",

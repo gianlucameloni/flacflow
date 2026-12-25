@@ -2021,6 +2021,7 @@ export interface RestructureAlbum {
   related: RestructureRelated[];
 }
 export interface RestructurePreview {
+  roots?: { name: RestructureRoot; path: string }[];
   token: string;
   mode?: "profile";
   root: string;

@@ -2,6 +2,14 @@ import type { Message } from "./core";
 
 /** Italian catalog: the source of truth (today's wording). Keys are typed from this object. */
 export const it = {
+  "reviews.resume": "Riapri l’ultima anteprima",
+  "reviews.select": "Seleziona le modifiche da applicare. Le selezioni precedenti non sono state salvate.",
+  "reviews.title": "Verifiche recenti",
+  "reviews.stopped": "Interrotta",
+  "reviews.done": "Completata",
+  "reviews.error": "Errore",
+  "reviews.running": "In corso",
+  "reviews.help": "Chi gestisce questo server può vedere i risultati e i percorsi dei file per un massimo di 15 minuti dalla fine della verifica.",
   "reset.title": "Ripristina impostazioni originali",
   "reset.preview": "Anteprima del ripristino",
   "reset.scope": "Il ripristino vale per tutti gli utenti del server. Musica, modifiche, cronologia, playlist e percorsi restano invariati. I profili con destinazioni distinte conservano i percorsi e tornano alle opzioni iniziali.",
@@ -5817,6 +5825,9 @@ export const it = {
   "be.restructure.template_invalid": "Template non valido: {error}",
   "be.restructure.too_many": "Troppi file nella cartella (oltre {max}): scegli una cartella più piccola",
   "be.restructure.unmovable": "File non spostabili: {file}",
+  "be.reviews.busy": "È già in corso una verifica di questo tipo. Apri Strumenti per seguirla.",
+  "be.reviews.expired": "Verifica non più disponibile. Ripeti il controllo.",
+  "be.reviews.stopped": "Verifica interrotta.",
   "be.rg.album_failed": "ReplayGain d'album non calcolato ({error})",
   "be.rg.album_not_written": "ReplayGain d'album non scritto: una o più tracce dell'album non sono state misurate",
   "be.rg.album_silent": "Album silenzioso: ReplayGain d'album non scritto",

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
-import json
 import threading
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -30,6 +28,7 @@ from ..lossy import payload_digest
 from ..media_input import LOCAL_AUDIO
 from ..paths import resolve_inside
 from ..procgate import ProcessGate
+from ..reviews import Review, parallel_rows
 from . import verify
 from .flac_writer import PictureSpec, prepare_pictures
 from .id3 import build_id3
@@ -375,9 +374,10 @@ async def results(
     digests: dict[int, str],
     known: dict[int, set[str]],
     gate: ProcessGate,
-) -> AsyncIterator[str]:
-    cancel = threading.Event()
-    registry = ProcessRegistry()
+    job: Review,
+) -> AsyncIterator[dict]:
+    cancel = job.stop
+    registry = job.processes
 
     def audit(item: PlanItem) -> dict[str, Any]:
         try:
@@ -408,22 +408,15 @@ async def results(
             }
 
     try:
-        for item in plan.items:
-            if item.destination not in DESTINATIONS:
-                continue
-            row = await asyncio.to_thread(audit, item)
-            yield (
-                json.dumps(
-                    {
-                        "track_id": item.track_id,
-                        "album_id": item.album_id,
-                        "destination": item.destination,
-                        "path": item.path,
-                        **row,
-                    }
-                )
-                + "\n"
-            )
+        items = (item for item in plan.items if item.destination in DESTINATIONS)
+        async for item, row in parallel_rows(items, audit, min(8, gate.limit), cancel):
+            yield {
+                "track_id": item.track_id,
+                "album_id": item.album_id,
+                "destination": item.destination,
+                "path": item.path,
+                **row,
+            }
     except verify.VerifyCancelled:
         pass
     finally:

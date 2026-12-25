@@ -730,6 +730,9 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
   const location = useLocation();
   const locationKey = location.state.__TSR_key;
   const [restored] = useState(() => exportReturnForSetup(workspaceId, locationKey, location.state.exportResumeKey));
+  const shared = location.state.sharedReview;
+  const inputs = !restored && shared?.kind === "export" && shared.workspace === workspaceId ? shared.inputs : undefined;
+  const sharedKey = useRef(inputs ? shared?.key : undefined);
   const albumList = useRef<HTMLUListElement>(null);
   const pageRestored = useRef(false);
   const listRestored = useRef(false);
@@ -743,8 +746,8 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
   const [dests, setDests] = useState<Record<Destination, boolean> | null>(null);
   const previewScope = JSON.stringify([workspaceId, search.only, search.exclude, search.selection]);
   const [selected, setSelected] = useState<Set<number> | null>(() =>
-    restored ? new Set(restored.selected) : resumeAlbums(previewScope));
-  const [customSuffixes, setAlbumSuffixes] = useState(() => readExportSuffixes(workspaceId));
+    restored ? new Set(restored.selected) : inputs ? (inputs.album_ids ? new Set(inputs.album_ids) : null) : resumeAlbums(previewScope));
+  const [customSuffixes, setAlbumSuffixes] = useState(() => inputs?.album_folder_suffixes ?? readExportSuffixes(workspaceId));
   const [notesAlbum, setNotesAlbum] = useState<AlbumSummary | null>(null);
   const [editingFolder, setEditingFolder] = useState<number | null>(null);
   const [plan, setPlan] = useState<ExportPlan | null>(null);
@@ -766,7 +769,10 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
   const [tick, setTick] = useState(0);
 
   const [choices, saveChoices] = usePersistentState<Record<number, { profileId: number; destinations: Record<Destination, boolean> }>>("flacflow.workspaceOutputs", {});
-  const [initial] = useState(() => restored ?? (workspaceId != null ? choices[workspaceId] : undefined));
+  const [initial] = useState(() => inputs ? {
+    profileId: inputs.profile_id,
+    destinations: Object.fromEntries(DESTINATIONS.map(d => [d, inputs.destinations.includes(d)])) as Record<Destination, boolean>,
+  } : restored ?? (workspaceId != null ? choices[workspaceId] : undefined));
   const [chosenProfile, setChosenProfile] = useState(initial?.profileId ?? profileId);
   const profile = profiles.data?.find((p) => p.id === chosenProfile) ?? profiles.data?.[0];
   const previousProfile = useRef<number | undefined>(undefined);
@@ -778,7 +784,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
     setPlan(null);
   }, [profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (workspaceId != null && profile && dests && previousProfile.current === profile.id && (chosenProfile == null || chosenProfile === profile.id)) {
+    if (!inputs && workspaceId != null && profile && dests && previousProfile.current === profile.id && (chosenProfile == null || chosenProfile === profile.id)) {
       saveChoices({ ...choices, [workspaceId]: { profileId: profile.id, destinations: dests } });
     }
   }, [dests]);
@@ -795,7 +801,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
     if (!match || match[1] !== String(workspaceId)) return new Set<number>();
     return new Set(match[2]!.split(",").map(Number));
   }, [search.selection, workspaceId]);
-  const scopedWorkspaceId = scopedIds ? workspaceId : undefined;
+  const scopedWorkspaceId = scopedIds ? workspaceId : inputs?.workspace_id;
   const scope = (albums.data ?? []).filter((a) => !scopedIds || scopedIds.has(a.id));
   const list = scope.filter((a) => !a.version_status);
   const albumSuffixes: Record<number, string> = { ...Object.fromEntries(list.flatMap(a =>
@@ -852,7 +858,8 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
       connection.current?.abort();
       const controller = new AbortController();
       connection.current = controller;
-      const key = previewId("export", previewScope, input.album_ids);
+      const key = sharedKey.current ?? previewId("export", previewScope, input.album_ids);
+      sharedKey.current = undefined;
       const next = await readPreview(() => api.exportPlan(input, key), controller.signal);
       if (attempt !== previewAttempt.current) return;
       setPlan(next);
@@ -1689,7 +1696,7 @@ function ExportFlow({ search }: { search: ExportAlbumSearch }) {
   const latest = runs.data?.[0];
   // tags changed after the last finished run: a new export is what is wanted, the old report stays one click away
   const staleReport = !!latest && latest.status !== "running" && flow.stale && !reportShown;
-  const showLatest = search.selection === undefined && (!resumed || reportShown || latest?.status === "running");
+  const showLatest = (entry?.sharedReview?.kind !== "export" || reportShown || latest?.status === "running") && search.selection === undefined && (!resumed || reportShown || latest?.status === "running");
   const shown = runId ?? (latest && latest.id !== dismissed && !staleReport && showLatest ? latest.id : null);
   return shown !== null ? (
     <RunView

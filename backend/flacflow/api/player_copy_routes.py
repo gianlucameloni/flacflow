@@ -7,7 +7,9 @@ from pydantic import BaseModel, Field
 
 from ..core.jobslot import JOB_SLOT
 from ..core.player_copy import CopyError, PlayerCopyManager, Selection
+from ..core.reviews import Review
 from ..i18n import detail, fail
+from .review_routes import launch
 
 router = APIRouter(prefix="/api/player-copy")
 
@@ -60,6 +62,25 @@ def catalog(body: FoldersRequest, request: Request) -> dict[str, Any]:
 @router.post("/preview")
 def preview(body: TransferRequest, request: Request) -> dict[str, Any]:
     manager: PlayerCopyManager = request.app.state.player_copy
+    if request.headers.get("X-Shared-Preview") == "1":
+        job = Review("player", None, body.model_dump())
+
+        def prepare() -> None:
+            try:
+                view = manager.preview(body.source, body.target, body.scope(), body.update, job)
+                job.rows.append(view)
+            except CopyError as exc:
+                job.context["error"] = detail(exc)
+                raise
+
+        active = launch(request.app.state.reviews, job, prepare)
+        # Keep the original response shape for the transfer form and existing API clients.
+        active.thread.join()
+        if active.status != "done":
+            if "error" in active.context:
+                raise HTTPException(400, active.context["error"])
+            raise fail(409 if active.cancelled else 400, "reviews.stopped" if active.cancelled else "player_copy.io")
+        return active.rows[0]
     try:
         return manager.preview(body.source, body.target, body.scope(), body.update)
     except CopyError as exc:

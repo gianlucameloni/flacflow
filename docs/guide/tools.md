@@ -6,6 +6,25 @@ needs a workspace, follow the link to open one.
 
 Open a tool from the *Tools* menu or see the available tools under *All tools*. The old `#/compare`, `#/export?view=verify` and `#/export?view=history` addresses redirect to their current pages.
 
+## Recent checks
+
+Start a check on your phone and open *Tools → All tools → Recent checks* on
+another device connected to the same FlacFlow server. Choose a check by name
+and start time. The jobs bar shows progress while you use other pages. Closing
+the page leaves the check running. Choose *Stop* to interrupt it.
+
+The list includes checks of indexed files, export audits, comparisons with
+existing audio and previews for Export, Cleanup and transfers to a player.
+Anyone with management access can see these results, including paths and tag
+differences. An export audit opened here is a report. To prepare replacement
+copies, review the current plan in Export.
+
+FlacFlow keeps up to eight reports and transfer previews, plus six Export and
+Cleanup previews, in memory for up to 15 minutes after completion. Restarting
+the server clears them. Checks tied to a workspace require that workspace to
+remain open. Opening a result never starts a transfer or confirms a deletion.
+Recheck files if you change the collection or reconnect a drive.
+
 ## Library
 
 Open *Library* in the main menu, even with no workspace open. Choose *Add folder*
@@ -264,6 +283,8 @@ For a playlist or favorite that includes reference tracks, use browser storage.
 Download a playlist as M3U8 for a player that can read the same paths. If FlacFlow
 runs in Docker, these are container paths. Check the skipped count for tracks that
 moved, changed or went offline. The playlist contains paths and no audio.
+The server prepares up to 50,000 entries per request. Keep the download page
+open. Your private playlists stay out of *Recent checks*.
 
 ### Listening history
 
@@ -578,6 +599,11 @@ On macOS, the built-in exFAT driver needs a different copy method. FlacFlow veri
 
 
 ## Apply structure and tags
+
+If you leave during a scan, return here and choose *Reopen last preview*
+when it finishes. FlacFlow restores the folders and settings for that scan.
+Select the changes you want again before confirming. The server keeps one
+preview until you apply it, start another scan or restart FlacFlow.
 
 Tools › *Apply structure and tags* brings files that were already exported up to date, without going through the workspace and without the originals. The processed FLACs (the output of the FLAC destination) are the single source of truth for tags and paths. It does not use the history: it looks only at the files that are there. Nothing is remembered between runs.
 

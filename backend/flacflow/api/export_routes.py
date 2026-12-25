@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -11,7 +12,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, StrictBool, ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, func, select
@@ -30,7 +31,9 @@ from ..core.export.runner import ExportBusy, ExportManager, summarize
 from ..core.intl_compose import OriginalTagConflict
 from ..core.jobslot import JOB_SLOT
 from ..core.online import bandcamp
+from ..core.preview_results import Stopped
 from ..core.providers import auto_of
+from ..core.reviews import Review
 from ..core.template import DEFAULT_REPLACEMENTS
 from ..core.workspace import WorkspaceManager
 from ..db.models import (
@@ -48,6 +51,7 @@ from ..db.models import (
 from ..i18n import Msg, detail, error_msg, fail, get_lang, validation_msg  # noqa: F401
 from ..settings import Settings
 from .deps import get_bus, get_manager, get_session, get_settings_dep, require_workspace
+from .review_routes import launch
 
 router = APIRouter(prefix="/api")
 
@@ -521,7 +525,17 @@ def _preview(
         integrity, get_lang(),
         request.url.path, key, inputs, config.digest(),
     )
-    view, reused = request.app.state.preview_results.get(identity, compute)
+    info = {"workspace": ws.id, "key": key}
+    if isinstance(inputs, str):
+        info.update(kind="export", inputs=json.loads(inputs))
+    elif len(inputs) == 2:
+        info.update(kind="cleanup", run=inputs[0], include_unverified=inputs[1])
+    else:
+        info = {}
+    try:
+        view, reused = request.app.state.preview_results.get(identity, compute, info)
+    except Stopped as exc:
+        raise fail(409, "reviews.stopped") from exc
     response.headers["X-Preview-Reused"] = "1" if reused else "0"
     response.headers["Cache-Control"] = "no-store"
     return view
@@ -688,30 +702,46 @@ async def audition_track(
         cancel.set()
 
 
+def _inspection_response(request: Request, job: Review, rows, background: bool) -> Response:
+    if background:
+        active = launch(request.app.state.reviews, job, lambda: asyncio.run(job.consume(rows)))
+        return JSONResponse(active.summary(), status_code=202)
+
+    async def stream():
+        async for row in rows:
+            yield json.dumps(row) + "\n"
+
+    return StreamingResponse(stream(), media_type="application/x-ndjson",
+                             headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
+
+
 @router.post("/export/plan/conflicts")
 def analyze_conflicts(
+    request: Request,
     body: ConflictRequest,
+    background: bool = False,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
-) -> StreamingResponse:
+) -> Response:
     plan, profile = _plan(session, ws, settings, body)
     if not plan.matches_inspection(body.token):
         raise fail(409, "export.plan_changed")
+    job = Review("conflicts", ws.id, {"token": body.token}, sum(i.exists for i in plan.items))
     rows = conflicts.results(session.get_bind(), settings, plan, prof.load_configs(profile),
-                             prof.get_intl_format(session), profile.mp3.get("encoder_profile_id"))
-    return StreamingResponse(rows, media_type="application/x-ndjson",
-                             headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
+                             prof.get_intl_format(session), profile.mp3.get("encoder_profile_id"), request.app.state.gate, job)
+    return _inspection_response(request, job, rows, background)
 
 
 @router.post("/export/plan/audit")
 def audit_export_plan(
     body: ConflictRequest,
     request: Request,
+    background: bool = False,
     manager: WorkspaceManager = Depends(get_manager),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
-) -> StreamingResponse:
+) -> Response:
     with overlay.mutation(session):
         ws = require_workspace(session, manager)
         plan, profile = _plan(session, ws, settings, body)
@@ -723,10 +753,12 @@ def audit_export_plan(
         matches = audit.known_outputs(session, ws.id, plan)
         enc_id = profile.mp3.get("encoder_profile_id")
         encoder = session.get(EncoderProfile, enc_id) if enc_id else None
+        job = Review("audit", ws.id, {"token": body.token, "profile_name": plan.profile_name,
+                                       "albums": plan.albums},
+                     sum(i.destination in audit.DESTINATIONS for i in plan.items))
         rows = audit.results(session.get_bind(), settings, plan, prof.load_configs(profile),
-                             prof.get_intl_format(session), encoder, digests, matches, request.app.state.gate)
-    return StreamingResponse(rows, media_type="application/x-ndjson",
-                             headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
+                             prof.get_intl_format(session), encoder, digests, matches, request.app.state.gate, job)
+    return _inspection_response(request, job, rows, background)
 
 
 def run_view(session: Session, run: ExportRun, exporter: ExportManager, with_errors: bool = True) -> dict[str, Any]:

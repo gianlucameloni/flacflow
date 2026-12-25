@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Callable
+from itertools import batched
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -33,6 +34,7 @@ from ..core import (
 from ..core.audio_window import WINDOW_SECONDS, read_audio_window
 from ..core.jobslot import JOB_SLOT
 from ..core.online import similar
+from ..core.reviews import Review
 from ..core.tags import Tags
 from ..core.workspace import WorkspaceManager
 from ..db.models import Album, LibraryAlbum, LibraryFolder, LibraryTrack
@@ -40,6 +42,7 @@ from ..i18n import LocalizedError, fail
 from ..settings import Settings
 from .analysis_routes import _range_ok
 from .deps import get_manager, get_session, get_settings_dep
+from .review_routes import launch
 
 router = APIRouter(prefix="/api/library")
 
@@ -459,6 +462,17 @@ def inspect_index(
     return library_browse.inspect_index(session, library.Access(settings), cursor)
 
 
+@router.post("/inspection", status_code=202)
+def inspect_all(request: Request) -> dict:
+    state = request.app.state
+    job = Review("library", None, {})
+
+    def scan() -> None:
+        library_browse.inspect_all(state.engine, library.Access(state.settings), job)
+
+    return launch(state.reviews, job, scan).summary()
+
+
 class PlaylistTracks(BaseModel):
     track_ids: list[Annotated[int, Field(strict=True, ge=1, le=2**53 - 1)]] = Field(min_length=1, max_length=5000)
 
@@ -478,3 +492,22 @@ def playlist_m3u8(
     entries = library_playlist.resolve(session, library.Access(settings), body.track_ids)
     contents, skipped = library_playlist.m3u8(body.track_ids, entries)
     return {"contents": contents, "skipped": skipped}
+
+class LargePlaylist(BaseModel):
+    track_ids: list[Annotated[int, Field(strict=True, ge=1, le=2**53 - 1)]] = Field(min_length=1, max_length=50000)
+
+
+@router.post("/playlists/build")
+def build_playlist(
+    body: LargePlaylist, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+) -> dict[str, str | int]:
+    # Preserve repetitions and order without retaining every track and its tags in RAM.
+    access = library.Access(settings)
+    lines = ["#EXTM3U\n"]
+    skipped = 0
+    for group in batched(body.track_ids, 1000):
+        ids = list(group)
+        contents, missing = library_playlist.m3u8(ids, library_playlist.resolve(session, access, ids))
+        lines.append(contents.removeprefix("#EXTM3U\n"))
+        skipped += missing
+    return {"contents": "".join(lines), "skipped": skipped}

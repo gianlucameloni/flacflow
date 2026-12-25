@@ -1,9 +1,6 @@
 """Read-only comparison of a preview's existing audio outputs."""
 from __future__ import annotations
 
-import asyncio
-import json
-import threading
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -16,12 +13,12 @@ from ...db.models import EncoderProfile, Picture, Track
 from ...i18n import Msg
 from .. import sources, tags
 from ..paths import resolve_inside
+from ..reviews import Review, parallel_rows
 from . import verify
 from .flac_lite import decide
 from .flac_writer import PictureSpec
 from .images import prepare
 from .lossy_encoder import alac_decision
-from .mp3_encoder import ProcessRegistry
 from .planner import PlanItem
 from .profiles import FlacLiteConfig, OpusConfig
 from .runner import lossy_tags
@@ -97,23 +94,25 @@ def compare(session, settings, base: Path, item: PlanItem, cfg, intl, encoder_id
     return ("unknown" if dynamic_tags else "same"), None
 
 
-async def results(engine, settings, plan, cfgs, intl, encoder_id) -> AsyncIterator[str]:
-    cancel = threading.Event()
-    registry = ProcessRegistry()
+async def results(engine, settings, plan, cfgs, intl, encoder_id, gate, job: Review) -> AsyncIterator[dict]:
+    cancel = job.stop
+    registry = job.processes
 
     def one(item):
         try:
-            with Session(engine) as session:
+            with gate.slot(cancel) as acquired, Session(engine) as session:
+                if not acquired:
+                    raise verify.VerifyCancelled
                 state, reason = compare(session, settings, plan.bases[item.destination], item,
                                         cfgs[item.destination], intl, encoder_id, registry, cancel)
         except Exception as exc:
             state, reason = "unknown", Msg("verify.failed", type=type(exc).__name__, error=str(exc))
-        return json.dumps(dict(destination=item.destination, path=item.path, state=state, reason=reason)) + "\n"
+        return dict(destination=item.destination, path=item.path, state=state, reason=reason)
 
     try:
-        for item in plan.items:
-            if item.exists:
-                yield await asyncio.to_thread(one, item)
+        items = (item for item in plan.items if item.exists)
+        async for _, row in parallel_rows(items, one, min(8, gate.limit), cancel):
+            yield row
     finally:
         cancel.set()
         registry.kill_all()
