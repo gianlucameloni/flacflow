@@ -1,7 +1,8 @@
 """On-demand album and artist suggestions. Only MusicBrainz IDs or album and artist names leave the server.
 
 ListenBrainz ranks similar artists directly. It has no similar albums, so those come from the tracks people play
-in the same sessions as the tracks of the album, added up per release group. Last.fm can complete a short list.
+in the same sessions as the tracks of the album, added up per release group. Last.fm can be merged in. Its scores mean something else, so the two
+lists are combined by position.
 """
 
 from __future__ import annotations
@@ -29,6 +30,9 @@ MAX_RELEASES = 300
 CHECK_PAUSE = 5.0
 _QOBUZ_ID = {"artist": re.compile(r"[0-9]+"), "album": re.compile(r"[A-Za-z0-9]+")}
 MAX_LASTFM_ARTISTS = 15
+POOL = 30  # results of each service considered for a merged list
+RANK_OFFSET = 10  # reciprocal rank fusion: a small value favors the first places of either list
+HALF = 0.5  # weight of a similar artist as evidence for an album
 VARIOUS = "89ad4ac3-39f7-470e-963a-56509c546377"
 LABS = "https://labs.api.listenbrainz.org"
 API = "https://api.listenbrainz.org/1"
@@ -107,7 +111,7 @@ def _match(title: str, artist: str, group: str | None, ua: str) -> tuple[str | N
     return group or _id(rows[0].get("id")), next(iter(ids)) if len(ids) == 1 else None
 
 
-def _similar_artists(seed: str, ua: str) -> list[dict[str, Any]]:
+def _similar_artists(seed: str, ua: str, limit: int = LIMIT) -> list[dict[str, Any]]:
     url = f"{LABS}/similar-artists/json?{http._q(artist_mbids=seed, algorithm=_ARTISTS)}"
     items = []
     seen = {seed, VARIOUS}
@@ -117,19 +121,42 @@ def _similar_artists(seed: str, ua: str) -> list[dict[str, Any]]:
             continue
         seen.add(mbid)
         items.append({"id": mbid, "artist": name, "album": "", "detail": _text(row.get("comment")), "basis": "artist",
-                      "source": "listenbrainz"})
-        if len(items) == LIMIT:
+                      "sources": ["listenbrainz"]})
+        if len(items) == limit:
             break
     return items
 
 
-def _result(items: list[dict[str, Any]], failures: list[Exception]) -> dict[str, Any]:
-    """The list with what went wrong on the way. Fails only when there is nothing to show."""
+def _score(position: int, weight: float = 1.0) -> float:
+    return weight / (RANK_OFFSET + position)
+
+
+def _merge_artists(items: list[dict[str, Any]], others: list[tuple[str, str | None]], name: str) -> list[dict[str, Any]]:
+    """One ranking by position. Names decide what matches, since Last.fm can hold the ID of a namesake."""
+    merged = {normalized(item["artist"]): item for item in reversed(items)}
+    scores = {normalized(item["artist"]): _score(i) for i, item in reversed(list(enumerate(items, 1)))}
+    seen = {normalized(name)}
+    for i, (other, mbid) in enumerate(others, 1):
+        key = normalized(other)
+        if key in seen:
+            continue
+        seen.add(key)
+        scores[key] = scores.get(key, 0) + _score(i)
+        if key in merged:
+            merged[key]["sources"].append("lastfm")
+        else:
+            merged[key] = {"id": mbid, "artist": other, "album": "", "detail": "", "basis": "artist", "sources": ["lastfm"]}
+    return sorted(merged.values(), key=lambda item: -scores[normalized(item["artist"])])
+
+
+def _result(items: list[dict[str, Any]], failures: list[Exception], *, ranked: bool = False) -> dict[str, Any]:
+    """The list with what went wrong on the way. Fails only when there is nothing to show.
+    ``ranked`` means that a failure affects even a full list."""
     lastfm = next((exc.problem for exc in failures if isinstance(exc, LastfmProblem)), None)
     others = [exc for exc in failures if not isinstance(exc, LastfmProblem)]
     if others and not items:
         raise others[0]
-    return {"matched": True, "items": items, "partial": bool(others) and len(items) < LIMIT, "lastfm": lastfm}
+    return {"matched": True, "items": items, "partial": bool(others) and (ranked or len(items) < LIMIT), "lastfm": lastfm}
 
 
 def _unmatched() -> dict[str, Any]:
@@ -149,21 +176,15 @@ def artists(
     failures: list[Exception] = []
     items: list[dict[str, Any]] = []
     try:
-        items = _similar_artists(artist_id, ua)
+        items = _similar_artists(artist_id, ua, POOL if lastfm else LIMIT)
     except (OSError, ValueError) as exc:
         failures.append(exc)
-    if lastfm and len(items) < LIMIT:
-        seen = {normalized(name), *(normalized(item["artist"]) for item in items)}
+    if lastfm:
         try:
-            for other, mbid in lastfm.similar_artists(name):
-                if len(items) == LIMIT:
-                    break
-                if normalized(other) not in seen:
-                    seen.add(normalized(other))
-                    items.append({"id": mbid, "artist": other, "album": "", "detail": "", "basis": "artist", "source": "lastfm"})
+            items = _merge_artists(items, lastfm.similar_artists(name), name)
         except LastfmProblem as exc:
             failures.append(exc)
-    return _result(items, failures)
+    return _result(items[:LIMIT], failures, ranked=True)
 
 
 def _recordings(group: str, ua: str) -> list[str]:
@@ -174,6 +195,7 @@ def _recordings(group: str, ua: str) -> list[str]:
 
 def _from_tracks(
     seeds: list[str], group: str | None, artist: str, artist_id: str | None, ua: str, failures: list[Exception],
+    limit: int = LIMIT,
 ) -> list[dict[str, Any]]:
     scores: Counter[str] = Counter()
     for row in _list(_lb(f"{LABS}/similar-recordings/json", ua, [{"recording_mbids": seeds, "algorithm": _RECORDINGS}])):
@@ -202,8 +224,8 @@ def _from_tracks(
                 continue
             totals[other] += scores[mbid]
             found.setdefault(other, {"id": other, "artist": name, "album": title, "detail": "", "basis": "tracks",
-                                     "source": "listenbrainz"})
-    return [found[mbid] for mbid, _ in totals.most_common(LIMIT)]
+                                     "sources": ["listenbrainz"]})
+    return [found[mbid] for mbid, _ in totals.most_common(limit)]
 
 
 def _top_album(artist: dict[str, Any], ua: str) -> dict[str, Any] | None:
@@ -213,7 +235,7 @@ def _top_album(artist: dict[str, Any], ua: str) -> dict[str, Any] | None:
         mbid, title = _id(row.get("release_group_mbid")), _text(group.get("name"))
         if mbid and title and group.get("type") == "Album":
             return {"id": mbid, "artist": artist["artist"], "album": title, "detail": "", "basis": "popular",
-                    "source": "listenbrainz"}
+                    "sources": ["listenbrainz"]}
     return None
 
 
@@ -229,29 +251,58 @@ def albums(title: str, artist: str, group: str | None, recordings: list[str], ar
     if not seeds and not artist_id:
         return _unmatched()
     failures: list[Exception] = []
-    items = _from_tracks(seeds, group, normalized(artist), artist_id, ua, failures) if seeds else []
+    limit = POOL if lastfm else LIMIT
+    items = _from_tracks(seeds, group, normalized(artist), artist_id, ua, failures, limit) if seeds else []
     if len(items) < LIMIT and artist_id and artist_id != VARIOUS:
         _add_popular(items, artist_id, ua, failures)
-    if lastfm and len(items) < LIMIT and artist and artist_id != VARIOUS:
+    if lastfm and artist_id != VARIOUS and normalized(artist) not in ("", "various artists"):
         try:
-            _add_lastfm(items, title, artist, lastfm)
+            others = lastfm.similar_artists(artist)
         except LastfmProblem as exc:
             failures.append(exc)
-    return _result(items, failures)
+        else:
+            items = _merge_albums(items, title, artist, others, lastfm, failures)
+    return _result(items[:LIMIT], failures)
 
 
-def _add_lastfm(items: list[dict[str, Any]], title: str, artist: str, lastfm: Source) -> None:
-    """One album per similar artist. Last.fm has no release group IDs, so names tell the albums apart."""
+def _merge_albums(
+    items: list[dict[str, Any]], title: str, artist: str, others: list[tuple[str, str | None]], lastfm: Source,
+    failures: list[Exception],
+) -> list[dict[str, Any]]:
+    """Last.fm only knows similar artists. An album rises when its artist is one of them. If ListenBrainz found
+    fewer than ten albums from the tracks, popular albums of those artists join with half the weight."""
+    ranks: dict[str, int] = {}
+    for i, (other, _) in enumerate(others, 1):
+        if normalized(other) != normalized(artist):
+            ranks.setdefault(normalized(other), i)
+    scored: list[tuple[float, dict[str, Any]]] = []
+    positions: Counter[str] = Counter()
+    for item in items:
+        positions[item["basis"]] += 1
+        score = _score(positions[item["basis"]], HALF if item["basis"] == "popular" else 1.0)
+        if rank := ranks.get(normalized(item["artist"])):
+            score += _score(rank, HALF)
+            item["sources"].append("lastfm")
+        scored.append((score, item))
+    # Last.fm has no release group IDs, so names tell the albums apart.
     seen = {(normalized(item["artist"]), normalized(item["album"])) for item in items} | {(normalized(artist), normalized(title))}
-    for other, _ in lastfm.similar_artists(artist)[:MAX_LASTFM_ARTISTS]:
-        if len(items) == LIMIT:
-            return
-        if normalized(other) == normalized(artist):
-            continue
-        album = next((name for name in lastfm.top_albums(other) if (normalized(other), normalized(name)) not in seen), None)
-        if album:
-            seen.add((normalized(other), normalized(album)))
-            items.append({"id": None, "artist": other, "album": album, "detail": "", "basis": "popular", "source": "lastfm"})
+    missing = LIMIT - positions["tracks"]
+    try:
+        for other, _ in others[:MAX_LASTFM_ARTISTS]:
+            if missing <= 0:
+                break
+            key = normalized(other)
+            if key not in ranks:
+                continue
+            album = next((name for name in lastfm.top_albums(other) if (key, normalized(name)) not in seen), None)
+            if album:
+                missing -= 1
+                seen.add((key, normalized(album)))
+                scored.append((_score(ranks[key], HALF), {
+                    "id": None, "artist": other, "album": album, "detail": "", "basis": "popular", "sources": ["lastfm"]}))
+    except LastfmProblem as exc:
+        failures.append(exc)
+    return [item for _, item in sorted(scored, key=lambda entry: -entry[0])]
 
 
 def _add_popular(items: list[dict[str, Any]], artist_id: str, ua: str, failures: list[Exception]) -> None:

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { SimilarLinks, SimilarResult } from "../api/types";
 import { useLang, useT } from "../i18n";
-import { providers, searchLink, similarCsv, similarKey, similarName } from "./similarLinks";
+import { providers, searchLink, similarCsv, similarKey, similarName, sourceNames } from "./similarLinks";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 
@@ -17,6 +17,7 @@ export function SimilarMusic({ kind, artist, album, load }: {
   const [links, setLinks] = useState<Record<string, SimilarLinks>>({});
   const [checked, setChecked] = useState(0);
   const items = search.data?.items;
+  const merged = !!items?.some(item => item.sources.includes("lastfm"));
   const lastfm = useQuery({ queryKey: ["lastfm"], queryFn: api.lastfm, staleTime: 60_000 }).data;
   const usesLastfm = !!lastfm?.suggestions && lastfm.api_key !== "none";
 
@@ -68,7 +69,7 @@ export function SimilarMusic({ kind, artist, album, load }: {
       {search.data?.partial && <Alert tone="warn">
         {t("similar.partial")} <button className="link" disabled={search.isPending} onClick={() => search.mutate()}>{t("common.retry")}</button>
       </Alert>}
-      <p className="text-xs">{t("similar.source")} {t("similar.searchNote")}</p>
+      <p className="text-xs">{t(merged ? "similar.sourceMerged" : "similar.source")} {t("similar.searchNote")}</p>
       <ol className="divide-y divide-zinc-200 dark:divide-zinc-800">
         {items.map((item, i) => <li key={similarKey(item)} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 text-sm">
           <span className="w-5 text-right tabular-nums">{i + 1}</span>
@@ -77,7 +78,7 @@ export function SimilarMusic({ kind, artist, album, load }: {
             {item.album && <span className="block text-xs">{item.artist}</span>}
             {item.detail && <span className="block text-xs">{item.detail}</span>}
             {item.basis === "popular" && <span className="block text-xs">{t("similar.popular")}</span>}
-            {item.source === "lastfm" && <span className="block text-xs">{t("similar.fromLastfm")}</span>}
+            {merged && <span className="block text-xs">{sourceNames(item)}</span>}
           </span>
           <span className="flex flex-wrap gap-x-3 gap-y-1">
             {providers.map(({ id, name }) => {

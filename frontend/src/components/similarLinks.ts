@@ -7,7 +7,9 @@ export const providers: { id: SimilarProvider; name: string }[] = [
   { id: "tidal", name: "Tidal" },
 ];
 
-export const similarKey = (item: SimilarItem) => `${item.source}\n${item.artist}\n${item.album}\n${item.id ?? ""}`;
+export const similarKey = (item: SimilarItem) => `${item.artist}\n${item.album}\n${item.id ?? ""}`;
+const services = { listenbrainz: "ListenBrainz", lastfm: "Last.fm" };
+export const sourceNames = (item: SimilarItem) => item.sources.map(id => services[id]).join(" + ");
 export const similarName = (item: SimilarItem) => [item.artist, item.album].filter(Boolean).join(" · ");
 
 /** A search page on the provider's site, for items without a recorded page. */
@@ -34,7 +36,7 @@ export function similarCsv(seed: { artist: string; album?: string }, items: Simi
   const header = ["position", "type", "artist", "album", "source", "basis", "seed_artist", "seed_album", "musicbrainz_id",
     ...providers.flatMap(p => [`${p.id}_url`, `${p.id}_link`])];
   const rows = items.map((item, i) => [
-    String(i + 1), item.album ? "album" : "artist", item.artist, item.album, item.source === "lastfm" ? "Last.fm" : "ListenBrainz", item.basis,
+    String(i + 1), item.album ? "album" : "artist", item.artist, item.album, sourceNames(item), item.basis,
     seed.artist, seed.album ?? "", item.id ?? "",
     ...providers.flatMap(p => {
       const direct = links[similarKey(item)]?.[p.id];

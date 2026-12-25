@@ -85,10 +85,10 @@ and MusicBrainz, never paths or listening history. Results link to Qobuz, iTunes
 Spotify and Tidal, with the stores that sell downloads first. FlacFlow does not
 play, buy or download anything from them, and no files change.
 
-Collectors who already have a Last.fm key can let it complete a list with fewer
-than ten results. This choice starts off and is separate from scrobbling. Only the
-names of the artists being looked up are sent, never plays. ListenBrainz comes first,
-and results from Last.fm are labeled.
+Collectors who already have a Last.fm key can combine its ranking with the one from
+ListenBrainz. This choice starts off and is separate from scrobbling. When it is on,
+each search also sends artist names to Last.fm, never plays. Every result names the
+services that suggested it.
 
 Two cases qualify the usual review path.
 

@@ -32,7 +32,7 @@ test("save a key, authorize in the browser and turn scrobbling on", async ({ pag
   });
   await page.goto("/#/settings?tab=library&section=lastfm");
   const card = page.getByTestId("lastfm-settings");
-  const complete = card.getByLabel("Complete similar albums and artists with Last.fm");
+  const complete = card.getByLabel("Use Last.fm for similar albums and artists too");
   await expect(complete).toHaveCount(0);
   await expect(card.getByText(/original listening profile.*Library.*web or desktop player/)).toBeVisible();
   await expect(card.getByText(/Subsonic plays.*never sends them to Last.fm/)).toBeVisible();

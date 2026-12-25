@@ -187,45 +187,68 @@ def lastfm_artists(*names):
     return {"similarartists": {"artist": [{"name": name, "mbid": "", "match": "1"} for name in names]}}
 
 
-def test_lastfm_completes_short_lists_only_after_opt_in(client, settings, make_flac, online, lastfm):
+def test_artist_lists_merge_only_after_opt_in(client, settings, make_flac, online, lastfm):
     answers, _ = online
     extra, asked = lastfm
     tagged(make_flac, settings.export_flac / "A" / "1.flac", MUSICBRAINZ_ARTISTID=SEED)
     add(client, settings.export_flac / "A")
-    answers["similar-artists"] = artist_rows(8)
-    extra["artist.getSimilar"] = lastfm_artists("Künstler", "BAND 0", "New 1", "New 2", "New 3")
+    answers["similar-artists"] = artist_rows(12)
+    extra["artist.getSimilar"] = lastfm_artists("Künstler", "BAND 5", "New", "Band 11", "BAND 5")
 
-    def names():
+    def search():
         http.clear_cache()
         result = client.post("/api/library/artists/similar", json={"artist": "Künstler"}).json()
-        return [(i["artist"], i["source"]) for i in result["items"]]
+        return [(i["artist"], i["sources"]) for i in result["items"]]
 
+    both = ["listenbrainz", "lastfm"]
     assert client.put("/api/lastfm/credentials", json={"api_key": "k" * 32}).is_success
     assert client.get("/api/lastfm").json()["suggestions"] is False
-    assert len(names()) == 8 and not asked
+    assert search() == [(f"Band {n}", ["listenbrainz"]) for n in range(10)] and not asked
     assert client.put("/api/lastfm/suggestions", json={"enabled": True}).json()["suggestions"] is True
-    assert names()[8:] == [("New 1", "lastfm"), ("New 2", "lastfm")]
+    merged = search()
+    # High in both, then low in ListenBrainz (12th) but found by both, then the first of a single list.
+    assert merged[:4] == [("Band 5", both), ("Band 11", both), ("Band 0", ["listenbrainz"]), ("Band 1", ["listenbrainz"])]
+    assert ("New", ["lastfm"]) in merged and len(merged) == 10 and len({name for name, _ in merged}) == 10
     assert asked[0]["artist"] == "Künstler" and set(asked[0]) == {"method", "artist", "limit", "api_key", "format"}
-    asked.clear()
-    answers["similar-artists"] = artist_rows(10)
-    assert len(names()) == 10 and not asked
 
 
-def test_lastfm_adds_one_album_per_artist(online, lastfm):
+def test_album_ranking_uses_similar_artists_from_lastfm(online, lastfm):
     answers, _ = online
-    extra, _ = lastfm
-    answers["similar-recordings"] = [{"recording_mbid": uid(11), "score": 5, "reference_mbid": TRACK}]
-    answers["metadata/recording"] = {uid(11): recording(21, "One", "A", uid(31))}
+    extra, asked = lastfm
+    answers["similar-recordings"] = [
+        {"recording_mbid": uid(10 + n), "score": 100 - n, "reference_mbid": TRACK} for n in range(1, 4)]
+    answers["metadata/recording"] = {uid(10 + n): recording(20 + n, f"Album {n}", f"Artist {n}", uid(30 + n)) for n in range(1, 4)}
     answers["similar-artists"] = []
-    extra["artist.getSimilar"] = lastfm_artists("A", "B", "C")
+    extra["artist.getSimilar"] = lastfm_artists("Artist 3", "Other", "Unknown")
     extra["artist.getTopAlbums"] = lambda params: {
-        "A": {"topalbums": {"album": [{"name": "One"}, {"name": "(null)"}, {"name": "Two"}]}},
-        "B": {"topalbums": {"album": {"name": "Solo"}}},
-        "C": {"error": 6, "message": "not found"},
+        "Artist 3": {"topalbums": {"album": [{"name": "Album 3"}, {"name": "(null)"}, {"name": "Second"}]}},
+        "Other": {"topalbums": {"album": {"name": "Solo"}}},
+        "Unknown": {"error": 6, "message": "not found"},
     }[params["artist"]]
-    found = similar.albums("Études", "Künstler", GROUP, [TRACK], SEED, "test", lastfm_suggestions.Source("k", "1"))
-    assert [(i["artist"], i["album"], i["source"]) for i in found["items"]] == [
-        ("A", "One", "listenbrainz"), ("A", "Two", "lastfm"), ("B", "Solo", "lastfm")]
+    source = lastfm_suggestions.Source("k", "1")
+
+    def search():
+        http.clear_cache()
+        found = similar.albums("Études", "Künstler", GROUP, [TRACK], SEED, "test", source)
+        return [(i["album"], i["sources"]) for i in found["items"]]
+
+    assert search() == [
+        ("Album 3", ["listenbrainz", "lastfm"]), ("Album 1", ["listenbrainz"]), ("Album 2", ["listenbrainz"]),
+        ("Second", ["lastfm"]), ("Solo", ["lastfm"])]
+    # Ten albums from the tracks leave no room for popular ones, so Last.fm is asked once.
+    answers["similar-recordings"] = [
+        {"recording_mbid": uid(10 + n), "score": 100 - n, "reference_mbid": TRACK} for n in range(1, 13)]
+    answers["metadata/recording"] = {uid(10 + n): recording(50 + n, f"Album {n}", f"Artist {n}", uid(70 + n)) for n in range(1, 13)}
+    asked.clear()
+    assert len(search()) == 10 and [call["method"] for call in asked] == ["artist.getSimilar"]
+
+
+def test_lastfm_list_survives_a_listenbrainz_failure(online, lastfm):
+    answers, _ = online
+    answers["similar-artists"] = urllib.error.URLError("down")
+    lastfm[0]["artist.getSimilar"] = lastfm_artists(*(f"New {n}" for n in range(12)))
+    found = similar.artists("Künstler", SEED, [], "test", lastfm_suggestions.Source("k", "1"))
+    assert len(found["items"]) == 10 and found["partial"]
 
 
 @pytest.mark.parametrize(("answer", "problem"), [

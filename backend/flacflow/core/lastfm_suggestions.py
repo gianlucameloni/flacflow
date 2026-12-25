@@ -1,4 +1,4 @@
-"""Optional Last.fm results that complete a short suggestion list.
+"""Optional Last.fm results that are merged into the suggestions.
 
 Requests carry the installation's API key and artist names. They are independent of scrobbling and need no
 connected account. Last.fm answers these methods only for keys whose owner has Pro.

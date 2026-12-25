@@ -44,7 +44,7 @@ test("index, search and play without a workspace, then match a new purchase and 
     await page.route("**/api/library/albums/*/similar", route => {
       lookups++;
       return route.fulfill({ json: { matched: true, partial: false, lastfm: null, items: [
-        { id: group, source: "listenbrainz", artist: "Radiohead", album: "In Rainbows", detail: "", basis: "tracks" }] } });
+        { id: group, sources: ["listenbrainz", "lastfm"], artist: "Radiohead", album: "In Rainbows", detail: "", basis: "tracks" }] } });
     });
     await page.route("**/api/library/similar/album/*/links?*", route =>
       route.fulfill({ json: { qobuz: "https://www.qobuz.com/us-en/album/in-rainbows/1" } }));
@@ -56,11 +56,12 @@ test("index, search and play without a workspace, then match a new purchase and 
       .toHaveAttribute("href", "https://www.qobuz.com/us-en/album/in-rainbows/1");
     await expect(suggestions.getByRole("link", { name: "Search for Radiohead · In Rainbows on Tidal" }))
       .toHaveAttribute("href", "https://tidal.com/search/albums?q=Radiohead%20In%20Rainbows");
+    await expect(suggestions.getByText("ListenBrainz + Last.fm")).toBeVisible();
     expect(lookups).toBe(1);
     const saved = page.waitForEvent("download");
     await suggestions.getByRole("button", { name: "Export CSV" }).click();
     const csv = fs.readFileSync(await (await saved).path(), "utf8");
-    expect(csv).toContain(`1,album,Radiohead,In Rainbows,ListenBrainz,tracks,`);
+    expect(csv).toContain(`1,album,Radiohead,In Rainbows,ListenBrainz + Last.fm,tracks,`);
     expect(csv).toContain("https://www.qobuz.com/us-en/album/in-rainbows/1,direct");
     await dialog.getByRole("button", { name: "Play album" }).click();
     await dialog.getByTestId("library-back").click();

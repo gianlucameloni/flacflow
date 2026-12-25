@@ -455,12 +455,19 @@ Nothing is sent until you start a search. FlacFlow then sends MusicBrainz IDs to
 or the artist and album names to MusicBrainz if the tags have no ID. File names and listening history stay on
 your server. No account or API key is needed.
 
-If you have a Last.fm API key, you can use it to complete short lists. Save it in *Settings → Library → Last.fm*
-and turn on *Complete similar albums and artists with Last.fm*. You do not need to connect an account or turn on
-scrobbling. When ListenBrainz finds fewer than ten results, FlacFlow sends artist names to Last.fm and adds its
-results after the others, marked *From Last.fm*. Last.fm answers these requests only if the owner of the key has
+If you have a Last.fm API key, you can combine both services. Save the key in *Settings → Library → Last.fm*
+and turn on *Use Last.fm for similar albums and artists too*. You do not need to connect an account or turn on
+scrobbling. Each search then also sends artist names to Last.fm, and every result shows which service suggested it.
+
+- For artists, FlacFlow merges the two lists by position. An artist near the top of both moves up. One found by a
+  single service can still appear, usually lower.
+- Last.fm has no similar albums. An album suggested by ListenBrainz moves up if Last.fm considers its artist
+  similar. When ListenBrainz finds fewer than ten albums from the tracks, popular albums by the artists Last.fm
+  suggests join the list with less weight.
+
+Last.fm answers these requests only if the owner of the key has
 [Pro](https://support.last.fm/t/api-update-pro-will-not-be-required-to-use-scrobbling-methods/121188). Without it,
-a notice explains why and the ListenBrainz results stay.
+a notice explains why and you get the ListenBrainz ranking.
 
 ## Compare
 
