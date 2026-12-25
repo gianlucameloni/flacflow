@@ -25,7 +25,7 @@ export const useSettingsNav = () => useContext(NavContext);
 export function SettingsLink({ group, section, provider, children, testId }: { group: SettingsGroup; section: SectionId; provider?: number; children: ReactNode; testId?: string }) {
   const { go } = useSettingsNav();
   return (
-    <button type="button" className="link rounded text-left underline-offset-2 hover:underline" data-testid={testId} onClick={() => go({ group, section } as SettingsTarget, { provider })}>
+    <button type="button" className="link rounded-chip text-left underline-offset-2 hover:underline" data-testid={testId} onClick={() => go({ group, section } as SettingsTarget, { provider })}>
       {children}
     </button>
   );

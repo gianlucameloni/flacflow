@@ -169,7 +169,7 @@ export function PatternBuilder({ open, onClose, source, onUse }: Props) {
               role="group"
               tabIndex={0}
               aria-label={t("export.sampleTextAria", { sample })}
-              className="flex flex-wrap items-end gap-y-1 rounded-md border border-zinc-300 bg-white px-2 py-2 font-mono text-base select-none focus-visible:outline-2 focus-visible:outline-indigo-600 dark:border-zinc-700 dark:bg-zinc-950"
+              className="flex flex-wrap items-end gap-y-1 rounded-control border border-zinc-300 bg-white px-2 py-2 font-mono text-base select-none focus-visible:outline-2 focus-visible:outline-indigo-600 dark:border-zinc-700 dark:bg-zinc-950"
               onKeyDown={move}
               data-testid="pb-sample-text"
             >
@@ -178,7 +178,7 @@ export function PatternBuilder({ open, onClose, source, onUse }: Props) {
                 return (
                   <span key={`${r.from}`} className="inline-flex flex-col items-start">
                     <span className="h-3.5 px-0.5 text-[10px] leading-3.5 font-sans font-semibold text-zinc-600 dark:text-zinc-300">{a ? a.field : ""}</span>
-                    <span className={`inline-flex rounded-sm ${a ? HUES[r.g % HUES.length] : ""}`}>
+                    <span className={`inline-flex rounded-chip ${a ? HUES[r.g % HUES.length] : ""}`}>
                       {chars.slice(r.from, r.to).map((c, k) => {
                         const i = r.from + k;
                         const on = sel !== null && i >= sel[0] && i < sel[1];
@@ -260,7 +260,7 @@ export function PatternBuilder({ open, onClose, source, onUse }: Props) {
 
           <div>
             <div className="mb-0.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">{t("export.generatedRegex")}</div>
-            <code className="block overflow-x-auto rounded-md bg-zinc-100 px-2 py-1.5 font-mono text-sm break-all whitespace-pre-wrap dark:bg-zinc-800" data-testid="pb-regex">
+            <code className="block overflow-x-auto rounded-control bg-zinc-100 px-2 py-1.5 font-mono text-sm break-all whitespace-pre-wrap dark:bg-zinc-800" data-testid="pb-regex">
               {regex || t("export.assignAtLeast")}
             </code>
             {built.notes.length > 0 && regex && (
@@ -289,7 +289,7 @@ export function PatternBuilder({ open, onClose, source, onUse }: Props) {
                 <Alert tone="error">{t("settings.invalidRegex", { err: pv.error ?? "" })}</Alert>
               ) : (
                 pv && (
-                  <div className="max-h-64 overflow-auto rounded-md border border-zinc-200 dark:border-zinc-700">
+                  <div className="max-h-64 overflow-auto rounded-control border border-zinc-200 dark:border-zinc-700">
                     <table className="w-full text-left text-xs">
                       <thead className="sticky top-0 bg-zinc-50 dark:bg-zinc-800">
                         <tr>

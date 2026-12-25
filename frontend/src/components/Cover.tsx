@@ -11,7 +11,7 @@ export function Cover({ albumId, has, size = 64, px = 48 }: { albumId: number; h
     return (
       <div
         style={style}
-        className="flex shrink-0 items-center justify-center rounded-(--radius-cover) bg-zinc-200 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-500"
+        className="flex shrink-0 items-center justify-center rounded-cover bg-zinc-200 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-500"
         role="img"
         aria-label={t("workspace.noCover")}
       >
@@ -25,7 +25,7 @@ export function Cover({ albumId, has, size = 64, px = 48 }: { albumId: number; h
       alt=""
       loading="lazy"
       style={style}
-      className="shrink-0 rounded-(--radius-cover) object-cover"
+      className="shrink-0 rounded-cover object-cover"
       onError={() => setFailed(true)}
     />
   );

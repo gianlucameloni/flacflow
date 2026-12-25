@@ -76,7 +76,7 @@ export function PlayerAnalysis({ item, tab, onTab, onClose }: Props) {
     headerAside={<>
       <Button className="absolute right-3 top-2" variant="ghost" icon={X} iconOnly label={t("common.close")} onClick={onClose} />
       <div className="analysis-track flex items-center gap-3 py-2">
-        {item.coverUrl && <img alt="" className="size-12 rounded-md object-cover" src={item.coverUrl} />}
+        {item.coverUrl && <img alt="" className="size-12 rounded-control object-cover" src={item.coverUrl} />}
         <div className="min-w-0">
           <div className="truncate font-semibold text-zinc-900 dark:text-zinc-100">{item.title}</div>
           <div className="truncate">{[item.artist, item.album].filter(Boolean).join(" · ")}</div>

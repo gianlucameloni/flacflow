@@ -36,7 +36,7 @@ function Facet({ field, options, selected, change }: {
     ...selected.map((key) => options.find((option) => option.key === key) ?? { key, value: key, tracks: 0 }),
     ...options.filter((option) => !selected.includes(option.key)),
   ].filter((option) => selected.includes(option.key) || display(t, field, option).toLocaleLowerCase().includes(text.trim().toLocaleLowerCase()));
-  return <details className="min-w-0 rounded-md border border-zinc-200 px-2 py-1.5 dark:border-zinc-700">
+  return <details className="min-w-0 rounded-control border border-zinc-200 px-2 py-1.5 dark:border-zinc-700">
     <summary className="cursor-pointer break-words text-sm font-medium">{label}{selected.length ? ` (${selected.length})` : ""}</summary>
     {options.length > 24 && <input className="input my-2 w-full" type="search" value={text}
       aria-label={t("library.searchFacet", { field: label })} placeholder={t("library.searchFacet", { field: label })}
@@ -66,7 +66,7 @@ export function LibraryFilters({ options, values, change }: {
   const t = useT();
   const active = Object.values(values).reduce((total, entries) => total + entries.length, 0);
   return <>
-  <details className="card px-3 py-2" data-testid="library-filters">
+  <details className="card px-3 py-1.5" data-testid="library-filters">
     <summary className="cursor-pointer text-sm font-medium">
       <ListFilter aria-hidden size={16} className="mr-2 inline align-text-bottom" />
       {t("library.filters")}{active > 0 && ` (${active})`}

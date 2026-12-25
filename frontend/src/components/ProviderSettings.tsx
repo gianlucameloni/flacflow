@@ -87,7 +87,7 @@ function ProviderEditor({ provider, common }: { provider: ProviderDef; common: R
           </Button>
         </div>
         <details data-testid="provider-hints">
-          <summary className="cursor-pointer rounded text-sm font-medium">{t("settings.providerRecognitionClues")}</summary>
+          <summary className="cursor-pointer rounded-chip text-sm font-medium">{t("settings.providerRecognitionClues")}</summary>
           <div className="mt-2 space-y-3">
             <HintsEditor hints={hints} onChange={setHints} />
             <HintsTester providerId={provider.id} hints={hints} hasWorkspace={wsStatus === "loaded"} />
@@ -147,7 +147,7 @@ export function RulesSection() {
   const data = q.data;
   const current = selected === "common" ? null : data.providers.find((p) => p.id === selected);
   const item = (active: boolean) =>
-    `block w-full rounded-md px-3 py-1.5 text-left text-sm ${
+    `block w-full rounded-control px-3 py-1.5 text-left text-sm ${
       active ? "bg-indigo-50 font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
     }`;
   return (

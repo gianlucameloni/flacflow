@@ -48,14 +48,14 @@ export function LibraryStats({ active, choose }: { active?: Metric; choose: (ent
     return <section key={field} className="min-w-0">
       <h4 className="mb-1 font-medium">{t(headings[field])}</h4>
       {(field === "genre" && !all ? rows.slice(0, 8) : rows).map(row =>
-        <button key={row.metric} type="button" className="block w-full rounded px-2 py-1.5 text-left text-sm hover:bg-zinc-500/10 focus-visible:outline-indigo-500"
+        <button key={row.metric} type="button" className="block w-full rounded-chip px-2 py-1.5 text-left text-sm hover:bg-zinc-500/10 focus-visible:outline-indigo-500"
           onClick={() => { choose({ metric: row.metric, label: row.label }); setOpen(false); }}>
           <span className="flex items-start justify-between gap-2">
             <span className="break-all">{title(row)}</span>
             <span className="shrink-0 tabular-nums">{fmtNumber(row.count)}{physical && " · " + fmtSize(row.bytes)}</span>
           </span>
-          <span aria-hidden className="mt-1 block h-1.5 rounded bg-zinc-500/15">
-            <span className="block h-full rounded bg-indigo-500" style={{ width: (100 * value(row) / max) + "%" }} />
+          <span aria-hidden className="mt-1 block h-1.5 rounded-chip bg-zinc-500/15">
+            <span className="block h-full rounded-chip bg-indigo-500" style={{ width: (100 * value(row) / max) + "%" }} />
           </span>
         </button>)}
       {field === "genre" && rows.length > 8 && <Button size="sm" variant="ghost" onClick={() => setAll(!all)}>

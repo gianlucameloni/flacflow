@@ -60,7 +60,7 @@ export function ExportHint({ field, summary }: { field: string; summary?: Summar
     }
   };
   return <span className="inline-block shrink-0">
-    <button type="button" className="inline-flex p-1 align-middle rounded hover:bg-zinc-500/15"
+    <button type="button" className="inline-flex p-1 align-middle rounded-chip hover:bg-zinc-500/15"
       aria-label={t("norm.effect.label", { tag: field })} aria-describedby={id} data-export-hint={field}
       onMouseEnter={e => show(e.currentTarget)} onFocus={e => show(e.currentTarget)} onClick={e => show(e.currentTarget)}
       onMouseLeave={e => { if (!e.currentTarget.matches(":focus")) panel.current?.hidePopover(); }}

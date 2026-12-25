@@ -57,7 +57,7 @@ export function SpectrumDetails({ name, rows }: { name: string; rows: [string, s
       <button
         ref={trigger}
         type="button"
-        className="rounded p-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+        className="rounded-chip p-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
         aria-label={t("spectrum.detailsFor", { name })}
         aria-describedby={id}
         aria-expanded={open}
@@ -69,7 +69,7 @@ export function SpectrumDetails({ name, rows }: { name: string; rows: [string, s
         <Info size={15} aria-hidden />
       </button>
       <span ref={tooltip} id={id} role="tooltip" hidden={!open} className="fixed z-20 w-80 max-w-[80vw] max-h-[85dvh] overflow-y-auto">
-        <span className="block space-y-1 rounded-md border border-zinc-200 bg-white p-3 text-xs font-normal text-zinc-700 shadow-md dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
+        <span className="block space-y-1 rounded-control border border-zinc-200 bg-white p-3 text-xs font-normal text-zinc-700 shadow-md dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
           {rows.map(([label, value]) => (
             <span className="block" key={label}>
               <span className="font-semibold">{label}</span> · <span>{value}</span>

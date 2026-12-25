@@ -45,7 +45,7 @@ export function ProviderPicker({ album, hideEdit, compact }: { album: AlbumSumma
     <span className="relative min-w-0">
     <select
       className={compact
-        ? `w-full max-w-36 cursor-pointer appearance-none truncate rounded-full border py-1 pr-6 pl-2 text-xs font-medium ${suggested
+        ? `w-full max-w-36 cursor-pointer appearance-none truncate rounded-badge border py-1 pr-6 pl-2 text-xs font-medium ${suggested
             ? "border-dashed border-indigo-300 bg-indigo-50 text-indigo-800 dark:border-indigo-700 dark:bg-indigo-950 dark:text-indigo-200"
             : "border-zinc-200 bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800"}`
         : "select w-full max-w-[12rem]"}

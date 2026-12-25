@@ -121,7 +121,7 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
         <input type="checkbox" checked={checked} onChange={onToggle} aria-label={t("tools.selectNamed", { name: albumTitle(a) })} />
       </td>
       <td className="px-3 py-2">
-        <button type="button" className="group relative block rounded" data-testid="workspace-play"
+        <button type="button" className="group relative block rounded-chip" data-testid="workspace-play"
           aria-label={t("listen.album", { name: albumTitle(a) })} title={t("listen.album", { name: albumTitle(a) })} onClick={onListen}>
           <Cover albumId={a.id} has={a.cover !== null} />
           <span className="absolute -right-1 -bottom-1 grid size-6 place-items-center rounded-full bg-zinc-900/80 text-white group-hover:bg-indigo-600 group-hover:text-(--on-accent)"><Play size={13} aria-hidden /></span>

@@ -96,7 +96,7 @@ export function HintsTester({ providerId, hints, hasWorkspace }: { providerId: n
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
             {t("settings.thresholdMargin", { threshold: test.data.threshold, margin: test.data.margin })}
           </p>
-          <ul className="divide-y divide-zinc-100 rounded border border-zinc-200 text-sm dark:divide-zinc-800 dark:border-zinc-800">
+          <ul className="divide-y divide-zinc-100 rounded-chip border border-zinc-200 text-sm dark:divide-zinc-800 dark:border-zinc-800">
             {test.data.albums.map((a) => (
               <li key={a.album_id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-2 py-1" data-testid="hints-test-row">
                 <span className="min-w-0 flex-1 truncate" title={a.name}>{a.name}</span>

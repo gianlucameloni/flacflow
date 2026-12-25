@@ -54,7 +54,7 @@ export function IntlExportedTags({ albumId, body, trackLabel, id, draft }: {
     <div
       id={id}
       ref={panel}
-      className={`@container space-y-1 text-xs text-zinc-600 [overflow-wrap:anywhere] dark:text-zinc-400 ${draft === undefined ? "rounded border border-zinc-200 p-2 dark:border-zinc-700" : ""}`}
+      className={`@container space-y-1 text-xs text-zinc-600 [overflow-wrap:anywhere] dark:text-zinc-400 ${draft === undefined ? "rounded-chip border border-zinc-200 p-2 dark:border-zinc-700" : ""}`}
       aria-busy={updating}
     >
       {draft !== undefined && <p className="text-sm">{t(draft ? "intlReview.previewSelected" : "intlReview.previewSaved")}</p>}
@@ -65,7 +65,7 @@ export function IntlExportedTags({ albumId, body, trackLabel, id, draft }: {
         {enabled.length > 0 && <DestinationTags destinations={enabled} tag={body.tag} trackLabel={trackLabel} />}
         {disabled.length > 0 && (
           <details>
-            <summary className="cursor-pointer text-blue-700 dark:text-blue-300">{t("intlReview.exportOffByDefault")}</summary>
+            <summary className="cursor-pointer text-indigo-700 dark:text-indigo-300">{t("intlReview.exportOffByDefault")}</summary>
             <DestinationTags destinations={disabled} tag={body.tag} trackLabel={trackLabel} />
           </details>
         )}
@@ -137,7 +137,7 @@ export function IntlExportPreview({ albumId, name, body, trackLabel, hasAlternat
   if (!hasAlternate && !open) return null;
   return (
     <details className="mt-1 text-xs text-zinc-600 dark:text-zinc-400" data-testid="intl-export-preview" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="cursor-pointer text-blue-700 dark:text-blue-300" aria-label={t("intlReview.exportPreviewFor", { name })}>
+      <summary className="cursor-pointer text-indigo-700 dark:text-indigo-300" aria-label={t("intlReview.exportPreviewFor", { name })}>
         {t("intlReview.exportPreview")}
       </summary>
       {open && <IntlExportedTags albumId={albumId} body={body} trackLabel={trackLabel} />}

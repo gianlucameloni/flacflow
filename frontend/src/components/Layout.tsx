@@ -51,7 +51,7 @@ function DevelopmentBadge({ build }: { build: Awaited<ReturnType<typeof api.vers
 }
 
 const NAV_LINK =
-  "ff-nav-link inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm font-medium text-zinc-600 xl:px-3 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800";
+  "ff-nav-link inline-flex items-center gap-1.5 whitespace-nowrap rounded-control px-2.5 py-1.5 text-sm font-medium text-zinc-600 xl:px-3 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800";
 const NAV_ACTIVE = "ff-nav-active !bg-indigo-50 !text-indigo-700 dark:!bg-indigo-950 dark:!text-indigo-300";
 const PILL = "rounded-full bg-zinc-200 px-1.5 text-caption font-semibold leading-4 tabular-nums text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200";
 
@@ -136,7 +136,7 @@ export function Layout() {
     <div className="ff-shell min-h-screen">
       <a
         href="#main-content"
-        className="sr-only z-50 rounded-md bg-white px-3 py-2 text-sm font-medium text-indigo-700 shadow focus:not-sr-only focus:fixed focus:left-4 focus:top-2 dark:bg-zinc-900 dark:text-indigo-300"
+        className="sr-only z-50 rounded-control bg-white px-3 py-2 text-sm font-medium text-indigo-700 shadow focus:not-sr-only focus:fixed focus:left-4 focus:top-2 dark:bg-zinc-900 dark:text-indigo-300"
         data-testid="skip-link"
         onClick={(e) => {
           e.preventDefault();

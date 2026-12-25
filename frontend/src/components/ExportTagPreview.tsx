@@ -101,7 +101,7 @@ export function ExportTagPreview({
                   {row.values.map((val, idx) => (
                     <span
                       key={idx}
-                      className="rounded border border-zinc-300/80 bg-white/80 px-1.5 py-0.5 font-sans text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+                      className="rounded-chip border border-zinc-300/80 bg-white/80 px-1.5 py-0.5 font-sans text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
                     >
                       {val}
                     </span>
@@ -111,7 +111,7 @@ export function ExportTagPreview({
                 <span
                   className={
                     row.kind === "orig"
-                      ? "font-sans text-emerald-700 dark:text-emerald-300"
+                      ? "font-sans text-green-700 dark:text-green-300"
                       : row.kind === "primary"
                         ? "font-sans font-medium text-zinc-900 dark:text-zinc-100"
                         : "font-sans text-zinc-800 dark:text-zinc-200"
@@ -137,12 +137,12 @@ export function ExportTagPreview({
       </p>
 
       {preview.monolingual && (
-        <p className="rounded bg-emerald-500/10 px-2 py-1 text-emerald-800 dark:text-emerald-300">
+        <p className="rounded-chip bg-green-500/10 px-2 py-1 text-green-800 dark:text-green-300">
           {t("exportPreview.monolingualNote")}
         </p>
       )}
       {preview.warnings.map((code) => (
-        <p key={code} className="rounded bg-amber-500/10 px-2 py-1 text-amber-800 dark:text-amber-300">
+        <p key={code} className="rounded-chip bg-amber-500/10 px-2 py-1 text-amber-800 dark:text-amber-300">
           {t(`exportPreview.warn.${code}`)}
         </p>
       ))}
@@ -165,7 +165,7 @@ export function ExportTagPreview({
               return (
                 <div
                   key={peer.label}
-                  className="rounded border border-zinc-200/80 bg-white/60 px-2 py-1.5 dark:border-zinc-700/80 dark:bg-zinc-800/50"
+                  className="rounded-chip border border-zinc-200/80 bg-white/60 px-2 py-1.5 dark:border-zinc-700/80 dark:bg-zinc-800/50"
                 >
                   <div className="font-semibold text-zinc-700 dark:text-zinc-200">{peer.label}</div>
                   <div className="truncate">
@@ -173,7 +173,7 @@ export function ExportTagPreview({
                     {titleRow?.values.join(", ")}
                   </div>
                   {origRow && (
-                    <div className="truncate text-emerald-700 dark:text-emerald-300">
+                    <div className="truncate text-green-700 dark:text-green-300">
                       <code className="mr-1 opacity-75">{origRow.key}</code>
                       {origRow.values[0]}
                     </div>

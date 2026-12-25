@@ -160,7 +160,7 @@ function CollectionsDialog({ close }: { close: () => void }) {
       {query.data?.playlists.length === 0 && <p className={muted}>{t(label(scope, "shared.emptyPlaylists"))}</p>}
       <ul className="divide-y divide-zinc-500/25">
         {query.data?.playlists.map((playlist) => <li key={playlist.id} className="py-2">
-          <button type="button" className="flex w-full items-center gap-2 rounded text-left text-sm hover:bg-zinc-500/10"
+          <button type="button" className="flex w-full items-center gap-2 rounded-chip text-left text-sm hover:bg-zinc-500/10"
             onClick={() => setSelected(selected === playlist.id ? undefined : playlist.id)} aria-expanded={selected === playlist.id}>
             <span className="min-w-0 flex-1 break-words font-medium">{playlist.name}</span>
             <span className={muted}>{t("count.track", { n: playlist.count })}</span>

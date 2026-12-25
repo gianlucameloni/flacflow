@@ -64,7 +64,7 @@ export function ShortcutSheet({ open, onClose }: { open: boolean; onClose: () =>
                 <div key={keys} className="flex items-center justify-between gap-4 py-1.5">
                   <dd className="order-2 text-zinc-600 dark:text-zinc-400">{t(what)}</dd>
                   <dt className="order-1 shrink-0">
-                    <kbd className="rounded border border-zinc-300 bg-zinc-50 px-1.5 py-0.5 font-sans text-xs dark:border-zinc-700 dark:bg-zinc-800">{hasKey(keys) ? t(keys) : keys}</kbd>
+                    <kbd className="rounded-chip border border-zinc-300 bg-zinc-50 px-1.5 py-0.5 font-sans text-xs dark:border-zinc-700 dark:bg-zinc-800">{hasKey(keys) ? t(keys) : keys}</kbd>
                   </dt>
                 </div>
               ))}

@@ -131,7 +131,7 @@ export function PipelineEditor({ providerId, rules, common = [] }: Props) {
               <button
                 key={ty.type}
                 disabled={add.isPending}
-                className="rounded-md border border-zinc-200 p-2 text-left hover:border-indigo-400 hover:bg-indigo-50 dark:border-zinc-700 dark:hover:bg-indigo-950/40"
+                className="rounded-control border border-zinc-200 p-2 text-left hover:border-indigo-400 hover:bg-indigo-50 dark:border-zinc-700 dark:hover:bg-indigo-950/40"
                 onClick={() => add.mutate(ty.type)}
               >
                 <div className="text-sm font-medium">{ruleTypeLabel(ty)}</div>

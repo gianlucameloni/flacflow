@@ -82,7 +82,7 @@ export function SourceSelectionBar({
                   : alb.album
                 : p || t("common.source");
               return (
-                <li key={p} className="flex items-center justify-between gap-2 rounded px-1.5 py-1 hover:bg-zinc-50 dark:hover:bg-zinc-800/60">
+                <li key={p} className="flex items-center justify-between gap-2 rounded-chip px-1.5 py-1 hover:bg-zinc-50 dark:hover:bg-zinc-800/60">
                   <div className="min-w-0">
                     <div className="truncate font-medium">{label}</div>
                     {alb && <div className="truncate font-mono text-caption text-zinc-400">{p}</div>}

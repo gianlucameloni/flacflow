@@ -60,7 +60,7 @@ function Values({ values }: { values?: string[] }) {
       {values.map((v, i) => (
         <span
           key={i}
-          className="rounded bg-indigo-100 px-2 py-1 text-xs text-indigo-900 dark:bg-indigo-950 dark:text-indigo-100"
+          className="rounded-chip bg-indigo-100 px-2 py-1 text-xs text-indigo-900 dark:bg-indigo-950 dark:text-indigo-100"
         >
           {v}
         </span>
@@ -355,7 +355,7 @@ export function MatrixReview({
             </label>
             <details className="relative">
               <summary className="btn cursor-pointer">{t("norm.columns")}</summary>
-              <div className="absolute right-0 z-10 max-h-64 overflow-auto rounded-md border bg-white p-3 shadow-xl dark:bg-zinc-900">
+              <div className="absolute right-0 z-10 max-h-64 overflow-auto rounded-control border bg-white p-3 shadow-xl dark:bg-zinc-900">
                 {variable.map((k) => (
                   <label key={k} className="block whitespace-nowrap py-1">
                     <input

@@ -129,7 +129,7 @@ const ListeningQueue = memo(function ListeningQueue() {
         <h3 id="player-queue-label" className="text-sm font-semibold">{t("count.track", { n: p.queue.entries.length })} · {formatDuration(p.queue.entries.reduce((sum, e) => sum + e.item.duration, 0))}</h3>
         {!libraryActive && p.hasLibraryQueue && <Button size="sm" onClick={p.restoreLibraryQueue}>{t("player.restoreLibraryQueue")}</Button>}
       </div>
-      {p.queue.entries.length ? <ol className="np-queue divide-y divide-zinc-200 overflow-auto rounded-md border border-zinc-200 dark:divide-zinc-700 dark:border-zinc-700" data-testid="player-queue">
+      {p.queue.entries.length ? <ol className="np-queue divide-y divide-zinc-200 overflow-auto rounded-control border border-zinc-200 dark:divide-zinc-700 dark:border-zinc-700" data-testid="player-queue">
         {p.queue.entries.map(({ key, item }, index) => {
           const active = p.queue.active === key;
           return <li key={key}
@@ -147,9 +147,9 @@ const ListeningQueue = memo(function ListeningQueue() {
             {libraryActive && <span draggable title={t("player.drag")} className="cursor-grab opacity-60"
               onDragStart={e => { drag.current = key; e.dataTransfer.setData("text/plain", String(key)); }}
               onDragEnd={() => { drag.current = null; }}><GripVertical size={15} /></span>}
-            <button type="button" className="flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-1 text-start hover:bg-zinc-500/10"
+            <button type="button" className="flex min-w-0 flex-1 items-center gap-2 rounded-chip px-1 py-1 text-start hover:bg-zinc-500/10"
               onClick={() => p.playEntry(key)} aria-label={t(active && p.playing ? "player.queuePause" : "player.queuePlay", { title: item.title })}>
-              {item.coverUrl && <img className="size-8 rounded object-cover" alt="" loading="lazy" src={item.coverUrl} onError={e => { e.currentTarget.hidden = true; }} />}
+              {item.coverUrl && <img className="size-8 rounded-chip object-cover" alt="" loading="lazy" src={item.coverUrl} onError={e => { e.currentTarget.hidden = true; }} />}
               {active && p.playing ? <Pause size={14} className="shrink-0" /> : <Play size={14} className="shrink-0" />}
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{item.title}</span>

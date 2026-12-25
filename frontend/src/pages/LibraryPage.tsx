@@ -252,11 +252,27 @@ export function LibraryPage() {
     return () => media.removeEventListener("change", updateSize);
   }, []);
   const [showColumns, setShowColumns] = useState(false);
+  const scope = <>
+    {((facets.data?.facets.format.length ?? 0) > 1 || view.separateCopies) && <label>
+      <span className="sr-only">{t("library.copies")}</span>
+      <select className="select max-w-full" value={view.separateCopies ? "each" : "group"}
+        onChange={e => update({ separateCopies: e.target.value === "each" }, true)}>
+        <option value="group">{t("library.groupFormats")}</option>
+        <option value="each">{t("library.eachFormat")}</option>
+      </select>
+    </label>}
+    {roots.length > 1 && <select className="select max-w-full sm:max-w-xs" value={active?.id ?? ""} aria-label={t("library.all")}
+      onChange={(e) => update({ folder: e.target.value, directories: [] }, true)}>
+      <option value="">{t("library.all")}</option>
+      {roots.map((r) => <option key={r.id} value={r.id}>{r.path}</option>)}
+    </select>}
+  </>;
   const viewActions = (
     <div className="flex flex-wrap items-start justify-end gap-2">
+      {!compact && scope}
       <div className="flex flex-wrap items-center gap-2">
         {mode === "tracks" && <div className="text-sm">
-          <Button className="py-2" aria-expanded={showColumns} onClick={() => setShowColumns(!showColumns)}>{t("library.columns")}</Button>
+          <Button aria-expanded={showColumns} onClick={() => setShowColumns(!showColumns)}>{t("library.columns")}</Button>
           {showColumns && <div className="card mt-1 px-2">
             {Object.entries(trackColumns).map(([key, label]) => {
               const col = key as TrackColumn;
@@ -289,7 +305,7 @@ export function LibraryPage() {
           setSaved(saved.filter((entry) => entry.name !== savedName));
           setSavedName("");
         }}>{t("library.removeView")}</Button>}
-        <Button className="py-2" onClick={() => setSaveName("")}>{t("library.saveView")}</Button>
+        <Button onClick={() => setSaveName("")}>{t("library.saveView")}</Button>
       </div>
     </div>
   );
@@ -366,7 +382,7 @@ export function LibraryPage() {
         <div className="min-w-0 space-y-3">
       <div className="card library-roots p-3" data-testid="library-roots">
       <details onToggle={event => setFoldersOpen(event.currentTarget.open)}>
-        <summary className="library-folder-toggle cursor-pointer rounded-(--radius-control) py-1 text-sm font-semibold wrap-anywhere">
+        <summary className="library-folder-toggle cursor-pointer rounded-control py-1 text-sm font-semibold wrap-anywhere">
           {t("library.roots", { n: roots.length })}
         </summary>
         <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm tabular-nums">
@@ -409,9 +425,9 @@ export function LibraryPage() {
             aria-label={t("library.search")} placeholder={t("library.search")} onChange={(e) => browsing ? update({ text: e.target.value }, true) : startBrowse({}, e.target.value)} />
         </label>
           {browsing && mode === "albums" && <>
-            <Button icon={LayoutGrid} size="sm" iconOnly label={t("library.grid")} aria-pressed={view.layout === "grid"}
+            <Button icon={LayoutGrid} iconOnly label={t("library.grid")} aria-pressed={view.layout === "grid"}
               onClick={() => update({ layout: "grid" })} />
-            <Button icon={Table2} size="sm" iconOnly label={t("library.table")} aria-pressed={view.layout === "table"}
+            <Button icon={Table2} iconOnly label={t("library.table")} aria-pressed={view.layout === "table"}
               onClick={() => update({ layout: "table" })} />
             {view.layout === "grid" && <input type="range" className="library-scale" min={140} max={280} step={10}
               aria-label={t("library.coverSize")} title={t("library.coverSize")} value={size} onChange={e => setSize(e.target.valueAsNumber)} />}
@@ -423,25 +439,11 @@ export function LibraryPage() {
           player.prepareAudio();
           playback.mutate({ params: { preferred_format: preferred, scope: "albums", album_ids: [album.id] }, track, action: append ? "append" : "playNow" });
         }} /> : <>
-      <div className="flex flex-wrap items-center gap-2 empty:hidden">
-        {((facets.data?.facets.format.length ?? 0) > 1 || view.separateCopies) && <label className="flex flex-wrap items-center gap-2 text-sm">
-          <span>{t("library.copies")}</span>
-          <select className="select max-w-full" value={view.separateCopies ? "each" : "group"}
-            onChange={e => update({ separateCopies: e.target.value === "each" }, true)}>
-            <option value="group">{t("library.groupFormats")}</option>
-            <option value="each">{t("library.eachFormat")}</option>
-          </select>
-        </label>}
-        {roots.length > 1 && <select className="select max-w-full sm:max-w-xs" value={active?.id ?? ""} aria-label={t("library.all")}
-          onChange={(e) => update({ folder: e.target.value, directories: [] }, true)}>
-          <option value="">{t("library.all")}</option>
-          {roots.map((r) => <option key={r.id} value={r.id}>{r.path}</option>)}
-        </select>}
-      </div>
+      {compact && <div className="flex flex-wrap items-center gap-2 empty:hidden">{scope}</div>}
       <div className="library-filter-row">
         <LibraryFilters options={facets.data?.facets} values={filters} change={(next) => update({ filters: next }, true)} />
         {compact ? <details className="library-views text-sm">
-          <summary className="cursor-pointer px-2 py-2 font-medium">{t("library.views")}</summary>
+          <summary className="cursor-pointer px-2 py-1.5 font-medium">{t("library.views")}</summary>
           {viewActions}
         </details> : viewActions}
       </div>

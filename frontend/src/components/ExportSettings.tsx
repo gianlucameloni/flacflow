@@ -152,7 +152,7 @@ function ArtistOutputField({ ext, config, onChange, id3Version }: {
   const legacy = id3Version === "2.3";
   const separator = config.artist_separator ?? "";
   return (
-    <div className="space-y-2 rounded-md border border-zinc-200 p-3 text-xs dark:border-zinc-700" data-testid={`artist-output-${ext}`}>
+    <div className="space-y-2 rounded-control border border-zinc-200 p-3 text-xs dark:border-zinc-700" data-testid={`artist-output-${ext}`}>
       <Field label={t("artistOut.title")}>
         <select className="input" value={mode} onChange={(e) => onChange({ artist_mode: e.target.value as DestinationConfig["artist_mode"] })}>
           {(["credit_list", "credit_only", "primary_list", "keep"] as const).map((m) => (
@@ -176,7 +176,7 @@ function ArtistOutputField({ ext, config, onChange, id3Version }: {
             <div className="flex flex-wrap items-center gap-1">
               <code className="mr-2">{t(mode === "primary_list" ? "artistOut.tag" : "artistOut.plural")}</code>
               {(legacy ? [t("artistOut.first") + separator + t("artistOut.second")] : [t("artistOut.first"), t("artistOut.second")]).map((v) =>
-                <span key={v} className="wrap-anywhere whitespace-pre-wrap rounded bg-zinc-100 px-2 py-0.5 dark:bg-zinc-800">{v}</span>)}
+                <span key={v} className="wrap-anywhere whitespace-pre-wrap rounded-chip bg-zinc-100 px-2 py-0.5 dark:bg-zinc-800">{v}</span>)}
             </div>
           )}
           {mode === "credit_list" && !legacy && <p className="text-zinc-600 dark:text-zinc-400">{t(ext === "m4a" ? "artistOut.mp4" : id3Version ? "artistOut.id3" : "artistOut.vorbis")}</p>}
@@ -323,8 +323,8 @@ function DestinationEditor<T extends DestinationConfig>({
       </label>
       {value.cover_jpg && <FolderArtwork value={value} onChange={set} ext={ext} />}
       {extra}
-      <details open={advOpen} onToggle={(e) => setAdvOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid={`advanced-${ext}`} className="group rounded-md border border-zinc-200 dark:border-zinc-700">
-        <summary className="flex cursor-pointer select-none items-center gap-1 rounded px-3 py-2 text-sm font-medium" aria-label={t("exportSettings.advancedOf", { title })}>
+      <details open={advOpen} onToggle={(e) => setAdvOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid={`advanced-${ext}`} className="group rounded-control border border-zinc-200 dark:border-zinc-700">
+        <summary className="flex cursor-pointer select-none items-center gap-1 rounded-chip px-3 py-2 text-sm font-medium" aria-label={t("exportSettings.advancedOf", { title })}>
           <ChevronRight size={14} aria-hidden className="transition-transform group-open:rotate-90" />
           {t("exportSettings.advanced")}
         </summary>
@@ -754,7 +754,7 @@ function SideList<T extends { id: number; name: string }>({
       {items.map((p) => (
         <button
           key={p.id}
-          className={`block w-full rounded-md px-3 py-1.5 text-left text-sm ${
+          className={`block w-full rounded-control px-3 py-1.5 text-left text-sm ${
             selected === p.id ? "bg-indigo-50 font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
           }`}
           onClick={() => leave(() => onSelect(p.id))}
@@ -1045,7 +1045,7 @@ function SanitisationCard() {
     <div className="space-y-4">
       <div className="card space-y-3 p-4">
         <h3 className="text-lg font-semibold">{t("exportSettings.nameSanitisation")}</h3>
-        <div className="space-y-3 rounded-md border border-zinc-200 p-3 text-sm dark:border-zinc-700">
+        <div className="space-y-3 rounded-control border border-zinc-200 p-3 text-sm dark:border-zinc-700">
           <label className="flex flex-wrap items-center gap-2">
             <input type="checkbox" checked={dots} onChange={(e) => setDots(e.target.checked)} />
             {t("exportSettings.stripDots")}

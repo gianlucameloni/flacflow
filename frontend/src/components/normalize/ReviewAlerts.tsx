@@ -33,7 +33,7 @@ export function LocalConfirmation({
       <p>{t("norm.localGaps")}</p>
       <ul className="flex flex-wrap gap-2">
         {fields.map(({ tag, n }) => (
-          <li key={tag} className="rounded-md bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-800">
+          <li key={tag} className="rounded-control bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-800">
             <strong>{tag}</strong> · {t("count.track", { n })}
           </li>
         ))}

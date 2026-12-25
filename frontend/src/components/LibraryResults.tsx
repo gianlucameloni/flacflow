@@ -73,7 +73,7 @@ export function LibraryAlbumResults({ albums, grid, open, selected, toggle, size
     </label>
     <div className="library-sleeves grid gap-4 sm:gap-5" style={{ gridTemplateColumns: `repeat(auto-fill,minmax(min(100%,${size}px),1fr))` }}>
       {albums.map((a) => <article key={a.id} className="group/album relative min-w-0">
-        <div className="absolute right-2 top-2 z-10 rounded-(--radius-control) bg-white/95 p-1.5 leading-none shadow-2xs dark:bg-zinc-900/95 [@media(hover:hover)]:opacity-0 group-hover/album:opacity-100 group-focus-within/album:opacity-100 has-checked:opacity-100">
+        <div className="absolute right-2 top-2 z-10 rounded-control bg-white/95 p-1.5 leading-none shadow-2xs dark:bg-zinc-900/95 [@media(hover:hover)]:opacity-0 group-hover/album:opacity-100 group-focus-within/album:opacity-100 has-checked:opacity-100">
           <SelectRow id={a.id} title={a.title} selected={selected} toggle={toggle} />
         </div>
         {a.available && <button type="button" className="library-play" onClick={() => play(a)}

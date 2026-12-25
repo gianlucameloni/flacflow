@@ -6,7 +6,7 @@ import { useT } from "../i18n";
 
 type StepId = "albums" | "export" | "cleanup";
 
-const BASE = "ff-flow-step inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium";
+const BASE = "ff-flow-step inline-flex items-center gap-1.5 rounded-control px-2 py-1 text-sm font-medium";
 
 /** A router link that says which step it is (the router itself would mark every matching link aria-current="page"). */
 function StepLink({ to, current, title, className, children }: { to: "/" | "/export" | "/cleanup"; current: boolean; title?: string; className: string; children: ReactNode }) {

@@ -36,10 +36,10 @@ function Comparison({ data, writable, close }: { writable: boolean; data: Purcha
       <p>{t("purchase.count", { paired: targets.length, added: data.left.length - targets.length, other: rest.length })}</p>}
     <div className="grid grid-cols-2 gap-3">
       <div><b>{t("common.workspace")}</b>
-        {data.left.some(a => a.cover) && <img className="my-2 size-28 rounded object-contain" src={api.coverUrl(data.album_id)} alt="" onError={e => { e.currentTarget.hidden = true; }} />}
+        {data.left.some(a => a.cover) && <img className="my-2 size-28 rounded-chip object-contain" src={api.coverUrl(data.album_id)} alt="" onError={e => { e.currentTarget.hidden = true; }} />}
         <p>{data.incoming.join(", ")}</p></div>
       <div><b>{t("purchase.library")}</b>
-        {data.cover && <img className="my-2 size-28 rounded object-contain" src={`api/library/albums/${data.library_id}/cover`} alt="" onError={e => { e.currentTarget.hidden = true; }} />}
+        {data.cover && <img className="my-2 size-28 rounded-chip object-contain" src={`api/library/albums/${data.library_id}/cover`} alt="" onError={e => { e.currentTarget.hidden = true; }} />}
         <p>{data.existing.join(", ")}</p></div>
     </div>
     {data.left.map(a => {

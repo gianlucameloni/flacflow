@@ -54,7 +54,7 @@ export function MarketEditor({ settings, value, change }: {
       </div>
       {!inherited && <div className="flex flex-wrap items-center gap-2">
         {!codes.length && <span>{t("markets.default")}</span>}
-        {codes.map((code, index) => <div key={code} className="flex items-center gap-1 rounded border px-2 py-1" draggable
+        {codes.map((code, index) => <div key={code} className="flex items-center gap-1 rounded-chip border px-2 py-1" draggable
           onDragStart={event => { event.dataTransfer.setData("text/plain", code); setDrag({ key, index }); }}
           onDragEnd={() => setDrag(undefined)}
           onDragOver={event => { if (drag?.key === key) event.preventDefault(); }}
@@ -165,7 +165,7 @@ export function useEditionMarkets(items: IntlRelease[] = [], selected?: string |
           <dd className="flex flex-wrap gap-1">
             {codes.map((code, index) => <span key={code} className="inline-flex items-center gap-1">
               {index > 0 && <span aria-hidden className="opacity-60">→</span>}
-              <span className="rounded-(--radius-control) border border-current/15 bg-(--surface-raised) px-2 py-0.5 font-mono text-xs"
+              <span className="rounded-control border border-current/15 bg-(--surface-raised) px-2 py-0.5 font-mono text-xs"
                 title={data.edition_countries[code]}>{code}</span>
             </span>)}
           </dd>

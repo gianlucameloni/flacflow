@@ -326,14 +326,14 @@ function ReviewStrip({ album, onFocusTag, selectionActive }: { album: AlbumSumma
   if (lines.length === 0) {
     if (model.level === "pending")
       return (
-        <div className="flex flex-wrap items-center gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-1.5 text-sm dark:border-sky-900 dark:bg-sky-950/30" data-testid="review-ok" data-status="pending">
+        <div className="flex flex-wrap items-center gap-2 rounded-control border border-sky-200 bg-sky-50 px-3 py-1.5 text-sm dark:border-sky-900 dark:bg-sky-950/30" data-testid="review-ok" data-status="pending">
           <Play size={14} aria-hidden className="text-sky-700 dark:text-sky-400" />
           <span className="font-medium">{t("status.rulesPending")}</span>
           <span className="text-zinc-600 dark:text-zinc-400">{t("status.rulesPendingHint")}</span>
         </div>
       );
     return (
-      <div className="flex items-center gap-2 rounded-md border border-green-200 bg-green-50 px-3 py-1.5 text-sm dark:border-green-900 dark:bg-green-950/30" data-testid="review-ok" data-status="ready">
+      <div className="flex items-center gap-2 rounded-control border border-green-200 bg-green-50 px-3 py-1.5 text-sm dark:border-green-900 dark:bg-green-950/30" data-testid="review-ok" data-status="ready">
         <Check size={14} aria-hidden className="text-green-700 dark:text-green-400" />
         <span className="font-medium text-green-800 dark:text-green-300">{t("status.ready")}</span>
       </div>
@@ -366,7 +366,7 @@ function ReviewStrip({ album, onFocusTag, selectionActive }: { album: AlbumSumma
   );
   const shown = all ? lines : lines.slice(0, MAX_ACTIONS);
   return (
-    <div className={`space-y-1.5 rounded-md border px-3 py-2 ${tint}`} data-testid="review-strip" data-collapsed={collapsed ? "1" : undefined} data-count={n}>
+    <div className={`space-y-1.5 rounded-control border px-3 py-2 ${tint}`} data-testid="review-strip" data-collapsed={collapsed ? "1" : undefined} data-count={n}>
       {head}
       {!collapsed && (
         <ul className="space-y-1.5" data-testid="status-actions">

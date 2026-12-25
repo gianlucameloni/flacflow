@@ -39,7 +39,7 @@ function isProse(s) {
   // multi-word with letters, or capitalised single word
   if (/\p{L}{2,}\s+\S/u.test(t) || /\S\s+\p{L}{2,}/u.test(t)) {
     // template-like or css: tailwind classes
-    if (/^[\w:[\]/.%#!-]+(\s+[\w:[\]/.%#!-]+)+$/.test(t) && /(flex|px-|py-|text-|bg-|border|gap-|w-|h-|rounded|dark:|hover:|items-|justify-|font-|space-|min-|max-|grid|block|hidden|inline|sr-only|overflow|truncate|cursor|opacity|ring|shadow|underline|transition|animate|shrink|grow|self-|order-|col-|row-|top-|left-|right-|bottom-|z-|fixed|absolute|relative|sticky|whitespace|break-|leading-|tracking-|tabular|uppercase|lowercase|capitalize|italic|accent-|outline|focus|disabled|select-|pointer|resize|appearance|list-|divide|backdrop|from-|to-|via-|-translate|-mx|-my|mx-|my-|mt-|mb-|ml-|mr-|pt-|pb-|pl-|pr-|p-|m-|size-|btn|input|link|chip)/.test(t)) return false;
+    if (/^[\w:[\]/.%#!()-]+(\s+[\w:[\]/.%#!()-]+)+$/.test(t) && /(flex|px-|py-|text-|bg-|border|gap-|w-|h-|rounded|dark:|hover:|items-|justify-|font-|space-|min-|max-|grid|block|hidden|inline|sr-only|overflow|truncate|cursor|opacity|ring|shadow|underline|transition|animate|shrink|grow|self-|order-|col-|row-|top-|left-|right-|bottom-|z-|fixed|absolute|relative|sticky|whitespace|break-|leading-|tracking-|tabular|uppercase|lowercase|capitalize|italic|accent-|outline|focus|disabled|select-|pointer|resize|appearance|list-|divide|backdrop|from-|to-|via-|-translate|-mx|-my|mx-|my-|mt-|mb-|ml-|mr-|pt-|pb-|pl-|pr-|p-|m-|size-|btn|input|link|chip)/.test(t)) return false;
     return true;
   }
   return /^[A-ZÀ-Ý][a-zà-ÿ]{2,}/.test(t);

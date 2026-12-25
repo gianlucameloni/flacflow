@@ -429,9 +429,9 @@ export function TrackWorkbench({
             onOrder={setVisibleIds}
           />
           {!hintDismissed && (
-            <p className="mt-2 flex items-start gap-2 rounded-md bg-zinc-100 px-3 py-1.5 text-xs text-zinc-600 dark:bg-zinc-800/60 dark:text-zinc-400" data-testid="edit-hint">
+            <p className="mt-2 flex items-start gap-2 rounded-control bg-zinc-100 px-3 py-1.5 text-xs text-zinc-600 dark:bg-zinc-800/60 dark:text-zinc-400" data-testid="edit-hint">
               <span className="min-w-0 flex-1">{t("workspace.editHint")}</span>
-              <button type="button" className="shrink-0 rounded p-0.5 hover:bg-zinc-200 dark:hover:bg-zinc-700" aria-label={t("workspace.dismissHint")} title={t("workspace.dismissHint")} data-testid="edit-hint-dismiss" onClick={() => setHintDismissed(true)}>
+              <button type="button" className="shrink-0 rounded-chip p-0.5 hover:bg-zinc-200 dark:hover:bg-zinc-700" aria-label={t("workspace.dismissHint")} title={t("workspace.dismissHint")} data-testid="edit-hint-dismiss" onClick={() => setHintDismissed(true)}>
                 <X size={14} aria-hidden />
               </button>
             </p>

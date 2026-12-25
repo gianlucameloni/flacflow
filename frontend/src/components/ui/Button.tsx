@@ -1,11 +1,12 @@
 import type { LucideIcon } from "lucide-react";
 import type { ButtonHTMLAttributes, Ref } from "react";
 
-export type ButtonVariant = "secondary" | "primary" | "danger" | "danger-ghost" | "ghost";
+export type ButtonVariant = "secondary" | "primary" | "accent" | "danger" | "danger-ghost" | "ghost";
 
 const VARIANT: Record<ButtonVariant, string> = {
   secondary: "",
   primary: "btn-primary",
+  accent: "btn-accent",
   danger: "btn-danger",
   "danger-ghost": "btn-danger-ghost",
   ghost: "btn-ghost",

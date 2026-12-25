@@ -53,7 +53,7 @@ export function Toaster() {
           key={t.id}
           role={t.kind === "error" ? "alert" : "status"}
           data-testid="toast"
-          className={`pointer-events-auto rounded-(--radius-control) border px-3 py-2 text-sm shadow-lg ${
+          className={`pointer-events-auto rounded-control border px-3 py-2 text-sm shadow-lg ${
             t.kind === "error"
               ? "border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
               : t.kind === "warn"

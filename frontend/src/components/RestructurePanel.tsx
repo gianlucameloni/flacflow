@@ -121,7 +121,7 @@ function Excluded({ title, count, tone, children }: { title: string; count: numb
   const [open, setOpen] = useState(false);
   if (count === 0) return null;
   return (
-    <div className="rounded border border-zinc-200 dark:border-zinc-800">
+    <div className="rounded-chip border border-zinc-200 dark:border-zinc-800">
       <button className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm" onClick={() => setOpen(!open)} aria-expanded={open}>
         {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
         {title} <Badge tone={tone}>{count}</Badge>
@@ -184,7 +184,7 @@ function Preview({ pv, off, setOff, rootName }: { pv: RestructurePreview; off: S
       {albums.length === 0 ? (
         <p className="text-sm text-zinc-500 dark:text-zinc-400">{profile ? t("tools.nothingToDo") : t("tools.nothingToMove")}</p>
       ) : (
-        <ul className="max-h-[32rem] divide-y divide-zinc-100 overflow-auto rounded border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+        <ul className="max-h-[32rem] divide-y divide-zinc-100 overflow-auto rounded-chip border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
           {albums.map((a) => (
             <AlbumRow key={a.key} album={a} off={off} setOff={setOff} showAll={showAll} rootName={rootName} />
           ))}
@@ -286,7 +286,7 @@ function Report({ rep, rootName }: { rep: RestructureReport; rootName: RootName 
       <label className="flex items-center gap-2 text-xs">
         <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> {t("tools.alsoShowThe")}
       </label>
-      <ul className="max-h-96 divide-y divide-zinc-100 overflow-auto rounded border border-zinc-200 text-xs dark:divide-zinc-800 dark:border-zinc-800">
+      <ul className="max-h-96 divide-y divide-zinc-100 overflow-auto rounded-chip border border-zinc-200 text-xs dark:divide-zinc-800 dark:border-zinc-800">
         {rows.map((f, i) => (
           <li key={i} className="flex flex-wrap items-start gap-2 px-2 py-1">
             <Badge tone={f.status === "moved" || f.status === "written" ? "ok" : f.status === "failed" ? "error" : "warn"}>{t.dyn("restructureStatus", f.status, t("tools.notDone"))}</Badge>
@@ -522,7 +522,7 @@ export function RestructurePanel() {
           </Field>
           <TemplateFunctionsHelp />
           {tplError && (
-            <div role="alert" className="rounded-md border border-red-300 bg-red-50 p-2 text-sm text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">
+            <div role="alert" className="rounded-control border border-red-300 bg-red-50 p-2 text-sm text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">
               <div>
                 {t.msg(tplError.message)} ({t("export.position", { n: tplError.position })})
               </div>
@@ -596,7 +596,7 @@ export function RestructurePanel() {
           </Section>
         </>
       )}
-      <details className="rounded border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800" data-testid="restructure-advanced" open={custom}>
+      <details className="rounded-chip border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800" data-testid="restructure-advanced" open={custom}>
         <summary className="cursor-pointer font-medium">{t("tools.advanced")}</summary>
         <label className="mt-2 flex items-start gap-2">
           <input type="checkbox" className="mt-1" checked={custom} disabled={running} onChange={(e) => (setCustom(e.target.checked), clear())} data-testid="restructure-custom" />

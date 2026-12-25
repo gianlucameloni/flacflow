@@ -769,7 +769,7 @@ export function TrackPlayButton({ trackId, audioUrl, onPlay, className = "" }: {
   return (
     <button
       type="button"
-      className={`shrink-0 rounded p-0.5 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100 ${className}`}
+      className={`shrink-0 rounded-chip p-0.5 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100 ${className}`}
       title={label}
       aria-label={label}
       data-testid="track-play"
@@ -866,7 +866,7 @@ export function PlayerBar() {
           <SkipForward size={16} />
         </button>
         <button type="button" onClick={p.openDetails} title={t("player.nowPlaying")} aria-haspopup="dialog"
-          className="flex min-w-0 flex-1 sm:flex-initial items-center gap-1.5 rounded px-1 text-start leading-tight hover:bg-zinc-500/10 sm:mx-2 sm:w-56" data-testid="player-title">
+          className="flex min-w-0 flex-1 sm:flex-initial items-center gap-1.5 rounded-chip px-1 text-start leading-tight hover:bg-zinc-500/10 sm:mx-2 sm:w-56" data-testid="player-title">
           <span className="sr-only">{t("player.nowPlaying")}</span>
           <ListOrdered size={16} className="hidden shrink-0 text-zinc-500 sm:block dark:text-zinc-400" aria-hidden />
           <span className="min-w-0">

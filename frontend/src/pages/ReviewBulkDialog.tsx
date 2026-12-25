@@ -87,7 +87,7 @@ export function ReviewBulkDialog({ findingKey, albums, onClose }: {
       {preview.data?.items.map((row) => {
         const album = albums.find((a) => a.id === row.album_id)!;
         return (
-          <section className="rounded border border-zinc-200 p-3 dark:border-zinc-700" key={row.album_id} data-testid="review-bulk-album">
+          <section className="rounded-chip border border-zinc-200 p-3 dark:border-zinc-700" key={row.album_id} data-testid="review-bulk-album">
             <label className="flex flex-wrap items-center gap-2 text-sm">
               <input
                 type="checkbox"

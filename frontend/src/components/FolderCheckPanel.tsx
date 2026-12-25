@@ -25,7 +25,7 @@ function FileRow({ f }: { f: FolderCheckFile }) {
   return (
     <li className="flex flex-wrap items-start gap-2 px-2 py-1" data-testid="check-file" data-status={f.status}>
       <Badge tone={TONE[f.status]}>{LABEL[f.status]}</Badge>
-      <span className="rounded bg-zinc-200 px-1 uppercase dark:bg-zinc-700">{f.format}</span>
+      <span className="rounded-chip bg-zinc-200 px-1 uppercase dark:bg-zinc-700">{f.format}</span>
       <span className="min-w-0 flex-1 break-all font-mono">{f.path}</span>
       {f.issues.length > 0 && (
         <ul className="w-full list-disc pl-6 text-zinc-600 dark:text-zinc-400">
@@ -87,7 +87,7 @@ function Report({ rep }: { rep: FolderCheckReport }) {
         const x = m.manifest;
         const bad = x.mismatched.length + x.missing.length + (x.error ? 1 : 0);
         return (
-          <div key={m.folder} className="rounded border border-zinc-200 p-2 text-xs dark:border-zinc-800" data-testid="check-manifest">
+          <div key={m.folder} className="rounded-chip border border-zinc-200 p-2 text-xs dark:border-zinc-800" data-testid="check-manifest">
             <div className="flex flex-wrap items-center gap-2">
               <strong>flacflow.json</strong> <span className="font-mono">{m.folder}</span>
               <Badge tone={bad ? "error" : "ok"}>{bad ? t("count.difference", { n: bad }) : t("tools.filesMatch", { ok: x.ok, checked: x.checked })}</Badge>
@@ -117,7 +117,7 @@ function Report({ rep }: { rep: FolderCheckReport }) {
       {(rep.checksums ?? []).map((c) => {
         const bad = c.mismatched.length + c.missing.length + (c.error ? 1 : 0);
         return (
-          <div key={`${c.folder}/${c.file}`} className="rounded border border-zinc-200 p-2 text-xs dark:border-zinc-800" data-testid="check-checksum">
+          <div key={`${c.folder}/${c.file}`} className="rounded-chip border border-zinc-200 p-2 text-xs dark:border-zinc-800" data-testid="check-checksum">
             <div className="flex flex-wrap items-center gap-2">
               <strong className="font-mono">{c.file}</strong> <span className="font-mono">{c.folder}</span>
               <Badge tone={bad ? "error" : "ok"}>{bad ? t("count.difference", { n: bad }) : t("tools.filesMatch", { ok: c.ok, checked: c.checked })}</Badge>
@@ -154,7 +154,7 @@ function Report({ rep }: { rep: FolderCheckReport }) {
           { value: "all", label: t("common.all") },
         ]}
       />
-      <ul className="max-h-[28rem] divide-y divide-zinc-100 overflow-auto rounded border border-zinc-200 text-xs dark:divide-zinc-800 dark:border-zinc-800">
+      <ul className="max-h-[28rem] divide-y divide-zinc-100 overflow-auto rounded-chip border border-zinc-200 text-xs dark:divide-zinc-800 dark:border-zinc-800">
         {files.map((f) => (
           <FileRow key={f.path} f={f} />
         ))}

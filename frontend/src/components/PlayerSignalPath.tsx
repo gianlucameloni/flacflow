@@ -82,7 +82,7 @@ export function PlayerSignalPath({ item }: { item: PlayItem }) {
 
   return (
     <section
-      className="space-y-2 rounded-md border border-zinc-200 p-3 dark:border-zinc-700"
+      className="space-y-2 rounded-control border border-zinc-200 p-3 dark:border-zinc-700"
       aria-label={t("signal.title")}
     >
       <dl className="grid gap-y-2 text-sm">

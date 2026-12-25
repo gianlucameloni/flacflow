@@ -114,7 +114,7 @@ function AutoModeTable() {
                   <td className="px-3 py-2 text-right">
                     <button
                       type="button"
-                      className="rounded p-1 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                      className="rounded-chip p-1 hover:bg-zinc-100 dark:hover:bg-zinc-800"
                       aria-expanded={expanded}
                       aria-label={t("settingsSec.autoEditOf", { name: p.name })}
                       data-testid="auto-row-edit"

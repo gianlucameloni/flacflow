@@ -22,7 +22,7 @@ function FileRow({ f }: { f: HistoryFileInfo }) {
   const t = useT();
   return (
     <li className="flex flex-wrap items-center gap-2 px-2 py-1">
-      <span className="rounded bg-zinc-200 px-1 dark:bg-zinc-700">{t.msg(f.label)}</span>
+      <span className="rounded-chip bg-zinc-200 px-1 dark:bg-zinc-700">{t.msg(f.label)}</span>
       <span className="min-w-0 flex-1 break-all font-mono">
         {f.kind === "cover" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">{t("tools.cover")}</span>}
         {f.kind === "extra" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">{t("tools.extra")}</span>}
@@ -69,7 +69,7 @@ function RunFiles({ run }: { run: HistoryRunInfo }) {
   const d = q.data!;
   return (
     <div className="space-y-1 px-3 pb-3" data-testid="history-files">
-      <ul className="max-h-80 divide-y divide-zinc-100 overflow-auto rounded border border-zinc-200 text-xs dark:divide-zinc-800 dark:border-zinc-800">
+      <ul className="max-h-80 divide-y divide-zinc-100 overflow-auto rounded-chip border border-zinc-200 text-xs dark:divide-zinc-800 dark:border-zinc-800">
         {d.files.map((f) => (
           <FileRow key={f.id} f={f} />
         ))}
@@ -185,7 +185,7 @@ export function HistoryPanel() {
           <p className="text-sm text-zinc-500 dark:text-zinc-400">
             {t("tools.whereTheOriginals")}
           </p>
-          <ul className="max-h-80 divide-y divide-zinc-100 overflow-auto rounded border border-zinc-200 text-xs dark:divide-zinc-800 dark:border-zinc-800">
+          <ul className="max-h-80 divide-y divide-zinc-100 overflow-auto rounded-chip border border-zinc-200 text-xs dark:divide-zinc-800 dark:border-zinc-800">
             {q.data!.archive.map((m) => (
               <li key={m.id} className="px-2 py-1">
                 <span className="break-all font-mono">{m.from}</span>

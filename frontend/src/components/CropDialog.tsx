@@ -141,7 +141,7 @@ export function CropDialog({
       <div className="space-y-3">
         <p className="text-sm text-zinc-600 dark:text-zinc-300">{t("crop.help")}</p>
         <div className="flex justify-center">
-          <div className="relative select-none overflow-hidden rounded bg-zinc-200 dark:bg-zinc-800" style={{ width: previewWidth, aspectRatio: w / h }}>
+          <div className="relative select-none overflow-hidden rounded-chip bg-zinc-200 dark:bg-zinc-800" style={{ width: previewWidth, aspectRatio: w / h }}>
             <img src={ready?.data} alt="" draggable={false} className="block h-full w-full" />
             <div
               role="group"

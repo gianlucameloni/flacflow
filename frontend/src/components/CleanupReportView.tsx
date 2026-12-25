@@ -38,7 +38,7 @@ export function CleanupReportView({ report }: { report: CleanupReport }) {
           </div>
           <ul className="mt-1 space-y-1 text-xs">
             {archived.map((m) => (
-              <li key={m.to} className="rounded bg-zinc-100 p-2 dark:bg-zinc-800">
+              <li key={m.to} className="rounded-chip bg-zinc-100 p-2 dark:bg-zinc-800">
                 <span className="break-all font-mono">{m.from}</span>
                 <ArrowRight size={12} aria-hidden className="mx-1 inline" />
                 <span className="break-all font-mono">{m.to}</span>

@@ -22,7 +22,7 @@ function Entry({ e, showRemoval }: { e: TagDiffEntry; showRemoval?: boolean }) {
         )}
       </span>
       {e.kind === "added" && (
-        <span className="rounded bg-emerald-100 px-1 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
+        <span className="rounded-chip bg-green-100 px-1 text-green-800 dark:bg-green-900/40 dark:text-green-300">
           + {join(e.new)}
         </span>
       )}
@@ -36,7 +36,7 @@ function Entry({ e, showRemoval }: { e: TagDiffEntry; showRemoval?: boolean }) {
         <>
           <span className="text-red-700 line-through dark:text-red-400">{join(e.old) || t("workspace.emptyParen")}</span>
           <span className="text-zinc-500 dark:text-zinc-400">→</span>
-          <span className="rounded bg-emerald-100 px-1 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
+          <span className="rounded-chip bg-green-100 px-1 text-green-800 dark:bg-green-900/40 dark:text-green-300">
             {join(e.new) || t("workspace.emptyParen")}
           </span>
         </>
@@ -131,7 +131,7 @@ export function DiffView({
           key={a.album_id}
           className="min-w-0 rounded-panel border border-zinc-200 [overflow-wrap:anywhere] dark:border-zinc-700"
         >
-          <header className="flex flex-wrap items-center gap-2 border-b border-zinc-200 rounded-t-xl bg-indigo-50/60 px-3 py-3 dark:border-zinc-700 dark:bg-indigo-950/30">
+          <header className="flex flex-wrap items-center gap-2 border-b border-zinc-200 rounded-t-panel bg-indigo-50/60 px-3 py-3 dark:border-zinc-700 dark:bg-indigo-950/30">
             <h3 className="mr-auto font-semibold">{a.album_name}</h3>
             {providers ? (
               <label className="flex min-w-0 max-w-full items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-300">

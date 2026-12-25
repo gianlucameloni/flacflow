@@ -20,7 +20,7 @@ export function Alert({ tone = "info", title, children, className = "", dismiss,
 } & Record<string, unknown>) {
   const { box, icon: Icon } = STYLE[tone];
   return (
-    <div role={tone === "error" ? "alert" : "status"} className={`flex gap-2 rounded-(--radius-control) border p-3 text-sm ${box} ${className}`} {...rest}>
+    <div role={tone === "error" ? "alert" : "status"} className={`flex gap-2 rounded-control border p-3 text-sm ${box} ${className}`} {...rest}>
       <Icon size={16} aria-hidden className="mt-0.5 shrink-0" />
       <div className="min-w-0 flex-1 wrap-anywhere">
         {title && <div className="font-semibold">{title}</div>}

@@ -78,7 +78,18 @@ editing tables readable by scrolling within the table. Use the shared spacing
 scale, usually gap-2 for related controls, gap-3 for groups and p-4 for panels.
 Let actions wrap before labels break into fragments. Use --radius-control for
 fields and buttons, --radius-panel for cards, --radius-dialog for dialogs and
---radius-cover for artwork. Pills and circular indicators stay round.
+--radius-cover for artwork. The classes are rounded-control, rounded-panel,
+rounded-dialog and rounded-cover. Use rounded-chip for small highlights in text
+and rounded-badge for badges and pills. Circular indicators stay round.
+
+Buttons, icon buttons, fields and selects have two heights: --control-height
+and --control-height-sm. The compact height grows on phones to leave room for
+touch. Do not set a height or vertical padding on a single control.
+
+Theme rules for .btn, .card, .input, .badge and .link belong to the components
+layer, so a utility class or a page style can still adjust one element. Keep
+them there when you add a theme. Use the accent Button variant for the suggested
+step of a list row.
 
 ## Automatic check
 

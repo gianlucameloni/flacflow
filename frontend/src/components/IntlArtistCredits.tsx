@@ -97,7 +97,7 @@ export function IntlArtistCredits({ review, draft, previewFor, onChange, disable
             ? part.replace(part.trim(), (name) => values[i / 2] || name)
             : part).join("");
           return (
-            <li key={index} className="rounded border border-zinc-200 p-2 dark:border-zinc-700" data-testid="intl-artist-credit" data-tag={credit.tag} data-original={credit.original}>
+            <li key={index} className="rounded-chip border border-zinc-200 p-2 dark:border-zinc-700" data-testid="intl-artist-credit" data-tag={credit.tag} data-original={credit.original}>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                 <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">{credit.tag}</span>
                 <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -109,7 +109,7 @@ export function IntlArtistCredits({ review, draft, previewFor, onChange, disable
                       <button
                         key={i}
                         type="button"
-                        className="rounded px-0.5 text-blue-700 underline decoration-dotted underline-offset-2 aria-pressed:bg-blue-100 aria-pressed:decoration-solid disabled:opacity-50 dark:text-blue-300 dark:aria-pressed:bg-blue-950"
+                        className="rounded-chip px-0.5 text-indigo-700 underline decoration-dotted underline-offset-2 aria-pressed:bg-indigo-100 aria-pressed:decoration-solid disabled:opacity-50 dark:text-indigo-300 dark:aria-pressed:bg-indigo-950"
                         aria-label={t("intlReview.artistBoundary", { mark: part.trim(), n: (i + 1) / 2, credit: credit.original })}
                         aria-pressed={separators.includes(i)}
                         disabled={disabled || credit.ambiguous || !namesOf(divide(credit.parts, next)).every((name) => name.trim())}

@@ -197,7 +197,7 @@ export function WorkspaceActionBar({
       <div ref={bar} style={selecting ? { minHeight: "var(--idle-height, 3rem)" } : undefined} className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2" data-testid="action-bar" data-selecting={selecting ? "1" : undefined}>
         {selecting ? (
           <div
-            className="flex min-h-12 min-w-0 flex-1 max-sm:basis-full flex-wrap items-center gap-2 rounded-panel bg-indigo-50 px-2 py-1 text-sm ring-1 ring-indigo-200 dark:bg-indigo-950/40 dark:ring-indigo-900"
+            className="flex min-h-12 min-w-0 flex-1 max-sm:basis-full flex-wrap items-center gap-x-2 gap-y-1 rounded-panel bg-indigo-50 px-2 py-0.5 text-sm ring-1 ring-indigo-200 dark:bg-indigo-950/40 dark:ring-indigo-900"
             data-zone="selection"
           >
             <Button size="sm" variant="ghost" iconOnly icon={X} label={t("workspace.deselect")} onClick={onClear} data-testid="deselect" />

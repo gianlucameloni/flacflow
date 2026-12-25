@@ -49,7 +49,7 @@ function ColumnRow({ column, setHidden }: { column: Column; setHidden: Props["se
         {...listeners}
         aria-label={t("workspace.moveColumn", { name })}
         title={t("workspace.moveColumnHelp")}
-        className="flex size-8 select-none shrink-0 cursor-grab touch-none items-center justify-center rounded text-zinc-500 active:cursor-grabbing dark:text-zinc-400"
+        className="flex size-8 select-none shrink-0 cursor-grab touch-none items-center justify-center rounded-chip text-zinc-500 active:cursor-grabbing dark:text-zinc-400"
       >
         <GripVertical size={16} aria-hidden />
       </button>

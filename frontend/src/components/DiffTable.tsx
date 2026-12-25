@@ -5,9 +5,9 @@ import { useT } from "../i18n";
 import { filters, groupDiff, totals, type DiffGroup, type Filter } from "./pipelineDiff";
 
 const operations = {
-  added: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-300",
+  added: "bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-300",
   changed: "bg-indigo-100 text-indigo-900 dark:bg-indigo-950 dark:text-indigo-300",
-  removed: "bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-300",
+  removed: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-300",
   pictures: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-300",
 };
 const muted = "text-zinc-600 dark:text-zinc-400";
@@ -19,7 +19,7 @@ function Values({ values }: { values: string[] }) {
       {(values.length ? values : [""]).map((v, i) => (
         <span
           key={i}
-          className={`whitespace-pre-wrap [overflow-wrap:anywhere] ${values.length > 1 ? "rounded border border-current/20 px-1.5 py-0.5" : ""}`}
+          className={`whitespace-pre-wrap [overflow-wrap:anywhere] ${values.length > 1 ? "rounded-chip border border-current/20 px-1.5 py-0.5" : ""}`}
         >
           {v || t("workspace.emptyParen")}
         </span>
@@ -92,9 +92,9 @@ function ChangeRow({ group, rules }: { group: DiffGroup; rules: RuleTrace[] }) {
         <td
           className={
             kind === "removed"
-              ? "text-rose-800 dark:text-rose-300"
+              ? "text-red-800 dark:text-red-300"
               : kind === "added"
-                ? "text-emerald-800 dark:text-emerald-300"
+                ? "text-green-800 dark:text-green-300"
                 : "text-indigo-800 dark:text-indigo-300"
           }
         >
@@ -107,7 +107,7 @@ function ChangeRow({ group, rules }: { group: DiffGroup; rules: RuleTrace[] }) {
           )}
         </td>
         <td className="max-sm:col-start-2 max-sm:row-start-1 max-sm:text-right">
-          <span className={`inline-block rounded-md px-2 py-1 text-xs font-medium ${operations[kind]}`}>
+          <span className={`inline-block rounded-control px-2 py-1 text-xs font-medium ${operations[kind]}`}>
             {rename ? t(same ? "pipeDiff.rename" : "pipeDiff.renameAndChange") : t(`pipeDiff.op.${kind}`)}
           </span>
         </td>
@@ -201,7 +201,7 @@ export function DiffTable({ album, showTrace }: { album: AlbumDiff; showTrace?: 
                   type="button"
                   aria-pressed={active === f}
                   onClick={() => setFilter(f)}
-                  className="rounded-md px-2 py-1.5 text-xs font-medium hover:bg-zinc-200 aria-pressed:bg-white aria-pressed:text-indigo-700 aria-pressed:shadow-sm dark:hover:bg-zinc-800 dark:aria-pressed:bg-zinc-700 dark:aria-pressed:text-white"
+                  className="rounded-control px-2 py-1.5 text-xs font-medium hover:bg-zinc-200 aria-pressed:bg-white aria-pressed:text-indigo-700 aria-pressed:shadow-sm dark:hover:bg-zinc-800 dark:aria-pressed:bg-zinc-700 dark:aria-pressed:text-white"
                 >
                   {t(`pipeDiff.filter.${f}`)} · {counts[f]}
                 </button>

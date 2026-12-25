@@ -257,7 +257,7 @@ export function TagCell({ track, tagKey }: { track: TrackRow; tagKey: string }) 
   }
   if (!val && !modified && isRequiredTag(tagKey))
     return (
-      <span className="block w-full truncate rounded bg-amber-100 px-1 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300" title={t("status.requiredEmpty", { tag: tagKey.toUpperCase() })} data-missing="1">
+      <span className="block w-full truncate rounded-chip bg-amber-100 px-1 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300" title={t("status.requiredEmpty", { tag: tagKey.toUpperCase() })} data-missing="1">
         <span aria-hidden className="group-hover/cell:hidden">—</span>
         <span aria-hidden className="hidden group-hover/cell:inline">{t("workspace.addHover")}</span>
         <span className="sr-only">{t("status.requiredEmpty", { tag: tagKey.toUpperCase() })}</span>
@@ -266,7 +266,7 @@ export function TagCell({ track, tagKey }: { track: TrackRow; tagKey: string }) 
   const title = modified ? t("workspace.originalValue", { value: orig ? formatValues(orig) : t("workspace.absent") }) : undefined;
   if (!val && modified && orig) {
     return (
-      <span title={title} className="block truncate rounded bg-red-50 px-1 text-zinc-500 dark:text-zinc-400 line-through dark:bg-red-950/40" data-removed="1">
+      <span title={title} className="block truncate rounded-chip bg-red-50 px-1 text-zinc-500 dark:text-zinc-400 line-through dark:bg-red-950/40" data-removed="1">
         {formatValues(orig)}
       </span>
     );
@@ -302,11 +302,11 @@ function CoverCell({ track, mismatch }: { track: TrackRow; mismatch: boolean }) 
           src={api.pictureUrl(pic.hash, 64)}
           alt=""
           loading="lazy"
-          className={`h-6 w-6 rounded object-cover ${changed ? "ring-2 ring-indigo-400" : ""}`}
+          className={`h-6 w-6 rounded-chip object-cover ${changed ? "ring-2 ring-indigo-400" : ""}`}
           data-cover-hash={pic.hash}
         />
       ) : (
-        <span className="flex h-6 w-6 items-center justify-center rounded bg-zinc-200 text-zinc-500 dark:text-zinc-400 dark:bg-zinc-800" title={t("workspace.noCover")}>
+        <span className="flex h-6 w-6 items-center justify-center rounded-chip bg-zinc-200 text-zinc-500 dark:text-zinc-400 dark:bg-zinc-800" title={t("workspace.noCover")}>
           <ImageIcon size={14} aria-hidden />
         </span>
       )}
@@ -347,7 +347,7 @@ function CellEditor({
       ref={ref}
       defaultValue={initial}
       data-testid="cell-editor"
-      className="h-6 w-full rounded border border-indigo-500 bg-white px-1 text-sm outline-none dark:bg-zinc-950"
+      className="h-6 w-full rounded-chip border border-indigo-500 bg-white px-1 text-sm outline-none dark:bg-zinc-950"
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
@@ -1180,7 +1180,7 @@ export function TrackGrid({
                 </button>
                 {meta.tagKey && <ExportHint field={meta.tagKey} summary={exportHints?.get(meta.tagKey.toUpperCase())} />}
                 <button
-                  className="rounded px-1 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700"
+                  className="rounded-chip px-1 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700"
                   aria-haspopup="menu"
                   aria-label={t("workspace.columnMenuOf", { name: meta.label })}
                   data-testid={`colmenu-${c.id}`}
@@ -1344,7 +1344,7 @@ export function TrackGrid({
                         {onSpectrogram && (
                           <button
                             type="button"
-                            className="shrink-0 rounded p-0.5 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
+                            className="shrink-0 rounded-chip p-0.5 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
                             title={t("shortcuts.openSpectrogram")}
                             aria-label={t("shortcuts.openSpectrogram")}
                             data-testid="cell-spectrogram"

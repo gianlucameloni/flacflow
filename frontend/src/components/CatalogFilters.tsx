@@ -33,7 +33,7 @@ function Filter({ id, title, description, values, selected, change, label = valu
   const summary = choices.filter(value => checked.has(value)).map(label).join(", ");
   const letters = id === "artist";
   return <>
-    <Button size="sm" className="h-7 max-w-full" variant={selected.length ? "primary" : "secondary"}
+    <Button size="sm" className="max-w-full" variant={selected.length ? "primary" : "secondary"}
       aria-description={description} aria-haspopup="dialog" aria-expanded={!!anchor} data-testid={id + "-filter"} title={summary || title}
       onClick={event => setAnchor(anchorOf(event.currentTarget))}>
       {title}
@@ -49,7 +49,7 @@ function Filter({ id, title, description, values, selected, change, label = valu
           const width = !letters ? "" : value === "other" || value === "unknown" ? "col-span-3"
             : value === "0–9" || value === "#" ? "col-span-2" : "";
           const style = disabled ? "opacity-40" : "cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-800";
-          return <label key={value} className={`flex items-center gap-1 rounded px-1 py-1.5 text-xs wrap-anywhere ${width} ${style}`}
+          return <label key={value} className={`flex items-center gap-1 rounded-chip px-1 py-1.5 text-xs wrap-anywhere ${width} ${style}`}
             title={letters && value === "#" ? t("picker.symbols") : undefined}>
             <input type="checkbox" className="shrink-0 enabled:cursor-pointer" checked={active} disabled={disabled}
               onChange={() => change(active ? selected.filter(v => v !== value) : [...selected, value])} />
