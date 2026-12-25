@@ -19,10 +19,16 @@ Anyone with management access can see these results, including paths and tag
 differences. An export audit opened here is a report. To prepare replacement
 copies, review the current plan in Export.
 
-FlacFlow keeps up to eight reports and transfer previews, plus six Export and
-Cleanup previews, in memory for up to 15 minutes after completion. Restarting
-the server clears them. Checks tied to a workspace require that workspace to
-remain open. Opening a result never starts a transfer or confirms a deletion.
+By default you have 24 hours from the end of each check to reopen it. Change
+this period in [Settings → System → Performance](settings.md). The server
+keeps the latest 20 reports (including player transfer previews) and the latest
+20 Export and Cleanup previews. New results can therefore displace older ones
+before they expire.
+
+Completed results survive a server restart. Checks still running when the
+server stops need to start again. FlacFlow removes expired results automatically
+from `recent-checks.db` in the configuration folder. Configuration backups
+exclude this file. Keep the same workspace open for checks that use it. Opening a result never starts a transfer or confirms a deletion.
 Recheck files if you change the collection or reconnect a drive.
 
 ## Library

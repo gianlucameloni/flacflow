@@ -14,6 +14,7 @@ from typing import Any
 from uuid import uuid4
 
 from .export.mp3_encoder import ProcessRegistry
+from .review_store import LIMIT, ReviewStore
 
 log = logging.getLogger(__name__)
 
@@ -77,7 +78,8 @@ class Review:
 
 
 class Reviews:
-    def __init__(self, changed: Callable = lambda: None) -> None:
+    def __init__(self, store: ReviewStore, changed: Callable = lambda: None) -> None:
+        self.store = store
         self.changed = changed
         self.lock = threading.Lock()
         self.jobs: dict[str, Review] = {}
@@ -86,7 +88,7 @@ class Reviews:
         now = time.monotonic()
         finished = [j for j in self.jobs.values() if j.status != "running"]
         for index, job in enumerate(finished):
-            if job.expires <= now or index < len(finished) - 8:
+            if job.expires <= now or index < len(finished) - LIMIT:
                 del self.jobs[job.id]
 
     def list(self, workspace: int | None) -> list[dict]:
@@ -110,10 +112,22 @@ class Reviews:
                 if not job.cancelled:
                     log.exception("Failed %s review", job.kind)
             finally:
+                saved = False
+                if status == "done" and not job.cancelled:
+                    try:
+                        self.store.save({**job.summary(), "status": "done"}, job.context, rows=job.rows)
+                        saved = True
+                    except Exception:
+                        log.exception("Could not save %s report", job.kind)
                 with self.lock:
                     job.status = "stopped" if job.cancelled else status
-                    job.expires = time.monotonic() + 900
-                    self._prune()
+                    if saved:
+                        del self.jobs[job.id]
+                    else:
+                        job.expires = time.monotonic() + 60 * self.store.minutes
+                        self._prune()
+                if saved and job.cancelled:
+                    self.store.discard(job.id)
                 self.changed()
 
         with self.lock:

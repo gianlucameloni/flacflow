@@ -64,7 +64,9 @@ adding another tool, explain why the existing workflow cannot do the job.
 Collectors can start a check on one device and review it on another.
 [Recent checks](guide/tools.md#recent-checks) shares temporary results,
 including paths and tag differences, with everyone who can manage the same
-installation. Keep private playlists and listening history out of these
+installation. Completed checks stay in a separate local database for 24 hours
+by default. Managers can choose a period from 15 minutes to seven days.
+Keep private playlists and listening history out of these
 reports. Opening a check never grants permission to replace or delete files.
 
 Listening profiles let people keep their listening history, favorites and

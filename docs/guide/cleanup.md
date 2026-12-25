@@ -41,9 +41,9 @@ keep or archive the originals to preserve their metadata.
 You can close the tab or lock your phone during the checks. Reopen Cleanup in
 the same browser to see progress or retrieve the result. On another device,
 choose Cleanup in [Recent checks](tools.md#recent-checks). Review the archive
-choices again before moving files. The server keeps up
-to six recent previews across Cleanup and Export for up to 15 minutes after
-completion. A server restart clears them. Use *Run checks again* for a fresh
+choices again before moving files. The server keeps up to 20
+Export and Cleanup previews across restarts. The default period is 24 hours
+from completion. Use *Run checks again* for a fresh
 review. FlacFlow checks the files again before changing them.
 
 While FlacFlow prepares the preview, the progress bar shows the current check and

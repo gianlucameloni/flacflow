@@ -457,37 +457,58 @@ export function FormatsSection() {
 function PerformanceForm({ d }: { d: GeneralSettings }) {
   const t = useT();
   const [limit, setLimit] = useState(String(d.max_encoders));
+  const [retention, setRetention] = useState(String(d.review_retention_minutes));
+  const minutes = wholeOf(retention);
+  const retentionOk = minutes >= 15 && minutes <= 10080;
   const workers = wholeOf(limit);
   const limitOk = workers >= 1 && workers <= 32;
   const low = Math.min(32, Math.ceil(d.audio_cpus / 3));
   const high = Math.min(32, Math.ceil(d.audio_cpus / 2));
-  const reset = () => setLimit(String(d.max_encoders));
+  const reset = () => {
+    setLimit(String(d.max_encoders));
+    setRetention(String(d.review_retention_minutes));
+  };
   useEffect(reset, [d]);
   useGeneralForm({
     id: "general:performance",
     label: t("settingsNav.performance"),
-    dirty: !d.encoders_managed && workers !== d.max_encoders,
-    valid: limitOk,
-    body: () => ({ max_encoders: workers }),
+    dirty: (!d.encoders_managed && workers !== d.max_encoders) || minutes !== d.review_retention_minutes,
+    valid: limitOk && retentionOk,
+    body: () => ({
+      ...(!d.encoders_managed && workers !== d.max_encoders ? { max_encoders: workers } : {}),
+      ...(minutes !== d.review_retention_minutes ? { review_retention_minutes: minutes } : {}),
+    }),
     reset,
   });
   return (
-    <div className="card space-y-2 p-4">
-      <h3 className="text-base font-semibold">{t("settings.audioTitle")}</h3>
-      <Field label={t("settings.audioLimit")} error={limitOk ? undefined : t("settings.audioInvalid")}
-        hint={t("settings.audioHint", { n: d.audio_cpus, range: low === high ? String(low) : `${low}–${high}` })} action={!d.encoders_managed && <ResetButton onClick={() => setLimit("2")} disabled={workers === 2} testId="max-encoders-default" />}>
-        <input className="input w-28 tabular-nums" inputMode="numeric" data-testid="max-encoders"
-          aria-label={t("settings.audioLimit")} disabled={d.encoders_managed}
-          value={d.encoders_managed ? d.active_encoders : limit} onChange={(e) => setLimit(e.target.value)} />
-      </Field>
-      <p className={hint}>{t(d.encoders_managed ? "settings.audioManaged" : "settings.audioRestart", { n: d.active_encoders })}</p>
+    <div className="space-y-4">
+      <div className="card space-y-2 p-4">
+        <h3 className="text-base font-semibold">{t("settings.audioTitle")}</h3>
+        <Field label={t("settings.audioLimit")} error={limitOk ? undefined : t("settings.audioInvalid")}
+          hint={t("settings.audioHint", { n: d.audio_cpus, range: low === high ? String(low) : `${low}–${high}` })} action={!d.encoders_managed && <ResetButton onClick={() => setLimit("2")} disabled={workers === 2} testId="max-encoders-default" />}>
+          <input className="input w-28 tabular-nums" inputMode="numeric" data-testid="max-encoders"
+            aria-label={t("settings.audioLimit")} disabled={d.encoders_managed}
+            value={d.encoders_managed ? d.active_encoders : limit} onChange={(e) => setLimit(e.target.value)} />
+        </Field>
+        <p className={hint}>{t(d.encoders_managed ? "settings.audioManaged" : "settings.audioRestart", { n: d.active_encoders })}</p>
+      </div>
+      <div className="card space-y-2 p-4">
+        <h3 className="text-base font-semibold">{t("reviews.title")}</h3>
+        <Field label={t("settings.reviewRetention")} error={retentionOk ? undefined : t("settings.reviewRange")}
+          hint={t("settings.reviewHint")} action={<ResetButton onClick={() => setRetention("1440")}
+            disabled={minutes === 1440} testId="review-retention-default" />}>
+          <input className="input w-28 tabular-nums" inputMode="numeric" data-testid="review-retention"
+            aria-label={t("settings.reviewRetention")} value={retention} onChange={(e) => setRetention(e.target.value)} />
+        </Field>
+        <p className={hint}>{t("settings.reviewEffect")}</p>
+      </div>
     </div>
   );
 }
 
 export function PerformanceSection() {
   const t = useT();
-  return <SectionShell testId="section-performance" scope="restart" title={t("settingsNav.performance")}
+  return <SectionShell testId="section-performance" scope="shared" title={t("settingsNav.performance")}
     intro={t("settingsSec.performanceIntro")} effect={t("settingsSec.performanceEffect")}>
     <WithGeneral>{(d) => <PerformanceForm d={d} />}</WithGeneral>
   </SectionShell>;

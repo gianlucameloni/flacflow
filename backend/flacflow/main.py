@@ -90,6 +90,7 @@ from .core.procgate import ProcessGate
 from .core.providers import seed_providers
 from .core.purchases import PurchaseWatcher
 from .core.restructure import RestructureManager
+from .core.review_store import ReviewStore
 from .core.reviews import Reviews
 from .core.source_catalog import SourceCatalog
 from .core.subsonic_devices import Devices
@@ -347,8 +348,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.restructure = restructure
         app.state.cleanup = cleanup_job
         app.state.cleanup_previews = PreviewManager()
-        app.state.reviews = Reviews(lambda: bus.publish("reviews.changed"))
-        app.state.preview_results = PreviewResults(lambda: bus.publish("reviews.changed"))
+        with Session(engine) as session:
+            store = ReviewStore(settings.config / "recent-checks.db", general.review_minutes(session))
+        app.state.review_store = store
+        app.state.reviews = Reviews(store, lambda: bus.publish("reviews.changed"))
+        app.state.preview_results = PreviewResults(store, lambda: bus.publish("reviews.changed"))
         app.state.dest_check = dest_check
         app.state.library = library_index
         app.state.library_stats = SummaryCache()
@@ -380,7 +384,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         backups.start()
         app.state.audits = AuditSchedule(app.state)
         app.state.audits.thread.start()
-        yield
+        stop_pruning = threading.Event()
+        pruning = threading.Thread(target=store.maintain, args=(stop_pruning,), daemon=True)
+        pruning.start()
+        try:
+            yield
+        finally:
+            stop_pruning.set()
+            pruning.join()
         app.state.reviews.shutdown()
         app.state.artwork.shutdown()
         app.state.audits.stop()

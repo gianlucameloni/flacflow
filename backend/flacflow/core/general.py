@@ -19,6 +19,13 @@ from .scan import COVER_NAMES, disc_number
 
 SETTING_MAX_ENCODERS = "max_encoders"
 MAX_AUDIO_WORKERS = 32
+SETTING_REVIEW_MINUTES = "review_retention_minutes"
+DEFAULT_REVIEW_MINUTES = 1440
+
+
+def review_minutes(session: Session) -> int:
+    value = prof.get_setting(session, SETTING_REVIEW_MINUTES)
+    return value if type(value) is int and 15 <= value <= 10080 else DEFAULT_REVIEW_MINUTES
 
 
 SETTING_ACCURATERIP_ENABLED = "accuraterip_enabled"
@@ -286,6 +293,7 @@ def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> di
         "fanart_api_key": fanart_key(session)[1],
         "discogs_token": discogs_token(session)[1],  # never the value: "env" | "setting" | "none"
         "max_encoders": saved_encoders(session),
+        "review_retention_minutes": review_minutes(session),
         "active_encoders": settings.max_encoders,
         "encoders_managed": "max_encoders" in settings.model_fields_set,
         "audio_cpus": len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1,

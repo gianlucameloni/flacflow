@@ -19,7 +19,7 @@ from sqlmodel import Session, col, func, select
 from starlette.concurrency import run_in_threadpool
 
 from ..core import cleanup as cleanup_mod
-from ..core import dest_check, overlay, sources, tiers, versions
+from ..core import dest_check, general, overlay, sources, tiers, versions
 from ..core.audio_window import WINDOW_SECONDS, pcm_window
 from ..core.cleanup_job import CleanupManager
 from ..core.cleanup_preview import PreviewManager, PreviewStopped
@@ -511,6 +511,8 @@ def _preview(
     config = hashlib.sha256()
     for model in (AppSetting, ExportProfile, EncoderProfile):
         for row in session.exec(select(model)):
+            if isinstance(row, AppSetting) and row.key == general.SETTING_REVIEW_MINUTES:
+                continue
             config.update(row.model_dump_json().encode())
     integrity = session.exec(select(func.max(Track.integrity_checked_at)).where(
         Track.workspace_id == ws.id,
@@ -520,7 +522,9 @@ def _preview(
     ).order_by(col(ExportRun.id).desc()).limit(1)).first()
     if last_run:
         config.update(last_run.model_dump_json().encode())
+    settings = request.app.state.settings
     identity = (
+        settings.version, settings.source, settings.export_flac, settings.export_mp3, tuple(settings.allowed_roots),
         ws.id, ws.loaded_at, ws.track_count, ws.undo_cursor, latest, repr(ws.version_review),
         integrity, get_lang(),
         request.url.path, key, inputs, config.digest(),
@@ -531,7 +535,7 @@ def _preview(
     elif len(inputs) == 2:
         info.update(kind="cleanup", run=inputs[0], include_unverified=inputs[1])
     else:
-        info = {}
+        info.update(kind="archive")
     try:
         view, reused = request.app.state.preview_results.get(identity, compute, info)
     except Stopped as exc:

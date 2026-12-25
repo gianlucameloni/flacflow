@@ -309,3 +309,23 @@ test("save the audio process limit for the next launch", async ({ page, api }) =
   await page.getByTestId("unsaved-save").click();
   await expect(page.getByTestId("unsaved-bar")).toHaveCount(0);
 });
+
+test("recent checks have a shared retention period independent of audio workers", async ({ page, api }) => {
+  await page.goto("/#/settings?tab=system&section=performance");
+  const input = page.getByTestId("review-retention");
+  await expect(input).toHaveValue("1440");
+  for (const invalid of ["14", "10081", "1.5"]) {
+    await input.fill(invalid);
+    await expect(page.getByTestId("unsaved-save")).toBeDisabled();
+  }
+  await input.fill("10080");
+  await page.getByTestId("unsaved-save").click();
+  await expect(page.getByTestId("unsaved-bar")).toHaveCount(0);
+  expect(await api.json("get", "/api/settings/general")).toMatchObject({ review_retention_minutes: 10080, max_encoders: 2 });
+  await page.reload();
+  await expect(input).toHaveValue("10080");
+  await page.getByTestId("review-retention-default").click();
+  await page.getByTestId("unsaved-save").click();
+  await expect(page.getByTestId("unsaved-bar")).toHaveCount(0);
+  await expect(input).toHaveValue("1440");
+});

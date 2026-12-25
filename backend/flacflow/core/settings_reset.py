@@ -24,7 +24,7 @@ _KEY = secrets.token_bytes(32)
 EXTRA = (
     "itunes_metadata", "itunes_covers", "auto_analyze", general.SETTING_ACCURATERIP_ENABLED,
     general.SETTING_FANART_KEY, general.SETTING_DISCOGS_TOKEN, "folder_check_schedule",
-    general.SETTING_ALBUM_FIELDS, general.SETTING_MAX_ENCODERS,
+    general.SETTING_ALBUM_FIELDS, general.SETTING_MAX_ENCODERS, general.SETTING_REVIEW_MINUTES,
     general.SETTING_LASTFM_KEY, general.SETTING_LASTFM_SECRET, lastfm.SETTING_ACCOUNT,
     lastfm.SETTING_SUGGESTIONS,
 )

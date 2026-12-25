@@ -7,6 +7,7 @@ from test_integrity import wait_integrity
 
 from flacflow.core import preview_results
 from flacflow.core.export import planner
+from flacflow.core.review_store import ReviewStore
 
 
 def test_reopen_export_during_planning(client, library, monkeypatch):
@@ -64,10 +65,10 @@ def test_reopen_export_during_planning(client, library, monkeypatch):
     assert request().headers["X-Preview-Reused"] == "0"
 
 
-def test_failed_expired_and_evicted_previews_are_recomputed(monkeypatch):
-    cache = preview_results.PreviewResults()
+def test_failed_expired_and_evicted_previews_are_recomputed(monkeypatch, tmp_path):
+    cache = preview_results.PreviewResults(ReviewStore(tmp_path / "checks.db", 15))
     now = 0
-    monkeypatch.setattr(preview_results.time, "monotonic", lambda: now)
+    monkeypatch.setattr(preview_results.time, "time", lambda: now)
     with pytest.raises(ValueError):
         cache.get((1,), lambda: int("failed"))
     assert cache.get((1,), dict) == ({}, False)
@@ -75,6 +76,6 @@ def test_failed_expired_and_evicted_previews_are_recomputed(monkeypatch):
     assert cache.get((1,), dict) == ({}, True)
     now = 900
     assert cache.get((1,), dict) == ({}, False)
-    for i in range(2, 8):
+    for i in range(2, 22):
         cache.get((i,), dict)
     assert cache.get((1,), dict) == ({}, False)

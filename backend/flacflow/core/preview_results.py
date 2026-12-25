@@ -1,5 +1,7 @@
 """Reconnect to read-only work. The first synchronous route keeps running on disconnect."""
 
+import hashlib
+import logging
 import threading
 import time
 from collections.abc import Callable
@@ -10,6 +12,9 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from .review_store import ReviewStore
+
+log = logging.getLogger(__name__)
 View = dict[str, Any]
 Stamp = tuple[int, ...] | None
 _watched = ContextVar[dict[Path, Stamp] | None]("preview_files", default=None)
@@ -39,7 +44,6 @@ class _Entry:
     total: int = 0
     result: Future[View] = field(default_factory=Future)
     files: dict[Path, Stamp] = field(default_factory=dict)
-    expires: float = float("inf")
 
 
 class Stopped(Exception):
@@ -59,7 +63,8 @@ def advance(done: int, total: int) -> None:
 class PreviewResults:
     """Share only finished views or a pending result, never a request's SQL session."""
 
-    def __init__(self, changed: Callable = lambda: None) -> None:
+    def __init__(self, store: ReviewStore, changed: Callable = lambda: None) -> None:
+        self.store = store
         self.changed = changed
         self._lock = threading.Lock()
         self._entries: dict[tuple, _Entry] = {}
@@ -75,8 +80,8 @@ class PreviewResults:
 
     def recent(self, workspace: int, cleanup, details: bool = False) -> list[dict]:
         with self._lock:
-            entries = [e for e in self._entries.values() if e.expires > time.monotonic()
-                       and e.info.get("workspace") == workspace]
+            entries = [e for e in self._entries.values() if e.info.get("workspace") == workspace
+                       and e.info.get("kind") != "archive"]
         jobs = []
         for entry in entries:
             info = entry.info if details else {k: v for k, v in entry.info.items() if k != "inputs"}
@@ -89,42 +94,54 @@ class PreviewResults:
         return jobs
 
     def get(self, key: tuple, compute: Callable[[], View], info: dict | None = None) -> tuple[View, bool]:
-        while True:
-            with self._lock:
-                now = time.monotonic()
-                self._entries = {k: v for k, v in self._entries.items() if v.expires > now}
-                entry = self._entries.get(key)
-                if entry is None:
-                    entry = self._entries[key] = _Entry(info=info or {})
-                    break
-            # Never hold the registry lock across disk I/O or a wait for another request.
-            if not entry.result.done() or all(_stamp(p) == s for p, s in entry.files.items()):
-                return entry.result.result(), True
-            with self._lock:
-                if self._entries.get(key) is entry:
-                    del self._entries[key]
+        with self._lock:
+            pending = self._entries.get(key)
+            if pending is None:
+                entry = self._entries[key] = _Entry(info=info or {})
+        if pending is not None:
+            return pending.result.result(), True
 
-        self.changed()
-        current = _current.set(entry)
-        token = _watched.set(entry.files)
+        # A digest keeps settings and request parameters out of the lookup key on disk.
+        identity = hashlib.sha256(repr(key).encode()).hexdigest()
+        reused = False
         try:
-            view = compute()
-            if entry.stop.is_set():
-                raise Stopped
-        except BaseException as exc:
-            with self._lock:
-                del self._entries[key]
+            saved = self.store.preview(identity)
+            if saved:
+                if all(_stamp(Path(p)) == (tuple(stamp) if stamp else None)
+                       for p, stamp in saved["files"].items()):
+                    reused = True
+                    entry.result.set_result(saved["view"])
+                    return saved["view"], True
+                self.store.discard(saved["id"])
+
             self.changed()
+            current = _current.set(entry)
+            token = _watched.set(entry.files)
+            try:
+                view = compute()
+                if entry.stop.is_set():
+                    raise Stopped
+            finally:
+                _current.reset(current)
+                _watched.reset(token)
+
+            summary = {k: v for k, v in entry.info.items() if k != "inputs"}
+            summary.setdefault("workspace", None)
+            summary.update(id=entry.id, started=entry.started, status="done", done=entry.done, total=entry.total)
+            context = {"inputs": entry.info["inputs"]} if "inputs" in entry.info else {}
+            try:
+                self.store.save(summary, context, identity=identity, payload={
+                    "view": view, "files": {str(p): stamp for p, stamp in entry.files.items()},
+                })
+            except Exception:
+                log.exception("Could not save preview")
+            entry.result.set_result(view)
+            return view, False
+        except BaseException as exc:
             entry.result.set_exception(exc)
             raise
         finally:
-            _current.reset(current)
-            _watched.reset(token)
-        with self._lock:
-            entry.expires = time.monotonic() + 900
-            entry.result.set_result(view)
-            finished = [k for k, v in self._entries.items() if v.result.done()]
-            for old in finished[:-6]:
-                del self._entries[old]
-        self.changed()
-        return view, False
+            with self._lock:
+                del self._entries[key]
+            if not reused:
+                self.changed()

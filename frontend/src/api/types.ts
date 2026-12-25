@@ -1790,6 +1790,7 @@ export interface GeneralSettings {
   /** DSD to PCM rate (DESIGN 17.2): auto = 88.2 kHz for DSD64, 176.4 kHz above */
   dsd_rate: "auto" | "88.2" | "176.4";
   /** warn when the front cover is smaller than this side in px; 0 = no check (DESIGN 17.7) */
+  review_retention_minutes: number;
   max_encoders: number;
   active_encoders: number;
   encoders_managed: boolean;
