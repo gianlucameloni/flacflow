@@ -82,7 +82,7 @@ html[data-theme=console] .library-group > h2 {font-family:monospace;color:var(--
   .library-rail {position:static;display:flex;overflow-x:auto;margin-bottom:12px;padding:5px;max-height:none}
   .library-group, .library-group > div {display:flex;flex-wrap:nowrap;align-items:center}
   .library-group + .library-group {border:0;margin:0;padding:0 0 0 6px}
-  .library-group > .nav-item {width:auto;white-space:nowrap;flex-shrink:0}
+  .library-group .nav-item {width:auto;white-space:nowrap;flex-shrink:0}
   .library-group > h2 {display:none}
 }
 @media(max-width:600px) {

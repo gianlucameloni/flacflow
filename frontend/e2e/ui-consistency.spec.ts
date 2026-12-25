@@ -50,6 +50,11 @@ test("Library menu entries share one look and keep the selection while hovered",
       await selected.hover();
       expect(await selected.evaluate((el) => getComputedStyle(el).backgroundColor), name).toBe(fill);
     });
+    // The menu becomes one scrolling row on narrow screens.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const heights = await rail.locator(".nav-item").evaluateAll((items) => items.map((el) => Math.round(el.getBoundingClientRect().height)));
+    expect([...new Set(heights)]).toHaveLength(1);
+    await page.setViewportSize({ width: 1280, height: 720 });
     // A dialog opened from the menu keeps the title size of every other dialog.
     await rail.getByRole("button", { name: "Statistiche della libreria" }).click();
     const title = page.getByRole("dialog").getByRole("heading", { level: 2 });
