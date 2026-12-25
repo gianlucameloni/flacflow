@@ -15,7 +15,7 @@ export function searchLink(provider: SimilarProvider, item: SimilarItem, lang: s
   const kind = item.album ? "albums" : "artists";
   const it = lang === "it";
   switch (provider) {
-    case "qobuz": return `https://www.qobuz.com/${it ? "it-it" : "us-en"}/search/${kind}/${q}`;
+    case "qobuz": return `https://www.qobuz.com/${it ? "it-it" : "us-en"}/search?q=${q}&i=boutique`; // the player takes no query
     case "itunes": return `https://music.apple.com/${it ? "it" : "us"}/search?term=${q}`;
     case "spotify": return `https://open.spotify.com/search/${q}/${kind}`;
     case "tidal": return `https://tidal.com/search/${kind}?q=${q}`;
