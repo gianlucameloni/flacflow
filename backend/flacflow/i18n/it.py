@@ -487,7 +487,7 @@ IT: dict[str, Any] = {
     "library.missing_changed": "L’elenco dei file mancanti è cambiato. Ripeti il controllo prima di rimuovere le voci.",
     "library.scan_busy": "È in corso una scansione della libreria. Attendi che finisca oppure interrompila.",
     "library.overlapping_folder": "Questa cartella si sovrappone alla cartella indicizzata {path}. Aggiornala o rimuovila dall’indice prima di aggiungerne una sovrapposta.",
-    "library.similar_unavailable": "ListenBrainz non è disponibile. Riprova più tardi.",
+    "library.similar_unavailable": "ListenBrainz o MusicBrainz non è disponibile. Riprova più tardi.",
     "library.invalid_filter": "Scegli un artista o un valore di tag valido.",
     "library.listening_conflict": "Questa voce di ascolto appartiene a un altro brano.",
     "library.listener_duplicate": "Scegli un altro nome per il profilo.",

@@ -39,17 +39,29 @@ test("index, search and play without a workspace, then match a new purchase and 
     await card.click();
     const dialog = page.getByTestId("library-detail");
     await expect(dialog.getByRole("listitem")).toHaveCount(6);
+    const group = "6e335887-60ba-38f0-95af-fae7774336bf";
     let lookups = 0;
-    await page.route("**/api/library/tracks/*/similar/*", route => {
+    await page.route("**/api/library/albums/*/similar", route => {
       lookups++;
-      return route.fulfill({ json: { matched: true, items: [{ id: "5b11f4ce-a62d-471e-81fc-a69a8278c7da", name: "Nirvana", detail: "" }] } });
+      return route.fulfill({ json: { matched: true, partial: false, items: [
+        { id: group, artist: "Radiohead", album: "In Rainbows", detail: "", basis: "tracks" }] } });
     });
-    const suggestions = dialog.getByTestId("similar-music").first();
-    await suggestions.locator("summary").click();
+    await page.route("**/api/library/similar/album/*/links?*", route =>
+      route.fulfill({ json: { qobuz: "https://www.qobuz.com/us-en/album/in-rainbows/1" } }));
+    await expect(dialog.locator(".record-row").getByText("Discover similar music")).toHaveCount(0);
+    const suggestions = dialog.getByTestId("similar-albums");
     expect(lookups).toBe(0);
-    await suggestions.getByRole("button", { name: "Similar artists" }).click();
-    await expect(suggestions.getByRole("link")).toHaveAttribute("href", "https://musicbrainz.org/artist/5b11f4ce-a62d-471e-81fc-a69a8278c7da");
+    await suggestions.getByRole("button", { name: "Find similar albums" }).click();
+    await expect(suggestions.getByRole("link", { name: "Open Radiohead · In Rainbows on Qobuz" }))
+      .toHaveAttribute("href", "https://www.qobuz.com/us-en/album/in-rainbows/1");
+    await expect(suggestions.getByRole("link", { name: "Search for Radiohead · In Rainbows on Tidal" }))
+      .toHaveAttribute("href", "https://tidal.com/search/albums?q=Radiohead%20In%20Rainbows");
     expect(lookups).toBe(1);
+    const saved = page.waitForEvent("download");
+    await suggestions.getByRole("button", { name: "Export CSV" }).click();
+    const csv = fs.readFileSync(await (await saved).path(), "utf8");
+    expect(csv).toContain(`1,album,Radiohead,In Rainbows,ListenBrainz,tracks,`);
+    expect(csv).toContain("https://www.qobuz.com/us-en/album/in-rainbows/1,direct");
     await dialog.getByRole("button", { name: "Play album" }).click();
     await dialog.getByTestId("library-back").click();
     await expect(page.getByTestId("player-title")).toContainText("Opening");

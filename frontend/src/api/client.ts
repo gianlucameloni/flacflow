@@ -129,6 +129,7 @@ import type {
   RuleTypeInfo,
   TemplatePreview,
   WorkspaceInfo,
+  SimilarLinks, SimilarResult,
 } from "./types";
 
 import { enqueueHistory, pendingHistory } from "./historyQueue";
@@ -322,9 +323,11 @@ export const api = {
   libraryInspect: (cursor: number, signal: AbortSignal) =>
     request<{ cursor: number | null; checked: number; items: { id: number; path: string; duplicate: string | null; available: boolean }[] }>(
       `api/library/inspection?cursor=${cursor}`, { signal }),
-  similarMusic: (id: number, kind: "artist" | "recording") =>
-    request<{ matched: boolean; items: { id: string; name: string; detail: string }[] }>(
-      `api/library/tracks/${id}/similar/${kind}`, { method: "POST" }),
+  similarAlbums: (id: number) => request<SimilarResult>(`api/library/albums/${id}/similar`, { method: "POST" }),
+  similarArtists: (artist: string) =>
+    request<SimilarResult>("api/library/artists/similar", { method: "POST", ...json({ artist }) }),
+  similarLinks: (kind: "artist" | "album", id: string, country: "us" | "it", signal: AbortSignal) =>
+    request<SimilarLinks>(`api/library/similar/${kind}/${id}/links?country=${country}`, { signal }),
   libraryAlbum: (id: number) => request<{ album: LibraryAlbum; tracks: LibraryTrack[] }>(`api/library/albums/${id}`),
   libraryBrowseAlbum: (id: number, query: URLSearchParams, signal: AbortSignal) =>
     request<{ album: LibraryAlbumResult; tracks: LibraryAlbumTrack[]; quality: Record<number, LibraryQuality> }>(

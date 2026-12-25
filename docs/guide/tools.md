@@ -434,14 +434,26 @@ blocks new requests. A stream already in progress may finish.
 
 ### Find similar music
 
-Open an album, click the radio icon (*Discover similar music*) next to a track and choose *Similar artists*
-or *Similar tracks*. ListenBrainz suggests music people often play in the same listening
-session. Each result links to MusicBrainz.
+Open an album and choose *Find similar albums* below the track list. For artists, go to Library › *Artists*,
+pick a main artist and choose *Find similar artists* below their albums. Each list has up to ten results,
+most relevant first.
 
-Only those two buttons contact [ListenBrainz](https://labs.api.listenbrainz.org/).
-FlacFlow sends a MusicBrainz artist or recording ID when the file has one. Otherwise it
-tries the artist and track title. If the credit is ambiguous or there is no match,
-check the tags. No account or API key is needed.
+[ListenBrainz](https://listenbrainz.org/) ranks artists by how often people play them in the same listening
+session. It has no ranking for albums, so FlacFlow looks up music played alongside the album's tracks and groups
+it by album. Lesser-known albums may have few matches. FlacFlow then adds popular albums by similar
+artists, labeled as such. ListenBrainz sometimes limits these requests. When that leaves the list short, a
+notice says so and you can try again later.
+
+Every result links to Qobuz, iTunes, Spotify and Tidal. The links start as searches on each site, marked with a
+magnifying glass. Direct links recorded in MusicBrainz replace them one result at a time, about one per second or slower. A
+direct link does not guarantee that the album is on sale in your country.
+
+*Export CSV* downloads the list with its position, source, MusicBrainz IDs and links. A column next to each
+link says whether it is direct or a search. Wait for the direct links to load if you want them in the file.
+
+Nothing is sent until you start a search. FlacFlow then sends MusicBrainz IDs to ListenBrainz and MusicBrainz,
+or the artist and album names to MusicBrainz if the tags have no ID. File names and listening history stay on
+your server. No account or API key is needed.
 
 ## Compare
 

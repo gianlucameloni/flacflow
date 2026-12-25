@@ -209,10 +209,10 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
                       onClick={() => player.append([playItem(tr)])} />
                   </>}
                 </div>
-                {tr.available && <SimilarMusic compact trackId={tr.id} artist={tr.artist} title={tr.title} />}
               </li>;
             })}</ol>
           </section>)}
+          <SimilarMusic key={a.id} kind="album" artist={a.artist} album={a.title} load={() => api.similarAlbums(a.id)} />
         </>}
         {tab === "metadata" && <LibraryAlbumMetadata data={data} inspect={inspect} />}
         {tab === "files" && <LibraryFiles data={data} album={a} extras={metadata.data?.extras ?? []} inspect={inspect} />}

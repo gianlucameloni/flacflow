@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import contextlib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 import mutagen
 from fastapi import APIRouter, Depends, Query, Request
@@ -387,20 +389,41 @@ def get_matches(
     return library_matches.matches(session, library.Access(settings), manager.current(session))
 
 
-@router.post("/tracks/{track_id}/similar/{kind}")
-def similar_music(
-    track_id: int, kind: similar.Kind, session: Session = Depends(get_session),
-    settings: Settings = Depends(get_settings_dep),
-) -> dict[str, Any]:
-    _, source, _ = _track_source(session, library.Access(settings), track_id)
+def _suggest(find: Callable[[str], Any], settings: Settings) -> Any:
     try:
-        tags = library_media.recommendation_tags(source)
-    except (OSError, ValueError, mutagen.MutagenError) as exc:
-        raise fail(404, "library.track_unavailable") from exc
-    try:
-        return similar.suggest(tags, kind, cover_search.user_agent(settings.version))
+        return find(cover_search.user_agent(settings.version))
     except (OSError, ValueError) as exc:
         raise fail(503, "library.similar_unavailable") from exc
+
+
+@router.post("/albums/{album_id}/similar")
+def similar_albums(
+    album_id: int, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    album, _ = _album_rows(session, album_id)
+    seed = library_browse.album_seed(session, album)
+    return _suggest(lambda ua: similar.albums(**seed, ua=ua), settings)
+
+
+class SimilarArtists(BaseModel):
+    artist: str = Field(min_length=1, max_length=500)
+
+
+@router.post("/artists/similar")
+def similar_artists(
+    body: SimilarArtists, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    seed = library_browse.artist_seed(session, body.artist)
+    if seed is None:
+        raise fail(404, "library.not_found")
+    return _suggest(lambda ua: similar.artists(**seed, ua=ua), settings)
+
+
+@router.get("/similar/{kind}/{mbid}/links")
+def similar_links(
+    kind: similar.Kind, mbid: UUID, country: Literal["us", "it"] = "us", settings: Settings = Depends(get_settings_dep),
+) -> dict[str, str]:
+    return _suggest(lambda ua: similar.links(kind, str(mbid), country, ua), settings)
 
 
 @router.get("/inspection")

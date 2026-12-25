@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Annotated, Any, Literal, get_args
 
@@ -388,6 +389,43 @@ def detail(session: Session, access: Access, album: LibraryAlbum, folder: Librar
         "quality": _album_quality(session, [v["id"] for v in variants] or [album.id]),
         "tracks": values,
     }
+
+
+def _credited_id(tracks: Iterable[LibraryTrack], name: str) -> str | None:
+    """The MusicBrainz ID that tracks credited to this artist alone agree on."""
+    ids = set()
+    for track in tracks:
+        tags = track.browse_tags or {}
+        names, values = tags.get("ARTIST", []), tags.get("MUSICBRAINZ_ARTISTID", [])
+        if len(names) == len(values) == 1 and normalized(names[0]) == name and (mbid := library_media.musicbrainz_id(values[0])):
+            ids.add(mbid)
+    return ids.pop() if len(ids) == 1 else None
+
+
+def album_seed(session: Session, album: LibraryAlbum) -> dict[str, Any]:
+    tracks = session.exec(select(LibraryTrack).where(LibraryTrack.album_id == album.id).order_by(col(LibraryTrack.id))).all()
+    recordings = [mbid for track in tracks for value in (track.browse_tags or {}).get("MUSICBRAINZ_TRACKID", [])
+                  if (mbid := library_media.musicbrainz_id(value))]
+    artist = album.artist.split(" · ")[0]  # joint albums start from the first credited artist
+    return {"title": album.title, "artist": artist, "group": album.release_group_id,
+            "recordings": recordings, "artist_id": _credited_id(tracks, normalized(artist))}
+
+
+def artist_seed(session: Session, artist: str) -> dict[str, Any] | None:
+    """The indexed name of a main artist, with a few of their albums to tell namesakes apart."""
+    key = normalized(artist)
+    rows = session.exec(
+        select(LibraryTrack, LibraryAlbum, LibraryTrackValue.value).join(LibraryAlbum)
+        .join(LibraryTrackValue, col(LibraryTrackValue.track_id) == col(LibraryTrack.id))
+        .where(LibraryTrackValue.field == "main_artist", LibraryTrackValue.key == key)
+        .order_by(col(LibraryAlbum.id), col(LibraryTrack.id)).limit(500)
+    ).all()
+    if not rows:
+        return None
+    albums = dict.fromkeys((album.title, album.release_group_id) for _, album, _ in rows)
+    # Albums with an ID need no title search, so try them first.
+    return {"name": rows[0][2], "artist_id": _credited_id((track for track, _, _ in rows), key),
+            "albums": sorted(albums, key=lambda entry: entry[1] is None)[:3]}
 
 
 def album_metadata(session: Session, access: Access, album: LibraryAlbum, folder: LibraryFolder) -> dict[str, Any]:

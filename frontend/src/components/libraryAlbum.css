@@ -29,9 +29,7 @@
 .record-layout { margin-top:16px }
 .record-split { display:grid; grid-template-columns:minmax(0,1fr) min(36%,390px); gap:24px }
 .record-page h3 { margin:20px 0 10px; font-size:1rem; font-weight:600 }
-.record-row { display:grid; grid-template-columns:minmax(0,1fr) 36px; align-items:center; border-bottom:1px solid var(--rule); padding-left:8px }
-.record-row summary { justify-self:end }
-.record-row details::details-content,.record-row details>div { grid-column:1/-1 }
+.record-row { border-bottom:1px solid var(--rule); padding-left:8px }
 .record-row:hover,.record-file:hover,.record-field summary:hover { background:color-mix(in srgb,currentColor 4%,transparent) }
 .record-row[data-open=true] { background:var(--tint); border-radius:6px }
 .record-row:is([data-open=true],[data-current=true]) .record-title { color:var(--accent) }
@@ -90,7 +88,7 @@
   .record-tabs button { gap:4px }
   .record-tabs button>svg { display:none }
   .record-line { gap:3px; font-size:0.8125rem }
-  .record-row { padding-left:0; grid-template-columns:minmax(0,1fr) 29px }
+  .record-row { padding-left:0 }
   .record-page .record-line .btn-icon { padding:5px; width:26px; min-width:26px }
   .record-field summary { grid-template-columns:14px 1fr auto; padding:10px 6px; gap:4px }
   .record-field summary span:nth-child(3) { grid-column:2 }
