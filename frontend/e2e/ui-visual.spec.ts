@@ -41,9 +41,11 @@ if (references) {
       const [album] = await api.albums();
       const capture = async (screen: string) => {
         await page.mouse.move(0, 0);
-        await expect(page).toHaveScreenshot(`${screen}-${id}.png`, {
+        await expect.soft(page).toHaveScreenshot(`${screen}-${id}.png`, {
           animations: "disabled",
           maxDiffPixelRatio: 0.0005,
+          // the export folder of the fixture has a random name
+          mask: [page.getByTestId("plan-base")],
         });
       };
       await page.goto("/#/");
@@ -73,6 +75,39 @@ if (references) {
       await page.goto("/#/settings?tab=appearance");
       await expect(page.getByTestId(`theme-option-${id}`)).toBeChecked();
       await capture("appearance");
+    });
+
+    test(`references of settings, player, guide and mobile selection for ${id}`, async ({ page, api }) => {
+      await page.addInitScript(theme => localStorage.setItem("flacflow.theme", theme), id);
+      await api.openWorkspace("Acquisti/HDtracks");
+      const [album] = await api.albums();
+      const capture = async (screen: string) => {
+        await page.mouse.move(0, 0);
+        await expect.soft(page).toHaveScreenshot(`${screen}-${id}.png`, {
+          animations: "disabled",
+          maxDiffPixelRatio: 0.0005,
+          // playback stops at a different instant in every run
+          mask: [page.getByTestId("player-time"), page.getByTestId("player-bar").getByRole("slider")],
+        });
+      };
+      await page.goto("/#/settings?tab=albums&section=tags");
+      await expect(page.getByTestId("schema-chip").first()).toBeVisible();
+      await capture("settings-tags");
+      await page.goto("/#/settings?tab=library&section=equalizer");
+      await expect(page.getByTestId("section-equalizer")).toBeVisible();
+      await capture("settings-equalizer");
+      await page.goto(`/#/album/${album!.id}?review=normalize`);
+      await expect(page.locator(".norm-dialog h2").last()).toBeVisible();
+      await capture("normalize");
+      await page.goto("/#/");
+      await page.getByTestId("workspace-play").click();
+      await page.getByTestId("player-toggle").click();
+      await expect(page.getByTestId("player-bar")).toBeVisible();
+      await capture("player");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.locator("tr[data-album-id]").first().getByRole("checkbox").check();
+      await expect(page.locator('[data-zone="selection"]')).toBeVisible();
+      await capture("mobile-selection");
     });
   }
 }

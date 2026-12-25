@@ -284,6 +284,89 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # WebKit runs the macOS app. The reference screens compare a pull request with its base in one browser, so no
+  # image is kept in the repository. Differences go to the job summary and the ui-references artifact.
+  ui:
+    permissions:
+      contents: read
+      packages: read
+    name: Interface consistency (WebKit, reference screens)
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    runs-on: ubuntu-24.04
+    container: >-
+      ${{ startsWith(needs.changes.outputs.e2e_image, 'ghcr.io/') &&
+          fromJSON(format('{{"image":{0},"credentials":{{"username":{1},"password":{2}}}}}',
+            toJSON(needs.changes.outputs.e2e_image), toJSON(github.actor), toJSON(github.token))) ||
+          needs.changes.outputs.e2e_image }}
+    timeout-minutes: 25
+    env:
+      UV_CACHE_DIR: /tmp/uv-cache
+      UV_PYTHON_PREFERENCE: only-system
+      PLAYWRIGHT_BROWSERS_PATH: /opt/playwright-browsers
+      NODE_VERSION: 22.14.0
+      BASE: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          ref: ${{ env.BASE }}
+          path: .ui-base
+          persist-credentials: false
+      - name: System tools (ffmpeg, lame, flac), Node, uv
+        if: startsWith(needs.changes.outputs.e2e_image, 'mirror.')
+        timeout-minutes: 10
+        run: |
+          apt-get update -o Acquire::Retries=3
+          apt-get install -y --no-install-recommends -o Acquire::Retries=3 ffmpeg lame flac curl ca-certificates
+          curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz" | tar -xz -C /opt
+          ln -s "/opt/node-v${NODE_VERSION}-linux-x64/bin/"* /usr/local/bin/
+          pip install --no-cache-dir uv
+      - name: Unprivileged user
+        run: |
+          useradd -m -u 1001 ci
+          chown -R ci:ci "$GITHUB_WORKSPACE"
+          mkdir -p "$UV_CACHE_DIR" "$PLAYWRIGHT_BROWSERS_PATH" && chown ci:ci "$UV_CACHE_DIR"
+      - name: Install dependencies
+        run: |
+          setpriv --reuid=1001 --regid=1001 --init-groups env HOME=/home/ci sh -euc '
+            uv sync --frozen --project backend
+            cd frontend && npm ci
+          '
+      - name: Browsers and their system libraries
+        # apt needs root; the browser binaries are then readable by uid 1001
+        working-directory: frontend
+        run: |
+          npx playwright install --with-deps chromium webkit
+          chmod -R a+rX "$PLAYWRIGHT_BROWSERS_PATH"
+      - name: Consistency checks in WebKit
+        working-directory: frontend
+        run: |
+          setpriv --reuid=1001 --regid=1001 --init-groups env HOME=/home/ci FLACFLOW_E2E_BROWSER=webkit sh -euc '
+            npm run build
+            npm run e2e -- ui-consistency.spec.ts ui-interactions.spec.ts
+          '
+      - name: Reference screens against the base branch
+        if: github.event_name == 'pull_request'
+        working-directory: frontend
+        run: |
+          setpriv --reuid=1001 --regid=1001 --init-groups env HOME=/home/ci \
+            sh ../scripts/ci/ui_references.sh "$GITHUB_WORKSPACE/.ui-base" "$GITHUB_WORKSPACE/.ui-references"
+          { echo "## Reference screens"; echo; cat "$GITHUB_WORKSPACE/.ui-references/summary.md"; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        if: "!cancelled() && github.event_name == 'pull_request'"
+        with:
+          name: ui-references
+          path: |
+            .ui-references
+            frontend/test-results
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
   container:
     name: Container build (amd64, no push)
     needs: changes
@@ -317,7 +400,7 @@ jobs:
 
   proof:
     name: Tested tree ${{ needs.changes.outputs.tree }} for PR ${{ github.event.pull_request.number }}
-    needs: [changes, backend, frontend, e2e, local, standalone, container]
+    needs: [changes, backend, frontend, e2e, ui, local, standalone, container]
     if: >-
       !cancelled() && github.event_name == 'pull_request' &&
       needs.changes.result == 'success' && needs.backend.result == 'success' &&

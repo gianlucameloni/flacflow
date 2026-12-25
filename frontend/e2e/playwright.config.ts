@@ -1,5 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
+// FLACFLOW_E2E_BROWSER=webkit runs the same specs in the engine of the macOS app (docs/UI.md).
+const webkit = process.env.FLACFLOW_E2E_BROWSER === "webkit";
+
 // The app has one workspace and process-wide job slots: the tests run serially against one backend that the
 // global setup starts on a temp folder (never the user's dev/ state).
 export default defineConfig({
@@ -21,7 +24,11 @@ export default defineConfig({
     screenshot: "only-on-failure",
     video: "off",
     // the browser pane of Chromium in a container needs this when running as root; harmless otherwise
-    launchOptions: { args: process.env.CI ? ["--no-sandbox"] : [] },
+    launchOptions: { args: process.env.CI && !webkit ? ["--no-sandbox"] : [] },
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], locale: "it-IT" } }],
+  projects: [
+    webkit
+      ? { name: "webkit", use: { ...devices["Desktop Safari"], locale: "it-IT" } }
+      : { name: "chromium", use: { ...devices["Desktop Chrome"], locale: "it-IT" } },
+  ],
 });
