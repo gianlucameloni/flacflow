@@ -481,6 +481,8 @@ export function LibraryPage() {
         {t("library.playSkipped", { n: playback.data?.unavailable ?? 0 })}
       </p>}
       {mode === "albums" && view.artist && <h2 className="library-artist">{view.artist.value}</h2>}
+      {mode === "albums" && view.artist?.field === "main_artist" && <SimilarMusic key={view.artist.key} kind="artist"
+        artist={view.artist.value} load={(signal, lastfm) => api.similarArtists(view.artist!.value, signal, lastfm)} />}
       {mode === "albums" && <LibraryAlbumResults size={size}
         play={album => {
           player.prepareAudio();
@@ -493,8 +495,6 @@ export function LibraryPage() {
           playback.mutate({ params: { preferred_format: "", track_ids: [id] }, action: "playNow" });
         }} open={openAlbum} selected={selected} toggle={toggle} />}
       {results && <LibraryMore results={results} />}
-      {mode === "albums" && view.artist?.field === "main_artist" && <SimilarMusic key={view.artist.key} kind="artist"
-        artist={view.artist.value} load={() => api.similarArtists(view.artist!.value)} />}
       {results && selected.length > 0 && <div data-testid="library-selection" role="group"
         aria-label={t("library.selected", { n: selected.length })}
         className="card sticky bottom-[calc(0.5rem+var(--player-h,0px))] z-20 flex max-h-[35dvh] flex-wrap items-center gap-2 overflow-auto p-3 shadow-lg">

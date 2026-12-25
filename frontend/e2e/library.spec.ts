@@ -41,10 +41,10 @@ test("index, search and play without a workspace, then match a new purchase and 
     await expect(dialog.getByRole("listitem")).toHaveCount(6);
     const group = "6e335887-60ba-38f0-95af-fae7774336bf";
     let lookups = 0;
-    await page.route("**/api/library/albums/*/similar", route => {
+    await page.route("**/api/library/albums/*/similar?*", route => {
       lookups++;
       return route.fulfill({ json: { matched: true, partial: false, lastfm: null, items: [
-        { id: group, sources: ["listenbrainz", "lastfm"], artist: "Radiohead", album: "In Rainbows", detail: "", basis: "tracks" }] } });
+        { local: [], id: group, sources: ["listenbrainz", "lastfm"], artist: "Radiohead", album: "In Rainbows", detail: "", basis: "tracks" }] } });
     });
     await page.route("**/api/library/similar/album/*/links?*", route =>
       route.fulfill({ json: { qobuz: "https://www.qobuz.com/us-en/album/in-rainbows/1" } }));
@@ -54,9 +54,10 @@ test("index, search and play without a workspace, then match a new purchase and 
     await suggestions.getByRole("button", { name: "Find similar albums" }).click();
     await expect(suggestions.getByRole("link", { name: "Open Radiohead · In Rainbows on Qobuz" }))
       .toHaveAttribute("href", "https://www.qobuz.com/us-en/album/in-rainbows/1");
+    await suggestions.getByRole("combobox").selectOption("tidal");
     await expect(suggestions.getByRole("link", { name: "Search for Radiohead · In Rainbows on Tidal" }))
       .toHaveAttribute("href", "https://tidal.com/search/albums?q=Radiohead%20In%20Rainbows");
-    await expect(suggestions.getByText("ListenBrainz + Last.fm")).toBeVisible();
+    await expect(suggestions.getByText(/ListenBrainz.*Last.fm/)).toBeVisible();
     expect(lookups).toBe(1);
     const saved = page.waitForEvent("download");
     await suggestions.getByRole("button", { name: "Export CSV" }).click();

@@ -391,14 +391,17 @@ def detail(session: Session, access: Access, album: LibraryAlbum, folder: Librar
     }
 
 
+def _track_artist_id(tags: dict[str, list[str]] | None, name: str) -> str | None:
+    if tags:
+        artists, values = tags.get("ARTIST", []), tags.get("MUSICBRAINZ_ARTISTID", [])
+        if len(artists) == len(values) == 1 and normalized(artists[0]) == name:
+            return library_media.musicbrainz_id(values[0])
+    return None
+
+
 def _credited_id(tracks: Iterable[LibraryTrack], name: str) -> str | None:
     """The MusicBrainz ID that tracks credited to this artist alone agree on."""
-    ids = set()
-    for track in tracks:
-        tags = track.browse_tags or {}
-        names, values = tags.get("ARTIST", []), tags.get("MUSICBRAINZ_ARTISTID", [])
-        if len(names) == len(values) == 1 and normalized(names[0]) == name and (mbid := library_media.musicbrainz_id(values[0])):
-            ids.add(mbid)
+    ids = {mbid for track in tracks if (mbid := _track_artist_id(track.browse_tags, name))}
     return ids.pop() if len(ids) == 1 else None
 
 
@@ -514,3 +517,50 @@ def inspect_index(session: Session, access: Access, cursor: int) -> dict[str, An
         if not available or duplicate:
             findings.append({"id": track.id, "path": track.path, "available": available, "duplicate": duplicate})
     return {"cursor": page[-1][0].id if len(rows) > batch else None, "checked": len(page), "items": findings}
+
+
+def attach_local_albums(session: Session, items: list[dict[str, Any]]) -> None:
+    """Match the ranked list against indexed main credits and release groups, without opening files."""
+    if not items:
+        return
+    names = {normalized(item["artist"]) for item in items}
+    groups = {item["id"] for item in items if item["album"] and item["id"]}
+    by_group: dict[str, list[LibraryAlbum]] = {}
+    if groups:
+        for album in session.exec(select(LibraryAlbum).where(col(LibraryAlbum.release_group_id).in_(groups))):
+            by_group.setdefault(album.release_group_id, []).append(album)
+    rows = session.exec(
+        select(LibraryTrackValue.key, LibraryAlbum, LibraryTrack.browse_tags)
+        .select_from(LibraryTrackValue).join(LibraryTrack, col(LibraryTrack.id) == LibraryTrackValue.track_id)
+        .join(LibraryAlbum, col(LibraryAlbum.id) == LibraryTrack.album_id)
+        .where(LibraryTrackValue.field == "main_artist", col(LibraryTrackValue.key).in_(names))
+    )
+    albums: dict[str, dict[int, LibraryAlbum]] = {}
+    credits: dict[tuple[str, int], set[str]] = {}
+    for key, album, tags in rows:
+        albums.setdefault(key, {})[album.id] = album
+        ids = credits.setdefault((key, album.id), set())
+        if artist_id := _track_artist_id(tags, key):
+            ids.add(artist_id)
+    for item in items:
+        key, title, mbid = normalized(item["artist"]), normalized(item["album"]), item["id"]
+        candidates = list(albums.get(key, {}).values())
+        if title:
+            same = [a for a in candidates if a.title_key == title]
+            known = {a.release_group_id for a in same if a.release_group_id}
+            matches = by_group.get(mbid, [])
+            artist_ids = {value for a in same for value in credits[key, a.id]}
+            suggestions = {i["id"] for i in items if normalized(i["artist"]) == key and normalized(i["album"]) == title}
+            if not matches and len(suggestions) == 1 and len(artist_ids) <= 1 and len(known) <= 1 and (not mbid or not known):
+                matches = same
+        else:
+            identities = {value for a in candidates for value in credits[key, a.id]}
+            ambiguous = len(identities) > 1 or sum(normalized(i["artist"]) == key for i in items) > 1
+            matches = [a for a in candidates if
+                       (mbid and credits[key, a.id] == {mbid}) or
+                       (not ambiguous and (not mbid or not identities or identities == {mbid}))]
+        item["local"] = [
+            {"id": a.id, "title": a.title, "edition": a.edition, "formats": a.formats,
+             "cover": bool(a.cover_path or a.cover_audio)}
+            for a in sorted(matches, key=lambda a: (a.title_key, a.id))
+        ]

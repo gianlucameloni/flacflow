@@ -158,6 +158,8 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
     {cover && <Dialog open size="lg" title={a.title} onClose={() => setCover(false)}>
       <img className="mx-auto max-h-[72dvh] object-contain" src={`api/library/albums/${a.id}/cover?size=1024`} alt={a.title} />
     </Dialog>}
+    <SimilarMusic key={a.id} kind="album" artist={a.artist} album={a.title}
+      load={(signal, lastfm) => api.similarAlbums(a.id, signal, lastfm)} />
     <div className="record-tabs">
       {(Object.keys(tabs) as Tab[]).map(name => {
         const Icon = tabs[name];
@@ -212,7 +214,6 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
               </li>;
             })}</ol>
           </section>)}
-          <SimilarMusic key={a.id} kind="album" artist={a.artist} album={a.title} load={() => api.similarAlbums(a.id)} />
         </>}
         {tab === "metadata" && <LibraryAlbumMetadata data={data} inspect={inspect} />}
         {tab === "files" && <LibraryFiles data={data} album={a} extras={metadata.data?.extras ?? []} inspect={inspect} />}

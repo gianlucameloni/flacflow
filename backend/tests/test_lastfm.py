@@ -96,7 +96,7 @@ def test_connection_is_opt_in_and_never_returns_secrets(fake, client):
     assert client.post(URL + "/connect").status_code == 400
     assert client.put(URL + "/enabled", json={"enabled": True}).status_code == 409
     state = connect(client)
-    assert state == {"api_key": "setting", "secret": "setting", "user": "listener", "enabled": False, "suggestions": False,
+    assert state == {"api_key": "setting", "secret": "setting", "user": "listener", "enabled": False, "suggestions": False, "suggestions_review": False,
                      "error": None, "pending": 0}
     exported = client.get("/api/settings/export", params={"include_secrets": True}).text
     for secret in (KEY, SECRET, "session-secret"):

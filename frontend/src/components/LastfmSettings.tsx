@@ -92,6 +92,7 @@ export function LastfmSettings() {
               onChange={(event) => { const next = event.target.checked; act(() => api.setLastfmSuggestions(next)); }} />
             {t("lastfm.suggestions")}
           </label>
+          {data.suggestions_review && <Alert tone="info">{t("similar.review")}</Alert>}
           <p className={muted}>{t("lastfm.suggestionsHelp")}</p>
         </>}
         {data.error && <Alert tone="warn">{t(data.error === "credentials" ? "be.lastfm.credentials" : "be.lastfm.reconnect")}</Alert>}

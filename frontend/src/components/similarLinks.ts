@@ -33,11 +33,12 @@ function cell(value: string): string {
 
 export function similarCsv(seed: { artist: string; album?: string }, items: SimilarItem[],
   links: Record<string, SimilarLinks>, lang: string): string {
-  const header = ["position", "type", "artist", "album", "source", "basis", "seed_artist", "seed_album", "musicbrainz_id",
+  const header = ["position", "type", "artist", "album", "source", "basis", "seed_artist", "seed_album", "musicbrainz_id", "in_library", "local_copies",
     ...providers.flatMap(p => [`${p.id}_url`, `${p.id}_link`])];
   const rows = items.map((item, i) => [
     String(i + 1), item.album ? "album" : "artist", item.artist, item.album, sourceNames(item), item.basis,
     seed.artist, seed.album ?? "", item.id ?? "",
+    String(!!item.local.length), String(item.local.length),
     ...providers.flatMap(p => {
       const direct = links[similarKey(item)]?.[p.id];
       return [direct ?? searchLink(p.id, item, lang), direct ? "direct" : "search"];

@@ -81,14 +81,16 @@ Similar albums and artists help a collector decide what to look for next. This i
 a limited exception to the boundary on recommendations. A search starts only when
 someone asks for it from an album or artist in their Library, and returns at most
 ten results. It sends MusicBrainz IDs or the artist and album names to ListenBrainz
-and MusicBrainz, never paths or listening history. Results link to Qobuz, iTunes,
-Spotify and Tidal, with the stores that sell downloads first. FlacFlow does not
+and MusicBrainz, never paths or listening history. FlacFlow checks those results against the
+local index. Matching albums open in Library. Other suggestions link to Qobuz,
+iTunes, Spotify or Tidal. The browser remembers the service the collector chose. FlacFlow does not
 play, buy or download anything from them, and no files change.
 
 Collectors who already have a Last.fm key can combine its ranking with the one from
 ListenBrainz. This choice starts off and is separate from scrobbling. When it is on,
 each search also sends artist names to Last.fm, never plays. Every result names the
-services that suggested it.
+services that contributed to its rank. Anyone who opted in to filling short lists
+must turn this option on again before sending names on every search.
 
 Two cases qualify the usual review path.
 

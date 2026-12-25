@@ -434,9 +434,22 @@ blocks new requests. A stream already in progress may finish.
 
 ### Find similar music
 
-Open an album and choose *Find similar albums* below the track list. For artists, go to Library › *Artists*,
-pick a main artist and choose *Find similar artists* below their albums. Each list has up to ten results,
-most relevant first.
+Choose *Find similar albums* under the album heading, or go to Library › *Artists*, pick a main
+artist and choose *Find similar artists* under their name. You can cancel while waiting. A request
+already sent to a service may finish. Press Escape within the panel to close it.
+
+FlacFlow checks up to ten suggestions against the local index. Each section keeps the original ranking.
+
+- **In your library** opens the indexed album. Expand a row with several copies to pick an album,
+  edition or format. The index can include offline folders.
+- **Discover** lists the remaining suggestions. Choose Qobuz, iTunes, Spotify or Tidal once for the list.
+  This browser remembers your choice. A magnifying glass opens a search. As MusicBrainz returns direct
+  links, the action changes to *Open*. Qobuz opens its web player and may ask you to sign in.
+  A direct link does not guarantee that you can buy the album in your country.
+
+The comparison uses MusicBrainz release groups and main artist credits. Where IDs are missing,
+FlacFlow also checks names and album titles. An ambiguous match can stay in *Discover* even when
+you own the record. Check your editions before buying another copy.
 
 [ListenBrainz](https://listenbrainz.org/) ranks artists by how often people play them in the same listening
 session. It has no ranking for albums, so FlacFlow looks up music played alongside the album's tracks and groups
@@ -444,19 +457,17 @@ it by album. Lesser-known albums may have few matches. FlacFlow then adds popula
 artists, labeled as such. ListenBrainz sometimes limits these requests. When that leaves the list short, a
 notice says so and you can try again later.
 
-Every result links to Qobuz, iTunes, Spotify and Tidal. The links start as searches on each site, marked with a
-magnifying glass. Direct links recorded in MusicBrainz replace them one result at a time, about one per second or slower. Direct
-Qobuz links open the web player, which asks you to sign in. A direct link does not guarantee that the album is on sale in your country.
-
-*Export CSV* downloads the list with its position, source, MusicBrainz IDs and links. A column next to each
-link says whether it is direct or a search. Wait for the direct links to load if you want them in the file.
+*Export CSV* saves the original ranking, sources, MusicBrainz IDs, library matches, copy counts
+and links for all four services. Each link has a column that says whether it opens a search or a page.
+Only *Discover* results get direct links. Wait for the lookup to finish to include them all.
 
 Nothing is sent until you start a search. FlacFlow then sends MusicBrainz IDs to ListenBrainz and MusicBrainz,
 or the artist and album names to MusicBrainz if the tags have no ID. File names and listening history stay on
 your server. No account or API key is needed.
 
 If you have a Last.fm API key, you can combine both services. Save the key in *Settings → Library → Last.fm*
-and turn on *Use Last.fm for similar albums and artists too*. You do not need to connect an account or turn on
+and turn on *Use Last.fm for similar albums and artists too*. If you previously enabled Last.fm
+to fill short lists, turn it on again to allow its use on every search. You do not need to connect an account or turn on
 scrobbling. Each search then also sends artist names to Last.fm, and every result shows which service suggested it.
 
 - For artists, FlacFlow merges the two lists by position. An artist near the top of both moves up. One found by a
