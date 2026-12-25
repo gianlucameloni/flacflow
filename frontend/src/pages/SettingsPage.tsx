@@ -19,6 +19,7 @@ import { SettingsGuard } from "../components/SettingsSaveBar";
 import { SubsonicSection } from "../components/SubsonicSettings";
 import { AppearanceSection, ExperimentalSection, InfoSection, LanguageSection } from "../components/SystemSettings";
 import { PageHeader } from "../components/ui/PageHeader";
+import { useRememberVisit, useVisit } from "../hooks/useVisit";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useT } from "../i18n";
 import { settingsMatcher, FIRST, GROUPS, GROUP_LABEL, SECTIONS, SECTION_LABEL, type SectionId, type SettingsTarget, resolveTarget, targetKey } from "./settingsSections";
@@ -253,7 +254,9 @@ function SettingsContent() {
   const navigate = useNavigate();
   const wanted = useSearch({ strict: false }) as SettingsSearch;
 
-  const target = resolveTarget(wanted.tab, wanted.section) ?? resolveTarget(stored) ?? FIRST;
+  const visit = useVisit<string>("settings");
+  const target = resolveTarget(wanted.tab, wanted.section) ?? resolveTarget(visit.initial ?? stored) ?? FIRST;
+  useRememberVisit(visit, () => targetKey(target));
   const provider = /^\d+$/.test(wanted.provider ?? "") ? Number(wanted.provider) : null;
   const key = targetKey(target);
   useEffect(() => {

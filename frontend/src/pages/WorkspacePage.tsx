@@ -3,9 +3,9 @@ import { albumsByArtist } from "../albumOrder";
 import { AppendSource } from "../components/AppendSource";
 import { RemoveAlbums } from "../components/RemoveAlbums";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import { Archive, ArrowRight, ChevronDown, Eye, EyeOff, Play, Users, X } from "lucide-react";
-import { type ReactNode, Suspense, lazy, memo, useMemo, useState } from "react";
+import { type ReactNode, Suspense, lazy, memo, useEffect, useMemo, useState } from "react";
 import { api, type WorkspacePreferences } from "../api/client";
 import type { WorkspaceArtistCredits } from "../api/artistCredits";
 import type { AlbumSummary, PipelineRequest, Progress as LoadProgress } from "../api/types";
@@ -24,6 +24,7 @@ import { AlbumRowActions, AlbumWorkflow, albumFlow, rememberAlbumOrder } from ".
 import { LibraryNotice } from "../components/LibraryNotice";
 import { IntlImportReview } from "../components/IntlImportReview";
 import { ChangedLegend, WorkspaceActionBar } from "../components/WorkspaceActionBar";
+import { useRememberVisit, useVisit } from "../hooks/useVisit";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { albumTitle, fmtSize, formatDuration } from "../lib";
 import { Alert } from "../components/ui/Alert";
@@ -179,7 +180,9 @@ function AlbumList({ asideToggle, hiddenAlbums, workspaceId, flowSlot, missing, 
     },
   });
   const manual = useMutation({ mutationFn: api.compareSelectedVersions });
-  const [selection, setPicked] = useState<Set<number>>(new Set());
+  const visit = useVisit<number[]>("workspace.albums." + workspaceId);
+  const [selection, setPicked] = useState(() => new Set(visit.initial));
+  useRememberVisit(visit, () => [...selection]);
   const [grouping, setGrouping] = useState(false);
   const [assignMenu, setAssignMenu] = useState<Anchor | null>(null);
   const assign = useMutation({
@@ -379,6 +382,14 @@ function AlbumList({ asideToggle, hiddenAlbums, workspaceId, flowSlot, missing, 
   );
 }
 
+type View = "albums" | "tracks" | "review";
+
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    workspaceView?: { id: number; view: View };
+  }
+}
+
 export function WorkspacePage() {
   const t = useT();
   const qc = useQueryClient();
@@ -434,7 +445,7 @@ export function WorkspacePage() {
   const search = useSearch({ strict: false }) as { missing?: string; coverage?: "1"; bulkfill?: "1"; view?: "review" };
   const setSearch = (next: { missing?: string; coverage?: "1"; bulkfill?: "1" }) => void navigate({ to: "/", search: next, replace: true });
   // Returning from an album restores this workspace’s tab. A new workspace starts with albums.
-  type View = "albums" | "tracks" | "review";
+  const entry = useLocation({ select: loc => loc.state.workspaceView });
   const [views, saveViews] = usePersistentState<Record<number, View>>("flacflow.workspaceViews", {});
   const workspaceId = ws.data?.id;
   const bulkJob = useBulkFillState();
@@ -448,11 +459,17 @@ export function WorkspacePage() {
   const showingAside = workspaceId != null && shownFor === workspaceId;
   const excluded = useMemo(() => new Set((albums.data ?? []).filter(a => a.version_status === "excluded").map(a => a.id)), [albums.data]);
   const hiddenAlbums = useMemo(() => showingAside ? new Set<number>() : excluded, [showingAside, excluded]);
-  const view = search.view ?? (workspaceId ? views[workspaceId] : undefined) ?? "albums";
+  const visit = useVisit<View>("workspace." + workspaceId);
+  const view = search.view ?? visit.initial ?? (entry && entry.id === workspaceId ? entry.view : undefined)
+    ?? (workspaceId ? views[workspaceId] : undefined) ?? "albums";
+  useRememberVisit(visit, () => view);
   const setView = (value: View) => {
-    if (workspaceId != null) saveViews({ ...views, [workspaceId]: value });
-    if (search.view) setSearch({ missing: search.missing, coverage: search.coverage, bulkfill: search.bulkfill });
+    if (workspaceId == null || value === view) return;
+    void navigate({ to: "/", search: { missing: search.missing }, state: { workspaceView: { id: workspaceId, view: value } } });
   };
+  useEffect(() => {
+    if (workspaceId != null && views[workspaceId] !== view) saveViews({ ...views, [workspaceId]: view });
+  }, [workspaceId, view, views, saveViews]);
   // the flow buttons ("Applica regole…", "Vai all'export") sit next to the view switcher; the views render into this slot
   const [flowSlot, setFlowSlot] = useState<HTMLElement | null>(null);
 
@@ -741,8 +758,8 @@ export function WorkspacePage() {
         onClose={() => setSearch(search.missing ? { missing: search.missing } : {})}
         onPick={(tag) => {
           // the filter lives in the By album list: show it
-          setView("albums");
-          setSearch({ missing: tag });
+          void navigate({ to: "/", search: { missing: tag }, replace: true,
+            state: { workspaceView: { id: w.id!, view: "albums" } } });
         }}
       /></Suspense>}
     </div>

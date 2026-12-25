@@ -39,15 +39,22 @@ export function Names({ names }: { names: string[] }) {
     <Badge key={i} tone="accent" className="max-w-full !whitespace-normal wrap-anywhere">{name}</Badge>)}</div>;
 }
 
-export function EditCredit({ group, label, onConfirm, onCancel, previewVariants }: {
+export function EditCredit({ group, primary, label, onConfirm, onCancel, previewVariants }: {
   group: Occurrence[];
+  primary?: string;
   label: (row: Occurrence) => string;
   onConfirm: (selected: Set<string>, layout: Layout, replace: boolean, international?: string[]) => void;
   previewVariants?: (layout: Layout) => string[];
   onCancel: () => void;
 }) {
   const t = useT();
-  const { base, current, edited } = group[0]!;
+  const { base: original, current, edited } = group[0]!;
+  // Only the file credit has server-provided marks. Match artist_credits._SEPARATOR
+  // for a proposed spelling and keep the original occurrence for saving and reset.
+  const base = primary === undefined || primary === original.original ? original : {
+    ...original, original: primary, confirmed: false, separators: [],
+    parts: primary.split(/(\s*[,;、，；]\s*|\s+(?:feat\.?|ft\.?|featuring|with|[&＆+/×])\s+)/iu),
+  };
   const [mode, setMode] = useState<typeof modes[number]>(edited || base.confirmed ? "manual" : "boundaries");
   const [separator, setSeparator] = useState<string>();
   const [join, setJoin] = useState<string>();

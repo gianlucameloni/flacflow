@@ -82,8 +82,12 @@ export function VersionComparison({ albums, data, initial, continueReview = fals
   });
   const byId = new Map(albums.map((a) => [a.id, a]));
   const list = group.album_ids.flatMap((id) => byId.get(id) ?? []);
-  const selected = picked?.token === group.token ? list.find((a) => a.id === picked.id) : undefined;
   const valid = list.length === group.album_ids.length;
+  // Compare exact audio file totals in display order. A tie keeps the leftmost copy.
+  const selected = picked?.token === group.token
+    ? list.find((a) => a.id === picked.id)
+    : valid && list.length ? list.reduce((best, album) =>
+      data.albums[album.id]!.bytes > data.albums[best.id]!.bytes ? album : best) : undefined;
   const manualIds = group.manual ? group.album_ids : undefined;
   const context = { workspace_id: data.workspace_id, token: group.token };
   const cell = "border-b border-zinc-200 p-2 text-left align-top dark:border-zinc-700";

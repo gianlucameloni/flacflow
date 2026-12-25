@@ -34,6 +34,7 @@ import { Button } from "../components/ui/Button";
 import { NavItem } from "../components/ui/NavItem";
 import { Dialog } from "../components/ui/Dialog";
 import { PageHeader } from "../components/ui/PageHeader";
+import { useRememberVisit, useVisit } from "../hooks/useVisit";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { fmtDateTime, useT } from "../i18n";
 import { Loading } from "../components/ui/QueryState";
@@ -79,6 +80,7 @@ const defaultView: BrowseView = {
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
+    libraryVisit?: Pick<LibraryVisit, "panel" | "view" | "name" | "expanded">;
     libraryOrigin?: { query: LibraryQuery; filtered: boolean };
     checkFolder?: string;
     libraryFind?: string;
@@ -86,46 +88,66 @@ declare module "@tanstack/react-router" {
   }
 }
 
-// Selection and scroll belong to this particular results entry, not to saved views.
-let lastResults: { rows: Record<string, number>; home: boolean; key?: string; scroll: number; selected: number[]; view: BrowseView } | undefined;
+type Panel = "home" | "stats" | "browse";
+type LibraryVisit = {
+  panel: Panel;
+  view: BrowseView;
+  selected: number[];
+  expanded: string[];
+  rows: Record<string, number>;
+  scroll: number;
+  name?: string;
+};
 
 export function LibraryPage() {
+  const entry = useRouterState({ select: s => s.location.state });
+  return <LibraryBrowser key={entry.__TSR_key ?? entry.key} />;
+}
+
+function LibraryBrowser() {
   const t = useT();
   const qc = useQueryClient();
   const [picker, setPicker] = useState(false);
   const [remove, setRemove] = useState<LibraryFolder>();
   const navigate = useNavigate();
   const entry = useRouterState({ select: s => s.location.state });
-  const [restore] = useState(() => lastResults?.key === entry.key ? lastResults : undefined);
+  const visit = useVisit<LibraryVisit>("library");
+  const restore = visit.initial;
+  const initial = restore ?? entry.libraryVisit;
   const player = usePlayer();
   const [prefs] = useDiscoverySettings();
   const { preferred } = useLibraryFormat();
-  const [panel, setPanel] = useState<"home" | "stats" | "browse">(() =>
-    (restore?.home ?? (prefs.start && !entry.libraryFind && !entry.libraryDiscography)) ? "home" : "browse");
+  const [panel, setPanel] = useState<Panel>(() => initial?.panel ??
+    (prefs.start && !entry.libraryFind && !entry.libraryDiscography ? "home" : "browse"));
   const rows = useRef<Record<string, number>>(restore?.rows ?? {});
   const home = panel === "home";
   const browsing = panel === "browse";
   const [size, setSize] = usePersistentState("flacflow.library.coverSize", 180);
-  const [view, saveView] = usePersistentState("flacflow.library.browse", defaultView);
+  const [preferredView, persist] = usePersistentState("flacflow.library.browse", defaultView);
+  const [view, saveView] = useState<BrowseView>(() => {
+    if (initial) return initial.view;
+    const value = entry.libraryDiscography;
+    if (value) return { ...defaultView, artist: { field: "main_artist", key: value, value } };
+    if (entry.libraryFind) return { ...defaultView, text: entry.libraryFind };
+    return preferredView;
+  });
+  useEffect(() => persist(view), [persist, view]);
   const [saved, setSaved] = usePersistentState<SavedView[]>("flacflow.library.savedViews", []);
   const [saveName, setSaveName] = useState<string>();
   const [smart, setSmart] = useState(false);
-  const [savedName, setSavedName] = useState("");
+  const [savedName, setSavedName] = useState(initial?.name ?? "");
+  const [expanded, setExpanded] = useState<string[]>(initial?.expanded ?? []);
   const [selected, setSelected] = useState<number[]>(restore?.selected ?? []);
-  useEffect(() => {
-    if (entry.libraryDiscography || entry.libraryFind) setPanel("browse");
-    if (entry.libraryDiscography) {
-      const value = entry.libraryDiscography;
-      saveView({ ...defaultView, artist: { field: "main_artist", key: value, value } });
-      setSelected([]);
-      setSavedName("");
-      void navigate({ to: "/library", replace: true, state: {} });
-    } else if (restore && restore.key === entry.key) saveView(restore.view);
-    else if (entry.libraryFind) {
-      saveView({ ...defaultView, text: entry.libraryFind });
-      void navigate({ to: "/library", replace: true, state: {} });
-    }
-  }, [restore, entry.key, entry.libraryDiscography, entry.libraryFind, navigate, saveView]);
+  useRememberVisit(visit, () => ({
+    panel, view, expanded, selected, rows: rows.current, scroll: window.scrollY, name: savedName,
+  }));
+  function go(next: Panel, target = view, name?: string) {
+    if (panel === next && target === view) return;
+    void navigate({ to: "/library", state: { libraryVisit: { panel: next, view: target, name, expanded } } });
+  }
+  function browse(patch: Partial<BrowseView>) {
+    go("browse", { ...view, ...patch });
+  }
   const [search, setSearch] = useState(view.text.trim());
   const { mode, text, filters, columns } = view;
   useEffect(() => {
@@ -139,7 +161,10 @@ export function LibraryPage() {
     if (reset) setSelected([]);
   }
   function startBrowse(filters: FilterValues, text = "") {
-    saveView({ ...defaultView, text, filters, columns, layout: view.layout });
+    const next = { ...defaultView, text, filters, columns, layout: view.layout };
+    if (!text) return go("browse", next);
+    // Keep the search input mounted while typing on Home.
+    saveView(next);
     setSearch(text.trim());
     setSavedName("");
     setSelected([]);
@@ -187,7 +212,6 @@ export function LibraryPage() {
   };
   const filtered = !!view.metric || !!search || !!query.directory || !!query.drill?.length || Object.values(filters).some((values) => values.length > 0);
   function openAlbum(album: LibraryAlbum, track?: number) {
-    lastResults = { rows: rows.current, home, key: entry.key, scroll: window.scrollY, selected, view };
     void navigate({ to: "/library/album/$albumId", params: { albumId: String(album.id) },
       search: { track }, state: { libraryOrigin: home ? { query: { preferred_format: preferred }, filtered: false } : { query, filtered } } });
   }
@@ -207,15 +231,28 @@ export function LibraryPage() {
     queryKey: ["library", "facets", browseFormat], queryFn: ({ signal }) => api.libraryFacets(signal, browseFormat), enabled: browsing && roots.length > 0,
   });
   const results = !browsing ? undefined : mode === "albums" ? albums : mode === "tracks" ? tracks : undefined;
-  const restored = useRef(false);
   useEffect(() => {
-    if (!restore || restore.home || restored.current || !results?.data || search !== restore.view.text.trim()) return;
-    const frame = requestAnimationFrame(() => {
-      window.scrollTo(0, restore.scroll);
-      restored.current = true;
+    if (home && restore) return; // LibraryHome also restores horizontal shelf offsets.
+    const top = restore?.scroll ?? 0;
+    const apply = () => window.scrollTo({ top, behavior: "instant" });
+    if (!top) { apply(); return; }
+    // A group list or a results page can still be loading on Back.
+    const observer = new ResizeObserver(() => {
+      apply();
+      if (window.scrollY >= top - 1) observer.disconnect();
     });
-    return () => cancelAnimationFrame(frame);
-  }, [restore, results?.data, search]);
+    observer.observe(document.body);
+    const stop = () => observer.disconnect();
+    const timeout = window.setTimeout(stop, 3000);
+    window.addEventListener("wheel", stop);
+    window.addEventListener("touchstart", stop);
+    return () => {
+      stop();
+      window.clearTimeout(timeout);
+      window.removeEventListener("wheel", stop);
+      window.removeEventListener("touchstart", stop);
+    };
+  }, [restore, home]);
   const total = results?.total;
   const playback = useMutation({
     meta: { inline: true },
@@ -295,10 +332,7 @@ export function LibraryPage() {
           onChange={(e) => {
             const found = saved.find((entry) => entry.name === e.target.value);
             if (!found) { setSavedName(""); return; }
-            saveView(found.view);
-            setSearch(found.view.text.trim());
-            setSavedName(found.name);
-            setSelected([]);
+            go("browse", found.view, found.name);
           }}>
           <option value="">{t("library.savedViews")}</option>
           {saved.map(({ name }) => <option key={name}>{name}</option>)}
@@ -360,24 +394,23 @@ export function LibraryPage() {
           <div className="library-group">
             <h2>{t("library.explore")}</h2>
             <NavItem icon={House} current={home}
-              onClick={() => { setPanel("home"); window.scrollTo(0, 0); }}>{t("discover.home")}</NavItem>
+              onClick={() => go("home")}>{t("discover.home")}</NavItem>
           {(Object.keys(modes) as BrowseView["mode"][]).map((value) => <NavItem key={value} icon={modeIcons[value]}
             current={browsing && mode === value}
-            onClick={() => update({ mode: value }, true)}>{t(modes[value])}</NavItem>)}
+            onClick={() => { if (!browsing || value !== mode) browse({ mode: value }); }}>{t(modes[value])}</NavItem>)}
           </div>
           <div className="library-group">
             <h2>{t("library.music")}</h2>
             <NavItem icon={Headphones} onClick={player.openDetails}>{t("player.nowPlaying")}</NavItem>
             <LibraryListening nav />
             <NavItem icon={ChartNoAxesCombined} current={panel === "stats"}
-              onClick={() => { setPanel("stats"); window.scrollTo(0, 0); }}>{t("listening.overview")}</NavItem>
+              onClick={() => go("stats")}>{t("listening.overview")}</NavItem>
             <SharedLibraryCollections nav />
           </div>
           <div className="library-group">
       <LibraryStats active={view.metric} choose={(metric) => {
-        if (!metric) return update({ metric: undefined }, true);
-        setSearch("");
-        update({ ...defaultView, mode: "tracks", columns, artist: undefined, tagTrail: [], directories: [], metric }, true);
+        if (!metric) return browse({ metric: undefined });
+        go("browse", { ...defaultView, mode: "tracks", columns, metric });
       }} />
           </div>
         </aside>
@@ -435,7 +468,7 @@ export function LibraryPage() {
               aria-label={t("library.coverSize")} title={t("library.coverSize")} value={size} onChange={e => setSize(e.target.valueAsNumber)} />}
           </>}
       </div>
-      {panel === "stats" ? <ListeningStats /> : home ? <LibraryHome rows={rows} open={openAlbum} scroll={restore?.home ? restore.scroll : undefined}
+      {panel === "stats" ? <ListeningStats /> : home ? <LibraryHome rows={rows} open={openAlbum} scroll={restore?.scroll}
         browse={startBrowse}
         play={(album, append, track) => {
           player.prepareAudio();
@@ -443,7 +476,9 @@ export function LibraryPage() {
         }} /> : <>
       {compact && <div className="flex flex-wrap items-center gap-2 empty:hidden">{scope}</div>}
       <div className="library-filter-row">
-        <LibraryFilters options={facets.data?.facets} values={filters} change={(next) => update({ filters: next }, true)} />
+        <LibraryFilters expanded={expanded} toggle={(field, open) => setExpanded(prev =>
+          prev.includes(field) === open ? prev : open ? [...prev, field] : prev.filter(key => key !== field))}
+          options={facets.data?.facets} values={filters} change={(next) => update({ filters: next }, true)} />
         {compact ? <details className="library-views text-sm">
           <summary className="cursor-pointer px-2 py-1.5 font-medium">{t("library.views")}</summary>
           {viewActions}
@@ -452,25 +487,25 @@ export function LibraryPage() {
       {(facets.data?.legacy_tracks ?? 0) > 0 && <Alert>{t("library.refreshMetadata")}</Alert>}
       {(view.artist || trail.length > 0 || directories.length > 0) && <div className="flex flex-wrap gap-2">
         {view.artist && <Button size="sm" icon={X} title={t("library.removeScope", { value: view.artist.value })}
-          onClick={() => update({ artist: undefined }, true)}>
+          onClick={() => browse({ artist: undefined })}>
           {t(creditLabels[view.artist.field])}: {view.artist.value}
         </Button>}
         {trail.map(({ field, value }, i) => <Button size="sm" icon={X} key={field}
-          title={t("library.removeScope", { value })} onClick={() => update({ tagTrail: trail.slice(0, i) }, true)}>
+          title={t("library.removeScope", { value })} onClick={() => browse({ tagTrail: trail.slice(0, i) })}>
           {value}
         </Button>)}
         {directories.map(({ path, name }, i) => <Button size="sm" icon={X} key={path}
-          title={t("library.removeScope", { value: path })} onClick={() => update({ directories: directories.slice(0, i) }, true)}>
+          title={t("library.removeScope", { value: path })} onClick={() => browse({ directories: directories.slice(0, i) })}>
           <span className="max-w-56 truncate">{name}</span>
         </Button>)}
       </div>}
       {mode === "artists" && <LibraryArtists role={view.artistRole ?? "main_artist"} query={{ ...query, drill: tagDrill }}
-        changeRole={(artistRole) => update({ artistRole }, true)} choose={(artist) => update({ artist, mode: "albums" }, true)} />}
+        changeRole={(artistRole) => update({ artistRole }, true)} choose={(artist) => browse({ artist, mode: "albums" })} />}
       {mode === "tags" && <LibraryTags path={view.tagPath ?? releasePath} trail={trail} query={query}
-        changePath={(tagPath) => update({ tagPath, tagTrail: [] }, true)} changeTrail={(tagTrail) => update({ tagTrail }, true)}
-        open={(mode) => update({ mode }, true)} />}
+        changePath={(tagPath) => update({ tagPath, tagTrail: [] }, true)} changeTrail={(tagTrail) => browse({ tagTrail })}
+        open={(mode) => browse({ mode })} />}
       {mode === "folders" && <LibraryDirectories current={directory?.path ?? active?.path} query={query}
-        choose={(dir) => update({ directories: [...directories, dir] }, true)} open={(mode) => update({ mode }, true)} />}
+        choose={(dir) => browse({ directories: [...directories, dir] })} open={(mode) => browse({ mode })} />}
       {results?.isPending && <Loading />}
       {total === 0 && !running && <p role="status" className={muted}>{t(filtered ? "library.noResults" : "library.empty")}</p>}
       {total !== undefined && total > 0 && <div className="flex flex-wrap items-center gap-2">

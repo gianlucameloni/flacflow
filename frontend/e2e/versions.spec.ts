@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { expect, listFiles, test } from "./fixtures";
@@ -40,7 +41,9 @@ test("review two stores, defer, then choose one copy for rules and export", asyn
     await page.mouse.click(2, 2);
     await expect(modal).toBeHidden();
     await opener.click();
-    await expect(page.getByTestId("versions-choose")).toBeDisabled();
+    await expect(page.getByTestId("versions-choose")).toBeEnabled();
+    await expect(modal.getByRole("radio").first()).toBeChecked();
+    await expect(modal.getByRole("radio", { checked: true })).toHaveCount(1);
     await expect(modal.getByRole("rowheader", { name: "ALBUM", exact: true })).toBeVisible();
     await expect(modal.getByRole("heading", { name: "Tracks" })).toBeVisible();
     await expect(modal.getByText("Same MD5", { exact: true })).toHaveCount(6);
@@ -169,8 +172,9 @@ test("workspace and review continue through pending comparisons without reusing 
     await expect(groups).toHaveValue(next!);
     expect(await columns()).toEqual(first);
     await expect(separate).toBeEnabled();
-    await expect(choose).toBeDisabled();
-    await expect(modal.locator("input:checked")).toHaveCount(0);
+    await expect(choose).toBeEnabled();
+    await expect(modal.getByRole("radio").first()).toBeChecked();
+    await expect(modal.getByRole("radio", { checked: true })).toHaveCount(1);
     await modal.getByRole("button", { name: "Decide later" }).click();
     await expect(modal).toHaveCount(0);
 
@@ -214,7 +218,15 @@ test.describe("manual comparison", () => {
       await page.getByTestId("select-all-albums").check();
       await open.press("Enter");
       await expect(modal.getByRole("radio")).toHaveCount(3);
-      await expect(modal.getByTestId("versions-choose")).toBeDisabled();
+      await expect(modal.getByTestId("versions-choose")).toBeEnabled();
+      const sizes = fs.readdirSync(root).map(name => {
+        const dir = path.join(root, name);
+        const size = fs.readdirSync(dir).filter(file => /\.(flac|mp3)$/i.test(file))
+          .reduce((n, file) => n + fs.statSync(path.join(dir, file)).size, 0);
+        return { name, size };
+      });
+      const largest = sizes.sort((a, b) => b.size - a.size)[0]!;
+      await expect(modal.locator("label:has(input:checked)")).toContainText(largest.name);
       await expect(modal.getByText("Keep as separate albums")).toHaveCount(0);
       await modal.getByRole("button", { name: "Cancel" }).click();
       await expect(page.getByTestId("toggle-set-aside")).toHaveCount(0);
@@ -231,4 +243,37 @@ test.describe("manual comparison", () => {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+});
+
+test("the larger audio copy starts selected even when it is on the right", async ({ api, page, state }) => {
+  const root = fs.mkdtempSync(path.join(state.source, "largest-"));
+  try {
+    for (const store of ["First", "Second"]) {
+      fs.cpSync(path.join(state.source, "Acquisti/2026-12 OTOTOY/Night Signals"),
+        path.join(root, store, "Night Signals"), { recursive: true });
+    }
+    const audio = path.join(root, "Second/Night Signals/1_01_Opening.flac");
+    const original = fs.statSync(audio).size;
+    execFileSync("uv", ["run", "--project", "backend", "python", "-c",
+      "import sys; from mutagen.flac import FLAC; f=FLAC(sys.argv[1]); f.save(padding=lambda info: info.padding+100)", audio],
+      { cwd: path.resolve(import.meta.dirname, "../..") });
+    expect(fs.statSync(audio).size).toBeGreaterThan(original);
+    fs.writeFileSync(path.join(root, "First/Night Signals/notes.txt"), "A".repeat(4096));
+    await api.openWorkspace(path.basename(root));
+    await page.goto("/#/");
+    await page.getByTestId("compare-versions").click();
+    const modal = page.getByTestId("version-comparison");
+    const radios = modal.getByRole("radio");
+    await expect(radios.last()).toBeChecked();
+    await expect(modal.locator("label:has(input:checked)")).toContainText("Second");
+    await radios.first().check();
+    await expect(radios.last()).not.toBeChecked();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("toggle-set-aside")).toHaveCount(0);
+    await page.getByTestId("compare-versions").click();
+    await expect(radios.last()).toBeChecked();
+  } finally {
+    await api.closeWorkspace();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

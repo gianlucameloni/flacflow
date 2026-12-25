@@ -1,0 +1,91 @@
+import fs from "node:fs";
+import path from "node:path";
+import { expect, test } from "./fixtures";
+import type { LibraryScan } from "../src/api/types";
+
+test.use({ locale: "en-US" });
+const playback = "/#/settings?tab=library&section=playback";
+
+test("Back and Forward restore Library visits without adding steps for typing or selection", async ({ page, api, state }) => {
+  const root = path.join(state.exportFlac, "History");
+  fs.cpSync(path.join(state.source, "Acquisti/2026-12 OTOTOY/Night Signals"), path.join(root, "Artist", "Night Signals"), { recursive: true });
+  const scan = await api.json<LibraryScan>("post", "/api/library/folders", { path: root });
+  try {
+    await expect.poll(async () => (await api.json<LibraryScan>("get", "/api/library/scan")).status).toBe("done");
+    await page.goto(playback);
+    await page.locator("header a[href$='/library']").first().click();
+    const search = page.getByTestId("library-search");
+    await search.pressSequentially("Night");
+    const album = page.getByTestId("library-album");
+    await expect(album).toHaveCount(1);
+    const selection = page.getByLabel("Select Night Signals", { exact: true });
+    await selection.check();
+    const nav = (name: string) => page.locator(".library-rail").getByRole("button", { name, exact: true });
+    await nav("Artists").click();
+    const values = page.getByLabel("Search these values");
+    await values.fill("Yuki");
+    const artist = page.getByRole("button", { name: /^Yuki Tanaka/ });
+    await artist.click();
+    await expect(page.locator(".library-artist")).toHaveText("Yuki Tanaka");
+    await page.goBack();
+    await expect(values).toHaveValue("Yuki");
+    await expect(artist).toBeVisible();
+    await page.goBack();
+    await expect(selection).toBeChecked();
+    await expect(search).toHaveValue("Night");
+    await page.goBack();
+    await expect(page.getByTestId("section-playback")).toBeVisible();
+    await page.goForward();
+    await expect(selection).toBeChecked();
+    await page.goForward();
+    await expect(artist).toBeVisible();
+    await page.goForward();
+    await expect(page.locator(".library-artist")).toBeVisible();
+    await page.reload();
+    await expect(page.locator(".library-artist")).toBeVisible();
+    await page.goBack();
+    await expect(values).toHaveValue("Yuki");
+    await nav("Folders").click();
+    await page.getByRole("button", { name: new RegExp("^" + root) }).click();
+    const child = page.getByRole("button", { name: /^Artist\b/ }).last();
+    await child.click();
+    await expect(page.getByRole("button", { name: /^Night Signals/ }).first()).toBeVisible();
+    await page.goBack();
+    await expect(child).toBeVisible();
+    await nav("Library home").click();
+    await nav("Listening statistics").click();
+    await expect(page.getByTestId("listening-stats")).toBeVisible();
+    await page.goBack();
+    await expect(page.getByTestId("library-home")).toBeVisible();
+    await page.goBack();
+    await expect(child).toBeVisible();
+  } finally {
+    await api.json("delete", "/api/library/folders/" + scan.folder_id);
+  }
+});
+
+test("Settings root remembers its original section and Workspace keeps separate tab visits", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti/HDtracks");
+  await page.goto("/#/settings");
+  const content = page.getByTestId("settings-content");
+  await expect(content).toHaveAttribute("data-section", "albums#rules");
+  await page.getByTestId("settings-nav-library-playback").click();
+  await expect(content).toHaveAttribute("data-section", "library#playback");
+  await page.goBack();
+  await expect(content).toHaveAttribute("data-section", "albums#rules");
+  await page.goForward();
+  await expect(content).toHaveAttribute("data-section", "library#playback");
+  await page.getByRole("link", { name: /^Workspace/i }).first().click();
+  const tracks = page.getByRole("tab", { name: "All tracks" });
+  await tracks.click();
+  const filter = page.locator("input[data-filter-input]").first();
+  await filter.fill("Spectrum");
+  await page.getByRole("tab", { name: /^Review/ }).click();
+  await expect(page.getByTestId("workspace-review")).toBeVisible();
+  await page.goBack();
+  await expect(filter).toHaveValue("Spectrum");
+  await page.goBack();
+  await expect(page.getByRole("tab", { name: "By album" })).toHaveAttribute("aria-selected", "true");
+  await page.goForward();
+  await expect(filter).toHaveValue("Spectrum");
+});
