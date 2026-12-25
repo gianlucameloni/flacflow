@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 
-test("identification keeps country preferences separate from hits and refreshes the submitted query", async ({ api, page }) => {
+test("identification keeps country preferences separate from hits and refreshes the current fields", async ({ api, page }) => {
   const settings = "/api/settings/general";
   const { edition_markets } = await api.json<{ edition_markets: unknown }>("get", settings);
   try {
@@ -67,6 +67,25 @@ test("identification keeps country preferences separate from hits and refreshes 
     await expect(retry).toBeEnabled();
     expect(calls).toHaveLength(5);
     expect(calls.at(-1)?.get("q")).toBe("artist:Rokudenashi");
+    await toggle.click();
+    await form.locator("input").first().fill("");
+    const title = form.locator("input").nth(1);
+    await title.fill("Days in the Bluish House");
+    await retry.click();
+    await expect(retry).toBeEnabled();
+    expect(calls.at(-1)?.get("q")).toBe("album:Days in the Bluish House");
+    await toggle.click();
+    await title.fill("");
+    await retry.click();
+    await expect(retry).toBeEnabled();
+    expect(calls.at(-1)?.get("q")).toBe("");
+    expect(calls.at(-1)?.get("refresh")).toBe("true");
+    await toggle.click();
+    const catalog = form.locator("input").last();
+    await catalog.fill("https://music.apple.com/us/album/days-in-the-bluish-house/1273975257?i=123");
+    await retry.click();
+    await expect(retry).toBeEnabled();
+    expect(calls.at(-1)?.get("q")).toBe("id:itunes:1273975257|store:US");
     await dialog.getByTestId("norm-use-local").check();
     await expect(summary).toBeHidden();
     await expect(form).toBeHidden();

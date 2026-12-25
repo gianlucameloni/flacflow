@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from urllib.parse import urlsplit
 
 from .. import album_context, cover_search, markets, tag_formats
 from . import edition, http, itunes
@@ -27,9 +28,9 @@ def direct(
     if source == "discogs" and token and edition._NUMERIC_ID.fullmatch(rid):
         return ident.discogs_editions(album, [{"id": rid}], token, ua, direct=True)
     if source == "itunes" and enabled and itunes.ID.fullmatch(rid):
-        for country in itunes.stores(album):
-            if storefront and storefront != country:
-                continue
+        if storefront and not itunes.allows_store(album, storefront):
+            return []
+        for country in [storefront] if storefront else itunes.stores(album):
             if preview_language:
                 # Match the language used by the edition tracklist preview.
                 record, songs = itunes._collection(rid, ua, country, itunes.STORES.get(country))
@@ -133,7 +134,13 @@ def discover(
     identifier = manual.get("id", "")
     if edition._MB_ID.fullmatch(identifier):
         identifier = "musicbrainz:" + identifier.lower()
-    refs = [release, album_context.product_ref(identifier) or identifier]
+    product = album_context.product_ref(identifier)
+    store = manual.get("store", "").upper()
+    if product and product.startswith("itunes:"):
+        region = urlsplit(identifier).path.split("/")[1]
+        if len(region) == 2:
+            store = region.upper()
+    refs = [release, product or identifier]
     if not query:
         refs.append(album.identifiers.get("product"))
         if mid := album.identifiers.get("MUSICBRAINZ_ALBUMID"):
@@ -143,7 +150,8 @@ def discover(
             source = ref.partition(":")[0]
             if (source == "discogs" and not token) or (source == "itunes" and not enabled):
                 continue
-            add(source, lambda ref=ref: direct(album, ref, token, ua, enabled))
+            region = store if source == "itunes" and ref == refs[1] else ""
+            add(source, lambda ref=ref, region=region: direct(album, ref, token, ua, enabled, storefront=region))
 
     if barcode and not query:
         add("musicbrainz", lambda: ident.mb_barcode_releases(album, barcode, ua), code=True)
@@ -155,10 +163,13 @@ def discover(
     sources = tuple(s for s in ident.SOURCES if s != "discogs" or token)
     result = ident.find_release(
         album, sources, release, query, token=token, ua=ua,
-        itunes=enabled and not (manual and not manual.get("artist")), extra_artist_names=album.aliases,
+        itunes=enabled and (not manual or bool(manual.get("artist") or manual.get("album"))),
+        extra_artist_names=album.aliases,
     )
     asked.update(result.chosen_by_source)
     for r in result.releases:
+        if store and r.source == "itunes" and r.ref == refs[1] and r.info.get("store") != store:
+            continue
         existing = candidates.setdefault(r.ref, r)
         if existing.info.get("recording_match") and existing is not r:
             r.info["recording_match"] = existing.info["recording_match"]

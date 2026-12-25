@@ -62,25 +62,31 @@ def stores(album: ident.AlbumIn) -> list[str]:
     return markets.stores(album.markets, *STORES)
 
 
+def allows_store(album: ident.AlbumIn, code: str) -> bool:
+    return code in markets.COUNTRIES and code not in ("XE", "XW") and markets.allowed(album.markets, "itunes", code)
+
+
 def releases(
     album: ident.AlbumIn, names: list[str], ua: str, *, failures: list[Exception] | None = None,
+    title: str = "", tracks: str = "",
 ) -> list[ident.Release]:
     """Look up editions in the artist's catalog and fall back to an album search."""
     if markets.strict(album.markets, "itunes") or markets.order(album.markets, "itunes"):
         combined: dict[str, ident.Release] = {}
         for code in stores(album):
-            batch = _search(album, names, ua, {code: STORES.get(code)}, failures)
+            batch = _search(album, names, ua, {code: STORES.get(code)}, failures, title, tracks)
             for item in batch:
-                if item.id not in combined or combined[item.id].confidence != "full":
+                # A later store can improve the match, but ties follow the configured order.
+                if item.id not in combined or (item.confidence == "full" and combined[item.id].confidence != "full"):
                     combined[item.id] = item
             if any(r.confidence == "full" for r in batch):
                 break
         return sorted(combined.values(), key=lambda r: r.confidence != "full")[:ident.MAX_RELEASES]
-    return _search(album, names, ua, STORES, failures)
+    return _search(album, names, ua, STORES, failures, title, tracks)
 
 
 def _search(album: ident.AlbumIn, names: list[str], ua: str, regions: dict[str, str | None],
-            failures: list[Exception] | None) -> list[ident.Release]:
+            failures: list[Exception] | None, title: str, tracks: str) -> list[ident.Release]:
     found: dict[str, ident.Release] = {}
     seen_artists: set[str] = set()
 
@@ -94,12 +100,24 @@ def _search(album: ident.AlbumIn, names: list[str], ua: str, regions: dict[str, 
             return []
 
     def add(release: ident.Release) -> None:
+        if tracks.isdecimal() and str(release.tracks) != tracks:
+            return
         store = release.info["store"]
         variants = found.setdefault(release.id, release).info.setdefault("representations", [])
         variant = {"store": store, "lang": regions[store] or "en_us", "title": release.title,
                    "artist": release.artist, "date": release.date}
         if variant not in variants:
             variants.append(variant)
+
+    # For an explicit title, search the submitted terms directly. Score each
+    # hit against the purchase so a manual query cannot confirm its own result.
+    if title:
+        term = " ".join([*names[:1], title])
+        for store, lang in regions.items():
+            for record in records(term=term, entity="album", limit=10, country=store.lower(), lang=lang):
+                if release := _release(album, record, store):
+                    add(release)
+        return sorted(found.values(), key=ident._release_order)[:ident.MAX_RELEASES]
 
     for name in list(dict.fromkeys(names))[:MAX_ARTISTS]:
         hits = records(term=name, entity="musicArtist", limit=5, country=next(iter(regions)).lower())
