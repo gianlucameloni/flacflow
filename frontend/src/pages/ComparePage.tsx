@@ -112,7 +112,7 @@ function SourceCards({ value, onChange, items }: { value: RefSource; onChange: (
             onSelect={() => onChange(it.value)}
             className="flex items-start gap-3"
           >
-            <Icon size={20} aria-hidden className={`mt-0.5 shrink-0 ${active ? "text-indigo-600 dark:text-indigo-400" : "text-zinc-500"}`} />
+            <Icon size={20} aria-hidden className={`mt-0.5 shrink-0 ${active ? "text-indigo-600 dark:text-indigo-400" : "text-zinc-500 dark:text-zinc-400"}`} />
             <span className="min-w-0">
               <span className="block text-sm font-medium">{it.title}</span>
               <span className="block wrap-anywhere text-xs text-zinc-600 dark:text-zinc-300">{it.hint}</span>

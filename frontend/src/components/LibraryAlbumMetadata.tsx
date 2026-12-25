@@ -109,7 +109,6 @@ export function LibraryAlbumMetadata({ data, inspect }: { data: AlbumTags; inspe
             return <div key={f.key} className="record-field">
               <details>
                 <summary>
-                  <ChevronRight size={15} aria-hidden />
                   <code>{f.key}</code>
                   <span className="line-clamp-2">{f.variants > 1 ? t("record.variants", { n: f.variants }) : display(values)}</span>
                   <span className={f.warning ? "record-warn" : "record-muted"}>

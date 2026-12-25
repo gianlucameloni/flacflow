@@ -1,27 +1,28 @@
 dialog.norm-dialog {width:min(97vw,1580px); max-width:none; height:94dvh; max-height:94dvh}
 .norm-dialog>[data-dialog-body]{padding:0}
 .norm-dialog>[data-dialog-footer]{flex-wrap:wrap}
-.norm-layout{display:grid;grid-template-columns:235px minmax(0,1fr);gap:clamp(20px,3vw,54px);padding-right:clamp(18px,3vw,54px);min-height:100%;font-size:14px}
+.norm-layout{display:grid;grid-template-columns:235px minmax(0,1fr);gap:clamp(20px,3vw,54px);padding-right:clamp(18px,3vw,54px);min-height:100%;margin:0!important;font-size:0.875rem}
 .norm-layout>div:nth-child(2){padding-block:26px}
-.norm-nav{background:color-mix(in srgb,currentColor 3%,transparent);border-right:1px solid #8883;padding:18px;position:sticky;top:0;align-self:start;max-height:100%;overflow:auto}
+.norm-nav{background:color-mix(in srgb,currentColor 3%,transparent);border-right:1px solid #8883;padding:18px}
+.norm-nav>div{position:sticky;top:18px}
 .norm-album{padding:10px 8px 18px;overflow-wrap:anywhere;border-bottom:1px solid #8884;margin-bottom:14px}
 .norm-album img{margin-bottom:14px}
 .norm-layout h2{font-size:1.55rem;font-weight:650;line-height:1.2}
 .norm-layout h3{font-size:1rem;font-weight:650}
 .norm-nav nav button{border:1px solid transparent;display:flex;align-items:center;width:100%;gap:10px;padding:10px;border-radius:var(--radius-control);text-align:left}
-.norm-nav span{border-radius:var(--radius-control);border:1px solid #8887;font-size:12px;width:24px;line-height:22px;text-align:center}
+.norm-nav span{border-radius:var(--radius-control);border:1px solid #8887;font-size:0.75rem;width:24px;line-height:22px;text-align:center}
 .norm-nav [aria-current],.norm-card[data-active=true]{border-color:var(--modified);background:var(--surface-selected)}
 .norm-nav [aria-current] span{background:var(--accent);color:var(--on-accent)}
 .norm-nav button:hover{background:var(--surface-raised)}
-.norm-layout small,.norm-drawer small{display:block;font-size:12px;opacity:.81;overflow-wrap:anywhere}
+.norm-layout small,.norm-drawer small{display:block;font-size:0.75rem;opacity:.92;overflow-wrap:anywhere}
 .norm-layout summary{cursor:pointer}
 .norm-card,.norm-table{border:1px solid #8884;border-radius:var(--radius-panel);background:color-mix(in srgb,currentColor 2%,transparent)}
 .norm-card{padding:16px;overflow-wrap:anywhere}
 .norm-card button>small{margin-block:5px}
 .norm-table{overflow:auto}
-.norm-table table{width:100%;text-align:left;border-collapse:separate;border-spacing:0;font-size:13px}
+.norm-table table{width:100%;text-align:left;border-collapse:separate;border-spacing:0;font-size:0.8125rem}
 .norm-table :is(th,td){padding:11px 14px;max-width:340px;overflow-wrap:anywhere;vertical-align:middle;border-bottom:1px solid #8883}
-.norm-table tbody th{font-weight:550;font-size:12px}
+.norm-table tbody th{font-weight:550;font-size:0.75rem}
 .norm-table thead,.norm-table thead th{background:var(--surface-raised)}
 .norm-table thead th{overflow-wrap:normal}
 .norm-table:not(.norm-scroll) thead th:first-child{min-width:4.5rem}
@@ -32,7 +33,7 @@ dialog.norm-dialog {width:min(97vw,1580px); max-width:none; height:94dvh; max-he
   outline-offset:-1px;
   background:color-mix(in srgb,var(--warning) 8%,transparent);
 }
-.norm-table .input{font-size:13px}
+.norm-table .input{font-size:0.8125rem}
 .norm-scroll{max-height:48dvh}
 .norm-scroll table{table-layout:fixed;min-width:100%}
 .norm-scroll th{width:190px}
@@ -64,20 +65,20 @@ dialog.norm-edition-dialog{width:min(96vw,82rem);max-width:none}
 .norm-ng{border:1px solid #8884;border-radius:var(--radius-panel);overflow:clip;background:color-mix(in srgb,currentColor 2%,transparent)}
 .norm-ng.is-mono .norm-ng-row{display:grid;grid-template-columns:96px minmax(0,1fr) minmax(0,1.4fr) minmax(160px,.9fr);gap:10px;padding:10px 13px;border-top:1px solid #8883;align-items:start}
 .norm-ng.is-intl .norm-ng-row{display:grid;grid-template-columns:96px minmax(0,1.15fr) 30px minmax(0,1.1fr) minmax(0,1.05fr) minmax(150px,.85fr);gap:9px;padding:9px 12px;border-top:1px solid #8883;align-items:start}
-.norm-ng-row.norm-ng-head{border-top:0;background:var(--surface-raised);font-size:12px;align-items:end}
+.norm-ng-row.norm-ng-head{border-top:0;background:var(--surface-raised);font-size:0.75rem;align-items:end}
 .norm-ng-row.is-check{background:color-mix(in srgb,var(--warning) 9%,transparent)}
-.norm-ng-sec{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 13px;border-top:1px solid #8883;background:color-mix(in srgb,currentColor 5%,transparent);font-weight:650;font-size:13px}
+.norm-ng-sec{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 13px;border-top:1px solid #8883;background:color-mix(in srgb,currentColor 5%,transparent);font-weight:650;font-size:0.8125rem}
 .norm-sec-rule{display:inline-flex;align-items:center;gap:6px;font-weight:500}
-.norm-ng-num{font-size:12px;font-weight:550;line-height:1.3;opacity:.78;padding-top:6px;font-variant-numeric:tabular-nums}
-.norm-mono-local{padding-top:6px;font-size:13px;overflow-wrap:anywhere}
+.norm-ng-num{font-size:0.75rem;font-weight:550;line-height:1.3;opacity:.78;padding-top:6px;font-variant-numeric:tabular-nums}
+.norm-mono-local{padding-top:6px;font-size:0.8125rem;overflow-wrap:anywhere}
 .norm-cell-wrap{min-width:0;display:flex;flex-direction:column;gap:4px}
 .norm-cell-box{display:flex;flex-direction:column;align-items:stretch;gap:4px;border:1px solid #8885;border-radius:var(--radius-control);background:var(--surface);transition:border-color .14s ease}
 .norm-cell-box:focus-within{border-color:var(--modified);outline:1px solid var(--modified)}
 .norm-cell-box.is-changed{border-color:var(--success);background:color-mix(in srgb,var(--success) 7%,var(--surface))}
 .norm-cell-box.is-manual{border-color:var(--warning);background:color-mix(in srgb,var(--warning) 7%,var(--surface))}
-.norm-artist-result{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap;padding:6px 8px;font-size:13px;border-radius:var(--radius-control);background:color-mix(in srgb,currentColor 5%,transparent)}
-.norm-cell-input{width:100%;min-width:0;border:0;background:transparent;padding:6px 8px;font-size:13px;outline:0;color:inherit}
-.norm-src-chip{position:relative;align-self:flex-start;max-width:calc(100% - 12px);overflow:hidden;text-overflow:ellipsis;margin:0 6px 5px;font-size:11px;font-weight:600;padding:2px 7px;border-radius:6px;background:color-mix(in srgb,currentColor 9%,transparent);white-space:nowrap}
+.norm-artist-result{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap;padding:6px 8px;font-size:0.8125rem;border-radius:var(--radius-control);background:color-mix(in srgb,currentColor 5%,transparent)}
+.norm-cell-input{width:100%;min-width:0;border:0;background:transparent;padding:6px 8px;font-size:0.8125rem;outline:0;color:inherit}
+.norm-src-chip{position:relative;align-self:flex-start;max-width:calc(100% - 12px);overflow:hidden;text-overflow:ellipsis;margin:0 6px 5px;font-size:0.6875rem;font-weight:600;padding:2px 7px;border-radius:6px;background:color-mix(in srgb,currentColor 9%,transparent);white-space:nowrap}
 .norm-src-chip.is-ed{background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--modified)}
 .norm-src-chip.is-cand{background:color-mix(in srgb,var(--success) 18%,transparent);color:var(--success)}
 .norm-src-chip.is-manual{background:color-mix(in srgb,var(--warning) 20%,transparent);color:var(--warning)}
@@ -85,10 +86,10 @@ dialog.norm-edition-dialog{width:min(96vw,82rem);max-width:none}
 .norm-swap-btn{margin-top:3px;width:28px;height:28px;border-radius:var(--radius-control);border:1px solid #8884;background:transparent;display:grid;place-items:center;cursor:pointer}
 .norm-swap-btn:hover:not(:disabled){background:var(--surface-selected);border-color:var(--modified)}
 .norm-swap-btn:disabled{opacity:.25;cursor:default}
-.norm-ng-export{font-size:12.5px;padding-top:4px;overflow-wrap:anywhere}
+.norm-ng-export{font-size:0.7812rem;padding-top:4px;overflow-wrap:anywhere}
 .norm-ng-export strong{display:block;color:var(--success);font-weight:600}
 .norm-ng-status{display:flex;flex-direction:column;align-items:flex-start;gap:5px;padding-top:3px}
-.norm-ng-unused{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11.5px;opacity:.8;margin-top:-2px}
+.norm-ng-unused{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:0.7188rem;opacity:.8;margin-top:-2px}
 .norm-ng-span{grid-column:1/-1}
 .norm-ng-split-members{padding:10px 13px;border:1px solid #8883;background:color-mix(in srgb,currentColor 3%,transparent);display:flex;flex-direction:column;gap:8px}
 
@@ -114,7 +115,7 @@ html[data-theme="vetro"] .norm-ng-row.norm-ng-head{background:rgba(20,27,44,0.92
   .norm-nav nav{display:flex;overflow:auto;gap:6px}
   .norm-nav nav button{width:auto;white-space:nowrap;padding:6px}
   .norm-dialog>[data-dialog-footer]{padding:8px}
-  .norm-dialog>[data-dialog-footer] button{font-size:12px;padding:6px}
+  .norm-dialog>[data-dialog-footer] button{font-size:0.75rem;padding:6px}
   .norm-table :is(td,th){padding:8px;min-width:74px}
   .norm-table:not(.norm-scroll) :is(td,th):not(:first-child){min-width:7rem}
   .norm-ng.is-mono .norm-ng-row,.norm-ng.is-intl .norm-ng-row{grid-template-columns:68px minmax(0,1fr)}

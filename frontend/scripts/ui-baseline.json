@@ -1,18 +1,4 @@
 {
-  "fontSize": {
-    "components/CompareDetail.tsx": 3,
-    "components/EqSpectrum.tsx": 1,
-    "components/ExportTagPreview.tsx": 1,
-    "components/PatternBuilder.tsx": 1,
-    "components/PurchasesBell.tsx": 1,
-    "components/SpectrumViews.tsx": 2,
-    "components/exportHint.css": 1,
-    "components/libraryAlbum.css": 10,
-    "components/listening.css": 4,
-    "components/normalize/normalize.css": 16,
-    "pages/library.css": 1,
-    "themes.css": 2
-  },
   "palette": {
     "components/PatternBuilder.tsx": 12,
     "components/SystemSettings.tsx": 3

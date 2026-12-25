@@ -323,9 +323,9 @@ export function SourceCatalogView({
                   className="flex min-w-0 flex-1 items-center gap-2 text-left"
                 >
                   {isCollapsed ? (
-                    <ChevronRight size={16} aria-hidden className="shrink-0 text-zinc-500" />
+                    <ChevronRight size={16} aria-hidden className="shrink-0 text-zinc-500 dark:text-zinc-400" />
                   ) : (
-                    <ChevronDown size={16} aria-hidden className="shrink-0 text-zinc-500" />
+                    <ChevronDown size={16} aria-hidden className="shrink-0 text-zinc-500 dark:text-zinc-400" />
                   )}
                   <span className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">{group.label}</span>
                   <span className="shrink-0 text-xs text-zinc-500 dark:text-zinc-400">

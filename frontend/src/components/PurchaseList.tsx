@@ -159,7 +159,7 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
         onChange={value => { setTab(value); setQuery(""); clear(); }} />
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         <label className="relative min-w-44 flex-1">
-          <Search size={16} aria-hidden className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
+          <Search size={16} aria-hidden className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400" />
           <input type="search" className="input w-full pl-9" data-testid="purchases-search"
             aria-label={t("purchases.search")} placeholder={t("purchases.search")} value={query}
             onChange={e => { setQuery(e.target.value); clear(); }} />
@@ -199,7 +199,7 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
               className={`flex flex-wrap items-center gap-3 px-3 py-2 [content-visibility:auto] [contain-intrinsic-size:auto_68px] ${selection.has(it.path) ? "bg-indigo-50 dark:bg-indigo-950/60" : "hover:bg-zinc-50 dark:hover:bg-zinc-800/50"}`}>
               <label className="flex min-w-0 basis-full cursor-pointer items-center gap-3 md:flex-1">
                 <input type="checkbox" aria-label={it.path} checked={selection.has(it.path)} disabled={busy} onChange={() => toggle(it.path)} />
-                {it.kind === "zip" ? <Archive size={16} aria-hidden className="shrink-0 text-zinc-500" /> : <Folder size={16} aria-hidden className="shrink-0 text-zinc-500" />}
+                {it.kind === "zip" ? <Archive size={16} aria-hidden className="shrink-0 text-zinc-500 dark:text-zinc-400" /> : <Folder size={16} aria-hidden className="shrink-0 text-zinc-500 dark:text-zinc-400" />}
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium" title={it.path}>{it.name}</span>
                   <span className="block truncate text-xs text-zinc-500 dark:text-zinc-400" title={it.path}>

@@ -1,4 +1,3 @@
-import { ChevronRight } from "lucide-react";
 import { useT } from "../i18n";
 import { Button } from "./ui/Button";
 
@@ -25,7 +24,6 @@ export function NamingPresets({ ext, value, onChange }: { ext: string; value: st
   return (
     <details className="group rounded-control border border-zinc-200 dark:border-zinc-700" data-testid={`naming-presets-${ext}`}>
       <summary className="flex cursor-pointer select-none items-center gap-1 rounded-chip px-3 py-2 text-sm font-medium">
-        <ChevronRight size={14} aria-hidden className="transition-transform group-open:rotate-90" />
         {t("namingPresets.title")}
       </summary>
       <div className="space-y-2 border-t border-zinc-200 p-3 dark:border-zinc-700">

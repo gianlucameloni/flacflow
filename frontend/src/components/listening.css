@@ -74,11 +74,11 @@ html[data-theme=console] .np-glow { opacity: .09; }
   padding: min(31cqh,31cqw);
   color: var(--modified);
 }
-.np-deck h3 { font-size: clamp(21px,2vw,32px); line-height: 1.15; font-weight: 680; letter-spacing: -.025em; }
+.np-deck h3 { font-size: clamp(1.3125rem,2vw,2rem); line-height: 1.15; font-weight: 680; letter-spacing: -.025em; }
 html[data-theme=archivio] .np-deck h3 { font-family: Georgia,serif; }
 .np-byline { margin: 6px 0 10px; opacity: .85; }
 .np-byline a:hover { text-decoration: underline; }
-.np-quality { font: 12px ui-monospace,monospace; color: var(--modified); }
+.np-quality { font: 0.75rem var(--font-mono); color: var(--modified); }
 .np-actions { width: min(100%,520px); margin-top: 20px; }
 .np-transport { display: flex; align-items: center; justify-content: center; gap: 20px; margin: 12px 0 20px; }
 .np-transport .btn { width: 38px; height: 38px; }
@@ -98,7 +98,7 @@ html[data-theme=archivio] .np-deck h3 { font-family: Georgia,serif; }
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
+  font-size: 0.875rem;
   gap: 6px;
   border-bottom: 2px solid transparent;
 }
@@ -121,7 +121,7 @@ html[data-theme=archivio] .np-deck h3 { font-family: Georgia,serif; }
   .np-cover { flex: none; height: min(33dvh,68vw); margin: 0 0 18px; }
   .np-panel:not([hidden]) { border-left: none; border-top: 1px solid var(--hairline); }
   .np-dialog > [data-dialog-header] { padding: 8px; }
-  .np-dialog > [data-dialog-header] h2 { font-size: 15px; }
+  .np-dialog > [data-dialog-header] h2 { font-size: 0.9375rem; }
   .np-content { padding: 12px; overflow: visible; }
-  .np-tabs button { flex-direction: column; font-size: 12px; }
+  .np-tabs button { flex-direction: column; font-size: 0.75rem; }
 }

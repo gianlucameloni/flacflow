@@ -146,7 +146,7 @@ export function CommandMenu({ path, toClean, onShortcuts, workbenchCommands, wor
             </li>
           ))}
         </ul>
-        {results.length === 0 && <p role="status" className="text-sm text-zinc-500">{t("commands.empty")}</p>}
+        {results.length === 0 && <p role="status" className="text-sm text-zinc-500 dark:text-zinc-400">{t("commands.empty")}</p>}
       </Dialog>
     </>
   );

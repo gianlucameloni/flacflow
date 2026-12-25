@@ -81,13 +81,13 @@ function NoteRow({ album, item, focus }: { album: AlbumSummary; item: StatusItem
   const keep = useKeepAsIs(album);
   const { text, count } = splitCount(item.text);
   return (
-    <tr className="align-top" data-testid="status-item" data-tier={item.tier} data-key={item.key}>
-      <td className="px-3 py-2">
+    <tr className="align-top max-sm:block" data-testid="status-item" data-tier={item.tier} data-key={item.key}>
+      <td className="px-3 py-2 max-sm:block max-sm:pb-0">
         {text}
         {count && <span className="ml-1 text-zinc-500 dark:text-zinc-400">{count}</span>}
       </td>
-      <td className="px-3 py-2 text-right">
-        <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+      <td className="px-3 py-2 text-right max-sm:block">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:justify-end">
           {item.action && <FindingAction album={album} action={item.action} focus={focus} />}
           {item.dismissible && (
             <Button size="sm" variant="ghost" disabled={keep.isPending} title={t("findings.keepAsIsHint")} data-testid="finding-keep" onClick={() => keep.mutate({ key: item.key })}>
@@ -227,12 +227,12 @@ function Details({ album, model, coverInfo, onSpectrogram, focus }: { album: Alb
       {rest.length > 0 && (
         <section>
           <h3 className="mb-1 px-3 text-sm font-semibold">{t("status.notes", { n: rest.length })}</h3>
-          <table className="w-full table-fixed text-sm" data-testid="status-notes">
+          <table className="w-full table-fixed text-sm max-sm:block" data-testid="status-notes">
             <colgroup>
               <col />
-              <col className="w-52" />
+              <col className="sm:w-[31rem]" />
             </colgroup>
-            <tbody className={TBODY}>
+            <tbody className={`${TBODY} max-sm:block`}>
               {rest.map((n) => (
                 <NoteRow key={n.key} album={album} item={n} focus={focus} />
               ))}
@@ -269,7 +269,7 @@ export function AlbumInfo({ album, coverInfo, onSpectrogram, onFocusTag }: { alb
         title={t("status.albumInfo")}
         subtitle={albumTitle(album)}
         footer={
-          <Button size="sm" onClick={close} data-testid="details-close">
+          <Button onClick={close} data-testid="details-close">
             {t("common.close")}
           </Button>
         }

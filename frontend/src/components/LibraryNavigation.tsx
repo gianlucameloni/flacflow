@@ -74,7 +74,7 @@ function Choices({ field, query, choose, narrow }: {
             <div className="break-words text-sm font-medium">{choice.value}</div>
             <Counts albums={choice.albums} tracks={choice.tracks} />
           </div>
-          <ChevronRight className="shrink-0 text-zinc-500" size={16} aria-hidden />
+          <ChevronRight className="shrink-0 text-zinc-500 dark:text-zinc-400" size={16} aria-hidden />
         </button>
         {choice.roles && <div className="flex flex-wrap gap-1 py-1">
           {(Object.keys(choice.roles) as CreditRole[]).map(key => <Button key={key} size="sm" variant="ghost"
@@ -181,12 +181,12 @@ export function LibraryDirectories({ current, query, choose, open }: {
       {folders.data?.items.map(({ folder_id, name, path, albums, tracks }) => <li key={path}>
         <button type="button" className="card flex h-full w-full items-center gap-3 p-3 text-left hover:border-indigo-500"
           title={path} onClick={() => choose({ folder_id, name, path })}>
-          <Folder className="shrink-0 text-zinc-500" size={17} aria-hidden />
+          <Folder className="shrink-0 text-zinc-500 dark:text-zinc-400" size={17} aria-hidden />
           <div className="min-w-0 flex-1">
             <div className="break-all text-sm font-medium">{name}</div>
             <Counts albums={albums} tracks={tracks} />
           </div>
-          <ChevronRight className="shrink-0 text-zinc-500" size={16} aria-hidden />
+          <ChevronRight className="shrink-0 text-zinc-500 dark:text-zinc-400" size={16} aria-hidden />
         </button>
       </li>)}
     </ul>

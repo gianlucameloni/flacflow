@@ -32,6 +32,7 @@ import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { EmptyState } from "../components/ui/EmptyState";
+import { PathText } from "../components/ui/PathText";
 import { Field } from "../components/ui/Field";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Progress } from "../components/ui/Progress";
@@ -535,8 +536,8 @@ function PlanTable({
                 <tr className="bg-zinc-50 dark:bg-zinc-900">
                   <td colSpan={4} className="px-2 py-1">
                     <Badge>{label(d)}</Badge> <span className="text-zinc-500 dark:text-zinc-400">{t("export.baseFolder")}</span>{" "}
-                    <code className="break-all" data-testid="plan-base">
-                      {(plan.bases[d] ?? "").replace(/\/+$/, "")}/
+                    <code data-testid="plan-base">
+                      <PathText path={`${(plan.bases[d] ?? "").replace(/\/+$/, "")}/`} />
                     </code>
                   </td>
                 </tr>

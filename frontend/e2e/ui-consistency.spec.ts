@@ -273,3 +273,58 @@ test("coverage bars have the same length", async ({ api, page }) => {
   expect(widths.length).toBeGreaterThan(2);
   expect([...new Set(widths)]).toHaveLength(1);
 });
+
+test("pages fit a phone with text at 200%", async ({ api, page }) => {
+  await api.openWorkspace("Acquisti");
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const [url, ready] of [
+    ["/#/", "tr[data-album-id]"], ["/#/settings?tab=export&section=profiles", "[data-testid=naming-presets-flac]"],
+    ["/#/settings?tab=library&section=equalizer", "[data-testid=section-equalizer]"], ["/#/library", "main h1"],
+  ] as const) {
+    await page.goto(url);
+    await expect(page.locator(ready).first()).toBeVisible();
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await eachSkin(page, async (name) => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${name} ${url}`).toBeLessThanOrEqual(0);
+    });
+    await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+  }
+});
+
+test("the Normalize steps keep their background to the bottom", async ({ api, page }) => {
+  await api.openWorkspace("Acquisti/HDtracks");
+  const [album] = await api.albums();
+  await page.goto(`/#/album/${album!.id}?review=normalize`);
+  const side = page.locator(".norm-nav");
+  await expect(side).toBeVisible();
+  const gap = await side.evaluate((el) => {
+    const body = el.closest("[data-dialog-body]")!;
+    body.scrollTop = body.scrollHeight;
+    return body.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom;
+  });
+  expect(gap).toBeLessThanOrEqual(1);
+});
+
+test("sections that open share one chevron", async ({ page }) => {
+  await page.goto("/#/settings?tab=export&section=profiles");
+  await expect(page.getByTestId("naming-presets-flac")).toBeVisible();
+  const marks = await page.locator("main summary:not(.btn)").evaluateAll((items) => items.map((el) => {
+    const mark = getComputedStyle(el, "::before");
+    return `${mark.maskImage || mark.webkitMaskImage} ${getComputedStyle(el).listStyleType}`;
+  }));
+  expect(marks.length).toBeGreaterThan(1);
+  expect([...new Set(marks)]).toHaveLength(1);
+  expect(marks[0]).toMatch(/^url.* none$/);
+});
+
+test("the Library shows its empty page actions only after the folders load", async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/library/folders", async (route) => { await held; await route.fallback(); });
+  await page.goto("/#/library");
+  const main = page.getByRole("main"), history = main.getByRole("button", { name: "Cronologia di ascolto" });
+  await expect(main.getByText("Caricamento…").first()).toBeVisible();
+  await expect(history).toHaveCount(0);
+  release();
+  await expect(history).toBeVisible();
+});

@@ -60,7 +60,7 @@ export function PlayerCopySelectionDialog({ folders, selection, onPick, onClose 
                   <li key={path}>
                     <label className="flex items-start gap-2 text-sm">
                       <input type="checkbox" checked={draft.albums.includes(path)} onChange={(e) => toggle("albums", path, e.currentTarget.checked)} />
-                      <span>{path || t("tools.playerSelectionRoot")} <span className="text-zinc-500">{t("count.track", { n: tracks })}</span></span>
+                      <span>{path || t("tools.playerSelectionRoot")} <span className="text-zinc-500 dark:text-zinc-400">{t("count.track", { n: tracks })}</span></span>
                     </label>
                   </li>
                 ))}

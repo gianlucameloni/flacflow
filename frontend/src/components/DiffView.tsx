@@ -210,7 +210,7 @@ function Trace({ album }: { album: AlbumDiff }) {
   return (
     <section className="space-y-2 border-t border-zinc-200 pt-2 dark:border-zinc-700" data-testid="pipeline-rule-trace">
       <h4 className="text-sm font-semibold">{t("rules.traceTitle")}</h4>
-      {album.rule_trace?.length === 0 && <p className="text-sm text-zinc-500">{t("rules.traceNoTagChanges")}</p>}
+      {album.rule_trace?.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("rules.traceNoTagChanges")}</p>}
       <ol className="space-y-2">
         {album.rule_trace?.map((rule) => (
           <li key={rule.position} className="space-y-1">

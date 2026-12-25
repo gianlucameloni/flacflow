@@ -269,7 +269,7 @@ function RootsBlock({ title, roots, empty }: { title: string; roots: ExportRoot[
       ) : (
         roots.map((r) => (
           <Alert key={r.path} tone={r.error ? "error" : r.warning ? "warn" : "info"}>
-            <span className="font-mono">{r.path}</span>: {r.error ? t.msg(r.error) : r.warning ? t.msg(r.warning) : t("settings.archiveRootAvailable")}
+            <span className="font-mono">{r.path}</span>: {r.error ? t.msg(r.error) : r.warning ? t.msg(r.warning) : t("settings.rootAvailable")}
           </Alert>
         ))
       )}

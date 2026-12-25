@@ -87,7 +87,7 @@ export function ExportTagPreview({
           <div key={row.key} className="contents" data-tag={row.key}>
             <dt className="text-zinc-500 dark:text-zinc-400">
               <span>{row.key}</span>
-              <span className="ml-1.5 text-[10px] opacity-70">{row.frame}</span>
+              <span className="ml-1.5 text-[0.625rem] opacity-70">{row.frame}</span>
             </dt>
             <dd className="min-w-0 break-words">
               {row.values.length > 1 ? (

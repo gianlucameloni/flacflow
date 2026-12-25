@@ -1,7 +1,7 @@
 import { Download, Ellipsis, FileUp } from "lucide-react";
 import { AudioComparison } from "./AudioComparison";
 import { playItemAudioUrl, usePlayer } from "./Player";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   EqFileError, eqPresetNameKey, formatEqJson, formatEqText, parseEqJson, parseEqText, responseCurve,
   MAX_EQ_PRESETS, MAX_EQ_PRESET_NAME, suggestPresetName, WEB_AUDIO_SHELF_Q, type SavedPreset,
@@ -67,7 +67,7 @@ function EqCurve({ preset, rate, warn }: { preset: SavedPreset; rate: number; wa
   </figure>;
 }
 
-export function EqFiles({ editor }: { editor?: Editor }) {
+export function EqFiles({ editor, create }: { editor?: Editor; create?: ReactNode }) {
   const t = useT();
   const store = useEqPresets();
   const player = usePlayer();
@@ -140,8 +140,9 @@ export function EqFiles({ editor }: { editor?: Editor }) {
     <div className="flex flex-wrap gap-2">
       {!store.busy && <input type="file" accept=".json,.txt,.peq" ref={file} hidden data-testid="eq-file"
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void read(f); }} />}
-      <Button size="sm" disabled={store.busy} icon={FileUp} onClick={() => file.current?.click()}>{t("eqFile.import")}</Button>
-      {!editor && store.presets.length > 0 && <Button size="sm" icon={Download} onClick={saveCollection}>{t("eqFile.all")}</Button>}
+      {create}
+      <Button size={create ? "md" : "sm"} disabled={store.busy} icon={FileUp} onClick={() => file.current?.click()}>{t("eqFile.import")}</Button>
+      {!editor && store.presets.length > 0 && <Button size={create ? "md" : "sm"} icon={Download} onClick={saveCollection}>{t("eqFile.all")}</Button>}
     </div>
     {error && <Alert tone="error">{error}</Alert>}
     {pick && <Dialog enterPrimary={!comparing} open size="lg" testId="eq-import"

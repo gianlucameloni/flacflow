@@ -3,6 +3,7 @@ import { useT } from "../i18n";
 import { fmtSize } from "../lib";
 import { actions, type Policy, type PreviewSelection, type summarize } from "./exportPreviewModel";
 import { Badge } from "./ui/Badge";
+import { PathText } from "./ui/PathText";
 
 interface Props {
   plan: ExportPlan;
@@ -24,15 +25,15 @@ export function ExportSpace({ plan, policy, groups, fresh, onShow }: Props) {
           return (
             <li
               key={dest}
-              className="grid gap-1 py-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-4"
+              className="grid gap-1 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(min-content,auto)] sm:gap-4"
               data-testid={`preview-${dest}`}
             >
               <div>
                 <Badge className="mr-2">{destLabel(dest, plan.labels)}</Badge>
                 <span className="text-zinc-500 dark:text-zinc-400">{t("export.baseFolder")}</span>{" "}
-                <code className="break-all">{plan.bases[dest] ?? "—"}</code>
+                <PathText path={plan.bases[dest] ?? "—"} className="text-[0.8125rem]" />
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1 sm:justify-self-end sm:text-right">
                 {!group && ready && <p>{t("preview.noOutput")}</p>}
                 {group &&
                   (["audio", "extras"] as const).map((category) => {
@@ -42,7 +43,7 @@ export function ExportSpace({ plan, policy, groups, fresh, onShow }: Props) {
                     );
                     if (!visible.length) return null;
                     return (
-                      <div key={category} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 tabular-nums">
+                      <div key={category} className="flex flex-wrap items-baseline sm:justify-end gap-x-3 gap-y-1 tabular-nums">
                         <strong>{t(`preview.${category}`)}</strong>
                         {visible.map((a) => (
                           <button key={a} type="button" className="link text-left" disabled={!fresh}
