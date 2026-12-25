@@ -1,75 +1,260 @@
-"""On-demand listening-session recommendations. Only MusicBrainz IDs or explicit tag values leave the server."""
+"""On-demand album and artist suggestions. Only MusicBrainz IDs or album and artist names leave the server.
+
+ListenBrainz ranks similar artists directly. It has no similar albums, so those come from the tracks people play
+in the same sessions as the tracks of the album, added up per release group.
+"""
 
 from __future__ import annotations
 
+import json
+from collections import Counter
+from collections.abc import Iterable
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
-from .. import tags as T
 from ..library_media import musicbrainz_id
 from ..versions import normalized
 from . import http
+from . import identity as ident
 
-Kind = Literal["artist", "recording"]
+Kind = Literal["artist", "album"]
+LIMIT = 10
+MAX_SEEDS = 40
+MAX_RECORDINGS = 200
+METADATA_BATCH = 50
+RELEASE_PAGE = 100
+MAX_RELEASES = 300
+CHECK_PAUSE = 5.0
+VARIOUS = "89ad4ac3-39f7-470e-963a-56509c546377"
+LABS = "https://labs.api.listenbrainz.org"
+API = "https://api.listenbrainz.org/1"
 _GATE = http._Window(1, 1.0)
-_ALGORITHMS = {
-    "artist": "session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30",
-    "recording": "session_based_days_7500_session_300_contribution_5_threshold_15_limit_50_skip_30",
+_ARTISTS = "session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30"
+_RECORDINGS = "session_based_days_7500_session_300_contribution_5_threshold_15_limit_50_skip_30"
+_PATHS = {
+    "qobuz": ("qobuz.com", {"artist": ("/interpreter/", "/artist/"), "album": ("/album/",)}),
+    "itunes": ("apple.com", {"artist": ("/artist/",), "album": ("/album/",)}),
+    "spotify": ("open.spotify.com", {"artist": ("/artist/",), "album": ("/album/",)}),
+    "tidal": ("tidal.com", {"artist": ("/artist/",), "album": ("/album/",)}),
 }
-
-
-def _rows(endpoint: str, ua: str, **params: str) -> list[dict[str, Any]]:
-    url = f"https://labs.api.listenbrainz.org/{endpoint}/json?{http._q(**params)}"
-    response = http._json(url, ua, gate=_GATE.wait)
-    if not isinstance(response, list):
-        raise ValueError("ListenBrainz response")
-    return [row for row in response if isinstance(row, dict)]
 
 
 def _text(value: object) -> str:
     return value.strip()[:500] if isinstance(value, str) else ""
 
 
-def _seed(tags: T.Tags, kind: Kind, ua: str) -> str | None:
-    key = "MUSICBRAINZ_ARTISTID" if kind == "artist" else "MUSICBRAINZ_TRACKID"
-    ids = T.get_values(tags, key)
-    if len(ids) == 1 and (mbid := musicbrainz_id(ids[0])):
-        return mbid
-    artists, titles = T.get_values(tags, "ARTIST"), T.get_values(tags, "TITLE")
-    if len(artists) != 1 or len(titles) != 1 or not artists[0].strip() or not titles[0].strip():
-        return None
-    artist, title = artists[0][:500], titles[0][:500]
-    matches = set()
-    for row in _rows("acr-lookup", ua, artist_credit_name=artist, recording_name=title):
-        if (normalized(_text(row.get("artist_credit_name"))) != normalized(artist)
-                or normalized(_text(row.get("recording_name"))) != normalized(title)):
-            continue
-        if kind == "artist":
-            names = row.get("artist_mbids")
-            if not isinstance(names, list) or len(names) != 1:
-                return None
-            value = names[0]
-        else:
-            value = row.get("recording_mbid")
-        if mbid := musicbrainz_id(_text(value)):
-            matches.add(mbid)
-    return next(iter(matches)) if len(matches) == 1 else None
+def _dict(value: object) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
 
 
-def suggest(tags: T.Tags, kind: Kind, ua: str) -> dict[str, Any]:
-    seed = _seed(tags, kind, ua)
-    if not seed:
-        return {"matched": False, "items": []}
-    params = {f"{kind}_mbids": seed, "algorithm": _ALGORITHMS[kind]}
-    seen = {seed}
+def _dicts(value: object) -> list[dict[str, Any]]:
+    return [row for row in value if isinstance(row, dict)] if isinstance(value, list) else []
+
+
+def _id(value: object) -> str | None:
+    return musicbrainz_id(_text(value))
+
+
+def _list(response: object) -> list[dict[str, Any]]:
+    if not isinstance(response, list):
+        raise ValueError("ListenBrainz response")
+    return _dicts(response)
+
+
+def _lb(url: str, ua: str, body: Any = None) -> Any:
+    """ListenBrainz sometimes answers with a browser check instead of JSON. Wait and ask once more, then give up."""
+    try:
+        return http._json(url, ua, gate=_GATE.wait, body=body)
+    except json.JSONDecodeError:
+        http._sleep(CHECK_PAUSE)
+        return http._json(url, ua, gate=_GATE.wait, body=body)
+
+
+def _mb(path: str, ua: str, **params: Any) -> dict[str, Any]:
+    return _dict(http._mb_json(f"{http.MUSICBRAINZ_URL}/{path}?{http._q(**params, fmt='json')}", ua))
+
+
+def _credits(group: dict[str, Any]) -> list[tuple[str, set[str]]]:
+    """Each credited artist ID with the names it can match."""
+    found = []
+    for credit in _dicts(group.get("artist-credit")):
+        artist = _dict(credit.get("artist"))
+        if mbid := _id(artist.get("id")):
+            found.append((mbid, {normalized(_text(credit.get("name"))), normalized(_text(artist.get("name")))}))
+    return found
+
+
+def _match(title: str, artist: str, group: str | None, ua: str) -> tuple[str | None, str | None]:
+    """The release group and the ID of ``artist`` on it. Homonyms are told apart by the album they made."""
+    name = normalized(artist)
+    if group:
+        rows = [_mb(f"release-group/{group}", ua, inc="artist-credits")]
+    elif name and normalized(title):
+        query = f'releasegroup:"{ident._lucene(title)}" AND artist:"{ident._lucene(artist)}"'
+        rows = [row for row in _dicts(_mb("release-group", ua, query=query, limit=10).get("release-groups"))
+                if normalized(_text(row.get("title"))) == normalized(title)
+                and any(name in names for _, names in _credits(row))]
+        rows.sort(key=lambda row: row.get("primary-type") != "Album")
+    else:
+        return None, None
+    ids = {mbid for row in rows for mbid, names in _credits(row) if name in names}
+    if not group and len(ids) != 1:
+        return None, None
+    return group or _id(rows[0].get("id")), next(iter(ids)) if len(ids) == 1 else None
+
+
+def _similar_artists(seed: str, ua: str) -> list[dict[str, Any]]:
+    url = f"{LABS}/similar-artists/json?{http._q(artist_mbids=seed, algorithm=_ARTISTS)}"
     items = []
-    for row in _rows(f"similar-{kind}s", ua, **params):
-        mbid = musicbrainz_id(_text(row.get(f"{kind}_mbid")))
-        name = _text(row.get("name" if kind == "artist" else "recording_name"))
+    seen = {seed, VARIOUS}
+    for row in _list(_lb(url, ua)):
+        mbid, name = _id(row.get("artist_mbid")), _text(row.get("name"))
         if not mbid or not name or mbid in seen or row.get("reference_mbid") != seed:
             continue
         seen.add(mbid)
-        detail = _text(row.get("comment" if kind == "artist" else "artist_credit_name"))
-        items.append({"id": mbid, "name": name, "detail": detail})
-        if len(items) == 12:
+        items.append({"id": mbid, "artist": name, "album": "", "detail": _text(row.get("comment")), "basis": "artist"})
+        if len(items) == LIMIT:
             break
-    return {"matched": True, "items": items}
+    return items
+
+
+def artists(name: str, artist_id: str | None, albums: Iterable[tuple[str, str | None]], ua: str) -> dict[str, Any]:
+    if not artist_id:
+        for title, group in albums:
+            _, artist_id = _match(title, name, group, ua)
+            if artist_id:
+                break
+    if not artist_id or artist_id == VARIOUS:
+        return {"matched": False, "items": [], "partial": False}
+    return {"matched": True, "items": _similar_artists(artist_id, ua), "partial": False}
+
+
+def _recordings(group: str, ua: str) -> list[str]:
+    releases = _dicts(_mb("release", ua, **{"release-group": group, "inc": "recordings", "limit": 5}).get("releases"))
+    return [mbid for release in releases for medium in _dicts(release.get("media"))
+            for track in _dicts(medium.get("tracks")) if (mbid := _id(_dict(track.get("recording")).get("id")))]
+
+
+def _from_tracks(
+    seeds: list[str], group: str | None, artist: str, artist_id: str | None, ua: str, failures: list[Exception],
+) -> list[dict[str, Any]]:
+    scores: Counter[str] = Counter()
+    for row in _list(_lb(f"{LABS}/similar-recordings/json", ua, [{"recording_mbids": seeds, "algorithm": _RECORDINGS}])):
+        mbid, score = _id(row.get("recording_mbid")), row.get("score")
+        if mbid and mbid not in seeds and type(score) in (int, float) and row.get("reference_mbid") in seeds:
+            scores[mbid] += score
+    ranked = [mbid for mbid, _ in scores.most_common(MAX_RECORDINGS)]
+    totals: Counter[str] = Counter()
+    found: dict[str, dict[str, Any]] = {}
+    for start in range(0, len(ranked), METADATA_BATCH):
+        batch = ranked[start:start + METADATA_BATCH]
+        url = f"{API}/metadata/recording/?{http._q(inc='artist release', recording_mbids=','.join(batch))}"
+        try:
+            data = _dict(_lb(url, ua))
+        except (OSError, ValueError) as exc:
+            failures.append(exc)
+            break
+        for mbid in batch:
+            entry = _dict(data.get(mbid))
+            release = _dict(entry.get("release"))
+            other, title = _id(release.get("release_group_mbid")), _text(release.get("name"))
+            name = _text(release.get("album_artist_name"))
+            played_by = {_id(a.get("artist_mbid")) for a in _dicts(_dict(entry.get("artist")).get("artists"))}
+            if (not other or not title or not name or other == group or normalized(name) in (artist, "various artists")
+                    or (artist_id and artist_id in played_by)):
+                continue
+            totals[other] += scores[mbid]
+            found.setdefault(other, {"id": other, "artist": name, "album": title, "detail": "", "basis": "tracks"})
+    return [found[mbid] for mbid, _ in totals.most_common(LIMIT)]
+
+
+def _top_album(artist: dict[str, Any], ua: str) -> dict[str, Any] | None:
+    url = f"{API}/popularity/top-release-groups-for-artist/{artist['id']}"
+    for row in _list(_lb(url, ua)):
+        group = _dict(row.get("release_group"))
+        mbid, title = _id(row.get("release_group_mbid")), _text(group.get("name"))
+        if mbid and title and group.get("type") == "Album":
+            return {"id": mbid, "artist": artist["artist"], "album": title, "detail": "", "basis": "popular"}
+    return None
+
+
+def albums(title: str, artist: str, group: str | None, recordings: list[str], artist_id: str | None, ua: str) -> dict[str, Any]:
+    """Albums played with this one, then the best known albums of similar artists if there are fewer than ten."""
+    if not (group and artist_id):
+        group, found = _match(title, artist, group, ua)
+        artist_id = artist_id or found
+    if not recordings and group:
+        recordings = _recordings(group, ua)
+    seeds = list(dict.fromkeys(recordings))[:MAX_SEEDS]
+    if not seeds and not artist_id:
+        return {"matched": False, "items": [], "partial": False}
+    failures: list[Exception] = []
+    items = _from_tracks(seeds, group, normalized(artist), artist_id, ua, failures) if seeds else []
+    if len(items) < LIMIT and artist_id and artist_id != VARIOUS:
+        _add_popular(items, artist_id, ua, failures)
+    if failures and not items:
+        raise failures[0]
+    return {"matched": True, "items": items, "partial": bool(failures) and len(items) < LIMIT}
+
+
+def _add_popular(items: list[dict[str, Any]], artist_id: str, ua: str, failures: list[Exception]) -> None:
+    seen = {item["id"] for item in items}
+    missed = 0
+    try:
+        others = _similar_artists(artist_id, ua)
+    except (OSError, ValueError) as exc:
+        failures.append(exc)
+        return
+    for other in others:
+        if len(items) == LIMIT or missed == 2:
+            return
+        try:
+            extra = _top_album(other, ua)
+        except (OSError, ValueError) as exc:
+            failures.append(exc)
+            missed += 1
+            continue
+        missed = 0
+        if extra and extra["id"] not in seen:
+            seen.add(extra["id"])
+            items.append(extra)
+
+
+def _count_links(kind: Kind, rows: list[dict[str, Any]], found: dict[str, Counter[str]]) -> None:
+    for row in rows:
+        for relation in _dicts(row.get("relations")):
+            url = _text(_dict(relation.get("url")).get("resource"))
+            try:
+                parts = urlsplit(url)
+            except ValueError:
+                continue
+            host = parts.hostname or ""
+            if parts.scheme != "https" or relation.get("ended") is True:
+                continue
+            for provider, (domain, paths) in _PATHS.items():
+                if (host == domain or host.endswith("." + domain)) and any(p in parts.path for p in paths[kind]):
+                    found[provider][url] += 1
+
+
+def _local(url: str, country: str) -> bool:
+    """Apple paths start with the store (/it/), Qobuz paths with the store and language (/it-it/)."""
+    store = urlsplit(url).path.split("/")[1]
+    return store == country or store.startswith(country + "-")
+
+
+def links(kind: Kind, mbid: str, country: str, ua: str) -> dict[str, str]:
+    """Provider pages recorded in MusicBrainz. Several releases can link to different ones: prefer the store of
+    ``country``, then the most common page."""
+    found: dict[str, Counter[str]] = {provider: Counter() for provider in _PATHS}
+    if kind == "artist":
+        _count_links(kind, [_mb(f"artist/{mbid}", ua, inc="url-rels")], found)
+    else:
+        # Digital editions of an old album can come after a hundred physical ones.
+        for offset in range(0, MAX_RELEASES, RELEASE_PAGE):
+            page = _mb("release", ua, **{"release-group": mbid, "inc": "url-rels", "limit": RELEASE_PAGE, "offset": offset})
+            _count_links(kind, _dicts(page.get("releases")), found)
+            total = page.get("release-count")
+            if all(found.values()) or type(total) is not int or offset + RELEASE_PAGE >= total:
+                break
+    return {provider: max(urls, key=lambda url: (_local(url, country), urls[url]))
+            for provider, urls in found.items() if urls}

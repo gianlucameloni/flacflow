@@ -487,7 +487,7 @@ EN: dict[str, Any] = {
     "library.missing_changed": "The list of missing files changed. Check again before removing entries.",
     "library.scan_busy": "A library scan is running. Wait for it to finish or cancel it first.",
     "library.overlapping_folder": "This folder overlaps the indexed folder {path}. Refresh that folder or remove it from the index before adding an overlapping folder.",
-    "library.similar_unavailable": "ListenBrainz is unavailable. Try again later.",
+    "library.similar_unavailable": "ListenBrainz or MusicBrainz is unavailable. Try again later.",
     "library.invalid_filter": "Choose a valid artist or tag value.",
     "library.listening_conflict": "This listening entry belongs to a different track.",
     "library.listener_duplicate": "Choose another profile name.",

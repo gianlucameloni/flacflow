@@ -1,0 +1,19 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { searchLink, similarCsv } from "../src/components/similarLinks.ts";
+
+const item = { id: "id-1", artist: "=Artist, \"A\"", album: "Früh & spät", detail: "", basis: "tracks" };
+
+test("search links encode names and follow the language", () => {
+  assert.equal(searchLink("qobuz", item, "it"), "https://www.qobuz.com/it-it/search/albums/%3DArtist%2C%20%22A%22%20Fr%C3%BCh%20%26%20sp%C3%A4t");
+  assert.equal(searchLink("tidal", { ...item, artist: "A/B", album: "" }, "en"), "https://tidal.com/search/artists?q=A%2FB");
+});
+
+test("CSV quotes values, disarms formulas and marks each kind of link", () => {
+  const csv = similarCsv({ artist: "Seed", album: "Album" }, [item], { "id-1": { qobuz: "https://www.qobuz.com/x" } }, "en");
+  const [header, row, end] = csv.split("\r\n");
+  assert.equal(header.split(",").length, 17);
+  assert.ok(row.startsWith("1,album,\"'=Artist, \"\"A\"\"\",Früh & spät,ListenBrainz,tracks,Seed,Album,id-1,https://www.qobuz.com/x,direct,"));
+  assert.ok(row.endsWith(",search"));
+  assert.equal(end, "");
+});

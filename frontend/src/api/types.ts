@@ -2724,3 +2724,18 @@ export type ConsistencyReport = {
   consistency: true; policy: CheckPolicy; folder: string; started_at: string; total: number;
   error: MsgText; cancelled: boolean; files: ComparedFile[];
 };
+
+export type SimilarProvider = "qobuz" | "itunes" | "spotify" | "tidal";
+export type SimilarLinks = Partial<Record<SimilarProvider, string>>;
+export interface SimilarItem {
+  id: string;
+  artist: string;
+  album: string;
+  detail: string;
+  basis: "artist" | "tracks" | "popular";
+}
+export interface SimilarResult {
+  matched: boolean;
+  partial: boolean;
+  items: SimilarItem[];
+}

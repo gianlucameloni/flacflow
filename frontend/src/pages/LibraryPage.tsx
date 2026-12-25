@@ -1,4 +1,5 @@
 import { ListenerSelect } from "../components/Listeners";
+import { SimilarMusic } from "../components/SimilarMusic";
 import { LibraryMissing } from "../components/LibraryMissing";
 import "../components/libraryControls.css";
 import "./library.css";
@@ -492,6 +493,8 @@ export function LibraryPage() {
           playback.mutate({ params: { preferred_format: "", track_ids: [id] }, action: "playNow" });
         }} open={openAlbum} selected={selected} toggle={toggle} />}
       {results && <LibraryMore results={results} />}
+      {mode === "albums" && view.artist?.field === "main_artist" && <SimilarMusic key={view.artist.key} kind="artist"
+        artist={view.artist.value} load={() => api.similarArtists(view.artist!.value)} />}
       {results && selected.length > 0 && <div data-testid="library-selection" role="group"
         aria-label={t("library.selected", { n: selected.length })}
         className="card sticky bottom-[calc(0.5rem+var(--player-h,0px))] z-20 flex max-h-[35dvh] flex-wrap items-center gap-2 overflow-auto p-3 shadow-lg">

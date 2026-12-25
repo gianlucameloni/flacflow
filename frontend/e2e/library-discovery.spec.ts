@@ -141,7 +141,6 @@ test("Library controls show pointer feedback across views and highlight artist c
     await audit(".record-title button");
     const row = page.locator(".record-row").first();
     const title = row.locator(".record-title button");
-    const radio = row.locator("summary");
     for (const theme of ["default", "vetro", "archivio", "console"]) {
       await page.evaluate(theme => document.documentElement.setAttribute("data-theme", theme), theme);
       await title.hover();
@@ -154,14 +153,10 @@ test("Library controls show pointer feedback across views and highlight artist c
       await page.keyboard.press("Tab");
     }
     await title.evaluate(el => el.textContent = "Long track title ".repeat(20));
-    for (const expanded of [false, true]) {
-      if (expanded) await radio.click();
-      const centers = await row.locator(".record-line button svg, summary svg").evaluateAll(icons =>
-        icons.map(icon => { const r = icon.getBoundingClientRect(); return r.y + r.height / 2; }));
-      expect(centers.length).toBeGreaterThan(2);
-      expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
-    }
-    await expect(row.locator("details > div")).toBeVisible();
+    const centers = await row.locator(".record-line button svg").evaluateAll(icons =>
+      icons.map(icon => { const r = icon.getBoundingClientRect(); return r.y + r.height / 2; }));
+    expect(centers.length).toBeGreaterThan(2);
+    expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
     await page.goBack();
     await click("Tracks");
     await audit("[data-testid=library-track]");

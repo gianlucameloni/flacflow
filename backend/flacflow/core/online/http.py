@@ -36,9 +36,9 @@ class ResponseTooLarge(ValueError):
     """Truncating a large JSON response could turn it into a different valid document."""
 
 
-def _open(url: str, headers: dict[str, str]) -> bytes:
-    """One GET; raises ``urllib.error.HTTPError`` / ``URLError`` / ``TimeoutError`` on failure."""
-    req = urllib.request.Request(url, headers=headers)  # noqa: S310 - https URLs built from constants
+def _open(url: str, headers: dict[str, str], data: bytes | None = None) -> bytes:
+    """One GET, or a POST with ``data``; raises ``urllib.error.HTTPError`` / ``URLError`` / ``TimeoutError`` on failure."""
+    req = urllib.request.Request(url, data=data, headers=headers)  # noqa: S310 - https URLs built from constants
     opener = http_policy.OPENER.open if req.has_header("Authorization") else urllib.request.urlopen
     with opener(req, timeout=TIMEOUT) as resp:
         data = resp.read(MAX_BYTES + 1)
@@ -101,10 +101,15 @@ class _Window:
 _discogs_window = _Window(DISCOGS_PER_MINUTE, 60.0)
 
 
-def _json(url: str, ua: str, headers: dict[str, str] | None = None, gate: Callable[[], None] | None = None) -> Any:
-    """GET + JSON with the per-query cache. ``gate`` is the politeness limiter, called only for a real request."""
+def _json(url: str, ua: str, headers: dict[str, str] | None = None, gate: Callable[[], None] | None = None,
+          body: Any = None) -> Any:
+    """GET + JSON with the per-query cache. ``body`` turns it into a POST for read-only batch queries. ``gate`` is the politeness limiter, called only for a real request."""
     # URL already includes the endpoint, market and language. Never retain credentials.
-    key = (url, hashlib.sha256(json.dumps(headers or {}, sort_keys=True).encode()).digest())
+    key = (url, hashlib.sha256(json.dumps([headers or {}, body], sort_keys=True).encode()).digest())
+    sent = {"User-Agent": ua, "Accept": "application/json", **(headers or {})}
+    payload = () if body is None else (json.dumps(body).encode(),)
+    if payload:
+        sent["Content-Type"] = "application/json"
     fresh = _refreshed.get()
     if fresh is not None and key in fresh:
         return fresh[key]
@@ -127,7 +132,7 @@ def _json(url: str, ua: str, headers: dict[str, str] | None = None, gate: Callab
             if gate is not None:
                 gate()
             try:
-                data = json.loads(_open(url, {"User-Agent": ua, "Accept": "application/json", **(headers or {})}))
+                data = json.loads(_open(url, sent, *payload))
                 break
             except urllib.error.HTTPError as exc:
                 if exc.code not in (429, 503) or attempt == MB_RETRIES - 1:

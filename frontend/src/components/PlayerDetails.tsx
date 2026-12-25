@@ -4,7 +4,6 @@ import { LiveSpectrum, useListeningView } from "./ListeningView";
 import { PlayerEqualizer } from "./PlayerEqualizer";
 import "./listening.css";
 import { PlayerSeek } from "./PlayerSeek";
-import { SimilarMusic } from "./SimilarMusic";
 import { Activity, AudioLines, GripVertical, Maximize, Minimize, PanelRight, Mic2, ArrowDown, ArrowUp, ChartNoAxesCombined, Disc3, ListMusic, Pause, Play, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import { MIN_PASSAGE_SECONDS } from "../audio/comparePlayback";
@@ -194,9 +193,6 @@ const ListeningQueue = memo(function ListeningQueue() {
         </>}
         {!song.previewKey && <ReplayGainSetting />}
     </div>}
-    {song?.libraryId && <>
-        <SharedFavoriteButton item={song} />
-        <SimilarMusic key={song.libraryId} trackId={song.libraryId} artist={song.artist} title={song.title} />
-      </>}
+    {song?.libraryId && <SharedFavoriteButton item={song} />}
   </>;
 });
