@@ -8,7 +8,7 @@ import { useT } from "../i18n";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
-import { Spinner } from "./ui/Spinner";
+import { QueryState } from "./ui/QueryState";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -119,12 +119,7 @@ export function HooksSettingsPanel() {
     save: () => save.mutateAsync(),
     discard: () => q.data && setRows(rowsOf(q.data)),
   });
-  if (!q.data)
-    return (
-      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> {t("common.loading")}
-      </p>
-    );
+  if (!q.data) return <QueryState of={[q]} />;
   const view = q.data;
   return (
     <div className="space-y-3" data-testid="hooks-settings">

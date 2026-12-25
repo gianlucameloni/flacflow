@@ -5,11 +5,12 @@ import { api } from "../api/client";
 import type { SubsonicCredentials, SubsonicDevice, SubsonicFormat } from "../api/types";
 import { useT } from "../i18n";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { errMsg, Loading, SectionShell } from "./SettingsShell";
+import { errMsg, SectionShell } from "./SettingsShell";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Field } from "./ui/Field";
+import { Loading } from "./ui/QueryState";
 
 const queryKey = ["subsonic-settings"];
 const muted = "text-sm text-zinc-500 dark:text-zinc-400";

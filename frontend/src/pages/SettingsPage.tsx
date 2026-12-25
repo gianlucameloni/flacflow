@@ -185,7 +185,7 @@ function SettingsNavigation({ target, onGo }: { target: SettingsTarget; onGo: (t
     <>
       <nav ref={nav} aria-label={t("settings.settingsSections")} className="ff-settings-nav card hidden h-fit flex-col gap-3 p-3 md:sticky md:top-[calc(var(--header-h)+1rem)] md:flex md:max-h-[calc(100dvh-var(--nav-top)-var(--player-h,0px)-1rem)]" data-testid="settings-nav">
         {search}
-        <div data-settings-list className="min-h-0 space-y-3 overflow-y-auto">
+        <div data-settings-list className="-m-1 min-h-0 space-y-3 overflow-y-auto p-1">
           {!groups.length && <p role="status" className="text-sm">{t("commands.empty")}</p>}
           {groups.map(({ group: g, sections }) => (
             <div key={g} data-testid={`settings-nav-group-${g}`}>

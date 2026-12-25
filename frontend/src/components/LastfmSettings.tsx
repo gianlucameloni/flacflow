@@ -5,10 +5,11 @@ import { api } from "../api/client";
 import type { LastfmState } from "../api/types";
 import { listeningOptionsKey } from "../audio/sharedListening";
 import { useT } from "../i18n";
-import { errMsg, Loading } from "./SettingsShell";
+import { errMsg } from "./SettingsShell";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
+import { Loading } from "./ui/QueryState";
 
 const queryKey = ["lastfm"];
 const muted = "text-sm text-zinc-500 dark:text-zinc-400";

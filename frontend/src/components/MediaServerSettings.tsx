@@ -12,8 +12,8 @@ import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
 import { Field } from "./ui/Field";
-import { Spinner } from "./ui/Spinner";
 import { labelMap, useT } from "../i18n";
+import { QueryState } from "./ui/QueryState";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const SECRET_LABEL = labelMap<MediaServerKind>("mediaSecret");
@@ -265,12 +265,7 @@ export function MediaServerSettingsPanel() {
   const t = useT();
   const q = useQuery({ queryKey: ["media-servers"], queryFn: api.mediaServers });
   const [adding, setAdding] = useState(false);
-  if (!q.data)
-    return (
-      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> {t("common.loading")}
-      </p>
-    );
+  if (!q.data) return <QueryState of={[q]} />;
   const view = q.data;
   return (
     <div className="space-y-4" data-testid="media-server-settings">

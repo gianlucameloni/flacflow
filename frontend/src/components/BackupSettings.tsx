@@ -11,9 +11,9 @@ import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
-import { Spinner } from "./ui/Spinner";
 import { RestoreDefault } from "./SettingsShell";
 import { useT } from "../i18n";
+import { QueryState } from "./ui/QueryState";
 
 /** the retention a fresh installation starts with */
 const DEFAULT_KEEP = 7;
@@ -87,13 +87,7 @@ export function BackupSettingsPanel({ onOpenImport }: { onOpenImport: () => void
     },
   });
 
-  if (q.error) return <Alert tone="error">{q.error.message}</Alert>;
-  if (!d)
-    return (
-      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> {t("common.loading")}
-      </p>
-    );
+  if (!d) return <QueryState of={[q]} />;
   const running = d.running || run.isPending;
   return (
     <div className="space-y-4" data-testid="backup-settings">

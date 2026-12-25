@@ -8,10 +8,11 @@ import type { AutoOptions, ProviderDef } from "../api/types";
 import { useFormGuard } from "../hooks/useUnsaved";
 import { useT } from "../i18n";
 import { AutoModeEditor } from "./ProviderDetection";
-import { Loading, SectionShell, SettingsLink, useGeneral } from "./SettingsShell";
+import { SectionShell, SettingsLink, useGeneral } from "./SettingsShell";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { EmptyState } from "./ui/EmptyState";
+import { QueryState } from "./ui/QueryState";
 
 /** The editor of one provider's automatic mode: a form of its own (guard + save bar) that patches only `auto`. */
 function AutoRowEditor({ provider }: { provider: ProviderDef }) {
@@ -47,7 +48,7 @@ function AutoModeTable() {
   const profiles = useQuery({ queryKey: ["export-profiles"], queryFn: api.exportProfiles });
   const general = useGeneral();
   const [open, setOpen] = useState<Set<number>>(new Set());
-  if (providers.isLoading || profiles.isLoading || general.isLoading) return <Loading />;
+  if (!providers.data || !profiles.data || !general.data) return <QueryState of={[providers, profiles, general]} />;
   const list = providers.data?.providers ?? [];
   const profileList = profiles.data ?? [];
   const noArchiveFolder = !!general.data && !general.data.archive_dir;

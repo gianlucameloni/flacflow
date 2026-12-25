@@ -47,6 +47,7 @@ import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { exportReturnForSetup, rememberExportReturn, type ExportAlbumSearch } from "./exportReturn";
 import { readExportSuffixes, saveExportSuffixes } from "./exportSuffixes";
 import { labelMap, useT, type MessageKey, type MsgText } from "../i18n";
+import { QueryState } from "../components/ui/QueryState";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -967,12 +968,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
     },
   });
 
-  if (profiles.isLoading || albums.isLoading)
-    return (
-      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> {t("common.loading")}
-      </p>
-    );
+  if (!profiles.data || !albums.data) return <QueryState of={[profiles, albums]} />;
   if (scopedIds && allIds.length === 0)
     return (
       <EmptyState title={t("export.selectionUnavailable")} action={<Link to="/" className="btn">{t("common.workspace")}</Link>}>
@@ -1475,12 +1471,7 @@ function RunView({ runId, onNew, onStarted }: { runId: number; onNew: () => void
   const [albumsOpen, setAlbumsOpen] = useState<boolean | null>(null);
   const [confirmStop, setConfirmStop] = useState(false);
   const r = run.data;
-  if (!r)
-    return (
-      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> {t("common.loading")}
-      </p>
-    );
+  if (!r) return <QueryState of={[run]} />;
   const tot = r.totals;
   const running = r.status === "running";
   const cleaned = r.cleanup;
@@ -1673,7 +1664,6 @@ function RunView({ runId, onNew, onStarted }: { runId: number; onNew: () => void
 }
 
 function ExportFlow({ search }: { search: ExportAlbumSearch }) {
-  const t = useT();
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const flow = useFlowStatus();
   const runs = useQuery({ queryKey: ["export-runs"], queryFn: api.exportRuns, enabled: ws.data?.status === "loaded" });
@@ -1683,12 +1673,7 @@ function ExportFlow({ search }: { search: ExportAlbumSearch }) {
   const [runId, setRunId] = useState<number | null>(null);
   const [dismissed, setDismissed] = useState<number | null>(null);
   const [reportShown, setReportShown] = useState(false);
-  if (ws.isLoading || (search.selection === undefined && !flow.ready))
-    return (
-      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> {t("common.loading")}
-      </p>
-    );
+  if (!ws.data || (search.selection === undefined && !flow.ready)) return <QueryState of={[ws, ...flow.queries]} />;
   // nothing to export without a workspace: the Workspace page offers the purchases and the folder browser
   if (ws.data?.status !== "loaded") return <Navigate to="/" replace />;
   const latest = runs.data?.[0];

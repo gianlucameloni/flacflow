@@ -267,8 +267,11 @@ test("replace tags on a single paired track and restore its original bytes", asy
     await page.getByRole("button", { name: "Confirm restore" }).click();
     await expect.poll(changed).toEqual([]);
   } finally {
-    await idle();
-    await api.json("delete", `/api/library/folders/${result.folder_id}`);
+    // The restore starts its own scan, which may begin after the first check.
+    await expect(async () => {
+      await idle();
+      await api.json("delete", `/api/library/folders/${result.folder_id}`);
+    }).toPass({ timeout: 15_000 });
   }
 });
 

@@ -7,10 +7,11 @@ import { setLangChoice, useLangChoice, useT, type LangChoice, type MessageKey } 
 import { THEMES, type ThemeId, useTheme } from "../theme";
 import { toast } from "./Toast";
 import { ReleaseCheck } from "./ReleaseCheck";
-import { Loading, SectionShell, useGeneral, useGeneralForm } from "./SettingsShell";
+import { SectionShell, useGeneral, useGeneralForm } from "./SettingsShell";
 import { SelectableCard } from "./ui/SelectableCard";
 import { Alert } from "./ui/Alert";
 import { Field } from "./ui/Field";
+import { QueryState } from "./ui/QueryState";
 
 /** System › Lingua: the interface language (this browser only, applied at once). */
 export function LanguageSection() {
@@ -253,7 +254,7 @@ export function ExperimentalSection() {
       intro={t("settingsSec.experimentalIntro")}
       effect={t("settingsSec.experimentalEffect")}
     >
-      {query.error ? <Alert tone="error">{query.error.message}</Alert> : query.data ? <ExperimentalForm metadata={!!query.data.itunes_metadata} covers={!!query.data.itunes_covers} saved={query.data.accuraterip_enabled === true} /> : <Loading />}
+      {query.data ? <ExperimentalForm metadata={!!query.data.itunes_metadata} covers={!!query.data.itunes_covers} saved={query.data.accuraterip_enabled === true} /> : <QueryState of={[query]} />}
     </SectionShell>
   );
 }
@@ -284,7 +285,7 @@ export function InfoSection() {
   return (
     <SectionShell testId="section-info" title={t("settingsNav.info")} intro={t("settingsSec.infoIntro")} effect={t("settingsSec.infoEffect")}>
       {!c ? (
-        <Loading />
+        <QueryState of={[q]} />
       ) : (
         <div className="space-y-4" data-testid="info-settings">
           <div className="card space-y-1 p-4 text-sm">

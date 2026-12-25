@@ -185,7 +185,7 @@ export function Layout() {
               {t("nav.library")}
             </Link>
             <ToolsMenu className={NAV_LINK} activeClassName={NAV_ACTIVE} />
-            <Link to="/settings" activeOptions={{ exact: true }} className={NAV_LINK} activeProps={{ className: NAV_ACTIVE }}>
+            <Link to="/settings" activeOptions={{ includeSearch: false }} className={NAV_LINK} activeProps={{ className: NAV_ACTIVE }}>
               {t("nav.settings")}
             </Link>
           </nav>

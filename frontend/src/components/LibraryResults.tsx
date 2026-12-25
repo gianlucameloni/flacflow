@@ -32,7 +32,7 @@ function SelectPage({ ids, selected, toggle }: Selection & { ids: number[] }) {
 }
 
 const muted = "text-xs text-zinc-500 dark:text-zinc-400";
-const cell = "px-3 py-2 align-top";
+const cell = "px-3 py-2";
 
 function AlbumFormats({ album }: { album: LibraryAlbumResult }) {
   const formats = album.variants?.length ? album.variants.map(v =>
@@ -103,7 +103,7 @@ export function LibraryAlbumResults({ albums, grid, open, selected, toggle, size
         <th scope="col" className={cell}>{t("library.matches")}</th>
       </tr></thead>
       <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
-        {albums.map((a) => <tr key={a.id}>
+        {albums.map((a) => <tr key={a.id} data-selected={selected.includes(a.id) || undefined} className="data-selected:bg-(--surface-selected)">
           <td className={cell}><SelectRow id={a.id} title={a.title} selected={selected} toggle={toggle} /></td>
           <td className={cell}>
             <button type="button" className="link text-left font-semibold" data-testid="library-album" onClick={() => open(a)}>{a.title}</button>
@@ -156,10 +156,11 @@ export function LibraryTrackResults({ tracks, columns, open, selected, toggle, p
         {columns.map((col) => <th scope="col" key={col} className={cell}>{t(trackColumns[col])}</th>)}
       </tr></thead>
       <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
-        {tracks.map((tr) => <tr key={tr.id} data-testid="library-track" aria-current={player.current?.libraryId === tr.id || tr.variants?.some(v => v.id === player.current?.libraryId) ? "true" : undefined} className="aria-current:bg-(--surface-selected)">
+        {tracks.map((tr) => <tr key={tr.id} data-testid="library-track" aria-current={player.current?.libraryId === tr.id || tr.variants?.some(v => v.id === player.current?.libraryId) ? "true" : undefined} data-selected={selected.includes(tr.id) || undefined}
+          className="data-selected:bg-(--surface-selected) aria-current:shadow-[inset_3px_0_var(--accent)]">
           <td className={cell}><SelectRow id={tr.id} title={tr.title} selected={selected} toggle={toggle} /></td>
           <td className={`${cell} min-w-44`}>
-            <div className="flex items-start gap-2">
+            <div className="flex gap-2">
               <Button icon={Play} iconOnly label={t("library.playTrack", { title: tr.title })} size="sm"
                 disabled={!tr.available} onClick={() => {
                   const item = libraryPlayTrack(tr, tr.album);

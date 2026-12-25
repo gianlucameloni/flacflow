@@ -1,10 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
+import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 
 export interface FlowStatus {
   loaded: boolean;
   /** the album and run lists have arrived (the counts below are final) */
   ready: boolean;
+  /** what `ready` waits for, to show a failure with its retry */
+  queries: UseQueryResult<unknown>[];
   albums: number;
   modified: number;
   /** albums still to export (the latest, not yet cleaned run counts its clean albums as done) */
@@ -33,6 +35,7 @@ export function useFlowStatus(): FlowStatus {
   return {
     loaded,
     ready: !loaded || (albums.data !== undefined && runs.data !== undefined),
+    queries: [ws, albums, runs],
     albums: list.length,
     modified: list.filter((a) => a.modified_tracks > 0).length,
     todo,

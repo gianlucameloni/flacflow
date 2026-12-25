@@ -13,6 +13,7 @@ import { Spinner } from "./ui/Spinner";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { toast } from "./Toast";
 import { msgCode, useT } from "../i18n";
+import { QueryState } from "./ui/QueryState";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const fmtSize = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(n / 1e3))} kB`);
@@ -128,11 +129,7 @@ export function HistoryPanel() {
           })}
         </p>
       </div>
-      {q.isLoading && (
-        <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-          <Spinner /> {t("common.loading")}
-        </p>
-      )}
+      {!q.data && <QueryState of={[q]} />}
       {q.data && runs.length === 0 && <EmptyState title={t("tools.noExportsRecorded")} action={
         <Link to="/" className="btn">{t("nav.workspace")}</Link>
       }>{t("tools.historyNeedsExport")}</EmptyState>}

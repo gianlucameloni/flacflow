@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
+import { PathText } from "./ui/PathText";
 import { useT } from "../i18n";
 
 /** Modal folder picker limited to the allowed export or archive roots (with "new folder"). */
@@ -90,13 +91,14 @@ export function ExportFolderPicker({
         {(data?.entries ?? []).map((e) => (
           <li key={e.path}>
             <button
-              className="w-full px-3 py-1.5 text-left text-sm hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-zinc-800/60"
+              className="flex w-full items-start gap-1.5 px-3 py-1.5 text-left text-sm hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-zinc-800/60"
               disabled={!!e.blocked}
               title={t.msg(e.blocked)}
               onClick={() => setPath(e.path)}
             >
-              <Folder size={14} aria-hidden className="mr-1 inline" /> <span className={e.is_root ? "font-mono" : ""}>{e.name}</span>
-              {e.blocked && <span className="ml-2 text-xs text-red-700 dark:text-red-400">{t("export.notUsable")}</span>}
+              <Folder size={14} aria-hidden className="mt-0.5 shrink-0" />
+              {e.is_root ? <PathText path={e.name} /> : <span className="min-w-0 wrap-anywhere">{e.name}</span>}
+              {e.blocked && <span className="ml-auto shrink-0 text-xs text-red-700 dark:text-red-400">{t("export.notUsable")}</span>}
             </button>
           </li>
         ))}

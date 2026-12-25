@@ -14,6 +14,7 @@ import { usePlayer } from "./Player";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
+import { NavItem } from "./ui/NavItem";
 import { Dialog } from "./ui/Dialog";
 
 const tabs = {
@@ -21,11 +22,12 @@ const tabs = {
 } as const;
 const muted = "text-sm text-zinc-500 dark:text-zinc-400";
 
-export function LibraryListening() {
+export function LibraryListening({ nav }: { nav?: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   return <>
-    <Button size="sm" icon={History} onClick={() => setOpen(true)}>{t("listening.title")}</Button>
+    {nav ? <NavItem icon={History} onClick={() => setOpen(true)}>{t("listening.title")}</NavItem>
+      : <Button size="sm" icon={History} onClick={() => setOpen(true)}>{t("listening.title")}</Button>}
     {open && <ListeningPanel close={() => setOpen(false)} />}
   </>;
 }

@@ -14,6 +14,7 @@ import { usePlayer } from "./Player";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
+import { NavItem } from "./ui/NavItem";
 import { Dialog } from "./ui/Dialog";
 
 const Scope = createContext(0);
@@ -106,20 +107,21 @@ function SaveDialog({ initialName, items, close }: {
 
 type CollectionTab = "playlists" | "favorites";
 
-export function SharedLibraryCollections() {
+export function SharedLibraryCollections({ nav }: { nav?: boolean }) {
   const { id } = useListeners();
   return <>
-    {id && <Scope.Provider key={id} value={id}><CollectionButton /></Scope.Provider>}
-    <CollectionButton />
+    {id && <Scope.Provider key={id} value={id}><CollectionButton nav={nav} /></Scope.Provider>}
+    <CollectionButton nav={nav} />
   </>;
 }
 
-function CollectionButton() {
+function CollectionButton({ nav }: { nav?: boolean }) {
   const t = useT();
   const scope = useContext(Scope);
   const [open, setOpen] = useState(false);
   return <>
-    <Button size="sm" icon={ListMusic} onClick={() => setOpen(true)}>{t(label(scope, "shared.title"))}</Button>
+    {nav ? <NavItem icon={ListMusic} onClick={() => setOpen(true)}>{t(label(scope, "shared.title"))}</NavItem>
+      : <Button size="sm" icon={ListMusic} onClick={() => setOpen(true)}>{t(label(scope, "shared.title"))}</Button>}
     {open && <CollectionsDialog close={() => setOpen(false)} />}
   </>;
 }
