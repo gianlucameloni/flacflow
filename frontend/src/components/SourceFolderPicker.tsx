@@ -65,8 +65,8 @@ export function SourceFolderPicker({
         )}
         {folders.map((e) => (
           <li key={e.path}>
-            <button className="w-full px-3 py-1.5 text-left text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/60" onClick={() => setPath(e.path)} data-testid="source-picker-entry">
-              <Folder size={14} aria-hidden className="mr-1 inline" /> {e.name}
+            <button className="flex w-full items-start gap-1.5 px-3 py-1.5 text-left text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/60" onClick={() => setPath(e.path)} data-testid="source-picker-entry">
+              <Folder size={14} aria-hidden className="mt-0.5 shrink-0" /> <span className="min-w-0 wrap-anywhere">{e.name}</span>
             </button>
           </li>
         ))}

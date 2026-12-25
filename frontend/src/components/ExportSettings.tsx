@@ -20,7 +20,6 @@ import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
 import { EmptyState } from "./ui/EmptyState";
-import { Spinner } from "./ui/Spinner";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useFormGuard, useLeave } from "../hooks/useUnsaved";
 import { Link } from "@tanstack/react-router";
@@ -28,6 +27,7 @@ import { IntlFormatCard } from "./GeneralSections";
 import { SectionShell, SettingsLink, useGeneral } from "./SettingsShell";
 import { useT } from "../i18n";
 import { comparablePath, isAbsolutePath, siblingPath } from "../nativePaths";
+import { QueryState } from "./ui/QueryState";
 
 
 function Help() {
@@ -807,12 +807,7 @@ function ExportProfiles() {
     onSuccess: onCreated,
     onError: (e) => toast(errMsg(e), "error"),
   });
-  if (profiles.isLoading || !settings.data || !encoders.data)
-    return (
-      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> {t("common.loading")}
-      </p>
-    );
+  if (!profiles.data || !settings.data || !encoders.data) return <QueryState of={[profiles, settings, encoders]} />;
   return (
     <div className="space-y-4">
       <StarterExportProfiles profiles={list} encoders={encoders.data} settings={settings.data} onCreated={onCreated} />
@@ -974,12 +969,7 @@ function EncoderProfiles() {
     },
     onError: (e) => toast(errMsg(e), "error"),
   });
-  if (!settings.data)
-    return (
-      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> {t("common.loading")}
-      </p>
-    );
+  if (!settings.data) return <QueryState of={[settings]} />;
   return (
     <div className="grid gap-4 lg:@2xl:grid-cols-[220px_1fr]">
       <SideList items={list} selected={current?.id ?? null} onSelect={setSel} onCreate={(n) => create.mutate(n)} placeholder={t("exportSettings.newProfile")} />
@@ -1049,12 +1039,7 @@ function SanitisationCard() {
     save: () => save.mutateAsync(),
     discard: () => q.data && reset(q.data),
   });
-  if (!q.data)
-    return (
-      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> {t("common.loading")}
-      </p>
-    );
+  if (!q.data) return <QueryState of={[q]} />;
   const setRow = (i: number, v: ReplacementRow) => setRows(rows.map((r, j) => (j === i ? v : r)));
   return (
     <div className="space-y-4">

@@ -10,10 +10,11 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { HintsEditor, HintsTester, hintsInvalid } from "./ProviderDetection";
 import { PipelineEditor } from "./PipelineEditor";
 import { RuleSuggestionCard } from "./RuleSuggestionCard";
-import { Loading, SectionShell, SettingsLink, useSettingsNav } from "./SettingsShell";
+import { SectionShell, SettingsLink, useSettingsNav } from "./SettingsShell";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
+import { QueryState } from "./ui/QueryState";
 
 function ProviderEditor({ provider, common }: { provider: ProviderDef; common: RuleDef[] }) {
   const t = useT();
@@ -142,9 +143,8 @@ export function RulesSection() {
       void qc.invalidateQueries({ queryKey: ["providers"] });
     },
   });
-  if (q.isLoading) return <Loading />;
-  if (q.error) return <Alert tone="error">{q.error.message}</Alert>;
-  const data = q.data!;
+  if (!q.data) return <QueryState of={[q]} />;
+  const data = q.data;
   const current = selected === "common" ? null : data.providers.find((p) => p.id === selected);
   const item = (active: boolean) =>
     `block w-full rounded-md px-3 py-1.5 text-left text-sm ${

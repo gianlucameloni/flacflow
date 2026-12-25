@@ -22,7 +22,7 @@ export function Alert({ tone = "info", title, children, className = "", dismiss,
   return (
     <div role={tone === "error" ? "alert" : "status"} className={`flex gap-2 rounded-(--radius-control) border p-3 text-sm ${box} ${className}`} {...rest}>
       <Icon size={16} aria-hidden className="mt-0.5 shrink-0" />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 wrap-anywhere">
         {title && <div className="font-semibold">{title}</div>}
         {children}
       </div>

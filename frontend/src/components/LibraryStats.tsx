@@ -5,9 +5,11 @@ import { api } from "../api/client";
 import { useT } from "../i18n";
 import { fmtNumber, fmtSize } from "../i18n/format";
 import { Button } from "./ui/Button";
+import { NavItem } from "./ui/NavItem";
 import { Dialog } from "./ui/Dialog";
 import { Alert } from "./ui/Alert";
-import { Loading, errMsg } from "./SettingsShell";
+import { errMsg } from "./SettingsShell";
+import { Loading } from "./ui/QueryState";
 
 export type Metric = { metric: string; label: string };
 const headings = {
@@ -61,7 +63,7 @@ export function LibraryStats({ active, choose }: { active?: Metric; choose: (ent
     </section>;
   }
   return <div className="flex flex-wrap items-center gap-2">
-    <Button size="sm" icon={ChartColumn} onClick={() => setOpen(true)}>{t("stats.open")}</Button>
+    <NavItem icon={ChartColumn} onClick={() => setOpen(true)}>{t("stats.open")}</NavItem>
     {active && <Button size="sm" icon={X} onClick={() => choose()}>
       {t(headings[active.metric.split(":")[0] as Group])} · {title(active)}
     </Button>}

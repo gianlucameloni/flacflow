@@ -24,6 +24,7 @@ import { usePersistentState } from "../hooks/usePersistentState";
 import { markWorkspaceClosed, WORKSPACE_KEYS } from "../hooks/useWorkspaceLoaded";
 import { fmtSize } from "../lib";
 import { labelMap, msgCode, useT } from "../i18n";
+import { Loading, QueryState } from "../components/ui/QueryState";
 
 type Mode = "keep" | "archive" | "delete";
 const LABEL = labelMap<Mode>("cleanupMode");
@@ -95,15 +96,6 @@ export function CleanupPage() {
   );
 }
 
-function Loading() {
-  const t = useT();
-  return (
-    <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-      <Spinner /> {t("common.loading")}
-    </p>
-  );
-}
-
 function CleanupFlow() {
   const t = useT();
   const qc = useQueryClient();
@@ -156,7 +148,7 @@ function CleanupFlow() {
     if (wsGone && watched && j?.running) void qc.invalidateQueries({ queryKey: ["cleanup-job"] });
   }, [wsGone, watched, j?.running, qc]);
 
-  if (job.isLoading || ws.isLoading || !flow.ready) return <Loading />;
+  if (!job.data || !ws.data || !flow.ready) return <QueryState of={[job, ws, ...flow.queries]} />;
   const mine = !!j && j.run_id !== null && (j.running || (watched || j.run_id === latest?.id) && (j.phase === "done" || j.phase === "error"));
   if (mine && j && j.phase === "done" && j.report) return <CleanupDone job={j} onContinue={() => void navigate({ to: "/" })} />;
   if (mine && j && j.phase === "error" && !dismissed)

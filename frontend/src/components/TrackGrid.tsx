@@ -1163,6 +1163,9 @@ export function TrackGrid({
                 onDragOver={(e) => dragCol && e.preventDefault()}
                 onDrop={() => dropColumn(c.id)}
                 onDragEnd={() => setDragCol(null)}
+                onFocus={(e) => {
+                  if (e.target.matches(":focus-visible")) e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+                }}
                 style={{ width: c.getSize(), ...(c.id === identityId ? { left: CHECK_W } : {}) }}
                 className={`relative flex h-full shrink-0 items-center gap-1 px-2 font-medium ${dragCol === c.id ? "opacity-50" : ""} ${
                   c.id === identityId ? `sm:sticky z-[2] max-sm:!left-auto bg-zinc-100 dark:bg-zinc-800 ${STICKY_EDGE}` : ""

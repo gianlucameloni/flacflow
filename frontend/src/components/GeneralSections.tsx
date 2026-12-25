@@ -10,10 +10,11 @@ import type { DatePrecision, GeneralSettings, IntlImportMode, IntlPreference } f
 import { useT, type MessageKey, type MsgText } from "../i18n";
 import { ArchiveRulesEditor, type RuleDraft } from "./ArchiveRulesEditor";
 import { ExportFolderPicker } from "./ExportFolderPicker";
-import { Loading, RestoreDefault, SectionShell, SettingsLink, errMsg, useGeneral, useGeneralForm } from "./SettingsShell";
+import { RestoreDefault, SectionShell, SettingsLink, errMsg, useGeneral, useGeneralForm } from "./SettingsShell";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
+import { QueryState } from "./ui/QueryState";
 
 const draftsOf = (rs: { source: string; destination: string; keep_from: RuleDraft["keep_from"] }[]): RuleDraft[] =>
   rs.map((r) => ({ source: r.source, destination: r.destination, keep_from: r.keep_from }));
@@ -41,7 +42,7 @@ const PageLink = ({ to, children }: { to: "/" | "/export" | "/cleanup" | "/tools
 /** Wraps a section of the former «Generali» tab: waits for the settings, then renders the form with them. */
 function WithGeneral({ children }: { children: (d: GeneralSettings) => ReactNode }) {
   const q = useGeneral();
-  if (!q.data) return <Loading />;
+  if (!q.data) return <QueryState of={[q]} />;
   return <>{children(q.data)}</>;
 }
 

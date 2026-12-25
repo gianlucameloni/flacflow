@@ -8,7 +8,6 @@ import { useT } from "../i18n";
 import { toast } from "./Toast";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
-import { Spinner } from "./ui/Spinner";
 
 export const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -29,15 +28,6 @@ export function SettingsLink({ group, section, provider, children, testId }: { g
     <button type="button" className="link rounded text-left underline-offset-2 hover:underline" data-testid={testId} onClick={() => go({ group, section } as SettingsTarget, { provider })}>
       {children}
     </button>
-  );
-}
-
-export function Loading() {
-  const t = useT();
-  return (
-    <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-      <Spinner /> {t("common.loading")}
-    </p>
   );
 }
 

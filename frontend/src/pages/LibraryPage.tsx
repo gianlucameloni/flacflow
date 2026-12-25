@@ -30,6 +30,7 @@ import { SharedLibraryCollections } from "../components/SharedLibraryCollections
 import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
+import { NavItem } from "../components/ui/NavItem";
 import { Dialog } from "../components/ui/Dialog";
 import { PageHeader } from "../components/ui/PageHeader";
 import { usePersistentState } from "../hooks/usePersistentState";
@@ -340,19 +341,19 @@ export function LibraryPage() {
         <aside className="library-rail card" aria-label={t("nav.library")}>
           <div className="library-group">
             <h2>{t("library.explore")}</h2>
-            <Button icon={House} size="sm" variant="ghost" aria-pressed={home}
-              onClick={() => { setPanel("home"); window.scrollTo(0, 0); }}>{t("discover.home")}</Button>
-          {(Object.keys(modes) as BrowseView["mode"][]).map((value) => <Button key={value} icon={modeIcons[value]} size="sm"
-            variant="ghost" aria-pressed={browsing && mode === value}
-            onClick={() => update({ mode: value }, true)}>{t(modes[value])}</Button>)}
+            <NavItem icon={House} current={home}
+              onClick={() => { setPanel("home"); window.scrollTo(0, 0); }}>{t("discover.home")}</NavItem>
+          {(Object.keys(modes) as BrowseView["mode"][]).map((value) => <NavItem key={value} icon={modeIcons[value]}
+            current={browsing && mode === value}
+            onClick={() => update({ mode: value }, true)}>{t(modes[value])}</NavItem>)}
           </div>
           <div className="library-group">
             <h2>{t("library.music")}</h2>
-            <Button icon={Headphones} size="sm" onClick={player.openDetails}>{t("player.nowPlaying")}</Button>
-            <LibraryListening />
-            <Button icon={ChartNoAxesCombined} size="sm" aria-pressed={panel === "stats"}
-              onClick={() => { setPanel("stats"); window.scrollTo(0, 0); }}>{t("listening.overview")}</Button>
-            <SharedLibraryCollections />
+            <NavItem icon={Headphones} onClick={player.openDetails}>{t("player.nowPlaying")}</NavItem>
+            <LibraryListening nav />
+            <NavItem icon={ChartNoAxesCombined} current={panel === "stats"}
+              onClick={() => { setPanel("stats"); window.scrollTo(0, 0); }}>{t("listening.overview")}</NavItem>
+            <SharedLibraryCollections nav />
           </div>
           <div className="library-group">
       <LibraryStats active={view.metric} choose={(metric) => {

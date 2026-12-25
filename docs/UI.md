@@ -19,6 +19,9 @@ Follow the [product voice](PRODUCT.md#voice) when naming actions and explaining 
 | Change panels | Tabs with TabPanel | Selected tab and arrow navigation |
 | Read status | Badge or Alert | Text and tone, no pointer unless wrapped in an action |
 | Enter a value | Field with .input or .select | Visible focus and an associated hint or error |
+| Open a section from a side menu | NavItem | Selected fill that stays while hovered |
+| Wait for data | QueryState | Loading indicator, or the error with Retry |
+| Show a path in running text or a list | PathText | Wraps after each separator |
 
 Use one primary action per area. A danger-ghost button opens a confirmation.
 Reserve danger for the final destructive action. Keep labels visible during
@@ -77,10 +80,22 @@ Let actions wrap before labels break into fragments. Use --radius-control for
 fields and buttons, --radius-panel for cards, --radius-dialog for dialogs and
 --radius-cover for artwork. Pills and circular indicators stay round.
 
+## Automatic check
+
+`npm run check:ui` runs before every build. It counts fixed corner radii, colors
+outside the themes, font sizes in pixels and buttons with their own padding.
+`frontend/scripts/ui-baseline.json` records the ones that already exist. A file
+cannot add more. After removing some, run `npm run check:ui -- --update` and
+commit the lower count. If a design needs an exception, add a variant to the
+shared component first.
+
+`e2e/ui-consistency.spec.ts` compares neighbouring controls in every theme.
+Extend it when you add a shared control.
+
 ## Verification
 
 From frontend, build with `npm run build` and run
-`npm run e2e -- ui-interactions.spec.ts ui-visual.spec.ts appearance.spec.ts mobile-accessibility.spec.ts library-discovery.spec.ts`.
+`npm run e2e -- ui-consistency.spec.ts ui-interactions.spec.ts ui-visual.spec.ts appearance.spec.ts mobile-accessibility.spec.ts library-discovery.spec.ts`.
 The fixtures generate disposable audio and block external requests.
 Run workflow tests for the screens you changed as well.
 

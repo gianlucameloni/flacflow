@@ -5,6 +5,7 @@ import { useT } from "../i18n";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
+import { QueryState } from "./ui/QueryState";
 
 export function LibraryActivity() {
   const t = useT();
@@ -35,9 +36,9 @@ export function LibraryActivity() {
       <label>{t("replace.days")} <input type="number" className="input w-24" min={1} max={365} value={retention ?? days.data ?? ""}
         onChange={e => setRetention(Number(e.target.value))} /></label>
       <Button type="submit" disabled={!retention || save.isPending}>{t("common.save")}</Button>
-      {(save.error || days.error) && <Alert tone="error">{(save.error ?? days.error)?.message}</Alert>}
+      {save.error && <Alert tone="error">{save.error.message}</Alert>}
     </form>
-    {recent.error && <Alert tone="error">{recent.error.message}</Alert>}
+    {(recent.error || days.error) && <QueryState of={[recent, days]} />}
     {undo.isSuccess && <Alert tone="info">{t("activity.undone")}</Alert>}
     <div className="max-h-64 divide-y overflow-auto">
       {recent.data?.map(item => <div key={item.batch} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
