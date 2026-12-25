@@ -117,7 +117,9 @@ commit the lower count. If a design needs an exception, add a variant to the
 shared component first.
 
 `e2e/ui-consistency.spec.ts` compares neighbouring controls in every theme.
-Extend it when you add a shared control.
+Extend it when you add a shared control. CI also runs it in WebKit, the engine of
+the macOS app. It covers long paths and failed requests, two states that are easy
+to miss by hand.
 
 ## Verification
 
@@ -133,9 +135,15 @@ when the document fits. Check that long labels wrap and that focus stays visible
 
 The default visual test compares the rendered pixels before and during hover
 in the same Chromium run. It also checks the restored fill and card position.
-For longer-term comparisons, set an absolute reference directory outside the
-worktree. Generate the 24 desktop images once on a reviewed build and run the
-second command against the candidate using the same OS, fonts and Chromium.
+
+On a pull request, CI builds the base branch and the candidate in the same
+container and compares 44 reference images. The job summary lists the screens
+that changed and the `ui-references` artifact has the images. Changes do not fail
+the job, so open the artifact and check that every difference is intended.
+
+For a local comparison, set an absolute reference directory outside the worktree.
+Generate the images on a reviewed build and run the second command against the
+candidate using the same OS, fonts and Chromium.
 
 ```sh
 export FLACFLOW_UI_REFERENCES="$HOME/.local/share/flacflow-ui/references"
@@ -143,6 +151,13 @@ npm run e2e -- ui-visual.spec.ts --update-snapshots
 npm run e2e -- ui-visual.spec.ts
 ```
 
-The six views are Workspace, its discard confirmation, the track editor,
-export preview, Library and Appearance. Inspect differences in test-results
-before accepting an update. Keep reference sets separate across platforms.
+The views are Workspace, its discard confirmation, the track editor, export
+preview, Library, Appearance, tag and equalizer settings, Normalize, the player
+and the selection bar on a phone. Inspect differences in test-results before
+accepting an update. Keep reference sets separate across platforms.
+
+To run any spec in WebKit, install it once with `npx playwright install webkit`:
+
+```sh
+FLACFLOW_E2E_BROWSER=webkit npm run e2e -- ui-consistency.spec.ts
+```
