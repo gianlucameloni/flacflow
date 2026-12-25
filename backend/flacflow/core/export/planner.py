@@ -1125,12 +1125,14 @@ def make_plan(
         forced_ids=set(force_tracks or []), mount_problems=problems if ws.mounts else None,
         zip_error=sources.zip_problem(settings, ws),
     )
-    for album in albums:
+    for index, album in enumerate(albums):
+        preview_results.advance(index, len(albums))
         tracks = by_album[album.id]  # type: ignore[index]
         provider_id = (projected_providers or {}).get(album.id, album.provider_id)
         prov = book.providers.get(provider_id) if provider_id is not None else None
         builder.add_album(album, tracks, prov.name if prov else "")
 
+    preview_results.advance(len(albums), len(albums))
     plan.edition_folders = {
         album_id: {d: sorted(paths) for d, paths in folders.items()}
         for album_id, folders in paths.edition_paths.items()

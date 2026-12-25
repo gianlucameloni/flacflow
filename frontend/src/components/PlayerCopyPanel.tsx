@@ -1,3 +1,6 @@
+import { useLocation } from "@tanstack/react-router";
+import { useReport } from "../api/reviews";
+import type { PlayerCopyRequest } from "../api/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderOpen } from "lucide-react";
 import { useState } from "react";
@@ -23,14 +26,26 @@ const CATEGORIES = {
 } as const;
 
 export function PlayerCopyPanel() {
+  const shared = useLocation().state.sharedReview;
+  const t = useT();
+  const id = shared?.kind === "player" ? shared.id : undefined;
+  const report = useReport<PlayerCopyPreview, PlayerCopyRequest>(id);
+  if (!id) return <Transfer />;
+  if (report.error) return <Alert tone="error">{report.error.message}</Alert>;
+  if (!report.data || report.data.status === "running") return <p role="status">{t("common.loading")}</p>;
+  if (report.data.status !== "done") return <Alert tone="warn">{t("reviews.stopped")}</Alert>;
+  return <Transfer key={id} initial={report.data.context} preview={report.data.rows[0]} />;
+}
+
+function Transfer({ initial, preview }: { initial?: PlayerCopyRequest; preview?: PlayerCopyPreview }) {
   const t = useT();
   const qc = useQueryClient();
-  const [folders, setFolders] = useState<PlayerCopyFolders>({ source: "", target: "" });
-  const [update, setUpdate] = useState(false);
-  const [selection, setSelection] = useState<PlayerCopySelection>();
+  const [folders, setFolders] = useState<PlayerCopyFolders>({ source: initial?.source ?? "", target: initial?.target ?? "" });
+  const [update, setUpdate] = useState(initial?.update ?? false);
+  const [selection, setSelection] = useState<PlayerCopySelection | undefined>(initial?.selection);
   const [showSelection, setShowSelection] = useState(false);
   const [which, setWhich] = useState<keyof PlayerCopyFolders | null>(null);
-  const [plan, setPlan] = useState<PlayerCopyPreview | null>(null);
+  const [plan, setPlan] = useState<PlayerCopyPreview | null>(preview ?? null);
   const [confirmation, setConfirmation] = useState(false);
   const job = useQuery({
     queryKey: ["player-copy"],
@@ -41,6 +56,7 @@ export function PlayerCopyPanel() {
     meta: { inline: true },
     mutationFn: api.playerCopyPreview,
     onSuccess: setPlan,
+    onSettled: () => qc.invalidateQueries({queryKey: ["reviews"]}),
   });
   const start = useMutation({
     meta: { inline: true },

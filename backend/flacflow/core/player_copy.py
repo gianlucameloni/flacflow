@@ -416,7 +416,7 @@ def _select(
 
 def _make_plan(
     folders: Folders, stop: threading.Event, selection: Selection | None,
-    device: str | None, known: dict[str, PlayerCopyRecord],
+    device: str | None, known: dict[str, PlayerCopyRecord], review=None,
 ) -> Plan:
     source_dirs: set[dst.Ident] = set()
     files = sorted(_source_files(folders, source_dirs, stop, playlists=selection is not None))
@@ -435,6 +435,8 @@ def _make_plan(
             spellings.setdefault(folded, set()).add(prefix)
     ambiguous = {prefix for variants in spellings.values() if len(variants) > 1 for prefix in variants}
     entries = []
+    if review:
+        review.total = len(files)
     for parts, source in files:
         _check(stop)
         entry = (
@@ -443,6 +445,8 @@ def _make_plan(
             else _compare(folders, parts, source, protected, known.get("/".join(parts)), stop)
         )
         entries.append(entry)
+        if review:
+            review.done = len(entries)
     state = (
         str(folders.source), folders.source_id, str(folders.target), folders.target_id,
         (selection.albums, selected_lists) if selection is not None else None,
@@ -834,7 +838,7 @@ class PlayerCopyManager:
                 log.warning("Could not reconcile player transfer %s", path.stem)
 
     def _plan(
-        self, folders: Folders, stop: threading.Event, selection: Selection | None, update: bool,
+        self, folders: Folders, stop: threading.Event, selection: Selection | None, update: bool, review=None,
     ) -> tuple[Plan, str | None]:
         device = _device_marker(folders)
         self._recover(folders, device, stop)
@@ -846,7 +850,7 @@ class PlayerCopyManager:
                     PlayerCopyRecord.source_root == str(folders.source),
                 ))
                 records = {row.rel_path: row for row in rows}
-        return _make_plan(folders, stop, selection, device, records), device
+        return _make_plan(folders, stop, selection, device, records, review), device
 
     def _record(self, folders: Folders, device: str, entry: Candidate, checksum: str) -> None:
         record = PlayerCopyRecord(
@@ -858,10 +862,10 @@ class PlayerCopyManager:
             session.commit()
 
     def preview(
-        self, source: str, target: str, selection: Selection | None = None, update: bool = False,
+        self, source: str, target: str, selection: Selection | None = None, update: bool = False, review=None,
     ) -> dict[str, Any]:
         with _folders(self.settings, source, target) as folders:
-            plan, _device = self._plan(folders, threading.Event(), selection, update)
+            plan, _device = self._plan(folders, review.stop if review else threading.Event(), selection, update, review)
             return plan.view()
 
     def start(

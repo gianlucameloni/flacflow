@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { api, apiHeaders, errorFromDetail } from "../api/client";
+import { useCheck } from "../api/reviews";
+import type { api } from "../api/client";
 import { useT, type MsgText } from "../i18n";
 import { Button } from "./ui/Button";
 
@@ -7,53 +7,17 @@ const labels = { same: "export.analysis_same", different: "export.analysis_diffe
 
 type Result = { destination: string; path: string; state: "same" | "different" | "unknown"; reason: MsgText };
 
-export function ConflictAnalysis({ input, token, count }: {
+export function ConflictAnalysis(props: {
   input: Parameters<typeof api.exportPlan>[0]; token: string; count: number;
-}) {
+} | { shared: string }) {
   const t = useT();
-  const controller = useRef<AbortController | null>(null);
-  const [rows, setRows] = useState<Result[]>([]);
-  const [running, setRunning] = useState(false);
-  const [error, setError] = useState("");
-  useEffect(() => () => controller.current?.abort(), []);
-
-  async function start() {
-    const abort = new AbortController();
-    controller.current = abort;
-    setRunning(true);
-    setRows([]);
-    setError("");
-    try {
-      const response = await fetch("api/export/plan/conflicts", {
-        method: "POST", headers: { ...apiHeaders(), "Content-Type": "application/json" },
-        body: JSON.stringify({ ...input, token }), signal: abort.signal,
-      });
-      if (!response.ok) throw errorFromDetail(response.status, (await response.json()).detail, response.statusText);
-      if (!response.body) throw new Error(t("export.analysisIncomplete"));
-      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-      let pending = "";
-      let received = 0;
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        const lines = (pending + value).split("\n");
-        pending = lines.pop()!;
-        const batch = lines.map((line) => JSON.parse(line) as Result);
-        received += batch.length;
-        if (!abort.signal.aborted) setRows((old) => [...old, ...batch]);
-      }
-      if (received !== count || pending) throw new Error(t("export.analysisIncomplete"));
-    } catch (e) {
-      if (!abort.signal.aborted) setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      if (controller.current === abort) setRunning(false);
-    }
-  }
-
+  const { running, rows, error, start, stop, data } = useCheck<Result>(
+    "api/export/plan/conflicts?background=true", "input" in props ? { ...props.input, token: props.token } : undefined,
+    "shared" in props ? props.shared : undefined);
+  const count = "count" in props ? props.count : data?.total ?? 0;
   return <div className="space-y-2">
-    <Button size="sm" onClick={running ? () => controller.current?.abort() : start}>
-      {running ? t("export.stopAnalysis") : t("export.analyzeConflicts")}
-    </Button>
+    {running ? <Button size="sm" disabled={!stop} onClick={stop}>{t("export.stopAnalysis")}</Button>
+      : "input" in props && <Button size="sm" onClick={start}>{t("export.analyzeConflicts")}</Button>}
     {(running || rows.length > 0) && <span className="ml-2" role="status">{rows.length} / {count}</span>}
     {error && <p role="alert">{error}</p>}
     {rows.length > 0 && <ul className="max-h-60 overflow-auto">

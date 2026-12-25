@@ -1,3 +1,4 @@
+import { RecentChecks } from "../components/RecentChecks";
 import { Link } from "@tanstack/react-router";
 import { TOOLS } from "../components/toolsList";
 import { PageHeader } from "../components/ui/PageHeader";
@@ -9,6 +10,7 @@ export function ToolsPage() {
   return (
     <div className="space-y-4">
       <PageHeader title={t("common.tools")} subtitle={t("tools.indexSubtitle")} />
+      <RecentChecks />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="tools-index">
         {TOOLS.map((tool) => (
           <Link

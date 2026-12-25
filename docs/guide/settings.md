@@ -62,7 +62,7 @@ Notifications, media servers and the command after export show an empty state th
 
 **System**
 
-- *Performance* lets you set the number of simultaneous audio processes (1–32, default 2). MP3 encoding, analysis and verification share these slots. Start with the suggested range for your CPU and lower the limit if the computer feels slow. Restart FlacFlow to apply it. This setting stays on this machine. On a server, an explicit `MAX_ENCODERS` takes precedence.
+- *Performance* lets you set the number of simultaneous audio processes (1–32, default 2). MP3 encoding, analysis and verification share these slots. Export audits and comparisons with existing audio each use up to eight of the available slots. Start with the suggested range for your CPU and lower the limit if the computer feels slow. Restart FlacFlow to apply it. This setting stays on this machine. On a server, an explicit `MAX_ENCODERS` takes precedence.
 - *Language*: the interface language (see below).
 - *Appearance*: the interface theme (*Default*, *Archive*, *Console* or *Glass*); applies immediately, only to that browser. On Mac, you can also show or hide Now Playing in the menu bar here or in the FlacFlow menu.
 - *Backup*: scheduled and manual backup of the configuration (see [Configuration backup](#configuration-backup)).

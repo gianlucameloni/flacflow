@@ -12,6 +12,7 @@ export interface ManualLibraryPlaylist {
 
 const PLAYLISTS_KEY = "flacflow.library.playlists";
 const BATCH_SIZE = 5000;
+const EXPORT_BATCH_SIZE = 50000;
 const nameKey = (name: string) => name.trim().normalize("NFKC").toLowerCase();
 const trackIds = (items: readonly PlayItem[]) => items.filter(isLibraryPlayItem).map((item) => item.libraryId);
 
@@ -83,8 +84,8 @@ export async function exportLibraryPlaylist(name: string, items: readonly PlayIt
   const ids = trackIds(items);
   let skipped = items.length - ids.length;
   const data = ["#EXTM3U\n"];
-  for (let index = 0; index < ids.length; index += BATCH_SIZE) {
-    const { contents, skipped: batchSkipped } = await api.libraryPlaylistM3u8(ids.slice(index, index + BATCH_SIZE));
+  for (let index = 0; index < ids.length; index += EXPORT_BATCH_SIZE) {
+    const { contents, skipped: batchSkipped } = await api.libraryPlaylistM3u8(ids.slice(index, index + EXPORT_BATCH_SIZE));
     data.push(contents.slice("#EXTM3U\n".length));
     skipped += batchSkipped;
   }

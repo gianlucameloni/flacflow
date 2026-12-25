@@ -2,6 +2,14 @@ import type { Message, MessageKey } from "./core";
 
 /** English catalog: a missing or extra key is a type error. */
 export const en: Record<MessageKey, Message> = {
+  "reviews.resume": "Reopen last preview",
+  "reviews.select": "Select the changes to apply. Previous selections were not saved.",
+  "reviews.title": "Recent checks",
+  "reviews.stopped": "Stopped",
+  "reviews.done": "Complete",
+  "reviews.error": "Failed",
+  "reviews.running": "Running",
+  "reviews.help": "Anyone with management access can see results and file paths for up to 15 minutes after each check finishes.",
   "reset.title": "Restore defaults",
   "reset.preview": "Preview reset",
   "reset.scope": "This resets settings for everyone on this server. Music, edits, history, playlists and folder paths stay in place. Profiles with distinct destinations keep their paths and return to default options.",

@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Navigate, useNavigate } from "@tanstack/react-router";
+import { Link, Navigate, useLocation, useNavigate } from "@tanstack/react-router";
 import { AlertTriangle, Archive, ArrowLeft, Check, ChevronDown, ChevronRight, Clock, RefreshCw, Folder, Info, MinusCircle, Settings, Trash2, XCircle } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
@@ -218,10 +218,12 @@ function StatusIcon({ status, copyOnly }: { status: CleanupAlbumStatus | "waitin
   );
 }
 
-function usePreviewRequest(kind: "cleanup" | "archive", scope: string) {
+function usePreviewRequest(kind: "cleanup" | "archive", scope: string, previous?: string) {
+  const sharedKey = useRef(previous);
   const [id, setId] = useState("");
   async function track<T,>(signal: AbortSignal, load: (key: string) => Promise<T>) {
-    const key = previewId(kind, scope);
+    const key = sharedKey.current ?? previewId(kind, scope);
+    sharedKey.current = undefined;
     setId(key);
     // Detaching the page only closes the connection. Stop is an explicit action.
     return readPreview(() => load(key), signal);
@@ -268,7 +270,9 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
   const t = useT();
   const running = job !== null;
   const qc = useQueryClient();
-  const [saved] = useState(() => qc.getQueryData<CleanupDraft>(["cleanup-draft", scope]));
+  const review = useLocation().state.sharedReview;
+  const shared = review?.kind === "cleanup" && review.run === runId ? review : undefined;
+  const [saved] = useState(() => shared ? undefined : qc.getQueryData<CleanupDraft>(["cleanup-draft", scope]));
   const [selectedMode, setMode] = useState<Mode>(saved?.selectedMode ?? "keep");
   const [selectedCopy, setCopyOnly] = useState(saved?.selectedCopy ?? lastCopyOnly);
   const mode = job?.mode ?? selectedMode;
@@ -279,7 +283,7 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
   // the last mode the user ran (null = never; «delete» is never remembered): offered again when it still applies
   const [lastMode] = usePersistentState<Mode | null>("flacflow.cleanupMode", null);
   const [confirm, setConfirm] = useState("");
-  const [includeUnverified, setIncludeUnverified] = useState(saved?.includeUnverified ?? false);
+  const [includeUnverified, setIncludeUnverified] = useState(shared?.include_unverified ?? saved?.includeUnverified ?? false);
   const [defaulted, setDefaulted] = useState(!!saved);
   // what the user changed for this run in the archive preview (DESIGN 18.6): by group id
   const [changes, setChanges] = useState<Record<string, GroupChange>>(saved?.changes ?? {});
@@ -298,10 +302,10 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
   }, [qc, scope, defaulted, running, selectedMode, selectedCopy, includeUnverified, changes, archiveOnlyIds, policy, filter, openGroups]);
   // the plan must not be recomputed while the job changes the files under it
   const frozen = { staleTime: Infinity, gcTime: Infinity, refetchOnWindowFocus: false, enabled: !running } as const;
-  const initialRequest = usePreviewRequest("cleanup", scope);
+  const initialRequest = usePreviewRequest("cleanup", scope, shared?.key);
   const archiveRequest = usePreviewRequest("archive", scope);
   const preview = useQuery({
-    queryKey: ["cleanup-preview", scope, includeUnverified],
+    queryKey: ["cleanup-preview", scope, includeUnverified, shared?.key],
     queryFn: ({ signal }) => initialRequest.track(signal, async key => ({
       ...await api.cleanupPreview(runId, includeUnverified, key, signal), key,
     })),

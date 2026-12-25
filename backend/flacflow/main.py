@@ -49,6 +49,7 @@ from .api.online_fill_routes import router as online_fill_router
 from .api.pipeline_routes import router as pipeline_router
 from .api.player_copy_routes import router as player_copy_router
 from .api.restructure_routes import router as restructure_router
+from .api.review_routes import router as review_router
 from .api.routes import router
 from .api.settings_routes import router as settings_router
 from .api.subsonic_routes import access_filter
@@ -89,6 +90,7 @@ from .core.procgate import ProcessGate
 from .core.providers import seed_providers
 from .core.purchases import PurchaseWatcher
 from .core.restructure import RestructureManager
+from .core.reviews import Reviews
 from .core.source_catalog import SourceCatalog
 from .core.subsonic_devices import Devices
 from .core.workspace import WorkspaceManager
@@ -271,6 +273,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         def before_close() -> None:
             # the workspace is a session (DESIGN 14.1): its background work and comparisons go too
+            app.state.reviews.shutdown(workspace_only=True)
             integrity.cancel()
             analysis.cancel()
             lyrics.cancel(wait=True, discard=True)
@@ -344,7 +347,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.restructure = restructure
         app.state.cleanup = cleanup_job
         app.state.cleanup_previews = PreviewManager()
-        app.state.preview_results = PreviewResults()
+        app.state.reviews = Reviews(lambda: bus.publish("reviews.changed"))
+        app.state.preview_results = PreviewResults(lambda: bus.publish("reviews.changed"))
         app.state.dest_check = dest_check
         app.state.library = library_index
         app.state.library_stats = SummaryCache()
@@ -377,6 +381,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.audits = AuditSchedule(app.state)
         app.state.audits.thread.start()
         yield
+        app.state.reviews.shutdown()
         app.state.artwork.shutdown()
         app.state.audits.stop()
         backups.stop()
@@ -426,6 +431,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(edit_router)
     app.include_router(cover_search_router)
     app.include_router(findings_router)
+    app.include_router(review_router)
     app.include_router(export_router)
     app.include_router(integrity_router)
     app.include_router(notify_router)

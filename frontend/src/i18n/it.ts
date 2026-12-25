@@ -2,6 +2,14 @@ import type { Message } from "./core";
 
 /** Italian catalog: the source of truth (today's wording). Keys are typed from this object. */
 export const it = {
+  "reviews.resume": "Riapri l’ultima anteprima",
+  "reviews.select": "Seleziona le modifiche da applicare. Le selezioni precedenti non sono state salvate.",
+  "reviews.title": "Verifiche recenti",
+  "reviews.stopped": "Interrotta",
+  "reviews.done": "Completata",
+  "reviews.error": "Errore",
+  "reviews.running": "In corso",
+  "reviews.help": "Chi gestisce questo server può vedere i risultati e i percorsi dei file per un massimo di 15 minuti dalla fine della verifica.",
   "reset.title": "Ripristina impostazioni originali",
   "reset.preview": "Anteprima del ripristino",
   "reset.scope": "Il ripristino vale per tutti gli utenti del server. Musica, modifiche, cronologia, playlist e percorsi restano invariati. I profili con destinazioni distinte conservano i percorsi e tornano alle opzioni iniziali.",

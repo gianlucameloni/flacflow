@@ -1,22 +1,19 @@
 import { LibraryMissing } from "./LibraryMissing";
-import { useMemo, useRef, useState, useEffect } from "react";
-import { api } from "../api/client";
+import { useMemo, useState } from "react";
+import { useCheck } from "../api/reviews";
+import type { api } from "../api/client";
 import { useT } from "../i18n";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 
 type Finding = Awaited<ReturnType<typeof api.libraryInspect>>["items"][number];
 
-export function LibraryInspection() {
+export function LibraryInspection({ shared, onClose }: { shared?: string; onClose?: () => void } = {}) {
   const t = useT();
-  const [open, setOpen] = useState(false);
-  const [checked, setChecked] = useState(0);
-  const [running, setRunning] = useState(false);
-  const [error, setError] = useState("");
-  const [rows, setRows] = useState<Finding[]>([]);
+  const [open, setOpen] = useState(!!shared);
   const [limit, setLimit] = useState(100);
-  const job = useRef<AbortController | null>(null);
-  useEffect(() => () => job.current?.abort(), []);
+  const { running, rows, data, error, start, stop } = useCheck<Finding>("api/library/inspection", undefined, shared);
+  const checked = data?.done ?? 0;
   const groups = useMemo(() => {
     const byKey = new Map<string, string[]>();
     for (const item of rows) {
@@ -27,39 +24,19 @@ export function LibraryInspection() {
     return [...byKey.values()];
   }, [rows]);
   const missing = rows.filter(r => !r.available);
-  async function check() {
-    const controller = new AbortController();
-    job.current = controller;
-    setError("");
-    setChecked(0);
-    setRows([]);
+  function check() {
     setLimit(100);
-    setRunning(true);
-    let cursor: number | null = 0;
-    const items: Finding[] = [];
-    try {
-      while (cursor !== null) {
-        const batch: Awaited<ReturnType<typeof api.libraryInspect>> = await api.libraryInspect(cursor, controller.signal);
-        if (controller.signal.aborted) return;
-        items.push(...batch.items);
-        setChecked(n => n + batch.checked);
-        cursor = batch.cursor;
-      }
-      setRows(items);
-    } catch (e) {
-      if (!controller.signal.aborted) setError((e as Error).message);
-    } finally {
-      if (job.current === controller) setRunning(false);
-    }
+    setOpen(true);
+    start();
   }
   function close() {
-    job.current?.abort();
     setOpen(false);
+    onClose?.();
   }
   return <>
-    <Button size="sm" onClick={() => { setOpen(true); void check(); }}>{t("inspection.open")}</Button>
+    {!shared && <Button size="sm" onClick={check}>{t("inspection.open")}</Button>}
     {open && <Dialog open size="lg" title={t("inspection.open")} onClose={close}
-      footer={<Button onClick={close}>{t(running ? "common.stop" : "common.close")}</Button>}>
+      footer={<>{running && <Button disabled={!stop} onClick={stop}>{t("common.stop")}</Button>}<Button onClick={close}>{t("common.close")}</Button></>}>
       <p className="text-sm">{t("inspection.help")}</p>
       <p role="status">{t("inspection.count", { n: checked })} {running && t("common.loading")}</p>
       {error && <p role="alert">{error}</p>}

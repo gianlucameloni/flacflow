@@ -61,6 +61,12 @@ a different audience and operating model. Leave recording and mastering
 to audio editors. File operations need a music-specific purpose. Before
 adding another tool, explain why the existing workflow cannot do the job.
 
+Collectors can start a check on one device and review it on another.
+[Recent checks](guide/tools.md#recent-checks) shares temporary results,
+including paths and tag differences, with everyone who can manage the same
+installation. Keep private playlists and listening history out of these
+reports. Opening a check never grants permission to replace or delete files.
+
 Listening profiles let people keep their listening history, favorites and
 playlists separate while using one collection. Every installation starts with
 one profile and works without an account. Choosing a listener grants no

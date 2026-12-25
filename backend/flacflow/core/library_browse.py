@@ -499,6 +499,38 @@ def queue(session: Session, access: Access, query: Queue) -> dict[str, Any]:
     return {"items": items, "unavailable": skipped}
 
 
+def inspect_all(engine, access: Access, job) -> None:
+    """One duplicate lookup for the scan. Release the database between filesystem batches."""
+    with Session(engine) as session:
+        job.total = session.exec(select(func.count()).select_from(LibraryTrack)).one()
+        repeated = set(session.exec(
+            select(LibraryTrack.audio_key).where(col(LibraryTrack.audio_key).is_not(None))
+            .group_by(col(LibraryTrack.audio_key)).having(func.count() > 1)
+        ))
+    cursor = 0
+    roots = {}
+    while not job.stop.is_set():
+        with Session(engine) as session:
+            rows = session.exec(
+                select(LibraryTrack.id, LibraryTrack.path, LibraryTrack.signature, LibraryTrack.audio_key, LibraryFolder)
+                .join(LibraryAlbum, col(LibraryAlbum.id) == col(LibraryTrack.album_id))
+                .join(LibraryFolder, col(LibraryFolder.id) == col(LibraryAlbum.folder_id))
+                .where(LibraryTrack.id > cursor).order_by(col(LibraryTrack.id)).limit(500)
+            ).all()
+        if not rows:
+            break
+        for cursor, path, signature, key, folder in rows:
+            if job.stop.is_set():
+                return
+            if folder.id not in roots:
+                roots[folder.id] = access.indexed_root(folder)
+            available = access.file(roots[folder.id], path, signature) is not None
+            duplicate = key if key and key in repeated else None
+            if not available or duplicate:
+                job.rows.append(dict(id=cursor, path=path, available=available, duplicate=duplicate))
+            job.done += 1
+
+
 def inspect_index(session: Session, access: Access, cursor: int) -> dict[str, Any]:
     """Bound each batch of filesystem checks. Use only indexed FLAC signatures for duplicate hints."""
     batch = 200

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { api, apiHeaders, errorFromDetail } from "../api/client";
+import { useState } from "react";
+import { useCheck } from "../api/reviews";
+import type { api } from "../api/client";
 import type { ExportPlan } from "../api/types";
 import { useT, type MsgText } from "../i18n";
 import { Alert } from "./ui/Alert";
@@ -62,62 +63,32 @@ function ResultDetail({ row }: { row: AuditRow }) {
   </details>;
 }
 
-export function ExportAudit({ input, plan, onPreview }: {
+type Summary = Pick<ExportPlan, "albums" | "profile_name">;
+
+export function ExportAudit(props: {
   input: Parameters<typeof api.exportPlan>[0];
   plan: ExportPlan;
   onPreview: (albumId: number, destination: AuditDestination) => void;
-}) {
+} | { shared: string; onClose: () => void }) {
   const t = useT();
-  const controller = useRef<AbortController | null>(null);
-  const [open, setOpen] = useState(false);
-  const [rows, setRows] = useState<AuditRow[]>([]);
-  const [running, setRunning] = useState(false);
-  const [error, setError] = useState("");
+  const shared = "shared" in props ? props.shared : undefined;
+  const [open, setOpen] = useState(!!shared);
   const [filter, setFilter] = useState<Status | "all" | "issues">("all");
-  const count = plan.items.filter((item) => item.destination === "flac" || item.destination === "mp3").length;
-  useEffect(() => () => controller.current?.abort(), []);
-
+  const { running, rows, error, start, stop, data } = useCheck<AuditRow, Summary>(
+    "api/export/plan/audit?background=true",
+    "input" in props ? { ...props.input, token: props.plan.token } : undefined, shared);
   function close() {
-    controller.current?.abort();
     setOpen(false);
+    if ("onClose" in props) props.onClose();
   }
-
-  async function start() {
-    const abort = new AbortController();
-    controller.current?.abort();
-    controller.current = abort;
-    setOpen(true);
-    setRunning(true);
-    setRows([]);
-    setError("");
-    try {
-      const response = await fetch("api/export/plan/audit", {
-        method: "POST", headers: { ...apiHeaders(), "Content-Type": "application/json" },
-        body: JSON.stringify({ ...input, token: plan.token }), signal: abort.signal,
-      });
-      if (!response.ok) throw errorFromDetail(response.status, (await response.json()).detail, response.statusText);
-      if (!response.body) throw new Error(t("export.analysisIncomplete"));
-      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-      let pending = "";
-      let received = 0;
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        const lines = (pending + value).split("\n");
-        pending = lines.pop()!;
-        const batch = lines.map((line) => JSON.parse(line) as AuditRow);
-        received += batch.length;
-        if (!abort.signal.aborted) setRows((current) => [...current, ...batch]);
-      }
-      if (received !== count || pending) throw new Error(t("export.analysisIncomplete"));
-    } catch (e) {
-      if (!abort.signal.aborted) setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      if (controller.current === abort) setRunning(false);
-    }
-  }
-
-  if (!count) return null;
+  const plan = "plan" in props ? props.plan : data?.context;
+  const count = "plan" in props ? props.plan.items.filter(item => item.destination === "flac" || item.destination === "mp3").length : data?.total;
+  if (!plan || !count) return shared ? (
+    <Dialog open={open} onClose={close} title={t("exportAudit.title")}>
+      <p role="status">{error || t("common.loading")}</p>
+    </Dialog>
+  ) : null;
+  const onPreview = "onPreview" in props ? props.onPreview : undefined;
   const grouped = new Map<string, AuditRow[]>();
   const totals = new Map<Status, number>();
   for (const row of rows) {
@@ -130,11 +101,11 @@ export function ExportAudit({ input, plan, onPreview }: {
   const done = !running && !error && rows.length === count;
 
   return <>
-    <Button size="sm" onClick={() => void start()}>{t("exportAudit.title")}</Button>
+    {!shared && <Button size="sm" onClick={() => { setOpen(true); if (!running) start(); }}>{t("exportAudit.title")}</Button>}
     <Dialog open={open} onClose={close} title={t("exportAudit.title")} size="lg" testId="export-audit"
       subtitle={t("exportAudit.context", { name: plan.profile_name })}
       footer={<>
-        {running && <Button onClick={() => controller.current?.abort()}>{t("export.stopAnalysis")}</Button>}
+        {running && <Button disabled={!stop} onClick={stop}>{t("export.stopAnalysis")}</Button>}
         <Button onClick={close}>{t("common.close")}</Button>
       </>}>
       <p className="text-sm text-zinc-600 dark:text-zinc-400">{t("exportAudit.help")}</p>
@@ -165,7 +136,7 @@ export function ExportAudit({ input, plan, onPreview }: {
           return <section key={key} className="card overflow-hidden" data-testid="export-audit-album">
             <div className="flex flex-wrap items-center justify-between gap-2 p-2">
               <h3 className="text-sm font-semibold">{plan.albums[album_id]} · {destination.toUpperCase()}</h3>
-              {done && (safeMissing || safeOverwrite) && <Button size="sm" onClick={() => {
+              {onPreview && done && (safeMissing || safeOverwrite) && <Button size="sm" onClick={() => {
                 close();
                 onPreview(album_id, destination);
               }}>{t(safeOverwrite ? "exportAudit.preview" : "exportAudit.previewMissing")}</Button>}

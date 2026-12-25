@@ -62,7 +62,14 @@ test("apply structure and tags: fix a tampered MP3 and move to a new template, v
     await expect(page.getByTestId("restructure-chip-tags")).toHaveText("1 file da aggiornare nei tag");
     await expect(page.getByTestId("restructure-chip-files")).toHaveText("3 file da spostare");
     await expect(preview).toContainText("Aria Nova — Spectrum");
+    await page.reload();
+    await page.getByTestId("restructure-resume").click({ timeout: 5000 });
+    await expect(preview).toContainText("Aria Nova — Spectrum");
+    await expect(page.getByTestId("restructure-flac-path")).toHaveText(state.exportFlac);
+    await expect(page.getByTestId("restructure-apply-structure")).toBeChecked();
 
+    await expect(page.getByTestId("restructure-apply")).toBeDisabled();
+    await page.getByTestId("resume-select-all").click();
     await page.getByTestId("restructure-apply").click();
     await page.getByRole("dialog").getByRole("button", { name: /^Applica a/ }).click();
 
