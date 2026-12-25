@@ -8,6 +8,8 @@ import { type AlbumRow, type AlbumTags, filename, position } from "./libraryAlbu
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
+import { Segmented } from "./ui/Tabs";
+import { FilterChip } from "./ui/FilterChip";
 
 type Inspect = (id?: number) => void;
 const filters = ["all", "uniform", "different", "missing", "custom"] as const;
@@ -58,10 +60,10 @@ export function LibraryAlbumMetadata({ data, inspect }: { data: AlbumTags; inspe
     <div className="flex flex-wrap justify-between gap-3">
       <input type="search" className="input w-full sm:max-w-xs" placeholder={t("record.search")} aria-label={t("record.search")}
         value={search} onChange={e => setSearch(e.target.value)} />
-      <div className="flex gap-1">
-        <Button size="sm" icon={List} aria-pressed={!matrix} onClick={() => setMatrix(false)}>{t("record.list")}</Button>
-        <Button size="sm" icon={Table2} aria-pressed={matrix} onClick={() => setMatrix(true)}>{t("record.matrix")}</Button>
-      </div>
+      <Segmented buttons size="sm" label={t("library.columns")} value={matrix ? "matrix" : "list"} onChange={(value) => setMatrix(value === "matrix")} items={[
+        { value: "list", label: <><List size={14} aria-hidden />{t("record.list")}</> },
+        { value: "matrix", label: <><Table2 size={14} aria-hidden />{t("record.matrix")}</> },
+      ]} />
     </div>
     {matrix ? <>
       <details className="card p-3">
@@ -94,8 +96,8 @@ export function LibraryAlbumMetadata({ data, inspect }: { data: AlbumTags; inspe
       </div>
       {!results.length && <p>{t("record.none")}</p>}
     </> : <>
-      <div className="flex flex-wrap gap-2">{filters.map(f =>
-        <Button key={f} size="sm" aria-pressed={filter === f} onClick={() => setFilter(f)}>{t(`record.${f}`)}</Button>)}</div>
+      <div className="flex flex-wrap gap-1">{filters.map(f =>
+        <FilterChip key={f} active={filter === f} onClick={() => setFilter(f)}>{t(`record.${f}`)}</FilterChip>)}</div>
       {!shown.length && <p>{t("record.none")}</p>}
       {[true, false].map(album => {
         const group = shown.filter(f => f.album === album);
@@ -164,8 +166,8 @@ export function LibraryTrackPanel({ row, data, inspect }: { row: AlbumRow; data:
     </div>
     <h2 className="text-xl font-semibold">{tr.title}</h2>
     <p className="record-muted">{[tr.artist, formatDuration(tr.duration)].filter(Boolean).join(" · ")}</p>
-    <div className="my-3 flex flex-wrap gap-1">{(["tags", "audio", "file"] as const).map(key =>
-      <Button key={key} size="sm" aria-pressed={key === tab} onClick={() => setTab(key)}>{t(`record.${key}`)}</Button>)}</div>
+    <Segmented buttons size="sm" className="my-3" label={tr.title ?? t("common.track")} value={tab} onChange={setTab}
+      items={(["tags", "audio", "file"] as const).map(value => ({ value, label: t(`record.${value}`) }))} />
     {tab === "tags" ? <>
       {row.partial && <Alert tone="warn">{t("purchase.incomplete")}</Alert>}
       <label className="flex gap-2 text-sm"><input type="checkbox" checked={diff} onChange={e => setDiff(e.target.checked)} />

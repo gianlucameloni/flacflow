@@ -39,6 +39,7 @@ import { Segmented, TabPanel } from "../components/ui/Tabs";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useT } from "../i18n";
 import { fmtDateTime } from "../lib";
+import { Loading } from "../components/ui/QueryState";
 
 type PickerTab = "catalog" | "filesystem";
 
@@ -420,11 +421,7 @@ export function FolderBrowser() {
       </div>
 
       <TabPanel idPrefix="source-picker" value="catalog" active={tab === "catalog"}>
-        {catalog.isLoading ? (
-          <p className="flex items-center gap-2 py-8 text-sm text-zinc-500 dark:text-zinc-400">
-            <Spinner /> {t("common.loading")}
-          </p>
-        ) : (
+        {catalog.isLoading ? <Loading className="py-8" /> : (
           <SourceCatalogView
             groups={groups}
             visibleAlbums={visibleAlbums}

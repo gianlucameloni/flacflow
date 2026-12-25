@@ -5,7 +5,7 @@ import { useT } from "../i18n";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
-import { Spinner } from "./ui/Spinner";
+import { Loading } from "./ui/QueryState";
 
 export const TRACK_TAGS_DRAWER_ID = "export-track-tags";
 export type TrackTagsSide = "source" | "destination";
@@ -54,9 +54,7 @@ export function TrackTagsDrawer({ side, label, path, tags, loading, error, gainP
       </header>
       <div role="region" aria-labelledby={`${TRACK_TAGS_DRAWER_ID}-title`} tabIndex={0} className="min-h-0 flex-1 overflow-auto overscroll-contain p-3">
         <p className="mb-2 text-xs text-zinc-600 dark:text-zinc-400">{t(source ? "export.sourceTagsHint" : "export.destinationTagsHint")}</p>
-        {loading ? (
-          <p role="status" className="flex items-center gap-2 text-sm"><Spinner /> {t("common.loading")}</p>
-        ) : error ? (
+        {loading ? <Loading /> : error ? (
           <Alert tone="warn" className="wrap-anywhere">{error}</Alert>
         ) : tags ? (
           <>

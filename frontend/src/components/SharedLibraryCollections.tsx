@@ -16,6 +16,8 @@ import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { NavItem } from "./ui/NavItem";
 import { Dialog } from "./ui/Dialog";
+import { Loading } from "./ui/QueryState";
+import { Segmented } from "./ui/Tabs";
 
 const Scope = createContext(0);
 const personal = {
@@ -147,13 +149,11 @@ function CollectionsDialog({ close }: { close: () => void }) {
   return <Dialog open size="lg" title={t(label(scope, "shared.title"))} onClose={close}
     footer={<Button onClick={close}>{t("common.close")}</Button>}>
     <p className={muted}>{t(label(scope, "shared.shareHelp"))}</p>
-    <nav className="flex flex-wrap gap-2" aria-label={t(label(scope, "shared.title"))}>
-      {(["playlists", "favorites"] as const).map((kind) => <Button key={kind} size="sm" aria-pressed={tab === kind}
-        variant={tab === kind ? "primary" : "secondary"} onClick={() => { setTab(kind); setSelected(undefined); }}>
-        {t(kind === "playlists" ? label(scope, "shared.playlists") : label(scope, "shared.favorites"))}
-      </Button>)}
-    </nav>
-    {query.isPending && <p role="status">{t("common.loading")}</p>}
+    <Segmented buttons size="sm" label={t(label(scope, "shared.title"))} value={tab} onChange={(kind) => { setTab(kind); setSelected(undefined); }} items={[
+      { value: "playlists", label: t(label(scope, "shared.playlists")) },
+      { value: "favorites", label: t(label(scope, "shared.favorites")) },
+    ]} />
+    {query.isPending && <Loading />}
     {query.error && <Alert tone="error">{query.error.message}</Alert>}
     {tab === "playlists" && <>
       <Button size="sm" onClick={() => setCreate(true)}>{t(label(scope, "shared.new"))}</Button>
@@ -208,7 +208,7 @@ function PlaylistDetails({ id, deleted }: { id: number; deleted: () => void }) {
   });
   const playlist = query.data;
   if (query.error) return <Alert tone="error">{query.error.message}</Alert>;
-  if (!playlist) return <p role="status">{t("common.loading")}</p>;
+  if (!playlist) return <Loading />;
   const items = playlist.items.flatMap((entry) => entry.item ? [sharedPlayItem(entry.item)] : []);
   return <div className="space-y-2 py-2">
     {playlist.comment && <p className={muted}>{playlist.comment}</p>}

@@ -8,7 +8,7 @@ import { fmtSize } from "../lib";
 import type { FolderSelection } from "./sourceCatalogModel";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
-import { Spinner } from "./ui/Spinner";
+import { Loading } from "./ui/QueryState";
 
 function FsCheckbox({
   checked,
@@ -153,11 +153,7 @@ export function SourceFilesystemView({
         )}
       </div>
 
-      {browse.isLoading && (
-        <p className="flex items-center gap-2 p-4 text-sm text-zinc-500 dark:text-zinc-400">
-          <Spinner /> {t("common.loading")}
-        </p>
-      )}
+      {browse.isLoading && <Loading className="p-4" />}
       {browse.error && (
         <Alert tone="error" className="m-4">
           {browse.error.message}

@@ -15,6 +15,7 @@ import { useT } from "../i18n";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Field } from "./ui/Field";
+import { Segmented } from "./ui/Tabs";
 
 type Preset = Pick<EqSettings, "bands" | "preampDb">;
 
@@ -143,10 +144,10 @@ export function PlayerEqualizer({ live, embedded, onCompare, onProfileChange, by
             }
           },
         }} />
-        {onBypass && settings.enabled && available && <>
-          <Button size="sm" variant={bypass ? "primary" : "secondary"} aria-pressed={!!bypass} onClick={() => onBypass(true)}>{t("spectrumSignal.original")}</Button>
-          <Button size="sm" variant={!bypass ? "primary" : "secondary"} aria-pressed={!bypass} onClick={() => onBypass(false)}>{t("spectrumSignal.equalized")}</Button>
-        </>}
+        {onBypass && settings.enabled && available && <Segmented buttons size="sm" label={t("spectrum.listen")}
+          value={bypass ? "original" : "equalized"} onChange={(value) => onBypass(value === "original")} items={[
+            { value: "original", label: t("spectrumSignal.original") }, { value: "equalized", label: t("spectrumSignal.equalized") },
+          ]} />}
         {onCompare && <Button size="sm" onClick={onCompare}>{t("comparison.eq")}</Button>}
         {onCompare && settings.enabled && <small className="basis-full">{t("eqView.listen")}</small>}
       </div>}

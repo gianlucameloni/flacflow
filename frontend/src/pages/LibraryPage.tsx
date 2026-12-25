@@ -35,6 +35,7 @@ import { Dialog } from "../components/ui/Dialog";
 import { PageHeader } from "../components/ui/PageHeader";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { fmtDateTime, useT } from "../i18n";
+import { Loading } from "../components/ui/QueryState";
 
 
 const muted = "text-sm text-zinc-500 dark:text-zinc-400";
@@ -330,7 +331,7 @@ export function LibraryPage() {
   return <div className="library-page space-y-3">
     <PageHeader title={t("nav.library")} subtitle={t("library.intro")} actions={<><ListenerSelect />{!roots.length && <><LibraryListening /><SharedLibraryCollections /></>}</>} />
     {error && !remove && <Alert tone="error">{error.message}</Alert>}
-    {folders.isPending && <p role="status">{t("common.loading")}</p>}
+    {folders.isPending && <Loading />}
     {state && running && <Alert data-testid="library-scanning">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="break-all">{t("library.progress", { path: state.path ?? "", n: state.files })}</span>
@@ -469,7 +470,7 @@ export function LibraryPage() {
         open={(mode) => update({ mode }, true)} />}
       {mode === "folders" && <LibraryDirectories current={directory?.path ?? active?.path} query={query}
         choose={(dir) => update({ directories: [...directories, dir] }, true)} open={(mode) => update({ mode }, true)} />}
-      {results?.isPending && <div role="status">{t("common.loading")}</div>}
+      {results?.isPending && <Loading />}
       {total === 0 && !running && <p role="status" className={muted}>{t(filtered ? "library.noResults" : "library.empty")}</p>}
       {total !== undefined && total > 0 && <div className="flex flex-wrap items-center gap-2">
         <span className={`${muted} mr-2 tabular-nums`}>{results?.items.length} / {total}</span>

@@ -1,7 +1,8 @@
 import { useEditionMarkets } from "./EditionMarkets";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CloudDownload, Columns2, Search } from "lucide-react";
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "../api/client";
 import type { IntlRelease, OnlineFillDiff, OnlineFillField } from "../api/types";
 import { toastUndoable } from "../hooks/useHistory";
@@ -16,6 +17,7 @@ import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Spinner } from "./ui/Spinner";
+import { ReviewFooter } from "./reviewFooter";
 
 /**
  * Body of the `online_fill` review (DESIGN 18.19): the tags the album lacks, proposed from the release the sources say
@@ -24,6 +26,7 @@ import { Spinner } from "./ui/Spinner";
  * checkbox`; only certain values start ticked and a genre never does. Nothing is written until «Apply selected».
  */
 export function OnlineFillReview({ albumId, onClose, release, field, mode, choose: setRelease, changed, filter, setParts }: ReviewBodyProps) {
+  const slot = useContext(ReviewFooter);
   const t = useT();
   const qc = useQueryClient();
   const [albumQuery, setAlbumQuery] = useState("");
@@ -169,6 +172,21 @@ export function OnlineFillReview({ albumId, onClose, release, field, mode, choos
     );
   }
 
+  const actions = <>
+    {exporting && (
+      <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="of-export-running">
+        {t("onlineFill.exportRunning")}
+      </p>
+    )}
+    <div className="flex flex-wrap justify-end gap-2">
+      {apply.error && editionMode && (
+        <Button disabled={busy} onClick={() => { apply.reset(); void q.refetch(); }}>{t("export.regeneratePreview")}</Button>
+      )}
+      <Button variant="primary" icon={CloudDownload} disabled={nSelected === 0 || busy || apply.isPending || unavailable || exporting} onClick={() => apply.mutate()} data-testid="of-apply">
+        {t("onlineFill.apply", { n: nSelected })}
+      </Button>
+    </div>
+  </>;
   return (
     <div className="flex min-h-full flex-col" data-testid="online-fill-review">
       <div className="flex-1 space-y-4">
@@ -352,21 +370,8 @@ export function OnlineFillReview({ albumId, onClose, release, field, mode, choos
           </>
         )}
       </div>
-      {!q.data?.review_revision && <div className="sticky -bottom-4 -mx-5 -mb-4 mt-3 space-y-1 border-t border-zinc-200 bg-white px-5 py-3 dark:border-zinc-700 dark:bg-zinc-900">
-        {exporting && (
-          <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="of-export-running">
-            {t("onlineFill.exportRunning")}
-          </p>
-        )}
-        <div className="flex flex-wrap justify-end gap-2">
-          {apply.error && editionMode && (
-            <Button disabled={busy} onClick={() => { apply.reset(); void q.refetch(); }}>{t("export.regeneratePreview")}</Button>
-          )}
-          <Button variant="primary" icon={CloudDownload} disabled={nSelected === 0 || busy || apply.isPending || unavailable || exporting} onClick={() => apply.mutate()} data-testid="of-apply">
-            {t("onlineFill.apply", { n: nSelected })}
-          </Button>
-        </div>
-      </div>}
+      {!q.data?.review_revision && (slot ? createPortal(actions, slot)
+        : <div className="sticky -bottom-4 -mx-5 -mb-4 mt-3 space-y-1 border-t border-zinc-200 bg-white px-5 py-3 dark:border-zinc-700 dark:bg-zinc-900">{actions}</div>)}
     </div>
   );
 }
@@ -375,22 +380,22 @@ function FieldRow({ f, evidence, total, first, checked, editionMode, onChange }:
   const t = useT();
   return (
     <tr className={`${RT.row} ${first ? RT.rowHighlight : ""}`} data-testid="of-row" data-tag={f.tag} data-first={first ? "1" : "0"}>
-      <td className="whitespace-nowrap px-3 py-2 text-xs text-zinc-600 dark:text-zinc-300">
+      <td data-cell-role="name" className="whitespace-nowrap px-3 py-2 text-xs text-zinc-600 dark:text-zinc-300">
         <span className="font-mono">{f.tag}</span>
         {editionMode && <EditionDateContext tag={f.tag} />}
         {f.scope === "tracks" && <div className="tabular-nums">{t("onlineFill.onTracks", { n: f.track_ids.length, total })}</div>}
       </td>
-      <td className={RT.td} data-testid="of-current">
+      <td data-label={t("onlineFill.colCurrent")} className={RT.td} data-testid="of-current">
         {f.current.length > 0 ? f.current.join(" / ") : <span className="text-xs text-zinc-500 dark:text-zinc-400">{t("onlineFill.empty")}</span>}
       </td>
-      <td className={RT.td}>
+      <td data-label={t("onlineFill.colProposed")} className={RT.td}>
         <div className="font-medium" data-testid="of-value">
           {f.value}
         </div>
         {f.level === "hint" && <div className="text-xs text-zinc-500 dark:text-zinc-400">{t("onlineFill.hintNote")}</div>}
         {f.level === "group" && !editionMode && <div className="text-xs text-zinc-500 dark:text-zinc-400">{t("onlineFill.groupNote")}</div>}
       </td>
-      <td className={RT.td}>
+      <td data-label={t("onlineFill.colSource")} className={RT.td}>
         <Badge className="max-w-full !whitespace-normal wrap-anywhere" tone={f.level === "hint" ? "neutral" : "info"} data-testid="of-source" data-source={f.source}>
           {SOURCE_NAME[f.source]}
           {f.level === "hint" ? ` · ${t("onlineFill.hint")}` : ""}
@@ -400,7 +405,7 @@ function FieldRow({ f, evidence, total, first, checked, editionMode, onChange }:
           {[evidence.date?.slice(0, 4), evidence.country, evidence.catno].filter(Boolean).join(" · ")}
         </div>}
       </td>
-      <td className={RT.td}>
+      <td data-cell-role="check" className={RT.td}>
         <input type="checkbox" checked={checked} aria-label={t("onlineFill.selectRow", { tag: f.tag })} data-testid="of-check" onChange={(e) => onChange(e.target.checked)} />
       </td>
     </tr>
@@ -411,15 +416,15 @@ function DiffRow({ f, evidence, total, checked, editionMode, onChange }: { f: On
   const t = useT();
   return (
     <tr className={RT.row} data-testid="of-diff-row" data-tag={f.tag} data-severity={f.severity}>
-      <td className="whitespace-nowrap px-3 py-2 text-xs text-zinc-600 dark:text-zinc-300">
+      <td data-cell-role="name" className="whitespace-nowrap px-3 py-2 text-xs text-zinc-600 dark:text-zinc-300">
         <span className="font-mono">{f.tag}</span>
         {editionMode && <EditionDateContext tag={f.tag} />}
         {f.scope === "tracks" && <div className="tabular-nums">{t("onlineFill.differsOnTracks", { n: f.track_ids.length, total })}</div>}
       </td>
-      <td className={RT.td} data-testid="of-diff-current">
+      <td data-label={t("onlineFill.colCurrent")} className={RT.td} data-testid="of-diff-current">
         {f.current.join(" / ")}
       </td>
-      <td className={RT.td}>
+      <td data-label={t("onlineFill.colOnline")} className={RT.td}>
         <div className="font-medium" data-testid="of-diff-value">
           {f.value}
         </div>
@@ -427,7 +432,7 @@ function DiffRow({ f, evidence, total, checked, editionMode, onChange }: { f: On
           <Badge tone={f.severity === "warn" ? "warn" : "neutral"}>{t(`onlineFill.severity.${f.severity}`)}</Badge> {t(`onlineFill.reason.${f.reason}`)}
         </div>
       </td>
-      <td className={RT.td}>
+      <td data-label={t("onlineFill.colSource")} className={RT.td}>
         <Badge tone="info" data-source={f.source}>
           {SOURCE_NAME[f.source]}
         </Badge>
@@ -436,7 +441,7 @@ function DiffRow({ f, evidence, total, checked, editionMode, onChange }: { f: On
           {[evidence.date?.slice(0, 4), evidence.country, evidence.catno].filter(Boolean).join(" · ")}
         </div>}
       </td>
-      <td className={RT.td}>
+      <td data-cell-role="check" className={RT.td}>
         <input type="checkbox" checked={checked} aria-label={t("onlineFill.replaceRow", { tag: f.tag })} data-testid="of-diff-check" onChange={(e) => onChange(e.target.checked)} />
       </td>
     </tr>

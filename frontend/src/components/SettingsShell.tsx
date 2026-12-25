@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RotateCcw } from "lucide-react";
 import { type ReactNode, createContext, useContext } from "react";
 import { api } from "../api/client";
 import { useFormGuard } from "../hooks/useUnsaved";
@@ -7,7 +6,6 @@ import { SECTION_LABEL, type SectionId, type SettingsGroup, type SettingsTarget 
 import { useT } from "../i18n";
 import { toast } from "./Toast";
 import { Badge } from "./ui/Badge";
-import { Button } from "./ui/Button";
 
 export const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -62,16 +60,6 @@ export function SectionShell({ title, intro, effect, children, testId, scope, re
       </header>
       {children}
     </section>
-  );
-}
-
-/** «Ripristina predefinito» of a numeric field. */
-export function RestoreDefault({ onClick, disabled, testId }: { onClick: () => void; disabled: boolean; testId?: string }) {
-  const t = useT();
-  return (
-    <Button size="sm" variant="ghost" icon={RotateCcw} onClick={onClick} disabled={disabled} data-testid={testId}>
-      {t("settings.restoreDefault")}
-    </Button>
   );
 }
 

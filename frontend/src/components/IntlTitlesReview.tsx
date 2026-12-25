@@ -18,6 +18,7 @@ import { Button } from "./ui/Button";
 import { SOURCE_NAME, SourceChip, chipText, initial, listedFields, recommendation, ReleaseSummary, releaseLabel, rowKey, titleSources, toEdit, type RowState } from "./intlShared";
 import { Spinner } from "./ui/Spinner";
 import "./IntlTitlesReview.css";
+import { Segmented } from "./ui/Tabs";
 
 function trackNumber(track: TrackRow | undefined, multiDisc: boolean): string {
   if (!track) return "";
@@ -398,9 +399,11 @@ export function IntlTitlesReview({ albumId, onClose, release, choose: setRelease
             </div>
             {artistCredits.length > 0 && (
               <section className="mb-3 space-y-2">
-                <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t("intlReview.artistMode")}>
-                  <Button size="sm" variant={individual ? "ghost" : "secondary"} aria-pressed={!individual} disabled={saving} onClick={() => setArtistMode("whole")} data-testid="intl-whole-credits">{t("intlReview.wholeCredits")}</Button>
-                  <Button size="sm" variant={individual ? "secondary" : "ghost"} aria-pressed={individual} disabled={saving} onClick={() => setArtistMode("individual")} data-testid="intl-individual-artists">{t("intlReview.individualArtists")}</Button>
+                <div className="flex flex-wrap items-center gap-1">
+                  <Segmented buttons size="sm" label={t("intlReview.artistMode")} value={individual ? "individual" : "whole"} onChange={setArtistMode} items={[
+                    { value: "whole", label: t("intlReview.wholeCredits"), disabled: saving, testId: "intl-whole-credits" },
+                    { value: "individual", label: t("intlReview.individualArtists"), disabled: saving, testId: "intl-individual-artists" },
+                  ]} />
                   {individual && creditReview.edits.length > 0 && (
                     <label className="ml-2 flex items-center gap-2 text-sm">
                       <input type="checkbox" checked={includeArtistEdits} disabled={saving} onChange={(event) => setIncludeArtistEdits(event.target.checked)} />{t("intlReview.includeArtistEdits")}

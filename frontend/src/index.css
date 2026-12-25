@@ -40,6 +40,42 @@ body {
     cursor: pointer;
   }
 
+  /* The native boxes ignore the theme, and in WebKit an empty one almost disappears on a light table. */
+  :where(input:is([type=checkbox], [type=radio])) {
+    @apply inline-grid size-4 shrink-0 appearance-none place-content-center rounded-[min(3px,var(--radius-control))] border border-zinc-500 bg-(--surface) align-middle;
+  }
+  :where(input[type=radio]) {
+    @apply rounded-full;
+  }
+  :where(input:is([type=checkbox], [type=radio])):is(:checked, :indeterminate) {
+    @apply border-(--accent) bg-(--accent);
+  }
+  :where(input[type=radio]:indeterminate:not(:checked)) {
+    @apply border-zinc-500 bg-(--surface);
+  }
+  :where(input:is([type=checkbox], [type=radio])):is(:checked, :indeterminate)::before {
+    content: "";
+    width: .75rem;
+    height: .75rem;
+    background: var(--on-accent);
+    clip-path: polygon(14% 47%, 5% 58%, 39% 88%, 95% 24%, 85% 14%, 38% 66%);
+  }
+  :where(input[type=checkbox]):indeterminate::before {
+    clip-path: inset(42% 12%);
+  }
+  :where(input[type=radio]):checked::before {
+    clip-path: circle(28%);
+  }
+  :where(input[type=radio]):indeterminate:not(:checked)::before {
+    content: none;
+  }
+  :where(input:is([type=checkbox], [type=radio]):disabled) {
+    @apply opacity-50;
+  }
+  @media (forced-colors: active) {
+    :where(input:is([type=checkbox], [type=radio])) { appearance: auto; }
+  }
+
   td,
   th {
     vertical-align: middle;
@@ -102,14 +138,21 @@ body {
     box-shadow: inset 3px 0 var(--accent);
   }
 
+  .filter-chip {
+    @apply inline-flex items-center gap-1.5 rounded-badge bg-zinc-100 px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-200 disabled:opacity-50 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700;
+  }
+  .filter-chip[aria-pressed=true] {
+    @apply bg-(--accent) text-(--on-accent);
+  }
+
   .choice-card {
     @apply rounded-panel border border-zinc-200 p-3 text-left transition-colors disabled:opacity-60 dark:border-zinc-700;
   }
-  .choice-card:enabled:is(:hover, :focus-visible):not([aria-checked=true]) {
+  .choice-card:enabled:is(:hover, :focus-visible):not([aria-checked=true], [aria-pressed=true]) {
     border-color: var(--modified);
     background-color: color-mix(in srgb, var(--modified) 10%, transparent);
   }
-  .choice-card[aria-checked=true] {
+  .choice-card:is([aria-checked=true], [aria-pressed=true]) {
     border-color: var(--modified);
     background-color: var(--surface-selected);
     box-shadow: inset 0 0 0 1px var(--modified);
@@ -117,6 +160,11 @@ body {
 
   .card {
     @apply rounded-panel border border-zinc-200 bg-white shadow-2xs dark:border-zinc-800 dark:bg-zinc-900;
+  }
+
+  /* Column headers: one line, one look. A long one is cut by its column, never broken inside a word. */
+  thead :is(th, [role=columnheader]) {
+    @apply overflow-hidden text-start text-xs font-medium tracking-wide text-ellipsis whitespace-nowrap text-zinc-500 uppercase dark:text-zinc-400;
   }
 
   /* Badges: neutral by default, tone via .badge-ok / -warn / -error / -info / -accent */
@@ -231,6 +279,22 @@ label:has(input:is([type=checkbox], [type=radio]):disabled):not(:has(input:enabl
   .ff-cleanup-table td:only-child, .ff-cleanup-table td:nth-last-child(n+3) {
     grid-column: 1 / -1;
   }
+  /* The check stays beside the field name, the other cells follow with their column name. */
+  .review-table, .review-table tbody { display: block; min-width: 0; }
+  .review-table thead { @apply sr-only; }
+  .review-table tbody tr {
+    @apply grid grid-cols-[minmax(0,1fr)_auto] py-2;
+  }
+  .review-table td { grid-column: 1 / -1; padding-block: 0.25rem; }
+  .review-table td[data-label]::before {
+    content: attr(data-label);
+    @apply block text-xs text-zinc-500 dark:text-zinc-400;
+  }
+  .review-table td[data-cell-role=name] { grid-area: 1 / 1; }
+  .review-table td[data-cell-role=check] { grid-area: 1 / 2; }
+  .review-table td[data-cell-role=group] { grid-row: auto; }
+  .review-table td[data-cell-role=group]:empty { display: none; }
+  .review-table tr:has(> td[data-cell-role=group]:not(:empty)) > td:is([data-cell-role=name], [data-cell-role=check]) { grid-row: 2; }
   .ff-player-controls {
     @apply absolute inset-x-1 bottom-full flex-wrap items-center gap-1 rounded-panel border border-zinc-300 bg-white p-2 shadow-lg dark:border-zinc-700 dark:bg-zinc-900;
   }

@@ -20,6 +20,7 @@ import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import "./libraryAlbum.css";
 import "./libraryControls.css";
+import { Loading } from "./ui/QueryState";
 
 const tabs = { tracks: ListMusic, metadata: Tags, files: FolderOpen };
 type Tab = keyof typeof tabs;
@@ -104,7 +105,7 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
   const back = <Button data-testid="library-back" size="sm" variant="ghost" icon={ArrowLeft}
     onClick={() => origin && router.history.canGoBack() ? router.history.back() : void navigate({ to: "/library" })}>
     {t("nav.library")}</Button>;
-  if (!a) return <>{back}{detail.error ? <Alert tone="error">{detail.error.message}</Alert> : <p role="status">{t("common.loading")}</p>}</>;
+  if (!a) return <>{back}{detail.error ? <Alert tone="error">{detail.error.message}</Alert> : <Loading />}</>;
   const first = tracks[0]?.tags;
   const names = first?.ALBUMARTIST ?? first?.ARTIST;
   const artists = names?.join(" · ") === a.artist ? names : [a.artist];
@@ -167,7 +168,7 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
       })}
     </div>
     {tracks.length > available.length && <Alert tone="warn">{t("library.missing")}</Alert>}
-    {inspectFiles && metadata.isFetching && <p role="status">{t("common.loading")}</p>}
+    {inspectFiles && metadata.isFetching && <Loading />}
     {inspectFiles && metadata.error && <Alert tone="error">{metadata.error.message}</Alert>}
     {tab !== "tracks" && data.rows.some(r => r.partial) && <Alert tone="warn">{t("record.partial")}</Alert>}
     {trackId && !selected && <Alert tone="warn">{t("be.library.track_unavailable")}</Alert>}

@@ -9,7 +9,7 @@
     "components/exportHint.css": 1,
     "components/libraryAlbum.css": 10,
     "components/listening.css": 4,
-    "components/normalize/normalize.css": 17,
+    "components/normalize/normalize.css": 16,
     "pages/library.css": 1,
     "themes.css": 2
   },

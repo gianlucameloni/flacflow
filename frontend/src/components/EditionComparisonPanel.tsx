@@ -8,6 +8,7 @@ import { albumTitle } from "../lib";
 import { qualityFindings, qualityResolution } from "./qualityMeasurements";
 import { Alert } from "./ui/Alert";
 import { Field } from "./ui/Field";
+import { Loading } from "./ui/QueryState";
 
 interface EditionTrack {
   track: TrackView;
@@ -170,7 +171,7 @@ export function EditionComparisonPanel({ album, tracks }: AlbumTracks) {
       {open && (
         <>
           {all.error && <Alert tone="error">{all.error.message}</Alert>}
-          {all.isLoading && <p role="status">{t("common.loading")}</p>}
+          {all.isLoading && <Loading />}
           {all.isSuccess && others.length === 0 && <p>{t("editionCompare.noAlbums")}</p>}
           {others.length > 0 && (
             <Field label={t("editionCompare.other")}>
@@ -181,7 +182,7 @@ export function EditionComparisonPanel({ album, tracks }: AlbumTracks) {
             </Field>
           )}
           {edition.error && <Alert tone="error">{edition.error.message}</Alert>}
-          {edition.isLoading && <p role="status">{t("common.loading")}</p>}
+          {edition.isLoading && <Loading />}
           {edition.data && <EditionResults left={{ album, tracks }} right={edition.data} />}
         </>
       )}

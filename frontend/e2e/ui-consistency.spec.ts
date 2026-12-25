@@ -214,3 +214,62 @@ test("the suggested step of a Workspace row stands out", async ({ api, page }) =
     expect(fill, name).not.toBe(plain);
   });
 });
+
+test("table headers share one style and stay on one line", async ({ api, page, state }) => {
+  await withLibrary(api, state, async () => {
+    await api.openWorkspace("Acquisti");
+    const [album] = await api.albums();
+    for (const [url, open] of [
+      ["/#/", null], [`/#/album/${album!.id}?review=normalize`, "[data-testid^=norm-]"], ["/#/settings?tab=automation&section=auto", null], ["/#/library", "Tracce"],
+    ] as const) {
+      await page.goto(url);
+      if (open === "Tracce") await page.locator(".library-rail").getByRole("button", { name: open, exact: true }).click();
+      const heads = page.locator("thead:not(.sr-only) th:visible");
+      if (url.includes("normalize")) await expect(page.locator(".norm-dialog")).toBeVisible();
+      else await expect(heads.first()).toBeVisible();
+      for (const width of [1440, 1024]) {
+        await page.setViewportSize({ width, height: 900 });
+        await eachSkin(page, async (name) => {
+          const looks = await heads.evaluateAll((items) => items.filter((el) => el.textContent?.trim()).map((el) => {
+            const s = getComputedStyle(el), range = document.createRange();
+            range.selectNodeContents(el);
+            const tops = new Set([...range.getClientRects()].filter((r) => r.width > 1).map((r) => Math.round((r.top + r.bottom) / 16)));
+            return { look: [s.fontWeight, s.fontSize, s.textTransform, s.color].join(), lines: tops.size, text: el.textContent };
+          }));
+          expect([...new Set(looks.map((x) => x.look))].length, `${name} ${url}`).toBeLessThanOrEqual(1);
+          expect(looks.filter((x) => x.lines > 1), `${name} ${url} ${width}`).toEqual([]);
+        });
+      }
+    }
+  });
+});
+
+test("empty checkboxes keep a visible border", async ({ api, page }) => {
+  await api.openWorkspace("Acquisti");
+  await page.goto("/#/");
+  const box = page.locator("tr[data-album-id] input[type=checkbox]").first();
+  await expect(box).toBeVisible();
+  await eachSkin(page, async (name) => {
+    const ratio = await box.evaluate((el) => {
+      const cv = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+      const lum = (color: string) => {
+        cv.fillStyle = "#000"; cv.fillRect(0, 0, 1, 1); cv.fillStyle = color; cv.fillRect(0, 0, 1, 1);
+        const [r, g, b] = [...cv.getImageData(0, 0, 1, 1).data].map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+      };
+      const a = lum(getComputedStyle(el).borderTopColor), b = lum(getComputedStyle(el).backgroundColor);
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    });
+    expect(ratio, name).toBeGreaterThanOrEqual(3);
+  });
+});
+
+test("coverage bars have the same length", async ({ api, page }) => {
+  await api.openWorkspace("Acquisti");
+  await page.goto("/#/?coverage=1");
+  const rows = page.getByTestId("coverage-dialog").getByTestId("coverage-row");
+  await expect(rows.first()).toBeVisible();
+  const widths = await rows.getByRole("img").evaluateAll((bars) => bars.map((el) => Math.round(el.getBoundingClientRect().width)));
+  expect(widths.length).toBeGreaterThan(2);
+  expect([...new Set(widths)]).toHaveLength(1);
+});

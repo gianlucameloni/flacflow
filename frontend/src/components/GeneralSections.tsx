@@ -10,11 +10,12 @@ import type { DatePrecision, GeneralSettings, IntlImportMode, IntlPreference } f
 import { useT, type MessageKey, type MsgText } from "../i18n";
 import { ArchiveRulesEditor, type RuleDraft } from "./ArchiveRulesEditor";
 import { ExportFolderPicker } from "./ExportFolderPicker";
-import { RestoreDefault, SectionShell, SettingsLink, errMsg, useGeneral, useGeneralForm } from "./SettingsShell";
+import { SectionShell, SettingsLink, errMsg, useGeneral, useGeneralForm } from "./SettingsShell";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
 import { QueryState } from "./ui/QueryState";
+import { ResetButton } from "./ui/ResetButton";
 
 const draftsOf = (rs: { source: string; destination: string; keep_from: RuleDraft["keep_from"] }[]): RuleDraft[] =>
   rs.map((r) => ({ source: r.source, destination: r.destination, keep_from: r.keep_from }));
@@ -80,16 +81,14 @@ function RecognitionForm({ d }: { d: GeneralSettings }) {
       <p className={hint}>{t("settings.eachProviderClue")}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1">
-          <Field label={t("settings.threshold")} hint={t("settings.thresholdHint", { n: d.default_detect_threshold })} error={Number.isNaN(thrNum) ? t("settings.enterANumber") : undefined}>
+          <Field label={t("settings.threshold")} hint={t("settings.thresholdHint", { n: d.default_detect_threshold })} error={Number.isNaN(thrNum) ? t("settings.enterANumber") : undefined} action={<ResetButton onClick={() => setThreshold(String(d.default_detect_threshold))} disabled={thrNum === d.default_detect_threshold} testId="detect-threshold-default" />}>
             <input className="input w-28 tabular-nums" inputMode="decimal" value={threshold} aria-label={t("settings.recognitionThreshold")} data-testid="detect-threshold" onChange={(e) => setThreshold(e.target.value)} />
           </Field>
-          <RestoreDefault onClick={() => setThreshold(String(d.default_detect_threshold))} disabled={thrNum === d.default_detect_threshold} testId="detect-threshold-default" />
         </div>
         <div className="space-y-1">
-          <Field label={t("settings.marginOverThe")} hint={t("settings.marginHint", { n: d.default_detect_margin })} error={Number.isNaN(marginNum) ? t("settings.enterANumber") : undefined}>
+          <Field label={t("settings.marginOverThe")} hint={t("settings.marginHint", { n: d.default_detect_margin })} error={Number.isNaN(marginNum) ? t("settings.enterANumber") : undefined} action={<ResetButton onClick={() => setMargin(String(d.default_detect_margin))} disabled={marginNum === d.default_detect_margin} testId="detect-margin-default" />}>
             <input className="input w-28 tabular-nums" inputMode="decimal" value={margin} aria-label={t("settings.recognitionMargin")} data-testid="detect-margin" onChange={(e) => setMargin(e.target.value)} />
           </Field>
-          <RestoreDefault onClick={() => setMargin(String(d.default_detect_margin))} disabled={marginNum === d.default_detect_margin} testId="detect-margin-default" />
         </div>
       </div>
       <p className="text-sm">
@@ -161,9 +160,7 @@ function SourceForm({ d }: { d: GeneralSettings }) {
         <Field label={t("settings.discFolderRegex")} hint={t("settings.aMatchingSubfolder")}>
           <div className="flex items-center gap-2">
             <input className={`input font-mono ${test && !test.ok ? "!border-red-500" : ""}`} value={regex} aria-label={t("settings.discRegex")} onChange={(e) => setRegex(e.target.value)} />
-            <Button onClick={() => setRegex(d.default_disc_regex)} disabled={regex === d.default_disc_regex}>
-              {t("common.defaults")}
-            </Button>
+            <ResetButton onClick={() => setRegex(d.default_disc_regex)} disabled={regex === d.default_disc_regex} />
           </div>
           {test && !test.ok && <span className="mt-1 block text-xs text-red-700 dark:text-red-400">{t.msg(test.error)}</span>}
         </Field>
@@ -186,7 +183,7 @@ function SourceForm({ d }: { d: GeneralSettings }) {
         <Field label={t("settings.imagesTreatedAs")} hint={t("settings.fileNamesWithout")}>
           <div className="flex items-center gap-2">
             <input className="input font-mono" value={covers} aria-label={t("settings.coverNames")} onChange={(e) => setCovers(e.target.value)} />
-            <Button onClick={() => setCovers(d.default_cover_names.join(", "))}>{t("common.defaults")}</Button>
+            <ResetButton onClick={() => setCovers(d.default_cover_names.join(", "))} />
           </div>
         </Field>
       </div>
@@ -386,9 +383,7 @@ function TagsForm({ d }: { d: GeneralSettings }) {
       </section>
       <ManagedTags tags={d.managed_tags} testId="schema-managed" />
       <div>
-        <Button onClick={() => setSchema(d.default_tag_schema)} disabled={same} data-testid="schema-defaults">
-          {t("common.defaults")}
-        </Button>
+        <ResetButton onClick={() => setSchema(d.default_tag_schema)} disabled={same} testId="schema-defaults" />
       </div>
     </div>
   );
@@ -436,9 +431,7 @@ function FormatsForm({ d }: { d: GeneralSettings }) {
               </option>
             ))}
           </select>
-          <Button onClick={() => setPrecision(d.default_date_precision)} disabled={precision === d.default_date_precision} data-testid="date-precision-default">
-            {t("common.defaults")}
-          </Button>
+          <ResetButton onClick={() => setPrecision(d.default_date_precision)} disabled={precision === d.default_date_precision} testId="date-precision-default" />
         </div>
       </Field>
     </div>
@@ -482,12 +475,11 @@ function PerformanceForm({ d }: { d: GeneralSettings }) {
     <div className="card space-y-2 p-4">
       <h3 className="text-base font-semibold">{t("settings.audioTitle")}</h3>
       <Field label={t("settings.audioLimit")} error={limitOk ? undefined : t("settings.audioInvalid")}
-        hint={t("settings.audioHint", { n: d.audio_cpus, range: low === high ? String(low) : `${low}–${high}` })}>
+        hint={t("settings.audioHint", { n: d.audio_cpus, range: low === high ? String(low) : `${low}–${high}` })} action={!d.encoders_managed && <ResetButton onClick={() => setLimit("2")} disabled={workers === 2} testId="max-encoders-default" />}>
         <input className="input w-28 tabular-nums" inputMode="numeric" data-testid="max-encoders"
           aria-label={t("settings.audioLimit")} disabled={d.encoders_managed}
           value={d.encoders_managed ? d.active_encoders : limit} onChange={(e) => setLimit(e.target.value)} />
       </Field>
-      {!d.encoders_managed && <RestoreDefault onClick={() => setLimit("2")} disabled={workers === 2} testId="max-encoders-default" />}
       <p className={hint}>{t(d.encoders_managed ? "settings.audioManaged" : "settings.audioRestart", { n: d.active_encoders })}</p>
     </div>
   );
@@ -771,9 +763,7 @@ function IntlFormatForm({ d }: { d: GeneralSettings }) {
       <Field label={t("settings.intlFormat")} hint={t("settings.intlFormatHint", { ...FMT_VARS, fmt: d.default_intl_format })} error={ok ? undefined : t("settings.intlFormatInvalid", FMT_VARS)}>
         <div className="flex items-center gap-2">
           <input className="input font-mono" value={intlFormat} spellCheck={false} data-testid="intl-format" aria-label={t("settings.intlFormat")} onChange={(e) => setIntlFormat(e.target.value)} />
-          <Button onClick={() => setIntlFormat(d.default_intl_format)} disabled={intlFormat === d.default_intl_format}>
-            {t("common.defaults")}
-          </Button>
+          <ResetButton onClick={() => setIntlFormat(d.default_intl_format)} disabled={intlFormat === d.default_intl_format} />
         </div>
       </Field>
     </div>

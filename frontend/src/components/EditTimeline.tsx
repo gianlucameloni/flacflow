@@ -11,6 +11,7 @@ import { TagDiffLine } from "./DiffView";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
+import { Loading } from "./ui/QueryState";
 
 const INITIAL_STATE = { seq: 0, label: null, revision: "", created_at: "" };
 
@@ -59,7 +60,7 @@ function TimelineDetails({ entry }: { entry: TimelineEntry }) {
     <section className="space-y-2" aria-label={t("editTimeline.details")} data-testid="timeline-details">
       <h3 className="font-semibold">{t("editTimeline.details")}</h3>
       {details.error && <Alert tone="error">{details.error.message}</Alert>}
-      {details.isPending && <p role="status" className="text-sm">{t("common.loading")}</p>}
+      {details.isPending && <Loading />}
       {result && (
         <>
           {result.total === 0 && <p className="text-sm">{t("editTimeline.noDetails")}</p>}
@@ -140,7 +141,7 @@ export function EditTimeline({ workspaceId }: { workspaceId: number }) {
       >
         {query.error && <Alert tone="error">{query.error.message}</Alert>}
         {move.error && <Alert tone="error">{move.error.message}</Alert>}
-        {!state && !query.error && <p role="status" className="text-sm">{t("common.loading")}</p>}
+        {!state && !query.error && <Loading />}
         {state && state.items.length === 0 && <p className="text-sm">{t("editTimeline.empty")}</p>}
         {state && state.items.length > 0 && (
           <>

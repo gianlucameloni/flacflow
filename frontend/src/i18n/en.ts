@@ -964,6 +964,7 @@ export const en: Record<MessageKey, Message> = {
   "common.queuedN": "{n} queued",
   "common.remove": "Remove",
   "common.removeTheExported": "Remove the exported albums from the workspace",
+  "common.reset": "Reset",
   "common.retry": "Retry",
   "common.runRules": "Apply rules",
   "common.runRules2": "Apply rules…",

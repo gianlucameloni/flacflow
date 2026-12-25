@@ -11,6 +11,8 @@ import { type MessageKey, useT } from "../i18n";
 import { libraryParams } from "./libraryBrowse";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
+import { Loading } from "./ui/QueryState";
+import { Segmented } from "./ui/Tabs";
 
 export const releasePath: LibraryTagField[] = ["genre", "albumartist", "year"];
 const classicalPath: LibraryTagField[] = ["composer", "work", "performer"];
@@ -62,7 +64,7 @@ function Choices({ field, query, choose, narrow }: {
         setText(e.target.value);
       }} />
     {values.error && <Alert tone="error">{values.error.message}</Alert>}
-    {values.isPending && <p role="status">{t("common.loading")}</p>}
+    {values.isPending && <Loading />}
     {values.data && !total && <p className={muted} role="status">{t("library.noValues")}</p>}
     {total > 0 && <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
       {values.items.map((choice) => <li key={choice.key} className="flex flex-col">
@@ -95,14 +97,11 @@ export function LibraryArtists({ role, query, changeRole, choose }: {
 }) {
   const t = useT();
   return <section className="space-y-3" aria-label={t("library.artists")}>
-    <div className="flex flex-wrap gap-2">
-      <Button size="sm" variant={role === "main_artist" ? "primary" : "secondary"} aria-pressed={role === "main_artist"}
-        onClick={() => changeRole("main_artist")}>{t("library.mainArtists")}</Button>
-      <Button size="sm" variant={role === "guest_artist" ? "primary" : "secondary"} aria-pressed={role === "guest_artist"}
-        onClick={() => changeRole("guest_artist")}>{t("library.guests")}</Button>
-      <Button size="sm" variant={role === "credit" ? "primary" : "secondary"} aria-pressed={role === "credit"}
-        onClick={() => changeRole("credit")}>{t("credit.browse")}</Button>
-    </div>
+    <Segmented buttons size="sm" label={t("library.artists")} value={role} onChange={changeRole} items={[
+      { value: "main_artist", label: t("library.mainArtists") },
+      { value: "guest_artist", label: t("library.guests") },
+      { value: "credit", label: t("credit.browse") },
+    ]} />
     {role === "credit" && <p className={muted}>{t("credit.info")}</p>}
     <Choices key={JSON.stringify([role, query])} field={role} query={query}
       narrow={({ key, value }, field) => choose({ field, key, value })}
@@ -176,7 +175,7 @@ export function LibraryDirectories({ current, query, choose, open }: {
       <Button size="sm" onClick={() => open("tracks")}>{t("library.showTracks")}</Button>
     </div>}
     {folders.error && <Alert tone="error">{folders.error.message}</Alert>}
-    {folders.isPending && <p role="status">{t("common.loading")}</p>}
+    {folders.isPending && <Loading />}
     {folders.data?.items.length === 0 && <p className={muted} role="status">{t("library.noDirectories")}</p>}
     <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
       {folders.data?.items.map(({ folder_id, name, path, albums, tracks }) => <li key={path}>

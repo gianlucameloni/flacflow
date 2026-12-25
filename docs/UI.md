@@ -16,10 +16,13 @@ Follow the [product voice](PRODUCT.md#voice) when naming actions and explaining 
 | Navigate | Link with .link, or .card for a destination | Underline or highlighted card |
 | Choose one option | Native radios or SelectableCard inside a named radiogroup | Checked marker or highlighted border and fill |
 | Toggle an independent option | Native checkbox inside a label | Checkmark and pointer on the label |
+| Choose one view or mode | Segmented | One filled segment, used for every exclusive choice |
+| Filter a list | FilterChip | Filled chip with its count |
 | Change panels | Tabs with TabPanel | Selected tab and arrow navigation |
 | Read status | Badge or Alert | Text and tone, no pointer unless wrapped in an action |
 | Enter a value | Field with .input or .select | Visible focus and an associated hint or error |
 | Open a section from a side menu | NavItem | Selected fill that stays while hovered |
+| Put a setting back to its default | ResetButton | Follows the field on the same line, through the Field action |
 | Wait for data | QueryState | Loading indicator, or the error with Retry |
 | Show a path in running text or a list | PathText | Wraps after each separator |
 
@@ -90,6 +93,19 @@ Theme rules for .btn, .card, .input, .badge and .link belong to the components
 layer, so a utility class or a page style can still adjust one element. Keep
 them there when you add a theme. Use the accent Button variant for the suggested
 step of a list row.
+
+## Tables and dialogs
+
+Column headers get their style from `thead th`. Do not restyle them in a page.
+They stay on one line, so give a narrow column enough width for its label.
+Review tables that use `RT.table` turn into cards on phones. Mark the cells with
+`data-cell-role` (name, check or group) or `data-label`.
+
+In a dialog footer, Close is a secondary button and the main action follows it.
+Close is never the primary action. A section inside the review dialog puts its
+actions in the same footer through ReviewFooter.
+
+Checkboxes and radio buttons are drawn from the theme tokens in every browser.
 
 ## Automatic check
 

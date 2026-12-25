@@ -28,6 +28,7 @@ import { SectionShell, SettingsLink, useGeneral } from "./SettingsShell";
 import { useT } from "../i18n";
 import { comparablePath, isAbsolutePath, siblingPath } from "../nativePaths";
 import { QueryState } from "./ui/QueryState";
+import { ResetButton } from "./ui/ResetButton";
 
 
 function Help() {
@@ -103,11 +104,7 @@ function IntlNamesField({ mode, onChange, ext, config, id3Version, open, intlFor
               data-testid={`intl-preset-${ext}-${preset}`}
               aria-pressed={active}
               onClick={() => onChange(preset)}
-              className={`rounded-panel border px-2.5 py-2 text-left text-xs transition ${
-                active
-                  ? "border-indigo-500/60 bg-indigo-500/12 text-zinc-900 dark:text-zinc-100"
-                  : "border-zinc-200/90 bg-white/50 text-zinc-700 hover:border-indigo-400/50 dark:border-zinc-700/80 dark:bg-zinc-900/40 dark:text-zinc-300"
-              }`}
+              className="choice-card text-xs"
             >
               <strong className="block">{t(`exportPreview.preset.${preset}`)}</strong>
               <span className="mt-0.5 block text-caption opacity-80">{t(`exportPreview.presetHelp.${preset}`)}</span>
@@ -1137,7 +1134,7 @@ function SanitisationCard() {
           <Button icon={Plus} onClick={() => setRows([...rows, ["", ""]])}>
             {t("exportSettings.character")}
           </Button>
-          <Button onClick={() => { setRows(orderRows(q.data.default_replacements, "．")); setDots(true); setSpaces(true); }}>{t("common.defaults")}</Button>
+          <ResetButton onClick={() => { setRows(orderRows(q.data.default_replacements, "．")); setDots(true); setSpaces(true); }} />
         </div>
       </div>
     </div>

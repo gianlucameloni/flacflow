@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api } from "../api/client";
 import type { ReviewCommit } from "../api/types";
 import { useT } from "../i18n";
+import { Loading } from "./ui/QueryState";
 
 const display = (values: string[]) => values.join(" · ") || "—";
 
@@ -21,7 +22,7 @@ export function MetadataPreview({ albumId, body }: { albumId: number; body: Revi
   return (
     <details className="my-2 rounded-panel border p-3 text-sm" onToggle={(e) => setOpen(e.currentTarget.open)} data-testid="metadata-preview">
       <summary className="cursor-pointer font-medium">{t("reviewPlan.preview")}</summary>
-      {query.isLoading && <p role="status">{t("common.loading")}</p>}
+      {query.isLoading && <Loading />}
       {query.error && <p role="alert">{query.error.message}</p>}
       {result && <div className="mt-2 max-h-80 space-y-3 overflow-auto [overflow-wrap:anywhere]">
         {body.cover && <p>{t("reviewPlan.fronts")} · {result.fronts}</p>}

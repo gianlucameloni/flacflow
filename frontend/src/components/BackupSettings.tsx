@@ -11,9 +11,9 @@ import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
-import { RestoreDefault } from "./SettingsShell";
 import { useT } from "../i18n";
 import { QueryState } from "./ui/QueryState";
+import { ResetButton } from "./ui/ResetButton";
 
 /** the retention a fresh installation starts with */
 const DEFAULT_KEEP = 7;
@@ -107,7 +107,7 @@ export function BackupSettingsPanel({ onOpenImport }: { onOpenImport: () => void
           <Field label={t("settings.backupsToKeep")} hint={keepOk ? t("settings.theOthersAre") : t("settings.from1To")}>
             <div className="flex items-center gap-2">
               <input className="input w-24" inputMode="numeric" value={keep} onChange={(e) => setKeep(e.target.value)} aria-label={t("settings.backupsToKeep")} />
-              <RestoreDefault onClick={() => setKeep(String(DEFAULT_KEEP))} disabled={keepNum === DEFAULT_KEEP} testId="backup-keep-default" />
+              <ResetButton onClick={() => setKeep(String(DEFAULT_KEEP))} disabled={keepNum === DEFAULT_KEEP} testId="backup-keep-default" />
             </div>
           </Field>
         </div>

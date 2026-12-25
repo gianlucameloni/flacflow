@@ -14,9 +14,9 @@ import { Button } from "../components/ui/Button";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Section } from "../components/ui/Section";
 import { Progress } from "../components/ui/Progress";
-import { Spinner } from "../components/ui/Spinner";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { fmtNumber, translate, useT } from "../i18n";
+import { Loading } from "../components/ui/QueryState";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const mb = (n: number) => (n >= 1048576 ? `${fmtNumber(n / 1048576, 1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -224,7 +224,7 @@ function MatchTable({ refs, tracks, disabled, onChange }: { refs: CompareRef[]; 
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm" data-testid="cmp-match-table">
-        <thead className="text-left text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+        <thead>
           <tr>
             <th className="px-2 py-1">{t("compare.include")}</th>
             <th className="px-2 py-1">{t("compare.reference")}</th>
@@ -297,11 +297,7 @@ function Results() {
   if (q.error) return <Alert tone="error">{q.error.message}</Alert>;
   const r = q.data;
   if (!r)
-    return (
-      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> {t("common.loading")}
-      </p>
-    );
+    return <Loading />;
   const s = r.summary;
   const sgn = (v: number | null, u: string) => (v === null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(2)} ${u}`);
   const ac = s.audio_counts;
@@ -323,16 +319,16 @@ function Results() {
       </p>
       <div className="overflow-x-auto">
         <table className="w-full text-sm" data-testid="cmp-result-table">
-          <thead className="text-left text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+          <thead>
             <tr>
               <th className="px-2 py-1" />
               <th className="min-w-[11rem] px-2 py-1">{t("common.track")}</th>
               <th className="px-2 py-1">{t("common.format")}</th>
-              <th className="whitespace-nowrap px-2 py-1">{t("compare.audio")}</th>
-              <th className="whitespace-nowrap px-2 py-1">{t("compare.metadata")}</th>
+              <th className="px-2 py-1">{t("compare.audio")}</th>
+              <th className="px-2 py-1">{t("compare.metadata")}</th>
               <th className="min-w-[14rem] px-2 py-1">{t("compare.details")}</th>
-              <th className="whitespace-nowrap px-2 py-1 text-right">{t("compare.snr")}</th>
-              <th className="whitespace-nowrap px-2 py-1 text-right">{t("compare.lufs")}</th>
+              <th className="px-2 py-1 text-right">{t("compare.snr")}</th>
+              <th className="px-2 py-1 text-right">{t("compare.lufs")}</th>
             </tr>
           </thead>
           <tbody>
@@ -456,11 +452,7 @@ export function ComparePage() {
   const rematch = useMutation({ mutationFn: api.compareRematch, onSuccess: refresh });
 
   if (!s)
-    return (
-      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> {t("common.loading")}
-      </p>
-    );
+    return <Loading />;
   const running = s.status === "running";
   const refs = s.refs;
   const included = refs.filter((r) => r.included).length;

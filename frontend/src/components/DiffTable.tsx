@@ -3,6 +3,7 @@ import type { AlbumDiff, RuleTrace, TrackDiff } from "../api/types";
 import { ruleTypeLabel } from "../lib";
 import { useT } from "../i18n";
 import { filters, groupDiff, totals, type DiffGroup, type Filter } from "./pipelineDiff";
+import { FilterChip } from "./ui/FilterChip";
 
 const operations = {
   added: "bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-300",
@@ -191,20 +192,12 @@ export function DiffTable({ album, showTrace }: { album: AlbumDiff; showTrace?: 
         <div
           role="group"
           aria-label={t("pipeDiff.filter")}
-          className="flex flex-wrap gap-1 rounded-panel bg-zinc-100 p-1 dark:bg-zinc-950"
+          className="flex flex-wrap gap-1"
         >
           {filters.map(
             (f) =>
               counts[f] > 0 && (
-                <button
-                  key={f}
-                  type="button"
-                  aria-pressed={active === f}
-                  onClick={() => setFilter(f)}
-                  className="rounded-control px-2 py-1.5 text-xs font-medium hover:bg-zinc-200 aria-pressed:bg-white aria-pressed:text-indigo-700 aria-pressed:shadow-sm dark:hover:bg-zinc-800 dark:aria-pressed:bg-zinc-700 dark:aria-pressed:text-white"
-                >
-                  {t(`pipeDiff.filter.${f}`)} · {counts[f]}
-                </button>
+                <FilterChip key={f} active={active === f} count={counts[f]} onClick={() => setFilter(f)}>{t(`pipeDiff.filter.${f}`)}</FilterChip>
               ),
           )}
         </div>

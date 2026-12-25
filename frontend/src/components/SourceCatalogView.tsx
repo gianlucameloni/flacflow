@@ -28,6 +28,7 @@ import {
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
+import { FilterChip } from "./ui/FilterChip";
 
 const AUTO_LABEL = labelMap<PurchaseAuto["status"]>("purchaseAuto");
 
@@ -214,23 +215,9 @@ export function SourceCatalogView({
             {statusChips.map((chip) => {
               const active = statusFilter === chip.value;
               return (
-                <button
-                  key={chip.value}
-                  type="button"
-                  aria-pressed={active}
-                  data-testid={`status-filter-${chip.value}`}
-                  onClick={() => onStatusFilter(chip.value)}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
-                    active
-                      ? "bg-indigo-600 text-(--on-accent)"
-                      : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
-                  }`}
-                >
-                  <span>{chip.label}</span>
-                  {chip.count !== undefined && (
-                    <span className={active ? "text-indigo-100" : "text-zinc-500 dark:text-zinc-400"}>{chip.count}</span>
-                  )}
-                </button>
+                <FilterChip key={chip.value} active={active} count={chip.count} data-testid={`status-filter-${chip.value}`} onClick={() => onStatusFilter(chip.value)}>
+                  {chip.label}
+                </FilterChip>
               );
             })}
           </div>
@@ -241,20 +228,9 @@ export function SourceCatalogView({
             {formatChips.map((chip) => {
               const active = formatFilter === chip.value;
               return (
-                <button
-                  key={chip.value}
-                  type="button"
-                  aria-pressed={active}
-                  data-testid={`format-filter-${chip.value}`}
-                  onClick={() => onFormatFilter(chip.value)}
-                  className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
-                    active
-                      ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
-                      : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
-                  }`}
-                >
+                <FilterChip key={chip.value} active={active} data-testid={`format-filter-${chip.value}`} onClick={() => onFormatFilter(chip.value)}>
                   {chip.label}
-                </button>
+                </FilterChip>
               );
             })}
           </div>

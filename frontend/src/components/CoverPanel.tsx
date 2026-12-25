@@ -13,8 +13,8 @@ import { Button } from "./ui/Button";
 import { useReview } from "./FindingAction";
 import { CropDialog } from "./CropDialog";
 import { Dialog } from "./ui/Dialog";
-import { Spinner } from "./ui/Spinner";
 import { useT } from "../i18n";
+import { Loading } from "./ui/QueryState";
 
 interface Group {
   pic: PictureInfo;
@@ -219,11 +219,7 @@ export function FolderImages({
   const q = useQuery({ queryKey: ["album-images", albumId], queryFn: () => api.albumImages(albumId) });
   return (
     <Dialog open onClose={onClose} title={t("workspace.imagesInThe")} size="md" footer={<Button onClick={onClose}>{t("common.close")}</Button>}>
-      {q.isLoading && (
-        <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-          <Spinner /> {t("common.loading")}
-        </p>
-      )}
+      {q.isLoading && <Loading />}
       {q.error && <Alert tone="error">{q.error.message}</Alert>}
       {q.data && q.data.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("workspace.noJpegPng")}</p>}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">

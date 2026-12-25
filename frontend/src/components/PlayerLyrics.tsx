@@ -9,7 +9,7 @@ import { useT } from "../i18n";
 import { formatDuration } from "../lib";
 import type { PlayItem } from "./Player";
 import { Button } from "./ui/Button";
-import { Spinner } from "./ui/Spinner";
+import { Loading } from "./ui/QueryState";
 
 export function PlayerLyrics({ item, time, duration, onSeek, onClose, inline = false }: {
   item: PlayItem;
@@ -90,9 +90,7 @@ export function PlayerLyrics({ item, time, duration, onSeek, onClose, inline = f
         <Button icon={X} variant="ghost" size="sm" iconOnly label={t("common.close")} onClick={onClose} />
       </div>
       <div ref={container} className="min-h-0 overflow-y-auto overscroll-contain px-3 py-2 text-sm">
-        {query?.isLoading ? (
-          <p role="status" className="flex items-center gap-2"><Spinner /> {t("common.loading")}</p>
-        ) : query?.isError && !text ? (
+        {query?.isLoading ? <Loading /> : query?.isError && !text ? (
           <div className="flex flex-wrap items-center gap-2">
             <p role="status">{t("player.lyricsError")}</p>
             <Button size="sm" onClick={() => void query.refetch()}>{t("common.retry")}</Button>

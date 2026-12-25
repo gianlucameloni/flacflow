@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { useT } from "../i18n";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
+import { Loading } from "./ui/QueryState";
 
 type Selection = { scope: "albums" | "tracks"; ids: number[] };
 
@@ -38,7 +39,7 @@ export function LibraryMissing({ scope, ids, onRemoved }: Selection & { onRemove
           !!data?.paths.length && <Button variant="danger" disabled={remove.isPending}
             onClick={() => remove.mutate({ ...selection, token: data.token })}>{t("library.forget")}</Button>}
       </>}>
-      {preview.isPending && <p role="status">{t("common.loading")}</p>}
+      {preview.isPending && <Loading />}
       {error && <p role="alert">{error.message}</p>}
       {data && !error && <>
         <p>{data.paths.length ? t("library.missingCount", { n: data.paths.length, albums: data.albums, checked: data.checked }) : t("library.noneMissing")}</p>

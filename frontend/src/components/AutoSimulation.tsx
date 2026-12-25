@@ -6,7 +6,7 @@ import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
-import { Spinner } from "./ui/Spinner";
+import { Loading } from "./ui/QueryState";
 
 const STATUS = {
   ready: "autoSimulation.ready",
@@ -43,7 +43,7 @@ function SimulationDialog({ onClose, prepared }: { onClose: () => void; prepared
       onClose={onClose}
       footer={<Button onClick={onClose}>{t("common.close")}</Button>}
     >
-      {query.isLoading && <p className="flex items-center gap-2 text-sm" role="status"><Spinner /> {t("common.loading")}</p>}
+      {query.isLoading && <Loading />}
       {query.error && <Alert tone="error">{query.error.message}</Alert>}
       {result && statusLabel && (
         <>

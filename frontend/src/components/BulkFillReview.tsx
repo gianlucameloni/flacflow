@@ -16,6 +16,7 @@ import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Spinner } from "./ui/Spinner";
+import { Loading } from "./ui/QueryState";
 
 const key = (albumId: number, tag: string) => `${albumId}:${tag}`;
 
@@ -86,11 +87,7 @@ function BulkDialog({ q, open, onClose }: { q: ReturnType<typeof useBulkFillStat
         </>
       }
     >
-      {q.isLoading && (
-        <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-          <Spinner /> {t("common.loading")}
-        </p>
-      )}
+      {q.isLoading && <Loading />}
       {q.error && <Alert tone="error">{q.error.message}</Alert>}
       {running && (
         <p className="mb-3 flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-300" role="status" data-testid="bf-running">
@@ -136,7 +133,7 @@ function BulkDialog({ q, open, onClose }: { q: ReturnType<typeof useBulkFillStat
                   <Fragment key={item.album_id}>
                     {item.fields.map((f, i) => (
                       <tr key={f.tag} className={`align-top ${i === 0 ? RT.groupStart : ""}`} data-testid="bf-row" data-album={item.album_id} data-tag={f.tag}>
-                        <td className={RT.td}>
+                        <td data-cell-role="group" className={RT.td}>
                           {i === 0 && (
                             <>
                               <div className="font-medium" data-testid="bf-album">{item.album}</div>
@@ -145,18 +142,18 @@ function BulkDialog({ q, open, onClose }: { q: ReturnType<typeof useBulkFillStat
                             </>
                           )}
                         </td>
-                        <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-zinc-600 dark:text-zinc-300">{f.tag}</td>
-                        <td className={RT.td}>
+                        <td data-cell-role="name" className="whitespace-nowrap px-3 py-2 font-mono text-xs text-zinc-600 dark:text-zinc-300">{f.tag}</td>
+                        <td data-label={t("onlineFill.colCurrent")} className={RT.td}>
                           {f.current.length > 0 ? f.current.join(" / ") : <span className="text-xs text-zinc-500 dark:text-zinc-400">{t("onlineFill.empty")}</span>}
                         </td>
-                        <td className={`${RT.td} font-medium`} data-testid="bf-value">{f.value}</td>
-                        <td className={RT.td}>
+                        <td data-label={t("onlineFill.colProposed")} className={`${RT.td} font-medium`} data-testid="bf-value">{f.value}</td>
+                        <td data-label={t("onlineFill.colSource")} className={RT.td}>
                           <Badge className="!whitespace-normal [overflow-wrap:anywhere]" tone={f.level === "hint" ? "neutral" : "info"} data-source={f.source}>
                             {SOURCE_NAME[f.source]}
                             {f.level === "hint" ? ` · ${t("onlineFill.hint")}` : ""}
                           </Badge>
                         </td>
-                        <td className={RT.td}>
+                        <td data-cell-role="check" className={RT.td}>
                           <input
                             type="checkbox"
                             checked={checked[key(item.album_id, f.tag)] ?? f.ticked}
