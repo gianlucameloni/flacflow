@@ -1,9 +1,17 @@
-import { expect, test } from "./fixtures";
+import { type Api, expect, test } from "./fixtures";
+
+async function waitForIntegrity(api: Api) {
+  await expect.poll(async () => {
+    const status = await api.json<{ running: boolean; summary: { pending: number; running: number } }>("get", "/api/integrity");
+    return !status.running && status.summary.pending === 0 && status.summary.running === 0;
+  }).toBe(true);
+}
 
 test("reopening Export and Cleanup retrieves the same server previews", async ({ api, context }) => {
   const page = await context.newPage();
   await api.openWorkspace("Acquisti/HDtracks");
   await api.applyPipeline();
+  await waitForIntegrity(api);
   const reuse: string[] = [];
   context.on("response", response => {
     if (/\/api\/export\/(plan$|runs\/\d+\/cleanup\?)/.test(response.url())) {
@@ -30,6 +38,7 @@ test.describe("phone reconnect", () => {
   test("a lost response reconnects and manual checks still start fresh", async ({ api, page }) => {
     await api.openWorkspace("Acquisti/HDtracks");
     await api.applyPipeline();
+    await waitForIntegrity(api);
     for (const url of ["**/api/export/plan", "**/cleanup?include_unverified=*"]) {
       await page.route(url, async route => {
         const response = await route.fetch();
@@ -57,6 +66,7 @@ test.describe("phone reconnect", () => {
 test("reopening a partial export keeps the same albums", async ({ api, page }) => {
   await api.openWorkspace("Acquisti");
   await api.applyPipeline();
+  await waitForIntegrity(api);
   await page.goto("/#/export");
   const rows = page.getByTestId("export-album-row");
   await page.getByTestId("export-step-1").getByRole("button", { name: "Nessuno", exact: true }).click();
