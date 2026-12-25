@@ -445,8 +445,8 @@ artists, labeled as such. ListenBrainz sometimes limits these requests. When tha
 notice says so and you can try again later.
 
 Every result links to Qobuz, iTunes, Spotify and Tidal. The links start as searches on each site, marked with a
-magnifying glass. Direct links recorded in MusicBrainz replace them one result at a time, about one per second or slower. A
-direct link does not guarantee that the album is on sale in your country.
+magnifying glass. Direct links recorded in MusicBrainz replace them one result at a time, about one per second or slower. Direct
+Qobuz links open the web player, which asks you to sign in. A direct link does not guarantee that the album is on sale in your country.
 
 *Export CSV* downloads the list with its position, source, MusicBrainz IDs and links. A column next to each
 link says whether it is direct or a search. Wait for the direct links to load if you want them in the file.

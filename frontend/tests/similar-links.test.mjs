@@ -5,7 +5,7 @@ import { searchLink, similarCsv } from "../src/components/similarLinks.ts";
 const item = { id: "id-1", artist: "=Artist, \"A\"", album: "Früh & spät", detail: "", basis: "tracks" };
 
 test("search links encode names and follow the language", () => {
-  assert.equal(searchLink("qobuz", item, "it"), "https://www.qobuz.com/it-it/search/albums/%3DArtist%2C%20%22A%22%20Fr%C3%BCh%20%26%20sp%C3%A4t");
+  assert.equal(searchLink("qobuz", item, "it"), "https://www.qobuz.com/it-it/search?q=%3DArtist%2C%20%22A%22%20Fr%C3%BCh%20%26%20sp%C3%A4t&i=boutique");
   assert.equal(searchLink("tidal", { ...item, artist: "A/B", album: "" }, "en"), "https://tidal.com/search/artists?q=A%2FB");
 });
 

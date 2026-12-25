@@ -7,6 +7,7 @@ in the same sessions as the tracks of the album, added up per release group.
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from collections.abc import Iterable
 from typing import Any, Literal
@@ -25,6 +26,7 @@ METADATA_BATCH = 50
 RELEASE_PAGE = 100
 MAX_RELEASES = 300
 CHECK_PAUSE = 5.0
+_QOBUZ_ID = {"artist": re.compile(r"[0-9]+"), "album": re.compile(r"[A-Za-z0-9]+")}
 VARIOUS = "89ad4ac3-39f7-470e-963a-56509c546377"
 LABS = "https://labs.api.listenbrainz.org"
 API = "https://api.listenbrainz.org/1"
@@ -220,6 +222,12 @@ def _add_popular(items: list[dict[str, Any]], artist_id: str, ua: str, failures:
             items.append(extra)
 
 
+def _qobuz_player(kind: Kind, path: str) -> str | None:
+    """Store, share and player pages end with the same ID. Some old artist pages have none."""
+    page_id = path.rstrip("/").rsplit("/", 1)[-1]
+    return f"https://play.qobuz.com/{kind}/{page_id}" if _QOBUZ_ID[kind].fullmatch(page_id) else None
+
+
 def _count_links(kind: Kind, rows: list[dict[str, Any]], found: dict[str, Counter[str]]) -> None:
     for row in rows:
         for relation in _dicts(row.get("relations")):
@@ -233,13 +241,14 @@ def _count_links(kind: Kind, rows: list[dict[str, Any]], found: dict[str, Counte
                 continue
             for provider, (domain, paths) in _PATHS.items():
                 if (host == domain or host.endswith("." + domain)) and any(p in parts.path for p in paths[kind]):
-                    found[provider][url] += 1
+                    link = _qobuz_player(kind, parts.path) if provider == "qobuz" else url
+                    if link:
+                        found[provider][link] += 1
 
 
 def _local(url: str, country: str) -> bool:
-    """Apple paths start with the store (/it/), Qobuz paths with the store and language (/it-it/)."""
-    store = urlsplit(url).path.split("/")[1]
-    return store == country or store.startswith(country + "-")
+    """Apple paths start with the store, such as /it/."""
+    return urlsplit(url).path.split("/")[1] == country
 
 
 def links(kind: Kind, mbid: str, country: str, ua: str) -> dict[str, str]:

@@ -137,23 +137,25 @@ def test_links_accept_only_provider_pages(client, online):
     def rel(url, **extra):
         return {"url": {"resource": url}, **extra}
 
-    good = "https://www.qobuz.com/us-en/album/x/1"
+    good = "https://www.qobuz.com/us-en/album/x/a1"
+    player = "https://play.qobuz.com/album/a1"
     answers["musicbrainz.org/ws/2/release?"] = {"releases": [
         {"relations": [rel(good), rel("https://open.spotify.com/album/old", ended=True), rel("https://evilqobuz.com/album/1")]},
-        {"relations": [rel(good), rel("https://www.qobuz.com/us-en/album/y/2"), rel("http://tidal.com/album/1"),
+        {"relations": [rel("https://open.qobuz.com/album/a1"), rel("https://www.qobuz.com/us-en/album/y/2"), rel("http://tidal.com/album/1"),
                        rel("https://tidal.com/track/1"), rel("https://music.apple.com/us/album/3")]},
     ]}
     assert client.get(f"/api/library/similar/album/{GROUP}/links").json() == {
-        "qobuz": good, "itunes": "https://music.apple.com/us/album/3"}
+        "qobuz": player, "itunes": "https://music.apple.com/us/album/3"}
     http.clear_cache()
     answers["offset=100"] = {"release-count": 101, "releases": [
         {"relations": [rel("https://tidal.com/album/9"), rel("https://music.apple.com/it/album/4")]}]}
     answers["musicbrainz.org/ws/2/release?"]["release-count"] = 101
     answers["musicbrainz.org/ws/2/release?"] = answers.pop("musicbrainz.org/ws/2/release?")  # the second page wins
     assert client.get(f"/api/library/similar/album/{GROUP}/links?country=it").json() == {
-        "qobuz": good, "itunes": "https://music.apple.com/it/album/4", "tidal": "https://tidal.com/album/9"}
-    answers["ws/2/artist/"] = {"relations": [rel("https://www.qobuz.com/us-en/interpreter/a/1"), rel("https://tidal.com/album/1")]}
-    assert client.get(f"/api/library/similar/artist/{SEED}/links").json() == {"qobuz": "https://www.qobuz.com/us-en/interpreter/a/1"}
+        "qobuz": player, "itunes": "https://music.apple.com/it/album/4", "tidal": "https://tidal.com/album/9"}
+    answers["ws/2/artist/"] = {"relations": [rel("https://www.qobuz.com/us-en/interpreter/a/download-streaming-albums"),
+                                             rel("https://www.qobuz.com/us-en/interpreter/a/1"), rel("https://tidal.com/album/1")]}
+    assert client.get(f"/api/library/similar/artist/{SEED}/links").json() == {"qobuz": "https://play.qobuz.com/artist/1"}
     assert client.get("/api/library/similar/artist/..%2Fx/links").status_code in (404, 422)
     http.clear_cache()
     answers["ws/2/artist/"] = urllib.error.URLError("down")
