@@ -2578,6 +2578,7 @@ export interface LastfmState {
   secret: "env" | "setting" | "none";
   user: string | null;
   enabled: boolean;
+  suggestions: boolean;
   error: "credentials" | "reconnect" | null;
   pending: number;
 }
@@ -2728,7 +2729,9 @@ export type ConsistencyReport = {
 export type SimilarProvider = "qobuz" | "itunes" | "spotify" | "tidal";
 export type SimilarLinks = Partial<Record<SimilarProvider, string>>;
 export interface SimilarItem {
-  id: string;
+  /** Last.fm results may have no MusicBrainz ID. */
+  id: string | null;
+  source: "listenbrainz" | "lastfm";
   artist: string;
   album: string;
   detail: string;
@@ -2737,5 +2740,6 @@ export interface SimilarItem {
 export interface SimilarResult {
   matched: boolean;
   partial: boolean;
+  lastfm: "pro_required" | "suggestion_key" | "unavailable" | null;
   items: SimilarItem[];
 }

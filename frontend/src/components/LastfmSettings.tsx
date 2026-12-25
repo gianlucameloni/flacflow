@@ -86,6 +86,14 @@ export function LastfmSettings() {
             </div>
           </form>
         )}
+        {(data.api_key !== "none" || data.suggestions) && <>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={data.suggestions} disabled={busy}
+              onChange={(event) => { const next = event.target.checked; act(() => api.setLastfmSuggestions(next)); }} />
+            {t("lastfm.suggestions")}
+          </label>
+          <p className={muted}>{t("lastfm.suggestionsHelp")}</p>
+        </>}
         {data.error && <Alert tone="warn">{t(data.error === "credentials" ? "be.lastfm.credentials" : "be.lastfm.reconnect")}</Alert>}
         {data.user && <p className="text-sm">{t("lastfm.connected", { user: data.user })}</p>}
         {authorizeUrl ? (

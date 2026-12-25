@@ -129,7 +129,7 @@ import type {
   RuleTypeInfo,
   TemplatePreview,
   WorkspaceInfo,
-  SimilarLinks, SimilarResult,
+  SimilarItem, SimilarLinks, SimilarResult,
 } from "./types";
 
 import { enqueueHistory, pendingHistory } from "./historyQueue";
@@ -326,8 +326,13 @@ export const api = {
   similarAlbums: (id: number) => request<SimilarResult>(`api/library/albums/${id}/similar`, { method: "POST" }),
   similarArtists: (artist: string) =>
     request<SimilarResult>("api/library/artists/similar", { method: "POST", ...json({ artist }) }),
-  similarLinks: (kind: "artist" | "album", id: string, country: "us" | "it", signal: AbortSignal) =>
-    request<SimilarLinks>(`api/library/similar/${kind}/${id}/links?country=${country}`, { signal }),
+  similarLinks: (kind: "artist" | "album", item: SimilarItem, country: "us" | "it", signal: AbortSignal) => {
+    if (item.source === "listenbrainz")
+      return request<SimilarLinks>(`api/library/similar/${kind}/${item.id}/links?country=${country}`, { signal });
+    const query = new URLSearchParams({ artist: item.artist, album: item.album, country });
+    if (item.id) query.set("mbid", item.id);
+    return request<SimilarLinks>(`api/library/similar/${kind}/links?${query}`, { signal });
+  },
   libraryAlbum: (id: number) => request<{ album: LibraryAlbum; tracks: LibraryTrack[] }>(`api/library/albums/${id}`),
   libraryBrowseAlbum: (id: number, query: URLSearchParams, signal: AbortSignal) =>
     request<{ album: LibraryAlbumResult; tracks: LibraryAlbumTrack[]; quality: Record<number, LibraryQuality> }>(
@@ -678,6 +683,8 @@ export const api = {
   connectLastfm: () => request<{ url: string }>("api/lastfm/connect", { method: "POST" }),
   completeLastfm: () => request<LastfmState>("api/lastfm/complete", { method: "POST" }),
   setLastfmEnabled: (enabled: boolean) => request<LastfmState>("api/lastfm/enabled", { method: "PUT", ...json({ enabled }) }),
+  setLastfmSuggestions: (enabled: boolean) =>
+    request<LastfmState>("api/lastfm/suggestions", { method: "PUT", ...json({ enabled }) }),
   disconnectLastfm: () => request<LastfmState>("api/lastfm", { method: "DELETE" }),
   subsonicSettings: () => request<SubsonicSettings>("api/subsonic"),
   setSubsonicEnabled: (enabled: boolean) => request<SubsonicSettings>("api/subsonic", { method: "PUT", ...json({ enabled }) }),

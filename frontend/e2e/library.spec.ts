@@ -43,8 +43,8 @@ test("index, search and play without a workspace, then match a new purchase and 
     let lookups = 0;
     await page.route("**/api/library/albums/*/similar", route => {
       lookups++;
-      return route.fulfill({ json: { matched: true, partial: false, items: [
-        { id: group, artist: "Radiohead", album: "In Rainbows", detail: "", basis: "tracks" }] } });
+      return route.fulfill({ json: { matched: true, partial: false, lastfm: null, items: [
+        { id: group, source: "listenbrainz", artist: "Radiohead", album: "In Rainbows", detail: "", basis: "tracks" }] } });
     });
     await page.route("**/api/library/similar/album/*/links?*", route =>
       route.fulfill({ json: { qobuz: "https://www.qobuz.com/us-en/album/in-rainbows/1" } }));

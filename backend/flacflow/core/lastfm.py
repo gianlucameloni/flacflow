@@ -31,6 +31,7 @@ log = logging.getLogger("flacflow.lastfm")
 API_URL = "https://ws.audioscrobbler.com/2.0/"
 AUTH_URL = "https://www.last.fm/api/auth/"
 SETTING_ACCOUNT = "lastfm_account"  # {"user", "session_key", "app", "enabled", "since", "error"}
+SETTING_SUGGESTIONS = "lastfm_suggestions"  # separate consent from scrobbling
 TIMEOUT = 15.0
 MAX_BYTES = 1024 * 1024
 BATCH = 50
@@ -115,6 +116,7 @@ def view(session: Session) -> dict[str, Any]:
         error = "reconnect"
     return {
         "api_key": key_origin, "secret": secret_origin, "user": state.get("user") if linked else None,
+        "suggestions": prof.get_setting(session, SETTING_SUGGESTIONS) is True,
         "enabled": linked and state.get("enabled") is True, "error": error if linked else None,
         "pending": len(session.exec(select(LastfmPlay.id).where(LastfmPlay.status == "pending")).all()),
     }

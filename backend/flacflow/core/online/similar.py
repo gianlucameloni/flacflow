@@ -1,7 +1,7 @@
 """On-demand album and artist suggestions. Only MusicBrainz IDs or album and artist names leave the server.
 
 ListenBrainz ranks similar artists directly. It has no similar albums, so those come from the tracks people play
-in the same sessions as the tracks of the album, added up per release group.
+in the same sessions as the tracks of the album, added up per release group. Last.fm can complete a short list.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
+from ..lastfm_suggestions import LastfmProblem, Source
 from ..library_media import musicbrainz_id
 from ..versions import normalized
 from . import http
@@ -27,6 +28,7 @@ RELEASE_PAGE = 100
 MAX_RELEASES = 300
 CHECK_PAUSE = 5.0
 _QOBUZ_ID = {"artist": re.compile(r"[0-9]+"), "album": re.compile(r"[A-Za-z0-9]+")}
+MAX_LASTFM_ARTISTS = 15
 VARIOUS = "89ad4ac3-39f7-470e-963a-56509c546377"
 LABS = "https://labs.api.listenbrainz.org"
 API = "https://api.listenbrainz.org/1"
@@ -114,21 +116,54 @@ def _similar_artists(seed: str, ua: str) -> list[dict[str, Any]]:
         if not mbid or not name or mbid in seen or row.get("reference_mbid") != seed:
             continue
         seen.add(mbid)
-        items.append({"id": mbid, "artist": name, "album": "", "detail": _text(row.get("comment")), "basis": "artist"})
+        items.append({"id": mbid, "artist": name, "album": "", "detail": _text(row.get("comment")), "basis": "artist",
+                      "source": "listenbrainz"})
         if len(items) == LIMIT:
             break
     return items
 
 
-def artists(name: str, artist_id: str | None, albums: Iterable[tuple[str, str | None]], ua: str) -> dict[str, Any]:
+def _result(items: list[dict[str, Any]], failures: list[Exception]) -> dict[str, Any]:
+    """The list with what went wrong on the way. Fails only when there is nothing to show."""
+    lastfm = next((exc.problem for exc in failures if isinstance(exc, LastfmProblem)), None)
+    others = [exc for exc in failures if not isinstance(exc, LastfmProblem)]
+    if others and not items:
+        raise others[0]
+    return {"matched": True, "items": items, "partial": bool(others) and len(items) < LIMIT, "lastfm": lastfm}
+
+
+def _unmatched() -> dict[str, Any]:
+    return {"matched": False, "items": [], "partial": False, "lastfm": None}
+
+
+def artists(
+    name: str, artist_id: str | None, albums: Iterable[tuple[str, str | None]], ua: str, lastfm: Source | None = None,
+) -> dict[str, Any]:
     if not artist_id:
         for title, group in albums:
             _, artist_id = _match(title, name, group, ua)
             if artist_id:
                 break
     if not artist_id or artist_id == VARIOUS:
-        return {"matched": False, "items": [], "partial": False}
-    return {"matched": True, "items": _similar_artists(artist_id, ua), "partial": False}
+        return _unmatched()
+    failures: list[Exception] = []
+    items: list[dict[str, Any]] = []
+    try:
+        items = _similar_artists(artist_id, ua)
+    except (OSError, ValueError) as exc:
+        failures.append(exc)
+    if lastfm and len(items) < LIMIT:
+        seen = {normalized(name), *(normalized(item["artist"]) for item in items)}
+        try:
+            for other, mbid in lastfm.similar_artists(name):
+                if len(items) == LIMIT:
+                    break
+                if normalized(other) not in seen:
+                    seen.add(normalized(other))
+                    items.append({"id": mbid, "artist": other, "album": "", "detail": "", "basis": "artist", "source": "lastfm"})
+        except LastfmProblem as exc:
+            failures.append(exc)
+    return _result(items, failures)
 
 
 def _recordings(group: str, ua: str) -> list[str]:
@@ -166,7 +201,8 @@ def _from_tracks(
                     or (artist_id and artist_id in played_by)):
                 continue
             totals[other] += scores[mbid]
-            found.setdefault(other, {"id": other, "artist": name, "album": title, "detail": "", "basis": "tracks"})
+            found.setdefault(other, {"id": other, "artist": name, "album": title, "detail": "", "basis": "tracks",
+                                     "source": "listenbrainz"})
     return [found[mbid] for mbid, _ in totals.most_common(LIMIT)]
 
 
@@ -176,11 +212,13 @@ def _top_album(artist: dict[str, Any], ua: str) -> dict[str, Any] | None:
         group = _dict(row.get("release_group"))
         mbid, title = _id(row.get("release_group_mbid")), _text(group.get("name"))
         if mbid and title and group.get("type") == "Album":
-            return {"id": mbid, "artist": artist["artist"], "album": title, "detail": "", "basis": "popular"}
+            return {"id": mbid, "artist": artist["artist"], "album": title, "detail": "", "basis": "popular",
+                    "source": "listenbrainz"}
     return None
 
 
-def albums(title: str, artist: str, group: str | None, recordings: list[str], artist_id: str | None, ua: str) -> dict[str, Any]:
+def albums(title: str, artist: str, group: str | None, recordings: list[str], artist_id: str | None, ua: str,
+           lastfm: Source | None = None) -> dict[str, Any]:
     """Albums played with this one, then the best known albums of similar artists if there are fewer than ten."""
     if not (group and artist_id):
         group, found = _match(title, artist, group, ua)
@@ -189,14 +227,31 @@ def albums(title: str, artist: str, group: str | None, recordings: list[str], ar
         recordings = _recordings(group, ua)
     seeds = list(dict.fromkeys(recordings))[:MAX_SEEDS]
     if not seeds and not artist_id:
-        return {"matched": False, "items": [], "partial": False}
+        return _unmatched()
     failures: list[Exception] = []
     items = _from_tracks(seeds, group, normalized(artist), artist_id, ua, failures) if seeds else []
     if len(items) < LIMIT and artist_id and artist_id != VARIOUS:
         _add_popular(items, artist_id, ua, failures)
-    if failures and not items:
-        raise failures[0]
-    return {"matched": True, "items": items, "partial": bool(failures) and len(items) < LIMIT}
+    if lastfm and len(items) < LIMIT and artist and artist_id != VARIOUS:
+        try:
+            _add_lastfm(items, title, artist, lastfm)
+        except LastfmProblem as exc:
+            failures.append(exc)
+    return _result(items, failures)
+
+
+def _add_lastfm(items: list[dict[str, Any]], title: str, artist: str, lastfm: Source) -> None:
+    """One album per similar artist. Last.fm has no release group IDs, so names tell the albums apart."""
+    seen = {(normalized(item["artist"]), normalized(item["album"])) for item in items} | {(normalized(artist), normalized(title))}
+    for other, _ in lastfm.similar_artists(artist)[:MAX_LASTFM_ARTISTS]:
+        if len(items) == LIMIT:
+            return
+        if normalized(other) == normalized(artist):
+            continue
+        album = next((name for name in lastfm.top_albums(other) if (normalized(other), normalized(name)) not in seen), None)
+        if album:
+            seen.add((normalized(other), normalized(album)))
+            items.append({"id": None, "artist": other, "album": album, "detail": "", "basis": "popular", "source": "lastfm"})
 
 
 def _add_popular(items: list[dict[str, Any]], artist_id: str, ua: str, failures: list[Exception]) -> None:
@@ -267,3 +322,12 @@ def links(kind: Kind, mbid: str, country: str, ua: str) -> dict[str, str]:
                 break
     return {provider: max(urls, key=lambda url: (_local(url, country), urls[url]))
             for provider, urls in found.items() if urls}
+
+
+def named_links(kind: Kind, mbid: str | None, artist: str, album: str, country: str, ua: str) -> dict[str, str]:
+    """Links for a Last.fm result, once MusicBrainz confirms which artist or album its name stands for."""
+    if kind == "album":
+        mbid, _ = _match(album, artist, None, ua)
+    elif mbid and normalized(_text(_mb(f"artist/{mbid}", ua, inc="url-rels").get("name"))) != normalized(artist):
+        mbid = None
+    return links(kind, mbid, country, ua) if mbid else {}

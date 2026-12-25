@@ -7,7 +7,7 @@ import type { LastfmState, LibraryScan, ListeningOptions } from "../src/api/type
 test.use({ locale: "en-US" });
 
 test("save a key, authorize in the browser and turn scrobbling on", async ({ page }) => {
-  let state: LastfmState = { api_key: "none", secret: "none", user: null, enabled: false, error: null, pending: 0 };
+  let state: LastfmState = { api_key: "none", secret: "none", user: null, enabled: false, suggestions: false, error: null, pending: 0 };
   let approved = false;
   // The test must never contact Last.fm.
   await page.route("**/api/lastfm**", (route) => route.fulfill({ json: state }));
@@ -26,8 +26,14 @@ test("save a key, authorize in the browser and turn scrobbling on", async ({ pag
     state = { ...state, enabled: route.request().postDataJSON().enabled, pending: 2 };
     await route.fulfill({ json: state });
   });
+  await page.route("**/api/lastfm/suggestions", async (route) => {
+    state = { ...state, suggestions: route.request().postDataJSON().enabled };
+    await route.fulfill({ json: state });
+  });
   await page.goto("/#/settings?tab=library&section=lastfm");
   const card = page.getByTestId("lastfm-settings");
+  const complete = card.getByLabel("Complete similar albums and artists with Last.fm");
+  await expect(complete).toHaveCount(0);
   await expect(card.getByText(/original listening profile.*Library.*web or desktop player/)).toBeVisible();
   await expect(card.getByText(/Subsonic plays.*never sends them to Last.fm/)).toBeVisible();
   await expect(card.getByRole("button", { name: "Connect Last.fm" })).toBeDisabled();
@@ -35,6 +41,9 @@ test("save a key, authorize in the browser and turn scrobbling on", async ({ pag
   await card.getByLabel("Shared secret").fill("secret123");
   await card.getByRole("button", { name: "Save key" }).click();
   await expect(card.getByLabel("Shared secret")).toHaveValue("");
+  await expect(complete).not.toBeChecked();
+  await complete.click();
+  await expect(complete).toBeChecked();
   await card.getByRole("button", { name: "Connect Last.fm" }).click();
   await expect(card.getByRole("link", { name: "Open Last.fm to allow access" })).toHaveAttribute("href", /last\.fm\/api\/auth/);
   await card.getByRole("button", { name: "Complete connection" }).click();

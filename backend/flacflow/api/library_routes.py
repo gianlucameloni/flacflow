@@ -17,6 +17,7 @@ from sqlmodel import Session, col, select
 
 from ..core import (
     cover_search,
+    lastfm_suggestions,
     library,
     library_browse,
     library_discovery,
@@ -402,7 +403,8 @@ def similar_albums(
 ) -> dict[str, Any]:
     album, _ = _album_rows(session, album_id)
     seed = library_browse.album_seed(session, album)
-    return _suggest(lambda ua: similar.albums(**seed, ua=ua), settings)
+    source = lastfm_suggestions.source(session, settings.version)
+    return _suggest(lambda ua: similar.albums(**seed, ua=ua, lastfm=source), settings)
 
 
 class SimilarArtists(BaseModel):
@@ -416,7 +418,8 @@ def similar_artists(
     seed = library_browse.artist_seed(session, body.artist)
     if seed is None:
         raise fail(404, "library.not_found")
-    return _suggest(lambda ua: similar.artists(**seed, ua=ua), settings)
+    source = lastfm_suggestions.source(session, settings.version)
+    return _suggest(lambda ua: similar.artists(**seed, ua=ua, lastfm=source), settings)
 
 
 @router.get("/similar/{kind}/{mbid}/links")
@@ -424,6 +427,15 @@ def similar_links(
     kind: similar.Kind, mbid: UUID, country: Literal["us", "it"] = "us", settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, str]:
     return _suggest(lambda ua: similar.links(kind, str(mbid), country, ua), settings)
+
+
+@router.get("/similar/{kind}/links")
+def similar_named_links(
+    kind: similar.Kind, artist: Annotated[str, Query(min_length=1, max_length=500)],
+    album: Annotated[str, Query(max_length=500)] = "", mbid: UUID | None = None, country: Literal["us", "it"] = "us",
+    settings: Settings = Depends(get_settings_dep),
+) -> dict[str, str]:
+    return _suggest(lambda ua: similar.named_links(kind, str(mbid) if mbid else None, artist, album, country, ua), settings)
 
 
 @router.get("/inspection")
