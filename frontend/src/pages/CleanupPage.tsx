@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { AlertTriangle, Archive, ArrowLeft, Check, ChevronDown, ChevronRight, Clock, RefreshCw, Folder, Info, MinusCircle, Settings, Trash2, XCircle } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
+import { previewId, readPreview } from "../api/preview";
 import type { ArchiveGroup, ArchiveGroupChoice, ArchiveKeepFrom, CleanupAlbumStatus, CleanupJobState, CleanupPreview, ConflictPolicy, ExportRun } from "../api/types";
 import { AutoModeSuggestion } from "../components/AutoModeSuggestion";
 import { CleanupReportView } from "../components/CleanupReportView";
@@ -217,19 +218,13 @@ function StatusIcon({ status, copyOnly }: { status: CleanupAlbumStatus | "waitin
   );
 }
 
-// A separate id for each request keeps progress and cancellation local to this tab.
-function usePreviewRequest(runId: number) {
+function usePreviewRequest(kind: "cleanup" | "archive", scope: string) {
   const [id, setId] = useState("");
   async function track<T,>(signal: AbortSignal, load: (key: string) => Promise<T>) {
-    const key = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+    const key = previewId(kind, scope);
     setId(key);
-    const stop = () => { void api.stopPreview(runId, key).catch(() => undefined); };
-    signal.addEventListener("abort", stop, { once: true });
-    try {
-      return await load(key);
-    } finally {
-      signal.removeEventListener("abort", stop);
-    }
+    // Detaching the page only closes the connection. Stop is an explicit action.
+    return readPreview(() => load(key), signal);
   }
   return { id, track };
 }
@@ -303,8 +298,8 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
   }, [qc, scope, defaulted, running, selectedMode, selectedCopy, includeUnverified, changes, archiveOnlyIds, policy, filter, openGroups]);
   // the plan must not be recomputed while the job changes the files under it
   const frozen = { staleTime: Infinity, gcTime: Infinity, refetchOnWindowFocus: false, enabled: !running } as const;
-  const initialRequest = usePreviewRequest(runId);
-  const archiveRequest = usePreviewRequest(runId);
+  const initialRequest = usePreviewRequest("cleanup", scope);
+  const archiveRequest = usePreviewRequest("archive", scope);
   const preview = useQuery({
     queryKey: ["cleanup-preview", scope, includeUnverified],
     queryFn: ({ signal }) => initialRequest.track(signal, async key => ({

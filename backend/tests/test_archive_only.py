@@ -260,3 +260,26 @@ def test_no_alternate_purchase_needs_no_export_reads_for_archive(aclient, librar
     url = _export(aclient, aid)
     monkeypatch.setattr(cleanup, "_sha256", lambda p: pytest.fail(f"unexpected read of {p}"))
     assert aclient.post(url + "/archive-preview", json={}).json()["archive_only_candidates"] == []
+
+
+def test_reopen_cleanup_reuses_quality_until_files_change(aclient, editions, monkeypatch):
+    url = _export(aclient, editions[EXPORTED])
+    calls = []
+    digest = cleanup._sha256
+
+    def counted(path):
+        calls.append(path)
+        return digest(path)
+
+    monkeypatch.setattr(cleanup, "_sha256", counted)
+    headers = {"X-Preview-Id": "reopen"}
+    first = aclient.get(url, headers=headers)
+    assert first.status_code == 200 and len(calls) == 8
+    again = aclient.get(url, headers=headers)
+    assert again.headers["X-Preview-Reused"] == "1"
+    assert again.json() == first.json() and len(calls) == 8
+    calls[0].write_bytes(b"changed")
+    fresh = aclient.get(url, headers=headers)
+    assert fresh.headers["X-Preview-Reused"] == "0"
+    assert fresh.json() != first.json()
+    assert len(calls) > 8

@@ -4,6 +4,7 @@ import { Link, Navigate, useLocation, useRouter, useSearch } from "@tanstack/rea
 import { AlertTriangle, ArrowRight, Check, ChevronDown, ChevronRight, ExternalLink, Info, Play, Square, X } from "lucide-react";
 import { createContext, useCallback, useContext, useImperativeHandle, type Ref, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
+import { previewId, readPreview, resumeAlbums } from "../api/preview";
 import { hasAnyIntl } from "../grid/intl";
 import { DESTINATIONS, destLabel, type Destination } from "../api/types";
 import { TRACK_TAGS_DRAWER_ID, TrackTagsDrawer, type TrackTagsSide } from "../components/TrackTagsDrawer";
@@ -740,7 +741,9 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
   const tagsOpener = useRef<HTMLButtonElement>(null);
   const [profileId, setProfileId] = useExportProfileChoice();
   const [dests, setDests] = useState<Record<Destination, boolean> | null>(null);
-  const [selected, setSelected] = useState<Set<number> | null>(() => restored ? new Set(restored.selected) : null);
+  const previewScope = JSON.stringify([workspaceId, search.only, search.exclude, search.selection]);
+  const [selected, setSelected] = useState<Set<number> | null>(() =>
+    restored ? new Set(restored.selected) : resumeAlbums(previewScope));
   const [customSuffixes, setAlbumSuffixes] = useState(() => readExportSuffixes(workspaceId));
   const [notesAlbum, setNotesAlbum] = useState<AlbumSummary | null>(null);
   const [editingFolder, setEditingFolder] = useState<number | null>(null);
@@ -841,11 +844,16 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const request = useMemo(() => previewInput, [inputKey]);
   const previewAttempt = useRef(0);
+  const connection = useRef<AbortController | null>(null);
   const computePreview = useCallback(async (input: PreviewInput) => {
     const attempt = ++previewAttempt.current;
     setPreviewStatus({ input, status: "loading" });
     try {
-      const next = await api.exportPlan(input);
+      connection.current?.abort();
+      const controller = new AbortController();
+      connection.current = controller;
+      const key = previewId("export", previewScope, input.album_ids);
+      const next = await readPreview(() => api.exportPlan(input, key), controller.signal);
       if (attempt !== previewAttempt.current) return;
       setPlan(next);
       setPreviewStatus({ input, status: "ready" });
@@ -853,13 +861,14 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
       if (attempt !== previewAttempt.current) return;
       setPreviewStatus({ input, status: "failed", error: errMsg(error) });
     }
-  }, []);
+  }, [previewScope]);
   useLayoutEffect(() => {
     if (!request) return;
     const id = window.setTimeout(() => void computePreview(request), 350);
     return () => {
       window.clearTimeout(id);
       previewAttempt.current++;
+      connection.current?.abort();
     };
   }, [computePreview, request]);
   const currentPreview = previewStatus?.input === request ? previewStatus : null;

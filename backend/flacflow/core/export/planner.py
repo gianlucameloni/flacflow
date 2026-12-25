@@ -17,7 +17,7 @@ from sqlmodel import Session, col, select
 from ...db.models import Album, EncoderProfile, ExportProfile, Track, Workspace
 from ...i18n import LocalizedError, Msg, error_msg
 from ...settings import Settings
-from .. import history, sources, tiers
+from .. import history, preview_results, sources, tiers
 from .. import lossy as L
 from .. import tags as T
 from .. import template as tpl
@@ -269,6 +269,7 @@ class _DirCache:
     def _listing(self, rel_dir: str) -> dict[str, tuple[str, bool]]:
         if rel_dir not in self._dirs:
             p = self.root / rel_dir if rel_dir else self.root
+            preview_results.watch(p)
             try:
                 self._dirs[rel_dir] = {_norm_key(n): (n, False) for n in os.listdir(p)}
             except OSError:
@@ -839,6 +840,9 @@ def _recovery_signature(
 
 def _bind_approval(session: Session, plan: ExportPlan, folder_warnings: list[Msg]) -> None:
     outputs = [*plan.items, *plan.covers, *plan.extras, *plan.manifests, *plan.playlists, *plan.checksums, *plan.lrcs]
+    for output in outputs:
+        if output.exists and output.path and output.destination in plan.bases and not output.errors:
+            preview_results.watch(plan.bases[output.destination] / output.path)
     plan.token = _digest([plan.recovery_signature, [output.exists for output in outputs], folder_warnings])
     # Bind overwrite approval to the existing files shown in the preview.
     # Recovery runs use recovery_signature independently of these snapshots.
@@ -937,7 +941,9 @@ def _active_destinations(
 def _source_errors(settings: Settings, t: Track, problem: Msg | None) -> list[str]:
     src_errors: list[str] = [problem] if problem else []
     try:
-        st = sources.resolve_source(settings, t.rel_path).stat()
+        path = sources.resolve_source(settings, t.rel_path)
+        preview_results.watch(path)
+        st = path.stat()
         if st.st_size != t.size or st.st_mtime_ns != t.mtime_ns:
             src_errors.append(Msg("plan.source_changed"))
     except (OSError, UnsafePathError):

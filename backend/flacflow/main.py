@@ -84,6 +84,7 @@ from .core.notifications import Notifier
 from .core.online_fill_job import OnlineFillJob
 from .core.pipeline_service import AlbumRuleCache, auto_assign_providers
 from .core.player_copy import PlayerCopyManager
+from .core.preview_results import PreviewResults
 from .core.procgate import ProcessGate
 from .core.providers import seed_providers
 from .core.purchases import PurchaseWatcher
@@ -343,6 +344,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.restructure = restructure
         app.state.cleanup = cleanup_job
         app.state.cleanup_previews = PreviewManager()
+        app.state.preview_results = PreviewResults()
         app.state.dest_check = dest_check
         app.state.library = library_index
         app.state.library_stats = SummaryCache()

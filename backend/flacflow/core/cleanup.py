@@ -55,7 +55,7 @@ from ..db.models import (
 )
 from ..i18n import LocalizedError, Msg, code_of, error_msg, join
 from ..settings import Settings
-from . import archive_rules, general, overlay, sources, zipimport
+from . import archive_rules, general, overlay, preview_results, sources, zipimport
 from . import cleanup_preview as preview
 from .export import destinations as dst
 from .export.publication import rename_exclusive
@@ -164,6 +164,7 @@ def _inventory(folder: Path) -> _Inventory:
     while pending:
         directory = pending.pop()
         inventory.directories.append(directory)
+        preview_results.watch(directory)
         stamp = _entry_identity(directory)
         if stamp is None:
             inventory.uncertain.add(directory)
@@ -218,6 +219,7 @@ def _skipped_verified(settings: Settings, item: ExportItem, src_rel: str) -> boo
     try:
         base = Path(item.base_path) if item.base_path else settings.default_base("flac")
         dest = resolve_inside(base, item.path)
+        preview_results.watch(dest)
         src = sources.resolve_source(settings, src_rel)
         if not dest.is_file() or not src.is_file():
             return False
@@ -284,6 +286,7 @@ def _output_issue(settings: Settings, item: ExportItem, *, deleting: bool = True
         base = Path(item.base_path) if item.base_path else settings.default_base(item.destination)
         path = base / item.path
         dest = resolve_inside(base, item.path)
+        preview_results.watch(dest)
         if dest.is_relative_to(settings.source.resolve()):
             return Msg("cleanup.output_unavailable", path=str(path))
         if not dest.is_file():
@@ -333,6 +336,7 @@ def _same_pcm(settings: Settings, item: ExportItem) -> bool:
     try:
         base = Path(item.base_path) if item.base_path else settings.default_base(item.destination)
         dest = resolve_inside(base, item.path)
+        preview_results.watch(dest)
         from mutagen.flac import FLAC
         from mutagen.mp4 import MP4
 
@@ -1102,6 +1106,7 @@ def _find_conflicts(t: _Target, group: str) -> list[dict[str, Any]]:
         here = Path(dirpath)
         parts = here.relative_to(t.path).parts
         tdir = to.joinpath(*parts)
+        preview_results.watch(tdir)
         keep = []
         for d in sorted(dirnames):
             td = tdir / d
@@ -1217,6 +1222,7 @@ def build_archive_plan(
                 is_dir=t.is_dir, is_zip=t.is_zip, source_name=settings.source.name,
             )
             t.to = g.destination / t.rel_dest.as_posix()
+            preview_results.watch(t.to)
             if g.error is None:
                 g.conflicts += _find_conflicts(t, g.id)
 
@@ -1406,6 +1412,7 @@ def _checked_digest(path: Path) -> str:
     if task is None:
         return _sha256(path)
     task.check()
+    preview_results.watch(path)
     before = _entry_identity(path)
     cached = task.digests.get(path)
     if cached and cached[0] == before:

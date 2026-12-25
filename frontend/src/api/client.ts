@@ -767,8 +767,8 @@ export const api = {
     request<{ text: string; source: string; revision: string | null }>(`api/albums/${album}/liner-notes`),
   saveLinerNotes: ({ album, ...body }: { album: number; text: string; source: string; revision: string | null }) =>
     request<{ saved: boolean }>(`api/albums/${album}/liner-notes`, { method: "PUT", ...json(body) }),
-  exportPlan: (b: ExportPlanInput) =>
-    request<ExportPlan>("api/export/plan", { method: "POST", ...json(b) }),
+  exportPlan: (b: ExportPlanInput, key?: string) =>
+    request<ExportPlan>("api/export/plan", { method: "POST", ...json(b), headers: key ? { "X-Preview-Id": key } : undefined }),
   exportPlanTags: (b: ExportPlanInput & { token: string; track_id: number; destination: Destination }, signal?: AbortSignal) =>
     request<ArtistOutput & { tags: Tags; gain_pending: boolean; scrobble: ScrobbleCheck; usb?: UsbPreview }>("api/export/plan/tags", { method: "POST", ...json(b), signal }),
   recoveryPreview: (id: number) => request<{

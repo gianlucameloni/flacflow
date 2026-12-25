@@ -38,6 +38,12 @@ keep or archive the originals to preserve their metadata.
 
 ### Progress
 
+You can close the tab or lock your phone during the checks. Reopen Cleanup in
+the same browser to see progress or retrieve the result. The server keeps up
+to six recent previews across Cleanup and Export for up to 15 minutes after
+completion. A server restart clears them. Use *Run checks again* for a fresh
+review. FlacFlow checks the files again before changing them.
+
 While FlacFlow prepares the preview, the progress bar shows the current check and
 its count when available. Choose *Stop* to cancel the preview without moving any
 files. *Retry* starts a new preview. The final file count includes any excluded

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -33,6 +35,8 @@ from ..core.template import DEFAULT_REPLACEMENTS
 from ..core.workspace import WorkspaceManager
 from ..db.models import (
     Album,
+    AppSetting,
+    Changeset,
     EncoderProfile,
     ExportItem,
     ExportProfile,
@@ -41,7 +45,7 @@ from ..db.models import (
     Track,
     Workspace,
 )
-from ..i18n import Msg, detail, error_msg, fail, validation_msg  # noqa: F401
+from ..i18n import Msg, detail, error_msg, fail, get_lang, validation_msg  # noqa: F401
 from ..settings import Settings
 from .deps import get_bus, get_manager, get_session, get_settings_dep, require_workspace
 
@@ -489,38 +493,76 @@ def _plan(
         raise fail(400, "export.profile_invalid", error=validation_msg(exc)) from exc
 
 
+def _preview(
+    request: Request, response: Response, ws: Workspace, session: Session,
+    inputs: object, compute: Callable[[], dict[str, Any]],
+) -> dict[str, Any]:
+    key = request.headers.get("X-Preview-Id")
+    if not key or len(key) > 128:
+        return compute()
+    latest = session.exec(select(Changeset.created_at).where(
+        Changeset.workspace_id == ws.id, Changeset.seq == ws.undo_cursor,
+    )).first()
+    # Do not keep ORM objects or settings (which may contain secrets) in the registry.
+    config = hashlib.sha256()
+    for model in (AppSetting, ExportProfile, EncoderProfile):
+        for row in session.exec(select(model)):
+            config.update(row.model_dump_json().encode())
+    integrity = session.exec(select(func.max(Track.integrity_checked_at)).where(
+        Track.workspace_id == ws.id,
+    )).one()
+    last_run = session.exec(select(ExportRun).where(
+        ExportRun.workspace_id == ws.id,
+    ).order_by(col(ExportRun.id).desc()).limit(1)).first()
+    if last_run:
+        config.update(last_run.model_dump_json().encode())
+    identity = (
+        ws.id, ws.loaded_at, ws.track_count, ws.undo_cursor, latest, repr(ws.version_review),
+        integrity, get_lang(),
+        request.url.path, key, inputs, config.digest(),
+    )
+    view, reused = request.app.state.preview_results.get(identity, compute)
+    response.headers["X-Preview-Reused"] = "1" if reused else "0"
+    response.headers["Cache-Control"] = "no-store"
+    return view
+
+
 @router.post("/export/plan")
 def export_plan(
+    response: Response,
     request: Request,
     body: PlanRequest,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
-    plan, _ = _plan(session, ws, settings, body, include_space=True)
-    view = plan.view()
-    from ..core import activity
+    def compute() -> dict[str, Any]:
+        plan, _ = _plan(session, ws, settings, body, include_space=True)
+        view = plan.view()
+        from ..core import activity
 
-    view["recovery_days"] = activity.retention(session)
-    view["recovery_bytes"] = plan.recovery_bytes
-    # DESIGN 14.3: what the destination check found, shown again in the preview (never blocking)
-    profile = session.get(ExportProfile, body.profile_id)
-    check = request.app.state.dest_check.for_plan(
-        dest_check.signature_for(session, profile, plan.destinations, ws.id),  # type: ignore[arg-type]
-        plan.album_ids,
-        renamed_albums=plan.album_folder_suffixes.keys(),
-    )
-    view["destination_check"] = check
-    view["warnings"] = [*view["warnings"], *check["warnings"]]
-    view["warning_tiers"] = [tiers.plan_tier(w) for w in view["warnings"]]
-    view["tiers"] = tiers.plan_tiers(
-        error_count=view["error_count"],
-        split_albums=len({s["album_id"] for s in view["splits"]}),
-        existing=view["existing_count"] > 0,
-        warnings=view["warnings"],
-    )
-    view["notes"] = [*view["notes"], *check.get("notes", [])]
-    return view
+        view["recovery_days"] = activity.retention(session)
+        view["recovery_bytes"] = plan.recovery_bytes
+        # DESIGN 14.3: what the destination check found, shown again in the preview (never blocking)
+        profile = session.get(ExportProfile, body.profile_id)
+        check = request.app.state.dest_check.for_plan(
+            dest_check.signature_for(session, profile, plan.destinations, ws.id),  # type: ignore[arg-type]
+            plan.album_ids,
+            renamed_albums=plan.album_folder_suffixes.keys(),
+        )
+        view["destination_check"] = check
+        view["warnings"] = [*view["warnings"], *check["warnings"]]
+        view["warning_tiers"] = [tiers.plan_tier(w) for w in view["warnings"]]
+        view["tiers"] = tiers.plan_tiers(
+            error_count=view["error_count"],
+            split_albums=len({s["album_id"] for s in view["splits"]}),
+            existing=view["existing_count"] > 0,
+            warnings=view["warnings"],
+        )
+        view["notes"] = [*view["notes"], *check.get("notes", [])]
+        return view
+
+    return _preview(request, response, ws, session, body.model_dump_json(), compute)
 
 
 class ConflictRequest(PlanRequest):
@@ -992,35 +1034,40 @@ async def stop_preview(run_id: int, key: str, request: Request) -> dict[str, boo
 @router.get("/export/runs/{run_id}/cleanup")
 def cleanup_preview(
     run_id: int,
+    response: Response,
     request: Request,
     include_unverified: bool = False,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
-    manager: PreviewManager = request.app.state.cleanup_previews
-    key = request.headers.get("X-Preview-Id", "")
-    try:
-        with manager.track(run_id, key):
-            run = _run(session, run_id)
-            plan = cleanup_mod.plan_cleanup(session, settings, ws, run, include_unverified)
-            return {
-                **plan.view(),
-                "delete_token": plan.source_token(settings, run),
-                "albums": cleanup_mod.album_rows(session, ws, run, plan),
-                "cue": ws.source_kind == "cue",
-                "mixed": bool(ws.mounts),
-                "archive": cleanup_mod.archive_preview(session, settings, ws, run, include_unverified),
-            }
-    except PreviewStopped as exc:
-        raise fail(409, "cleanup.stopped") from exc
-    except cleanup_mod.CleanupError as exc:
-        raise HTTPException(400, detail(exc)) from exc
+    def compute() -> dict[str, Any]:
+        manager: PreviewManager = request.app.state.cleanup_previews
+        key = request.headers.get("X-Preview-Id", "")
+        try:
+            with manager.track(run_id, key):
+                run = _run(session, run_id)
+                plan = cleanup_mod.plan_cleanup(session, settings, ws, run, include_unverified)
+                return {
+                    **plan.view(),
+                    "delete_token": plan.source_token(settings, run),
+                    "albums": cleanup_mod.album_rows(session, ws, run, plan),
+                    "cue": ws.source_kind == "cue",
+                    "mixed": bool(ws.mounts),
+                    "archive": cleanup_mod.archive_preview(session, settings, ws, run, include_unverified),
+                }
+        except PreviewStopped as exc:
+            raise fail(409, "cleanup.stopped") from exc
+        except cleanup_mod.CleanupError as exc:
+            raise HTTPException(400, detail(exc)) from exc
+
+    return _preview(request, response, ws, session, (run_id, include_unverified), compute)
 
 
 @router.post("/export/runs/{run_id}/cleanup/archive-preview")
 def archive_preview(
     run_id: int,
+    response: Response,
     request: Request,
     body: ArchivePreviewIn,
     ws: Workspace = Depends(require_workspace),
@@ -1028,19 +1075,22 @@ def archive_preview(
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
     """The archive preview with the destinations / anchors the user changed for this run."""
-    manager: PreviewManager = request.app.state.cleanup_previews
-    key = request.headers.get("X-Preview-Id", "")
-    try:
-        with manager.track(run_id, key, request.headers.get("X-Preview-Base", "")):
-            run = _run(session, run_id)
-            return cleanup_mod.archive_preview(
-                session, settings, ws, run, body.include_unverified, _overrides(body.groups),
-                body.archive_only_album_ids, copy_only=body.copy_only,
-            )
-    except PreviewStopped as exc:
-        raise fail(409, "cleanup.stopped") from exc
-    except cleanup_mod.CleanupError as exc:
-        raise HTTPException(400, detail(exc)) from exc
+    def compute() -> dict[str, Any]:
+        manager: PreviewManager = request.app.state.cleanup_previews
+        key = request.headers.get("X-Preview-Id", "")
+        try:
+            with manager.track(run_id, key, request.headers.get("X-Preview-Base", "")):
+                run = _run(session, run_id)
+                return cleanup_mod.archive_preview(
+                    session, settings, ws, run, body.include_unverified, _overrides(body.groups),
+                    body.archive_only_album_ids, copy_only=body.copy_only,
+                )
+        except PreviewStopped as exc:
+            raise fail(409, "cleanup.stopped") from exc
+        except cleanup_mod.CleanupError as exc:
+            raise HTTPException(400, detail(exc)) from exc
+
+    return _preview(request, response, ws, session, (run_id, body.model_dump_json(), request.headers.get("X-Preview-Base")), compute)
 
 
 @router.post("/export/runs/{run_id}/cleanup", status_code=202)
