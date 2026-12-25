@@ -80,6 +80,12 @@ export const test = base.extend<{ api: Api; state: E2EState; cleanSlate: void }>
     );
     await use(context);
   },
+  // The page can reload a list while the test ends. A handler that is still reading the answer would then fail a
+  // test that has already passed, so stop intercepting before the browser closes.
+  page: async ({ page }, use) => {
+    await use(page);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  },
   api: async ({ request, state }, use) => {
     const api = new Api(request, state);
     await api.closeWorkspace();
