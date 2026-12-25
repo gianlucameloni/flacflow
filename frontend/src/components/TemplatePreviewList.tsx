@@ -43,7 +43,7 @@ export function TemplatePreviewList({
     <div className="space-y-1">
       {!loaded && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.openAWorkspaceToSee")}</p>}
       {data && !data.ok && data.error && (
-        <div role="alert" className="rounded-md border border-red-300 bg-red-50 p-2 text-sm text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">
+        <div role="alert" className="rounded-control border border-red-300 bg-red-50 p-2 text-sm text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">
           <div>
             {t.msg(data.error.message)} ({t("export.position", { n: data.error.position })})
           </div>

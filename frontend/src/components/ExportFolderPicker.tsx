@@ -77,7 +77,7 @@ export function ExportFolderPicker({
         {atRoots ? (kind === "archive" ? t("export.allowedArchiveRoots") : kind === "check" ? t("export.exportAndReference") : t("export.allowedExportRoots")) : data?.path ?? path}
       </p>
       {q.error && path === "" && <p className="text-sm text-red-700 dark:text-red-400">{q.error.message}</p>}
-      <ul className="max-h-64 divide-y divide-zinc-100 overflow-auto rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+      <ul className="max-h-64 divide-y divide-zinc-100 overflow-auto rounded-control border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
         {!atRoots && (
           <li>
             <button

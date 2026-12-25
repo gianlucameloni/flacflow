@@ -43,7 +43,7 @@ export function ArchiveRulesEditor({
         {rules.map((r, i) => {
           const saved = stored.find((s) => s.source === r.source && s.destination === r.destination);
           return (
-            <li key={i} className="space-y-2 rounded-(--radius-control) border border-zinc-200 p-3 dark:border-zinc-700" data-testid="archive-rule">
+            <li key={i} className="space-y-2 rounded-control border border-zinc-200 p-3 dark:border-zinc-700" data-testid="archive-rule">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium">{t("settings.archiveRuleN", { n: i + 1 })}</span>
                 <Button size="sm" variant="danger-ghost" icon={Trash2} onClick={() => onChange(rules.filter((_, j) => j !== i))} data-testid="archive-rule-remove">

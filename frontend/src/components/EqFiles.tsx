@@ -50,7 +50,7 @@ function EqCurve({ preset, rate, warn }: { preset: SavedPreset; rate: number; wa
       <span className="text-indigo-600 dark:text-indigo-300">{t("eqFile.actual")}</span>
       {warn && <span className="text-amber-700 dark:text-amber-400">{t("eqFile.requested")}</span>}
     </figcaption>
-    <svg viewBox="0 0 720 210" role="img" aria-label={title} className="w-full rounded-md bg-zinc-50 dark:bg-zinc-950">
+    <svg viewBox="0 0 720 210" role="img" aria-label={title} className="w-full rounded-control bg-zinc-50 dark:bg-zinc-950">
       {[-1, 0, 1].map((n) => <g key={n}>
         <line x1="40" x2="680" y1={92 - 78*n} y2={92 - 78*n} stroke="currentColor" opacity={0.2} />
         <text x="34" y={96 - 78*n} fill="currentColor" fontSize="12" textAnchor="end">{n * data.limit}</text>

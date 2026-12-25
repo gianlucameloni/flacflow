@@ -40,7 +40,7 @@ export function AutoModeSuggestion({ run }: { run: ExportRun }) {
   return (
     <div className="space-y-1" data-testid="auto-suggestion">
       {todo.map((p) => (
-        <div key={p.id} className="flex flex-wrap items-center gap-2 rounded-md border border-sky-300 bg-sky-50 p-2 text-sm dark:border-sky-800 dark:bg-sky-950/30">
+        <div key={p.id} className="flex flex-wrap items-center gap-2 rounded-control border border-sky-300 bg-sky-50 p-2 text-sm dark:border-sky-800 dark:bg-sky-950/30">
           <Info size={14} aria-hidden className="shrink-0" />
           <span className="min-w-0 flex-1 basis-52 wrap-anywhere">{t("export.couldBeAutomatic", { name: p.name })}</span>
           <Button size="sm" disabled={enable.isPending} data-testid="enable-auto" onClick={() => enable.mutate({ id: p.id, auto: { ...p.auto, enabled: true, export_profile_id: profile.id } })}>

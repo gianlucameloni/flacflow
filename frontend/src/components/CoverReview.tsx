@@ -149,8 +149,8 @@ export function CoverReview({ albumId, onClose, release, setParts, includeRules,
     const real = realOfCand(c);
     const task = resultFor(c);
     if (!real) return (
-      <div key={c.candidate_id} className="min-w-0 rounded-md border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="cover-pending">
-        <div className="mb-1 grid aspect-square place-content-center rounded bg-zinc-100 p-2 text-center dark:bg-zinc-800">
+      <div key={c.candidate_id} className="min-w-0 rounded-control border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="cover-pending">
+        <div className="mb-1 grid aspect-square place-content-center rounded-chip bg-zinc-100 p-2 text-center dark:bg-zinc-800">
           {task?.error ? <ProviderIssues image testId="cover-image-error" errors={[task.error]}
             busy={task.isFetching} retry={()=>void task.refetch()} /> : <span>{t("coverSearch.preparing")}</span>}
         </div>
@@ -163,7 +163,7 @@ export function CoverReview({ albumId, onClose, release, setParts, includeRules,
       <button
         type="button"
         aria-pressed={picked?.candidate_id === c.candidate_id}
-        className={`rounded-md border p-2 text-left text-xs hover:border-indigo-500 ${picked?.candidate_id === c.candidate_id ? "border-indigo-600 ring-2 ring-indigo-400" : "border-zinc-200 dark:border-zinc-700"}`}
+        className={`rounded-control border p-2 text-left text-xs hover:border-indigo-500 ${picked?.candidate_id === c.candidate_id ? "border-indigo-600 ring-2 ring-indigo-400" : "border-zinc-200 dark:border-zinc-700"}`}
         onClick={() => {
           const deselect = picked?.candidate_id === c.candidate_id;
           setPinning(!deselect);
@@ -174,7 +174,7 @@ export function CoverReview({ albumId, onClose, release, setParts, includeRules,
         data-section={section}
         data-index={i}
       >
-        <img src={api.preparedUrl(albumId, c.candidate_id, real.sha256, true)} alt="" referrerPolicy="no-referrer" className="mb-1 aspect-square w-full rounded bg-zinc-200 object-cover dark:bg-zinc-800" />
+        <img src={api.preparedUrl(albumId, c.candidate_id, real.sha256, true)} alt="" referrerPolicy="no-referrer" className="mb-1 aspect-square w-full rounded-chip bg-zinc-200 object-cover dark:bg-zinc-800" />
         <div className="mb-1 flex flex-wrap items-center gap-1">
           <Badge tone="info">{providerName(c.provider)}</Badge>
           <Badge>{scopeName(c)}</Badge>
@@ -240,7 +240,7 @@ export function CoverReview({ albumId, onClose, release, setParts, includeRules,
         </form>
         {data && (
           <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400" data-testid="cover-search-current">
-            {data.current ? <img src={api.pictureUrl(data.current.hash, 128)} alt="" className="h-12 w-12 rounded object-cover" /> : null}
+            {data.current ? <img src={api.pictureUrl(data.current.hash, 128)} alt="" className="h-12 w-12 rounded-chip object-cover" /> : null}
             <span>
               {t("coverSearch.current")}:{" "}
               {existing ? coverSize(existing) : t("coverSearch.currentNone")}
@@ -260,14 +260,14 @@ export function CoverReview({ albumId, onClose, release, setParts, includeRules,
         {data && !busy && (
           <>
             {visible.length > 0 && <p role="status" className="text-xs tabular-nums">{t("coverSearch.progress", { n: prepared.filter((p) => p.data).length, total: visible.length })}</p>}
-            <div className={`grid grid-cols-2 gap-3 rounded-md ${showOffers ? "norm-attention" : ""}`}>
+            <div className={`grid grid-cols-2 gap-3 rounded-control ${showOffers ? "norm-attention" : ""}`}>
               {main.map((c, i) => renderCard(c, i, "main"))}
             </div>
             {limit < allMain.length && <Button onClick={() => setLimit(limit + PAGE)}>{t("coverSearch.more")}</Button>}
           </>
         )}
         {data && !busy && others.length > 0 && (
-          <details className="rounded-md border border-zinc-200 p-2 dark:border-zinc-700" data-testid="cover-others" onToggle={(e) => { if (e.currentTarget.open && !extra) setExtra(PAGE); }}>
+          <details className="rounded-control border border-zinc-200 p-2 dark:border-zinc-700" data-testid="cover-others" onToggle={(e) => { if (e.currentTarget.open && !extra) setExtra(PAGE); }}>
             <summary className="cursor-pointer text-sm text-zinc-600 dark:text-zinc-300" title={t("coverSearch.othersHint")}>
               {t("coverSearch.others", { n: others.length })}
             </summary>
@@ -362,7 +362,7 @@ function ComparisonImage({ title, source, size, url, zoom, empty }: {
   const src = failed === url ? undefined : url;
   return (
     <figure className="min-w-0 space-y-1">
-      <div className="relative grid aspect-square place-items-center overflow-hidden rounded-md border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
+      <div className="relative grid aspect-square place-items-center overflow-hidden rounded-control border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
         {src ? (
           <img
             key={src}

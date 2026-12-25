@@ -185,7 +185,7 @@ export function OnlineFillReview({ albumId, onClose, release, field, mode, choos
 
         {(data || dismissed || q.error) && (
           <>
-            <section className="space-y-2 rounded-md border border-zinc-200 p-3 dark:border-zinc-700">
+            <section className="space-y-2 rounded-control border border-zinc-200 p-3 dark:border-zinc-700">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t(chosen && data?.confirmed ? data.review_revision && chosen.id !== data.saved_release ? "metadata.identified" : "edition.inUse" : "intlReview.matchedRelease")}</h3>
               {chosen ? (
                 <>

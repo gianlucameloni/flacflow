@@ -83,7 +83,7 @@ export function QualityChart({ tracks, multiDisc, metric, choose, inspect }: Pro
               )}
               <button
                 type="button"
-                className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-sm px-2 py-3 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_9rem] sm:gap-4"
+                className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-chip px-2 py-3 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_9rem] sm:gap-4"
                 data-quality-chart={track.id}
                 onClick={() => inspect(track.id)}
               >

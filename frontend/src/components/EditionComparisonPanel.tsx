@@ -115,7 +115,7 @@ function EditionResults({ left, right }: { left: AlbumTracks; right: AlbumTracks
     <div className="space-y-3" data-testid="edition-results">
       <dl className="grid gap-3 sm:grid-cols-2">
         {editions.map((edition) => (
-          <div className="min-w-0 wrap-anywhere rounded-md border border-zinc-200 p-3 dark:border-zinc-700" key={edition.album.id}>
+          <div className="min-w-0 wrap-anywhere rounded-control border border-zinc-200 p-3 dark:border-zinc-700" key={edition.album.id}>
             <dt className="font-medium">{albumTitle(edition.album)}</dt>
             <dd className="font-mono text-xs text-zinc-600 dark:text-zinc-400">{edition.album.folder_rel || edition.album.folder_name}</dd>
             <dd>{snapshot(edition)}</dd>
@@ -123,7 +123,7 @@ function EditionResults({ left, right }: { left: AlbumTracks; right: AlbumTracks
         ))}
       </dl>
       <p className="text-xs text-zinc-600 dark:text-zinc-400">{t("editionCompare.pairingHelp")}</p>
-      <div role="region" aria-label={t("editionCompare.trackTable")} tabIndex={0} className="overflow-x-auto rounded-md border border-zinc-200 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-700">
+      <div role="region" aria-label={t("editionCompare.trackTable")} tabIndex={0} className="overflow-x-auto rounded-control border border-zinc-200 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-700">
         <table className="w-full min-w-[42rem] text-left text-sm">
           <caption className="sr-only">{t("editionCompare.trackTable")}</caption>
           <thead className="bg-zinc-50 dark:bg-zinc-800">

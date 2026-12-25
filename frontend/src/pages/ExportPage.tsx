@@ -136,7 +136,7 @@ function ErrorGroups({
         const a = albums.find((x) => x.id === albumId);
         const sug = a && a.provider_id === null ? a.suggested_provider_name : null;
         return (
-          <div key={albumId} className="space-y-2 rounded-md border border-red-300 bg-red-50 p-3 text-sm dark:border-red-800 dark:bg-red-950/30" data-testid="error-album">
+          <div key={albumId} className="space-y-2 rounded-control border border-red-300 bg-red-50 p-3 text-sm dark:border-red-800 dark:bg-red-950/30" data-testid="error-album">
             <div className="flex flex-wrap items-center gap-2">
               <strong className="wrap-anywhere">{gs[0]?.albumName}</strong>
               <span className="ml-auto flex flex-wrap items-center gap-2">
@@ -607,7 +607,7 @@ function PlanTable({
                       <td className="whitespace-nowrap px-2 py-1">
                         {r.kind === "track" && (r.integrity === "corrupt" || r.forced) && (
                           <label
-                            className="inline-flex cursor-pointer items-center gap-1 rounded border border-red-300 bg-white px-1.5 py-0.5 font-sans text-red-700 dark:border-red-800 dark:bg-zinc-900 dark:text-red-400"
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-chip border border-red-300 bg-white px-1.5 py-0.5 font-sans text-red-700 dark:border-red-800 dark:bg-zinc-900 dark:text-red-400"
                             title={t("export.exportThisCorrupt")}
                           >
                             <input type="checkbox" data-testid="force-toggle" checked={r.forced} onChange={(e) => onForce(r.track_id, e.target.checked)} />
@@ -1111,7 +1111,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
             </button>
           </div>
           <SelectionSummary albums={selectedAlbums} />
-          <ul ref={albumList} className="max-h-80 divide-y divide-zinc-100 overflow-auto rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800" data-testid="album-select">
+          <ul ref={albumList} className="max-h-80 divide-y divide-zinc-100 overflow-auto rounded-control border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800" data-testid="album-select">
             {albumsByArtist(list).map((a) => (
               <AlbumChoiceRow key={a.id} a={a} showSource={(titleCounts.get(titleKey(a)) ?? 0) > 1} checked={sel.has(a.id)} suffix={albumSuffixes[a.id]} onToggle={() => toggleAlbum(a.id)} onEditFolder={() => setEditingFolder(a.id)} onNotes={activeDests.includes("flac") ? () => setNotesAlbum(a) : undefined} />
             ))}
@@ -1130,7 +1130,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
         }
       >
         {/* the summary and the start button, side by side: nothing else to press */}
-        <div className="flex flex-wrap items-center gap-3 rounded-md border border-zinc-200 border-s-4 border-s-indigo-500 p-3 dark:border-zinc-700 dark:border-s-indigo-400" data-testid="export-summary">
+        <div className="flex flex-wrap items-center gap-3 rounded-control border border-zinc-200 border-s-4 border-s-indigo-500 p-3 dark:border-zinc-700 dark:border-s-indigo-400" data-testid="export-summary">
           <div className="min-w-0 flex-[1_1_16rem] space-y-0.5 text-sm">
             {!request ? (
               <span className="text-zinc-500 dark:text-zinc-400">{t("export.noPreviewChoose")}</span>
@@ -1235,7 +1235,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
 
             {/* tier 2: needs a decision (amber, always open, one-click fix) */}
             {(plan.splits.length > 0 || hasPresent || decisionWarns.length > 0) && (
-              <div className="space-y-3 rounded-md border border-amber-400 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950/30" data-testid="plan-decision-block">
+              <div className="space-y-3 rounded-control border border-amber-400 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950/30" data-testid="plan-decision-block">
                 <div className="font-semibold text-amber-800 dark:text-amber-300">
                   <AlertTriangle size={16} aria-hidden className="mr-1 inline" />
                   {t("status.decide", { n: plan.tiers.decision })}
@@ -1294,7 +1294,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
 
             {/* lossy sources: where they go and where they are skipped (never re-encoded, DESIGN 18.15) */}
             {Object.keys(plan.lossy_albums ?? {}).length > 0 && (
-              <div className="space-y-1 rounded-md border border-zinc-200 p-3 text-sm dark:border-zinc-700" data-testid="plan-lossy">
+              <div className="space-y-1 rounded-control border border-zinc-200 p-3 text-sm dark:border-zinc-700" data-testid="plan-lossy">
                 <p className="font-medium text-zinc-700 dark:text-zinc-300">{t("export.lossyHeading")}</p>
                 <ul className="space-y-1">
                   {Object.entries(plan.lossy_albums).map(([id, info]) => {
@@ -1316,7 +1316,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
 
             {/* tier 3: notes (neutral, collapsed, never counted) */}
             {nNotes > 0 && (
-              <details className="rounded-md border border-zinc-200 p-3 text-sm dark:border-zinc-700" data-testid="plan-notes">
+              <details className="rounded-control border border-zinc-200 p-3 text-sm dark:border-zinc-700" data-testid="plan-notes">
                 <summary className="cursor-pointer font-medium text-zinc-700 dark:text-zinc-300">
                   <Info size={16} aria-hidden className="mr-1 inline" />
                   {t("status.notes", { n: nNotes })}
@@ -1599,7 +1599,7 @@ function RunView({ runId, onNew, onStarted }: { runId: number; onNew: () => void
           {showErrors && (
             <ul className="space-y-1 text-xs">
               {r.errors!.map((e) => (
-                <li key={e.id} className="rounded bg-red-50 p-2 dark:bg-red-950/30">
+                <li key={e.id} className="rounded-chip bg-red-50 p-2 dark:bg-red-950/30">
                   <div className="font-mono">
                     <span className="mr-1 uppercase">{destLabel(e.destination, r.labels)}</span>
                     {e.path || e.src_rel}
@@ -1618,7 +1618,7 @@ function RunView({ runId, onNew, onStarted }: { runId: number; onNew: () => void
           <h3 className="text-sm font-semibold text-amber-700 dark:text-amber-400">{t("export.forcedCorruptN", { n: r.forced!.length })}</h3>
           <ul className="space-y-1 text-xs">
             {r.forced!.map((e) => (
-              <li key={e.id} className="rounded bg-amber-50 p-2 dark:bg-amber-950/30">
+              <li key={e.id} className="rounded-chip bg-amber-50 p-2 dark:bg-amber-950/30">
                 <div className="font-mono">
                   <span className="mr-1 uppercase">{destLabel(e.destination, r.labels)}</span>
                   {e.path || e.src_rel} <span className="font-sans text-zinc-500 dark:text-zinc-400">({e.status === "verified" ? t("export.verifiedWord") : e.status === "verify_failed" ? t("export.verificationFailed") : e.status})</span>

@@ -393,7 +393,7 @@ export function BulkDialog({
       {form}
       </fieldset>
       {savingRule && (
-        <section className="space-y-2 rounded-md border border-zinc-200 p-3 dark:border-zinc-700">
+        <section className="space-y-2 rounded-control border border-zinc-200 p-3 dark:border-zinc-700">
           <Field label={t("common.provider")}>
             <select
               className="select"
@@ -415,7 +415,7 @@ export function BulkDialog({
           <option key={k} value={k} />
         ))}
       </datalist>
-      <div className="min-h-16 rounded border border-zinc-200 p-2 text-sm dark:border-zinc-700" data-testid="bulk-preview">
+      <div className="min-h-16 rounded-chip border border-zinc-200 p-2 text-sm dark:border-zinc-700" data-testid="bulk-preview">
         {error ? (
           <span className="text-red-700 dark:text-red-400">{error}</span>
         ) : !preview ? (

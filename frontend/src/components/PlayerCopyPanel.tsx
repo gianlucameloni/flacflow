@@ -130,7 +130,7 @@ export function PlayerCopyPanel() {
           <h2 className="font-semibold">{t("tools.playerCopyPreview")}</h2>
           <div className={update ? "grid gap-3 md:grid-cols-4" : "grid gap-3 md:grid-cols-3"}>
             {categories.map((category) => (
-              <details key={category} className="min-w-0 rounded border border-zinc-200 p-2 text-sm dark:border-zinc-700" data-testid={`player-copy-${category}`}>
+              <details key={category} className="min-w-0 rounded-chip border border-zinc-200 p-2 text-sm dark:border-zinc-700" data-testid={`player-copy-${category}`}>
                 <summary className="cursor-pointer font-medium">{t(CATEGORIES[category], { n: plan.counts[category] })}</summary>
                 <ul className="mt-1 max-h-48 space-y-1 overflow-auto break-all font-mono text-xs">
                   {plan.samples[category].map((path) => <li key={path}>{path}</li>)}

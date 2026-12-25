@@ -13,11 +13,11 @@ export function SimilarMusic({ trackId, artist, title, compact }: { compact?: bo
   const result = search.data;
   return <details className={compact ? "contents text-xs" : "min-w-0 px-2 py-1 text-xs"} data-testid="similar-music">
     <summary title={t("similar.open")} className={compact
-      ? "cursor-pointer list-none rounded p-1.5 hover:bg-zinc-200 dark:hover:bg-zinc-800"
+      ? "cursor-pointer list-none rounded-chip p-1.5 hover:bg-zinc-200 dark:hover:bg-zinc-800"
       : "link cursor-pointer"}>
       {compact ? <><Radio size={16} aria-hidden /><span className="sr-only">{t("similar.open")} · {title}</span></> : t("similar.open")}
     </summary>
-    <div className="my-2 space-y-2 rounded border border-zinc-300 p-3 dark:border-zinc-700">
+    <div className="my-2 space-y-2 rounded-chip border border-zinc-300 p-3 dark:border-zinc-700">
       <p>{[artist, title].filter(Boolean).join(" · ")}</p>
       <p>{t("similar.privacy")}</p>
       <div className="flex flex-wrap gap-2">

@@ -502,7 +502,7 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
       </div>}
       {preview.isFetching && !running && <PreviewProgress key={initialRequest.id} runId={runId} id={initialRequest.id} />}
       {p.zip && (
-        <div className="rounded-md border border-sky-300 bg-sky-50 p-2 text-xs dark:border-sky-800 dark:bg-sky-950/40" data-testid="cleanup-zip">
+        <div className="rounded-control border border-sky-300 bg-sky-50 p-2 text-xs dark:border-sky-800 dark:bg-sky-950/40" data-testid="cleanup-zip">
           <div className="font-medium">
             <Archive size={13} aria-hidden className="mr-1 inline" />{" "}
             {t.rich("export.sourceIsZip", { path: <span className="break-all font-mono">{p.zip.rel}</span>, size: fmtSize(p.zip.size) })}
@@ -520,7 +520,7 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
         </div>
       )}
       {mode === "archive" && unverified.length > 0 && (
-        <div className="rounded-md border border-sky-300 bg-sky-50 p-2 text-xs dark:border-sky-800 dark:bg-sky-950/40" data-testid="cleanup-unverified">
+        <div className="rounded-control border border-sky-300 bg-sky-50 p-2 text-xs dark:border-sky-800 dark:bg-sky-950/40" data-testid="cleanup-unverified">
           <ul className="space-y-0.5">
             {unverified.map((u) => (
               <li key={u.album_id} className="flex items-start gap-1">
@@ -580,7 +580,7 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
           )}
         </div>
         {metadataWarnings.length > 0 && (
-          <div className="rounded-md border border-amber-400 p-2 text-sm" data-testid="cleanup-delete-blocked">
+          <div className="rounded-control border border-amber-400 p-2 text-sm" data-testid="cleanup-delete-blocked">
             <p role="status"><strong>{t("cleanup.deleteBlockedLabel")} · {t("count.album", { n: metadataWarnings.length })}</strong> {t("cleanup.metadataSummary")}</p>
             {(mode !== "keep" || metadataWarnings.some(b => !modeIds.has(b.album_id))) && (
               <details className="mt-1">
@@ -591,7 +591,7 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
           </div>
         )}
         {otherWarnings.map(b => (
-          <div key={b.album_id} role="status" className="break-words rounded-md border border-amber-400 p-2 text-sm" data-testid="cleanup-delete-blocked">
+          <div key={b.album_id} role="status" className="break-words rounded-control border border-amber-400 p-2 text-sm" data-testid="cleanup-delete-blocked">
             <strong>{b.name}</strong>
             <BlockDetails block={b} />
           </div>
@@ -613,7 +613,7 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
           </fieldset>
         )}
         {p.forced_albums.length > 0 && (
-          <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/40" data-testid="cleanup-forced">
+          <div className="rounded-control border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/40" data-testid="cleanup-forced">
             <div className="font-medium">{t("export.albumsWithForced")}</div>
             <ul className="list-disc pl-4">
               {p.forced_albums.map((f) => (
@@ -683,7 +683,7 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
           </table>
         </div>
         {notEligible.length > 0 && (
-          <details className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/40" data-testid="cleanup-blocked" open={mode === "delete" ? true : undefined}>
+          <details className="rounded-control border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/40" data-testid="cleanup-blocked" open={mode === "delete" ? true : undefined}>
             <summary className="cursor-pointer font-medium">{t("cleanup.notEligible", { n: notEligible.length })}</summary>
             <ul className="mt-1 list-disc pl-4">
               {notEligible.map((b) => (
@@ -703,7 +703,7 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
               const stays = choiceList.some((g) => g.id === a.group_id && g.do_not_move);
               return (
                 <li key={a.album_id}>
-                  <label className="flex items-start gap-2 rounded-md border border-zinc-200 p-2 text-sm dark:border-zinc-700">
+                  <label className="flex items-start gap-2 rounded-control border border-zinc-200 p-2 text-sm dark:border-zinc-700">
                     <input
                       type="checkbox"
                       className="mt-1"
@@ -763,7 +763,7 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
           </ul>
           {allGroupsSkipped && !groupBusy && <Alert tone="warn">{t("archive.oneGroupRequired")}</Alert>}
           {ap && ap.conflict_count > 0 && (
-            <div className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/40" data-testid="archive-conflicts">
+            <div className="space-y-1 rounded-control border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/40" data-testid="archive-conflicts">
               <div className="font-medium">{t("archive.conflictsTitle", { n: ap.conflict_count })}</div>
               <details>
                 <summary className="cursor-pointer">{t("cleanup.showConflicts")}</summary>
@@ -790,7 +790,7 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
               </div>
             </div>
           )}
-          <div className="space-y-1 rounded-md bg-zinc-100 p-2 text-xs dark:bg-zinc-800">
+          <div className="space-y-1 rounded-control bg-zinc-100 p-2 text-xs dark:bg-zinc-800">
             {archive.left.length > 0 && (
               <div className="text-(--warning)">
                 {t.rich("export.leftUnexported", { n: archive.left.length, list: <span className="font-mono">{archive.left.join(", ")}</span> })}
@@ -809,7 +809,7 @@ function CleanupForm({ scope, runId, job, lastCopyOnly, onStarted }: { scope: st
 
       {mode === "delete" && (
         <Section title={t("cleanup.deleteSection")} testId="cleanup-detail">
-          <div className="rounded-md bg-zinc-100 p-2 text-xs dark:bg-zinc-800">
+          <div className="rounded-control bg-zinc-100 p-2 text-xs dark:bg-zinc-800">
             {p.whole_folders.length > 0 && (
               <div>{t.rich("export.wholeFolders", { n: p.whole_folders.length, list: <span className="font-mono">{p.whole_folders.join(", ")}</span> })}</div>
             )}
@@ -1009,7 +1009,7 @@ function ArchiveGroupCard({
   const th = "px-2 py-1 text-left text-xs font-semibold text-zinc-500 dark:text-zinc-400";
   void afterRun;
   return (
-    <li className="space-y-2 rounded-md border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="archive-group" data-group-id={g.id}>
+    <li className="space-y-2 rounded-control border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="archive-group" data-group-id={g.id}>
       <div className="flex flex-wrap items-center gap-2">
         <button className="flex items-center gap-1 text-sm font-medium" aria-expanded={open} aria-label={`${groupName} · ${t("cleanup.toggleGroup")}`} onClick={onToggle} data-testid="archive-group-toggle">
           {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
@@ -1056,7 +1056,7 @@ function ArchiveGroupCard({
             />
           </div>
           {w && !g.error && (
-            <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 dark:border-amber-800 dark:bg-amber-950/40" data-testid="archive-duplicate-segment">
+            <div className="flex flex-wrap items-center gap-2 rounded-control border border-amber-300 bg-amber-50 p-2 dark:border-amber-800 dark:bg-amber-950/40" data-testid="archive-duplicate-segment">
               <AlertTriangle size={14} aria-hidden className="shrink-0 text-(--warning)" />
               <span className="min-w-0 flex-1">{t("archive.duplicateSegment", { segment: w.destination_segment })}</span>
               {g.rule && g.keep_from !== "rule_folder" && (

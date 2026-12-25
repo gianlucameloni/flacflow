@@ -72,7 +72,7 @@ export function AlbumRowActions({ album, remember }: { album: AlbumSummary; reme
       <td className="px-2 py-2 text-center">
         <Link to="/album/$albumId" params={params} search={{ review: "normalize" }} data-testid="workspace-guide-row"
           aria-label={`${action} · ${albumTitle(album)}`} onClick={remember}
-          className={`btn btn-sm min-h-7 ${needsGuide(album) ? "border-indigo-200 bg-indigo-50 text-indigo-800 shadow-none hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-200 dark:hover:bg-indigo-900" : "btn-ghost"}`}>
+          className={`btn btn-sm ${needsGuide(album) ? "btn-accent" : "btn-ghost"}`}>
           <Sparkles size={13} aria-hidden />{action}
         </Link>
       </td>

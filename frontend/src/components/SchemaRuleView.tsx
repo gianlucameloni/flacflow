@@ -18,7 +18,7 @@ export function EffectiveSchemaList({ ruleType }: { ruleType: string }) {
   const whitelist = ruleType === "tag_whitelist";
   if (ruleType === "check_consistency")
     return (
-      <div className="space-y-2 rounded-md border border-zinc-200 p-3 dark:border-zinc-700" data-testid="schema-effective" data-rule={ruleType}>
+      <div className="space-y-2 rounded-control border border-zinc-200 p-3 dark:border-zinc-700" data-testid="schema-effective" data-rule={ruleType}>
         <Chips title={t("rule.fromSchema.albumWide")} tags={d.tag_schema.album} testId="schema-effective-album" />
         <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("rule.fromSchema.albumWideHint")}</p>
         <SettingsLink search={{ tab: "albums", section: "tags" }} data-testid="schema-effective-edit">
@@ -27,7 +27,7 @@ export function EffectiveSchemaList({ ruleType }: { ruleType: string }) {
       </div>
     );
   return (
-    <div className="space-y-2 rounded-md border border-zinc-200 p-3 dark:border-zinc-700" data-testid="schema-effective" data-rule={ruleType}>
+    <div className="space-y-2 rounded-control border border-zinc-200 p-3 dark:border-zinc-700" data-testid="schema-effective" data-rule={ruleType}>
       <Chips title={t("settings.tagsRequired")} tags={d.tag_schema.required} testId="schema-effective-required" />
       <Chips title={t(whitelist ? "settings.tagsRecommended" : "rule.fromSchema.recommendedNote")} tags={d.tag_schema.recommended} testId="schema-effective-recommended" />
       {whitelist && d.tag_schema.keep.length > 0 && <Chips title={t("rule.fromSchema.keep")} tags={d.tag_schema.keep} testId="schema-effective-keep" />}
@@ -61,7 +61,7 @@ export function SchemaSummary({ ruleType, params }: { ruleType: string; params: 
   const d = general.data;
   if (!followsSchema(ruleType, params) || !d) return null;
   return (
-    <div className="truncate text-xs text-blue-700 dark:text-blue-400" data-testid="rule-schema-summary">
+    <div className="truncate text-xs text-indigo-700 dark:text-indigo-400" data-testid="rule-schema-summary">
       {ruleType === "check_consistency"
         ? t("rule.fromSchema.summaryAlbum", { n: d.tag_schema.album.length })
         : t("rule.fromSchema.summary", { required: d.tag_schema.required.length, recommended: d.tag_schema.recommended.length })}

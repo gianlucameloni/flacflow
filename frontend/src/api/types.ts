@@ -225,7 +225,7 @@ export interface AlbumAnalysis {
   levels: AlbumLevels;
 }
 export interface AlbumLevels {
-  /** rounded mean of the track DRs; null when no track has one */
+  /** rounded-chip mean of the track DRs; null when no track has one */
   dr: number | null;
   dr_tracks: number;
   worst_tp_db: number | null;

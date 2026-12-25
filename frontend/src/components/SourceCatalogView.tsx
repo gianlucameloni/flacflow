@@ -69,7 +69,7 @@ export function TriCheckbox({
       aria-label={label}
       onChange={onChange}
       onClick={(e) => e.stopPropagation()}
-      className="h-4 w-4 shrink-0 rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-40 dark:border-zinc-600"
+      className="h-4 w-4 shrink-0 rounded-chip border-zinc-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-40 dark:border-zinc-600"
     />
   );
 }
@@ -94,7 +94,7 @@ function AlbumThumb({ coverRel }: { coverRel: string | null }) {
   const [failed, setFailed] = useState(false);
   if (!coverRel || failed) {
     return (
-      <div className="grid size-10 shrink-0 place-items-center rounded bg-zinc-100 text-zinc-400 dark:bg-zinc-800 dark:text-zinc-500">
+      <div className="grid size-10 shrink-0 place-items-center rounded-chip bg-zinc-100 text-zinc-400 dark:bg-zinc-800 dark:text-zinc-500">
         <Disc3 size={18} aria-hidden />
       </div>
     );
@@ -105,7 +105,7 @@ function AlbumThumb({ coverRel }: { coverRel: string | null }) {
       alt=""
       loading="lazy"
       onError={() => setFailed(true)}
-      className="size-10 shrink-0 rounded object-cover ring-1 ring-zinc-200 dark:ring-zinc-700"
+      className="size-10 shrink-0 rounded-chip object-cover ring-1 ring-zinc-200 dark:ring-zinc-700"
     />
   );
 }
@@ -267,7 +267,7 @@ export function SourceCatalogView({
             <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-zinc-600 sm:flex-none dark:text-zinc-400">
               <span>{t("picker.groupBy")}</span>
               <select
-                className="input h-7 min-w-0 py-0 text-xs sm:w-auto"
+                className="input input-sm min-w-0 sm:w-auto"
                 data-testid="catalog-group-by"
                 value={groupBy}
                 onChange={(e) => onGroupBy(e.target.value as CatalogGroupBy)}
@@ -281,7 +281,7 @@ export function SourceCatalogView({
             <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-zinc-600 sm:flex-none dark:text-zinc-400">
               <span>{t("picker.sortBy")}</span>
               <select
-                className="input h-7 min-w-0 py-0 text-xs sm:w-auto"
+                className="input input-sm min-w-0 sm:w-auto"
                 data-testid="catalog-sort-by"
                 value={sortBy}
                 onChange={(e) => onSortBy(e.target.value as CatalogSortBy)}

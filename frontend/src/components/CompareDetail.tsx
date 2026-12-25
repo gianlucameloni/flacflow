@@ -140,9 +140,9 @@ function CoverBox({ id, side, c }: { id: string; side: "ref" | "ours"; c: CmpCov
     <div className="space-y-1">
       <h4 className="text-xs font-medium uppercase text-zinc-500 dark:text-zinc-400">{side === "ref" ? t("compare.reference") : "FlacFlow"}</h4>
       {c.present ? (
-        <img src={api.compareCoverUrl(id, side)} alt={t("compare.coverSide", { side: side === "ref" ? t("compare.reference") : "FlacFlow" })} className="h-44 w-44 rounded border border-zinc-200 object-contain dark:border-zinc-700" data-testid={`cmp-cover-${side}`} />
+        <img src={api.compareCoverUrl(id, side)} alt={t("compare.coverSide", { side: side === "ref" ? t("compare.reference") : "FlacFlow" })} className="h-44 w-44 rounded-chip border border-zinc-200 object-contain dark:border-zinc-700" data-testid={`cmp-cover-${side}`} />
       ) : (
-        <div className="flex h-44 w-44 items-center justify-center rounded border border-dashed border-zinc-300 text-sm text-zinc-500 dark:text-zinc-400 dark:border-zinc-700">{t("compare.missing")}</div>
+        <div className="flex h-44 w-44 items-center justify-center rounded-chip border border-dashed border-zinc-300 text-sm text-zinc-500 dark:text-zinc-400 dark:border-zinc-700">{t("compare.missing")}</div>
       )}
       {c.present && (
         <dl className="grid grid-cols-[auto_1fr] gap-x-2 text-xs">

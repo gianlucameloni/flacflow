@@ -86,7 +86,7 @@ export function AlbumGroupingDialog({ onClose, onApplied }: { onClose: () => voi
             </Alert>
           ))}
           {result.folders.map(({ path, groups }) => (
-            <section key={path} className="space-y-2 rounded border border-zinc-200 p-3 text-sm dark:border-zinc-700">
+            <section key={path} className="space-y-2 rounded-chip border border-zinc-200 p-3 text-sm dark:border-zinc-700">
               <h3 className="break-all font-medium">{path || t("common.folder")}</h3>
               {groups.map((group, index) => (
                 <details key={index}>

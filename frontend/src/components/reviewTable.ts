@@ -8,7 +8,7 @@ export const RT = {
   th: "px-3 py-2 font-medium",
   row: "align-top odd:bg-zinc-50 dark:odd:bg-zinc-800/30",
   /** the row of the finding's own field: subtle background plus an inset left accent (no outline touching the text) */
-  rowHighlight: "!bg-blue-50 shadow-[inset_3px_0_0_0_#3b82f6] dark:!bg-blue-950/30",
+  rowHighlight: "!bg-(--surface-selected) shadow-[inset_3px_0_var(--accent)]",
   td: "px-3 py-2",
   /** the first row of a group (bulk fill: an album) gets a separator above */
   groupStart: "border-t border-zinc-200 dark:border-zinc-700",

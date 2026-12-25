@@ -187,7 +187,7 @@ function Timeline({
         {data.histogram.map((count, i) => (
           <div key={i} className="grid grid-cols-[7rem_1fr_3rem] items-center gap-2 text-xs tabular-nums">
             <span>{i === 0 ? "< −42" : i === 15 ? "≥ 0" : (i - 15) * 3 + " … " + (i - 14) * 3}</span>
-            <span className="h-2 rounded bg-(--accent)" style={{ width: (100 * count) / maximum + "%" }} />
+            <span className="h-2 rounded-chip bg-(--accent)" style={{ width: (100 * count) / maximum + "%" }} />
             <span>{count}</span>
           </div>
         ))}

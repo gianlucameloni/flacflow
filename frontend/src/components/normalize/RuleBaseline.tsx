@@ -80,7 +80,7 @@ function RuleChanges({ plan }: { plan: AlbumDiff }) {
         <dl className="divide-y divide-zinc-500/20 text-sm">
           {kinds.map(kind => keys[kind].size > 0 && (
             <div key={kind} className="grid gap-1 py-2 sm:grid-cols-[10rem_1fr]">
-              <dt className={kind === "removed" ? "font-medium text-rose-800 dark:text-rose-300" : "font-medium"}>
+              <dt className={kind === "removed" ? "font-medium text-red-800 dark:text-red-300" : "font-medium"}>
                 {t(`pipeDiff.filter.${kind}`)} · {keys[kind].size}
               </dt>
               <dd className="max-h-24 overflow-auto font-mono text-xs leading-5">{[...keys[kind]].join(", ")}</dd>

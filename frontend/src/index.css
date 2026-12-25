@@ -4,7 +4,13 @@
   --text-caption: 0.6875rem;
 }
 
+@utility rounded-chip { border-radius: min(4px, var(--radius-control)); }
+@utility rounded-control { border-radius: var(--radius-control); }
 @utility rounded-panel { border-radius: var(--radius-panel); }
+@utility rounded-t-panel { border-start-start-radius: var(--radius-panel); border-start-end-radius: var(--radius-panel); }
+@utility rounded-badge { border-radius: var(--radius-badge); }
+@utility rounded-dialog { border-radius: var(--radius-dialog); }
+@utility rounded-cover { border-radius: var(--radius-cover); }
 
 @custom-variant dark {
   &:where(html[data-theme="console"], html[data-theme="console"] *, html[data-theme="vetro"], html[data-theme="vetro"] *) {
@@ -55,13 +61,13 @@ body {
   /* Buttons: .btn = neutral secondary; at most one .btn-primary per area; .btn-danger only for the confirm inside a dialog;
      .btn-danger-ghost opens a delete confirmation; .btn-ghost = row actions and icon-only buttons. */
   .btn {
-    @apply inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-(--radius-control) border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-800 shadow-sm transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800;
+    @apply inline-flex items-center justify-center min-h-(--control-height) gap-1.5 whitespace-nowrap rounded-control border border-zinc-300 bg-white px-3 py-1 text-sm font-medium text-zinc-800 shadow-sm transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800;
   }
   .ff-main .btn:not(.btn-icon) {
     @apply max-sm:max-w-full max-sm:whitespace-normal max-sm:wrap-break-word;
   }
   .btn-sm {
-    @apply px-2 py-0.5 text-xs;
+    @apply min-h-(--control-height-sm) px-2 py-0.5 text-xs;
   }
   .btn-primary {
     @apply border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700 dark:border-indigo-500 dark:bg-indigo-600 dark:text-white dark:hover:bg-indigo-700;
@@ -76,10 +82,10 @@ body {
     @apply border-transparent bg-transparent text-zinc-600 shadow-none hover:bg-zinc-100 dark:border-transparent dark:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800;
   }
   .btn-icon {
-    @apply px-1.5 py-1.5;
+    @apply min-w-(--control-height) p-1;
   }
   .btn-sm.btn-icon {
-    @apply px-1 py-1;
+    @apply min-w-(--control-height-sm) p-0.5;
   }
   /* trash-like icon buttons: grey, red on hover */
   .btn-ghost.btn-remove {
@@ -89,7 +95,7 @@ body {
   /* Side menu entries, outside .btn so that a theme cannot turn them back into buttons.
      The selected fill also covers hover: pointing at an entry leaves the selection readable. */
   .nav-item {
-    @apply flex w-full items-center gap-2.5 rounded-(--radius-control) px-2.5 py-2 text-left text-sm font-medium wrap-break-word hover:bg-(--surface-raised);
+    @apply flex w-full items-center gap-2.5 rounded-control px-2.5 py-2 text-left text-sm font-medium wrap-break-word hover:bg-(--surface-raised);
   }
   .nav-item[aria-pressed=true] {
     @apply bg-(--surface-selected) text-indigo-800 dark:text-indigo-200;
@@ -97,7 +103,7 @@ body {
   }
 
   .choice-card {
-    @apply rounded-(--radius-panel) border border-zinc-200 p-3 text-left transition-colors disabled:opacity-60 dark:border-zinc-700;
+    @apply rounded-panel border border-zinc-200 p-3 text-left transition-colors disabled:opacity-60 dark:border-zinc-700;
   }
   .choice-card:enabled:is(:hover, :focus-visible):not([aria-checked=true]) {
     border-color: var(--modified);
@@ -110,12 +116,12 @@ body {
   }
 
   .card {
-    @apply rounded-(--radius-panel) border border-zinc-200 bg-white shadow-2xs dark:border-zinc-800 dark:bg-zinc-900;
+    @apply rounded-panel border border-zinc-200 bg-white shadow-2xs dark:border-zinc-800 dark:bg-zinc-900;
   }
 
   /* Badges: neutral by default, tone via .badge-ok / -warn / -error / -info / -accent */
   .badge {
-    @apply inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2 py-0.5 align-middle text-xs leading-4 font-medium whitespace-nowrap text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300;
+    @apply inline-flex items-center gap-1 rounded-badge bg-zinc-100 px-2 py-0.5 align-middle text-xs leading-4 font-medium whitespace-nowrap text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300;
   }
   .badge-ok {
     @apply bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300;
@@ -136,15 +142,15 @@ body {
   /* Fields */
   .input,
   .select {
-    @apply w-full rounded-(--radius-control) border border-zinc-300 bg-white px-2 py-1.5 text-sm text-zinc-900 placeholder:text-zinc-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-400;
+    @apply min-h-(--control-height) w-full rounded-control border border-zinc-300 bg-white px-2 py-1 text-sm text-zinc-900 placeholder:text-zinc-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-400;
   }
-  /* native time/date controls have their own inner height: pin them to the text-input height (34px = .btn) */
+  /* Native time and date controls have their own inner height. */
   .input[type="time"],
   .input[type="date"] {
-    @apply h-[34px] py-0;
+    @apply h-(--control-height) py-0;
   }
   .input-sm {
-    @apply px-1.5 py-0.5 text-xs;
+    @apply min-h-(--control-height-sm) px-1.5 py-0.5 text-xs;
   }
   .link {
     @apply cursor-pointer text-indigo-700 hover:underline dark:text-indigo-300;
@@ -226,7 +232,7 @@ label:has(input:is([type=checkbox], [type=radio]):disabled):not(:has(input:enabl
     grid-column: 1 / -1;
   }
   .ff-player-controls {
-    @apply absolute inset-x-1 bottom-full flex-wrap items-center gap-1 rounded-lg border border-zinc-300 bg-white p-2 shadow-lg dark:border-zinc-700 dark:bg-zinc-900;
+    @apply absolute inset-x-1 bottom-full flex-wrap items-center gap-1 rounded-panel border border-zinc-300 bg-white p-2 shadow-lg dark:border-zinc-700 dark:bg-zinc-900;
   }
 }
 

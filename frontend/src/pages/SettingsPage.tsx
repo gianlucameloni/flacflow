@@ -200,7 +200,7 @@ function SettingsNavigation({ target, onGo }: { target: SettingsTarget; onGo: (t
                         aria-current={active ? "page" : undefined}
                         data-testid={`settings-nav-${g}-${s}`}
                         onClick={() => onGo({ group: g, section: s } as SettingsTarget)}
-                        className={`block w-full rounded-(--radius-control) px-2 py-1.5 text-left text-sm ${
+                        className={`block w-full rounded-control px-2 py-1.5 text-left text-sm ${
                           active ? "bg-indigo-50 font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
                         }`}
                       >

@@ -179,7 +179,7 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
       )}
       {(data?.error || q.error) && <p role="alert" className="text-sm text-red-600 dark:text-red-300">{data?.error ? t.msg(data.error) : errMsg(q.error)}</p>}
       <TabPanel idPrefix="purchases" value={tab} active key={tab + query}
-        className="min-h-24 flex-1 overflow-auto rounded-md border border-zinc-200 dark:border-zinc-700">
+        className="min-h-24 flex-1 overflow-auto rounded-control border border-zinc-200 dark:border-zinc-700">
         <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-medium uppercase text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
           <input type="checkbox" checked={all} disabled={!visible.length || busy} data-testid="purchases-select-all"
             aria-label={t("shortcuts.selectAll")} ref={el => { if (el) el.indeterminate = picked.length > 0 && !all; }}

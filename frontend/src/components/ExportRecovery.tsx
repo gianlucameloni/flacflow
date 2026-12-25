@@ -10,7 +10,7 @@ export function ExportRecovery({ runId, onStarted }: { runId: number; onStarted:
   const start = useMutation({ mutationFn: api.startExport, onSuccess: (run) => onStarted(run.id) });
   const result = review.data;
   const error = start.error ?? review.error;
-  return <section className="space-y-2 rounded-md border p-3">
+  return <section className="space-y-2 rounded-control border p-3">
     <Button size="sm" disabled={review.isPending || start.isPending} onClick={() => { start.reset(); review.mutate(); }}>
       {review.isPending ? t("common.loading") : t("export.reviewRecovery")}
     </Button>

@@ -127,7 +127,7 @@ export function SpectrogramDialog({ track, onClose, onPlay }: { track: TrackRow 
     >
       {track && (
         <>
-          <div className="overflow-auto rounded border border-zinc-200 bg-black dark:border-zinc-700" style={{ maxHeight: "60vh" }}>
+          <div className="overflow-auto rounded-chip border border-zinc-200 bg-black dark:border-zinc-700" style={{ maxHeight: "60vh" }}>
             {error && (
               <p className="p-4 text-sm text-red-400">
                 {error}
@@ -208,7 +208,7 @@ export function SpectrogramDialog({ track, onClose, onPlay }: { track: TrackRow 
             )}
           </div>
 
-          <div className="rounded-md border border-zinc-200 p-3 text-sm dark:border-zinc-700" data-testid="spectro-verdict">
+          <div className="rounded-control border border-zinc-200 p-3 text-sm dark:border-zinc-700" data-testid="spectro-verdict">
             {a?.status === "done" && d ? (
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">

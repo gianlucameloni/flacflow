@@ -32,7 +32,7 @@ function TrackDiff({ item }: { item: TimelineTrackDiff }) {
               <dd className="flex flex-wrap gap-1">
                 {pictures[side].map((picture, i) => (
                   <img key={i} src={api.pictureUrl(picture.hash)} alt={t("editTimeline.picture")} loading="lazy"
-                    className="h-10 w-10 rounded object-contain" />
+                    className="h-10 w-10 rounded-chip object-contain" />
                 ))}
                 {!pictures[side].length && t("workspace.noCover")}
               </dd>

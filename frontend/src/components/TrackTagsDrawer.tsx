@@ -62,7 +62,7 @@ export function TrackTagsDrawer({ side, label, path, tags, loading, error, gainP
           <>
             {gainPending && <p className="mb-2 text-xs text-zinc-600 dark:text-zinc-400">{t("export.destinationTagsGainPending")}</p>}
             {usb && (
-              <section className="mb-3 space-y-1 rounded-md border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="target-preview">
+              <section className="mb-3 space-y-1 rounded-control border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="target-preview">
                 <h3 className="font-semibold">{t("usb.preview")}</h3>
                 {!usb.images.length && <p>{t("usb.none")}</p>}
                 {usb.images.map((image, i) => <p key={i}>{t("usb.embedded", { width: image.width, height: image.height, size: image.bytes })}</p>)}
@@ -71,7 +71,7 @@ export function TrackTagsDrawer({ side, label, path, tags, loading, error, gainP
               </section>
             )}
             {artistOutput?.artist_mode && (
-              <section className="mb-3 space-y-1 rounded-md border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="artist-output-summary">
+              <section className="mb-3 space-y-1 rounded-control border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="artist-output-summary">
                 <h3 className="font-semibold">{t("artistOut.title")}{artistOutput.id3_version && t("artistOut.idVersion", { version: artistOutput.id3_version })}</h3>
                 <p>{t(`artistOut.${artistOutput.artist_mode}`)}</p>
                 {artistOutput.artist_mode === "credit_list" && (
@@ -82,7 +82,7 @@ export function TrackTagsDrawer({ side, label, path, tags, loading, error, gainP
               </section>
             )}
             {scrobble && (
-              <section className="mb-3 space-y-1 rounded-md border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="scrobble-check"
+              <section className="mb-3 space-y-1 rounded-control border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="scrobble-check"
                 aria-label={t("export.scrobbleTitle")}>
                 <h3 className="font-semibold">{t("export.scrobbleTitle")}</h3>
                 {scrobble.missing.length > 0 && (
@@ -105,7 +105,7 @@ export function TrackTagsDrawer({ side, label, path, tags, loading, error, gainP
                     {tags[k]?.map((v, i) => (
                       <dd key={i} className="wrap-anywhere whitespace-pre-wrap text-sm">
                         {/^(ALBUM)?ARTISTS?$/i.test(k) && tags[k]!.length > 1
-                          ? <span className="my-0.5 inline-block rounded bg-zinc-200 px-2 py-0.5 dark:bg-zinc-800">{v}</span>
+                          ? <span className="my-0.5 inline-block rounded-chip bg-zinc-200 px-2 py-0.5 dark:bg-zinc-800">{v}</span>
                           : v}
                       </dd>
                     ))}

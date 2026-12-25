@@ -162,7 +162,7 @@ export function VersionIntegration({ workspaceId, group, manualIds, audio, alter
           <div className="flex flex-wrap items-center gap-3 text-sm">
             {result.cover ? <>
               <img src={coverUrl ?? undefined}
-                alt={t("versionIntegration.donorCover")} className="h-14 w-14 rounded object-contain" />
+                alt={t("versionIntegration.donorCover")} className="h-14 w-14 rounded-chip object-contain" />
               <label className="flex items-center gap-2">
                 <input type="checkbox" disabled={!coverUrl && !takeCover} checked={takeCover} onChange={(e) => setTakeCover(e.target.checked)} />
                 {t("versionIntegration.takeCover")} · {result.cover.width} × {result.cover.height}

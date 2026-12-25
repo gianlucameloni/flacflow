@@ -84,7 +84,7 @@ export function CoverPanel({ selected, actions, albumTracks }: { albumTracks?: T
 
   return (
     <div
-      className={`space-y-2 rounded-md ${drag ? "ring-2 ring-indigo-400 ring-offset-2" : ""}`}
+      className={`space-y-2 rounded-control ${drag ? "ring-2 ring-indigo-400 ring-offset-2" : ""}`}
       data-testid="cover-panel"
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("Files")) {
@@ -105,7 +105,7 @@ export function CoverPanel({ selected, actions, albumTracks }: { albumTracks?: T
           <img
             src={decoded(g.pic.hash)?.data}
             alt=""
-            className="h-16 w-16 shrink-0 rounded object-cover"
+            className="h-16 w-16 shrink-0 rounded-chip object-cover"
           />
           <div className="min-w-0 flex-1 text-xs">
             {decoded(g.pic.hash)?.error && <span>{t("coverSearch.imageUnavailable")}</span>}
@@ -242,12 +242,12 @@ function FolderCard({ img, onPick }: { img: FolderImage; onPick: (path: string, 
   return (
           <button
             disabled={!source?.hash}
-            className="rounded-md border border-zinc-200 p-2 text-left text-xs hover:border-indigo-500 dark:border-zinc-700"
+            className="rounded-control border border-zinc-200 p-2 text-left text-xs hover:border-indigo-500 dark:border-zinc-700"
             onClick={() => source?.hash && onPick(img.path, source.hash)}
             data-testid="folder-image"
             title={img.path}
           >
-            <img src={source?.url} alt="" className="mb-1 aspect-square w-full rounded object-cover" />
+            <img src={source?.url} alt="" className="mb-1 aspect-square w-full rounded-chip object-cover" />
             {source?.error && <span>{t("coverSearch.imageUnavailable")}</span>}
             <div className="flex items-center gap-1 truncate font-medium">
               <span className="truncate">{img.name}</span>

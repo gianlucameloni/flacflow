@@ -109,7 +109,7 @@ function RipDeclarations({ notes }: { notes: RipNotes }) {
   return (
     <section
       aria-labelledby="rip-notes-heading"
-      className="space-y-2 wrap-anywhere rounded-md border border-zinc-200 p-3 text-sm dark:border-zinc-700"
+      className="space-y-2 wrap-anywhere rounded-control border border-zinc-200 p-3 text-sm dark:border-zinc-700"
     >
       <h3 id="rip-notes-heading" className="font-semibold">
         {t("ripNotes.title")}
@@ -244,7 +244,7 @@ function MeasurementsTable({ album, tracks, t }: { album: AlbumSummary; tracks: 
       role="region"
       aria-label={t("qualityReport.measurements")}
       tabIndex={0}
-      className="overflow-x-auto rounded-md border border-zinc-200 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-700"
+      className="overflow-x-auto rounded-control border border-zinc-200 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-700"
     >
       <table className="w-full min-w-[42rem] text-left text-sm">
         <caption className="sr-only">{t("qualityReport.measurements")}</caption>

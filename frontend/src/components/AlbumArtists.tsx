@@ -126,7 +126,7 @@ export function EditCredit({ group, label, onConfirm, onCancel, previewVariants 
       {split.names.length > 1 && <div role="group" aria-label={t("credits.joinWith")} className="flex flex-wrap items-center gap-1">
         <span className="mr-1">{t("credits.joinWith")}</span>
         {[...joinPresets, "custom"].map((item) =>
-          <Button size="sm" key={item} className="min-w-8 min-h-8" aria-pressed={activeJoin === item} variant={activeJoin === item ? "primary" : "secondary"}
+          <Button size="sm" key={item} className="min-w-8" aria-pressed={activeJoin === item} variant={activeJoin === item ? "primary" : "secondary"}
             onClick={() => setJoin(item)}>
             {item === "custom" ? t("credits.customJoin") : item.trim()}
           </Button>)}

@@ -105,8 +105,8 @@ export function PlayerLyrics({ item, time, duration, onSeek, onClose, inline = f
               const at = Math.max(0, line.time);
               return (
                 <li key={line.time} aria-current={selected ? "true" : undefined} ref={selected ? activeLine : undefined}
-                  className={selected ? "rounded bg-indigo-50 font-semibold text-indigo-900 dark:bg-indigo-950 dark:text-indigo-100" : ""}>
-                  <button type="button" className="flex w-full items-baseline gap-2 rounded px-2 py-1 text-start hover:bg-zinc-500/10"
+                  className={selected ? "rounded-chip bg-indigo-50 font-semibold text-indigo-900 dark:bg-indigo-950 dark:text-indigo-100" : ""}>
+                  <button type="button" className="flex w-full items-baseline gap-2 rounded-chip px-2 py-1 text-start hover:bg-zinc-500/10"
                     onClick={() => onSeek(duration > 0 ? Math.min(at, duration) : at)}>
                     <span className="w-10 shrink-0 tabular-nums text-zinc-500 dark:text-zinc-400">{formatDuration(Math.floor(at))}</span>
                     <span className="min-w-0 whitespace-pre-wrap break-words" dir="auto">{line.text}</span>

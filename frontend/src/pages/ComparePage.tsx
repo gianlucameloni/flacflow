@@ -54,7 +54,7 @@ function ExportBrowser({ onAdd, busy, scope = "export" }: { onAdd: (paths: strin
         {path === "" ? (scope === "reference" ? t("compare.referenceFoldersRead") : t("compare.exportRootsRead")) : d?.path ?? path}
       </p>
       {q.error && <Alert tone="error">{q.error.message}</Alert>}
-      <ul className="max-h-64 divide-y divide-zinc-100 overflow-auto rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+      <ul className="max-h-64 divide-y divide-zinc-100 overflow-auto rounded-control border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
         {path !== "" && (
           <li>
             <button className="w-full px-3 py-1.5 text-left text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/60" onClick={() => setPath(d?.parent ?? "")}>
@@ -180,7 +180,7 @@ function TrackPicker({ tracks, value, onPick }: { tracks: CompareWsTrack[]; valu
         onBlur={() => window.setTimeout(() => setOpen(false), 150)}
       />
       {open && (
-        <ul className="absolute z-30 mt-1 max-h-64 w-[28rem] max-w-[80vw] overflow-auto rounded-md border border-zinc-200 bg-white text-sm shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
+        <ul className="absolute z-30 mt-1 max-h-64 w-[28rem] max-w-[80vw] overflow-auto rounded-control border border-zinc-200 bg-white text-sm shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
           <li>
             <button className="w-full px-3 py-1.5 text-left text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800" onMouseDown={() => onPick(null)}>
               {t("compare.noMatch")}
@@ -204,7 +204,7 @@ function Confidence({ v }: { v: number }) {
   const tone = v >= 0.85 ? "bg-green-500" : v >= 0.5 ? "bg-amber-500" : "bg-red-500";
   return (
     <div className="flex items-center gap-2" title={`${Math.round(v * 100)}%`}>
-      <div className="h-1.5 w-16 overflow-hidden rounded bg-zinc-200 dark:bg-zinc-800">
+      <div className="h-1.5 w-16 overflow-hidden rounded-chip bg-zinc-200 dark:bg-zinc-800">
         <div className={`h-full ${tone}`} style={{ width: `${Math.round(v * 100)}%` }} />
       </div>
       <span className="text-xs tabular-nums">{Math.round(v * 100)}%</span>
@@ -343,7 +343,7 @@ function Results() {
                 <Fragment key={it.ref_id}>
                   <tr className="cursor-pointer border-t border-zinc-100 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/50" onClick={() => setOpen(open === it.ref_id ? null : it.ref_id)} data-result={it.ref_id} data-verdict={it.verdict.verdict} data-audio={it.verdict.audio}>
                     <td className="px-2 py-1.5">
-                      <button type="button" className="rounded p-1.5" aria-expanded={expanded}
+                      <button type="button" className="rounded-chip p-1.5" aria-expanded={expanded}
                         aria-controls={expanded ? detailId : undefined}
                         aria-label={`${t(expanded ? "compare.collapse" : "compare.expand")} ${it.match.track?.title || it.name}`}>
                         {expanded ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}

@@ -125,7 +125,7 @@ export const PlayerCollections = memo(function PlayerCollections() {
       </div>}
     {playlists.length > 0 && <section aria-labelledby="player-playlists-label" className="space-y-2">
       <h3 id="player-playlists-label" className="text-sm font-semibold">{t("player.savedPlaylists")}</h3>
-      <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-700 dark:border-zinc-700">
+      <ul className="divide-y divide-zinc-200 rounded-control border border-zinc-200 dark:divide-zinc-700 dark:border-zinc-700">
         {playlists.map((playlist) => {
           const available = availableItems(playlist.items);
           const unavailable = availability.data ? playlist.items.length - available.length : 0;
@@ -160,13 +160,13 @@ export const PlayerCollections = memo(function PlayerCollections() {
         })}
       </ul>
     </section>}
-    {favorites.length > 0 && <details className="rounded-md border border-zinc-200 px-2 py-1 dark:border-zinc-700">
+    {favorites.length > 0 && <details className="rounded-control border border-zinc-200 px-2 py-1 dark:border-zinc-700">
       <summary className="cursor-pointer py-1 text-sm font-semibold">{t("player.favorites")}</summary>
       <ul className="max-h-56 divide-y divide-zinc-200 overflow-auto dark:divide-zinc-700">
         {favorites.map((item) => renderTrack(item, item.libraryId!, undefined, true))}
       </ul>
     </details>}
-    <details className="rounded-md border border-zinc-200 px-2 py-1 dark:border-zinc-700">
+    <details className="rounded-control border border-zinc-200 px-2 py-1 dark:border-zinc-700">
       <summary className="cursor-pointer py-1 text-sm font-semibold">{t("player.history")}</summary>
       <div className="flex flex-wrap items-center justify-between gap-2 py-1 text-sm">
         <label className="flex items-center gap-2"><input type="checkbox" checked={historyEnabled}

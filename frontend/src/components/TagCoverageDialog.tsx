@@ -16,7 +16,7 @@ function CoverageBar({ row, total, label }: { row: TagCoverageRow; total: number
   const pct = (n: number) => (total > 0 ? (n / total) * 100 : 0);
   return (
     <div role="img" aria-label={label} className="flex h-2.5 w-full items-stretch overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-700">
-      <div className="bg-emerald-500" style={{ width: `${pct(row.complete)}%` }} />
+      <div className="bg-green-500" style={{ width: `${pct(row.complete)}%` }} />
       <div className="bg-amber-500" style={{ width: `${pct(row.partial)}%` }} />
       <div className="bg-red-500" style={{ width: `${pct(row.missing)}%` }} />
     </div>
@@ -66,7 +66,7 @@ export function TagCoverageDialog({ open, onClose, onPick }: { open: boolean; on
       {q.data && rows.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("coverage.empty")}</p>}
       {rows.length > 0 && (
         <p className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400" data-testid="coverage-legend">
-          <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-emerald-500" aria-hidden />{t("coverage.complete")}</span>
+          <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-green-500" aria-hidden />{t("coverage.complete")}</span>
           <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-amber-500" aria-hidden />{t("coverage.partial")}</span>
           <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-red-500" aria-hidden />{t("coverage.missing")}</span>
         </p>

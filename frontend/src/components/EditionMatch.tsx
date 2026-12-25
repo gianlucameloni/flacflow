@@ -240,7 +240,7 @@ function TrackLists({ left, right, leftLabel, rightLabel, alignment }: {
   return (
     <div className="space-y-1">
       <p className={MUTED}>{t("edition.tracklistHelp")}{unmatched > 0 && ` · ${t("metadata.noAlignment")} (${unmatched})`}</p>
-      <div role="region" tabIndex={0} aria-label={t("edition.tracklist")} className="max-h-72 overflow-auto rounded-md border border-zinc-200 dark:border-zinc-700">
+      <div role="region" tabIndex={0} aria-label={t("edition.tracklist")} className="max-h-72 overflow-auto rounded-control border border-zinc-200 dark:border-zinc-700">
         <table className={TABLE} data-testid="edition-tracklist">
           <thead className={`sticky top-0 ${HEADER} dark:bg-zinc-800`}>
             <tr>
@@ -318,7 +318,7 @@ export function EditionMatch({ albumId, includeRules, comparison, candidates, ma
       )}
       {rightRelease && (
         <>
-          <div className="overflow-hidden rounded-md border border-zinc-200 dark:border-zinc-700">
+          <div className="overflow-hidden rounded-control border border-zinc-200 dark:border-zinc-700">
             <table className={TABLE} data-testid="edition-facts">
               <caption className="sr-only">{t("edition.details")}</caption>
               <colgroup><col className="w-1/4 sm:w-1/5" /><col /><col /></colgroup>

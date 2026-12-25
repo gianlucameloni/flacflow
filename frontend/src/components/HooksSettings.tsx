@@ -37,7 +37,7 @@ function HookRow({ row, view, onChange }: { row: Row; view: HooksView; onChange:
   const toggleDest = (d: Destination) =>
     onChange({ destinations: view.destinations.filter((x) => (x === d ? !row.destinations.includes(d) : row.destinations.includes(x))) });
   return (
-    <div className="space-y-2 rounded border border-zinc-200 p-3 dark:border-zinc-800" data-testid={`hook-${row.script}`}>
+    <div className="space-y-2 rounded-chip border border-zinc-200 p-3 dark:border-zinc-800" data-testid={`hook-${row.script}`}>
       <div className="flex flex-wrap items-center gap-2">
         <Terminal size={16} aria-hidden className="text-zinc-500 dark:text-zinc-400" />
         <span className="font-mono text-sm font-semibold">{row.script}</span>

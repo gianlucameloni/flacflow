@@ -177,3 +177,40 @@ test("a failed request shows the error and can be retried", async ({ api, page }
     await expect(main.getByText("Database is locked")).toHaveCount(0);
   }
 });
+
+test("neighbouring controls share their height and corners", async ({ api, page, state }) => {
+  await withLibrary(api, state, async () => {
+    for (const [url, area] of [
+      ["/#/library", ".library-filter-row"], ["/#/library", ".library-search"], ["/#/settings?tab=albums&section=rules", ".ff-settings-content"],
+      ["/#/settings?tab=library&section=equalizer", ".ff-settings-content"],
+    ] as const) {
+      await page.goto("/#/library");
+      if (url === "/#/library") await page.locator(".library-rail").getByRole("button", { name: "Album", exact: true }).click();
+      else await page.goto(url);
+      const controls = page.locator(area).locator(".btn:visible, .input:visible, .select:visible");
+      await expect(controls.first()).toBeVisible();
+      await eachSkin(page, async (name) => {
+        const mixed = await controls.evaluateAll((items) => items.flatMap((el, i) => {
+          const next = items[i + 1];
+          if (!next || next.parentElement !== el.parentElement) return [];
+          const a = el.getBoundingClientRect(), b = next.getBoundingClientRect();
+          if (Math.abs(a.height - b.height) <= 1) return [];
+          return b.left >= a.right && b.top < a.bottom ? [`${el.textContent || el.tagName} ${a.height} / ${next.textContent || next.tagName} ${b.height}`] : [];
+        }));
+        expect(mixed, `${name} ${url} ${area}`).toEqual([]);
+      });
+    }
+  });
+});
+
+test("the suggested step of a Workspace row stands out", async ({ api, page }) => {
+  await api.openWorkspace("Acquisti/HDtracks");
+  await page.goto("/#/");
+  const step = page.getByTestId("workspace-guide-row").first();
+  await expect(step).toBeVisible();
+  await eachSkin(page, async (name) => {
+    const [fill, plain] = await Promise.all([step, page.getByTestId("workspace-export").or(page.locator(".btn:not(.btn-accent,.btn-primary,.btn-ghost)")).first()]
+      .map((el) => el.evaluate((node) => getComputedStyle(node).backgroundColor)));
+    expect(fill, name).not.toBe(plain);
+  });
+});

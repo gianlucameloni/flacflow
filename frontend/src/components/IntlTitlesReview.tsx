@@ -265,7 +265,7 @@ export function IntlTitlesReview({ albumId, onClose, release, choose: setRelease
           <div role="cell" className="intl-name-workspace">
             <label>
               <span className="intl-name-mobile-label">{t("intlReview.colInternational")}</span>
-              <input className="input h-9 !py-1" value={state.value} disabled={saving || field.ambiguous} aria-label={t("intlReview.resultFor", { name: field.current })} data-testid="intl-result" onChange={(event) => {
+              <input className="input" value={state.value} disabled={saving || field.ambiguous} aria-label={t("intlReview.resultFor", { name: field.current })} data-testid="intl-result" onChange={(event) => {
                 const value = event.target.value;
                 setRow(field, { value, checked: value.trim() !== (field.existing ?? "") });
               }} />
@@ -276,7 +276,7 @@ export function IntlTitlesReview({ albumId, onClose, release, choose: setRelease
               <a className="link text-xs" href={`https://musicbrainz.org/release/${encodeURIComponent(typedCandidate.release.slice(12))}`} target="_blank" rel="noreferrer">{chipText(typedCandidate)}</a>
             )}
           </div>
-          <div role="cell" data-testid="intl-status" className={`intl-name-status text-xs ${status === "review" || status === "remove" ? "text-amber-700 dark:text-amber-300" : selected ? "text-blue-700 dark:text-blue-300" : "text-zinc-600 dark:text-zinc-400"}`}>
+          <div role="cell" data-testid="intl-status" className={`intl-name-status text-xs ${status === "review" || status === "remove" ? "text-amber-700 dark:text-amber-300" : selected ? "text-indigo-700 dark:text-indigo-300" : "text-zinc-600 dark:text-zinc-400"}`}>
             {t(`intlReview.status.${status}`)}
           </div>
           <div role="cell" className="intl-name-export">
@@ -369,7 +369,7 @@ export function IntlTitlesReview({ albumId, onClose, release, choose: setRelease
         )}
         {q.error && <Alert tone="error">{q.error.message}</Alert>}
         {noMatch && (
-          <div className="space-y-1 rounded-md border border-zinc-200 p-3 text-sm dark:border-zinc-700" data-testid="intl-no-match">
+          <div className="space-y-1 rounded-control border border-zinc-200 p-3 text-sm dark:border-zinc-700" data-testid="intl-no-match">
             <p>{t("intlReview.noMatch", { sources: titleSources(data?.sources) })}</p>
             <p className="text-xs text-zinc-600 dark:text-zinc-400">{t("intlReview.manualHint")}</p>
           </div>

@@ -397,7 +397,7 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
             value={length} disabled={!!runningTest} onChange={(e) => { editPassage(); setLength(e.target.value); }} />
         </label>
         {eq && <label className="grid min-w-0 wrap-anywhere gap-1 text-sm">{t("comparison.matchMode")}
-          <select className="select h-[34px] min-w-0 py-0" value={mode} disabled={!!runningTest || loading}
+          <select className="select min-w-0" value={mode} disabled={!!runningTest || loading}
             onChange={e => {
               const value = e.target.value as MatchMode;
               clearPassage();

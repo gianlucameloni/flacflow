@@ -125,7 +125,7 @@ function StarterDialog({ profiles, encoders, settings, onCreated, onClose }: Pro
           </select>
         </Field>
       )}
-      <div className="space-y-1 rounded-md bg-zinc-50 p-3 text-sm dark:bg-zinc-800" data-testid="starter-profile-preview">
+      <div className="space-y-1 rounded-control bg-zinc-50 p-3 text-sm dark:bg-zinc-800" data-testid="starter-profile-preview">
         <p className="font-medium">{starter.format}{id === "portable" && ` · ${t("starterProfiles.bitrateOnly", { n: AAC_DEFAULT_BITRATE })}`}{id === "car" && encoderDetails && ` · ${encoderDetails}`}</p>
         <p>{starter.coverPx ? t("starterProfiles.coverMax", { n: starter.coverPx }) : t("starterProfiles.coverOriginal")}</p>
         <code className="block break-all text-xs">{base && `${base.replace(/\/+$/, "")}/`}{YEAR_ALBUM_EXAMPLE}.{ext}</code>

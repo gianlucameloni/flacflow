@@ -77,7 +77,7 @@ export function RunOutcomes({ r }: { r: ExportRun }) {
               h.output.trim() !== "" && (
                 <details className="mt-1 text-xs">
                   <summary className="cursor-pointer text-zinc-600 dark:text-zinc-400">{t("hooks.outputTail")}</summary>
-                  <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-zinc-100 p-2 font-mono text-caption text-zinc-800 dark:bg-zinc-900 dark:text-zinc-200">{h.output}</pre>
+                  <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-chip bg-zinc-100 p-2 font-mono text-caption text-zinc-800 dark:bg-zinc-900 dark:text-zinc-200">{h.output}</pre>
                 </details>
               )
             }

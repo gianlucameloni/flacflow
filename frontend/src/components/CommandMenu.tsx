@@ -140,7 +140,7 @@ export function CommandMenu({ path, toClean, onShortcuts, workbenchCommands, wor
               aria-selected={i === selected}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => choose(i)}
-              className={`cursor-pointer rounded px-3 py-2 text-sm ${i === selected ? "bg-indigo-100 text-indigo-900 dark:bg-indigo-950 dark:text-indigo-100" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"}`}
+              className={`cursor-pointer rounded-chip px-3 py-2 text-sm ${i === selected ? "bg-indigo-100 text-indigo-900 dark:bg-indigo-950 dark:text-indigo-100" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"}`}
             >
               {groupLabel && <span className="text-xs opacity-80">{t(groupLabel)} › </span>}{t(label)}
             </li>

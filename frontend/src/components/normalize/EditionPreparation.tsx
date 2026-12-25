@@ -210,7 +210,7 @@ export function EditionPreparation({ request, release, ctx, album, credits, init
             ) : missing || warn || stale ? (
               <TriangleAlert size={16} className="text-amber-600" aria-hidden />
             ) : (
-              <CheckCircle2 size={16} className="text-emerald-600" aria-hidden />
+              <CheckCircle2 size={16} className="text-green-600" aria-hidden />
             )}
             <span className="mr-auto">{label}</span>
             <strong className="tabular-nums">{pending ? t("common.loading") : missing || stale ? "—" : result}</strong>
@@ -271,7 +271,7 @@ export function EditionPreparation({ request, release, ctx, album, credits, init
                   </span>
                   <span className="text-xs opacity-80">{t(`norm.modeHelp.${m}`)}</span>
                   {sampleTitle && (
-                    <div className="mt-auto rounded-md bg-zinc-500/10 p-2 text-xs">
+                    <div className="mt-auto rounded-control bg-zinc-500/10 p-2 text-xs">
                       {intlActive ? (
                         <>
                           <div>
@@ -284,7 +284,7 @@ export function EditionPreparation({ request, release, ctx, album, credits, init
                             )}
                           </div>
                           {exportDest && (
-                            <div className="mt-0.5 text-emerald-700 dark:text-emerald-300">
+                            <div className="mt-0.5 text-green-700 dark:text-green-300">
                               <strong>{t("norm.inExportedFile")}:</strong> {proj.main || "—"}
                               {proj.original && <span className="opacity-80"> ({proj.original})</span>}
                             </div>
@@ -294,7 +294,7 @@ export function EditionPreparation({ request, release, ctx, album, credits, init
                         <div>
                           <span className="opacity-75">{sampleTitle.current || "—"}</span>
                           {" → "}
-                          <strong className="text-emerald-700 dark:text-emerald-300">
+                          <strong className="text-green-700 dark:text-green-300">
                             {styleDiffParts(sampleTitle.current, exPrimary).map((part, idx) =>
                               part.changed ? (
                                 <mark key={idx} className="norm-diff-mark">{part.text}</mark>

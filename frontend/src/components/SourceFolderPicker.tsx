@@ -55,7 +55,7 @@ export function SourceFolderPicker({
         {t("common.source")}
         {path ? `/${path}` : ""}
       </p>
-      <ul className="max-h-64 divide-y divide-zinc-100 overflow-auto rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+      <ul className="max-h-64 divide-y divide-zinc-100 overflow-auto rounded-control border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
         {path !== "" && (
           <li>
             <button className="w-full px-3 py-1.5 text-left text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/60" onClick={() => setPath(data?.parent ?? "")}>

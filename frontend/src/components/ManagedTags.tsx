@@ -10,7 +10,7 @@ export function Chips({ title, tags, testId, count = tags.length }: { title: str
       <ul className="flex flex-wrap gap-1">
         {tags.map((k) => (
           <li key={k}>
-            <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs dark:bg-zinc-800" data-testid="schema-chip">
+            <code className="rounded-chip bg-zinc-100 px-1.5 py-0.5 text-xs dark:bg-zinc-800" data-testid="schema-chip">
               {k}
             </code>
           </li>
@@ -27,7 +27,7 @@ export function ManagedTags({ tags, testId }: { tags: string[]; testId: string }
       <Chips count={tags.length} title={t("rule.fromSchema.managed")} tags={tags.filter(k => !k.endsWith("_INTL"))} />
       <div className="flex flex-wrap items-center gap-1">
         {tags.filter(k => k.endsWith("_INTL")).map(k => (
-          <code key={k} className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs dark:bg-zinc-800" data-testid="schema-chip">{k}</code>
+          <code key={k} className="rounded-chip bg-zinc-100 px-1.5 py-0.5 text-xs dark:bg-zinc-800" data-testid="schema-chip">{k}</code>
         ))}
         <Badge tone="info">{t("settings.tagsManaged")}</Badge>
       </div>

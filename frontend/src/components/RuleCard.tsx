@@ -80,13 +80,13 @@ export function RuleCard({ rule, draft, onChange, info, onTest, testing, testHin
       ref={sortable.setNodeRef}
       id={`rule-${rule.id}`} data-testid="rule-card"
       style={style}
-      className={`rounded-(--radius-control) border bg-white dark:bg-zinc-900 ${
+      className={`rounded-control border bg-white dark:bg-zinc-900 ${
         sortable.isDragging ? "z-10 shadow-lg" : ""
       } border-zinc-200 dark:border-zinc-700`}
     >
       <div className="flex items-center gap-2 px-2 py-2">
         <button
-          className="cursor-grab touch-none rounded px-1 py-1 text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200"
+          className="cursor-grab touch-none rounded-chip px-1 py-1 text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200"
           aria-label={t("settings.dragToReorder", { name: ruleName })}
           {...sortable.attributes}
           {...sortable.listeners}
@@ -101,7 +101,7 @@ export function RuleCard({ rule, draft, onChange, info, onTest, testing, testHin
           aria-label={t(draft.enabled ? "settings.disableRuleNamed" : "settings.enableRuleNamed", { name: ruleName })}
           title={draft.enabled ? t("settings.disable") : t("settings.enabled2")}
         />
-        <button className="min-w-0 flex-1 rounded text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <button className="min-w-0 flex-1 rounded-chip text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
           <div className="truncate text-sm font-medium">
             {ruleName}
           </div>

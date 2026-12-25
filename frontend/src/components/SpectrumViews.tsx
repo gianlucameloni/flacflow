@@ -129,7 +129,7 @@ export function SpectrumViews({ spectra, enabled, preamp, plot, seek }: Props) {
         )}
         <div className="flex flex-wrap items-center gap-2 tabular-nums" data-testid="spectrum-dbfs">
           <span>{scale.low}</span>
-          <span className="h-2 w-24 rounded-sm" style={{ background: gradient(intensity) }} />
+          <span className="h-2 w-24 rounded-chip" style={{ background: gradient(intensity) }} />
           <span>
             {view === "contrast"
               ? t("spectrum.tilt", { high: scale.high, tilt })
@@ -140,7 +140,7 @@ export function SpectrumViews({ spectra, enabled, preamp, plot, seek }: Props) {
       {compare && (
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {t("spectrum.tint")} <span>−{range}</span>
-          <span className="h-2 w-24 rounded-sm" style={{ background: gradient(changes) }} /> +{range} dB
+          <span className="h-2 w-24 rounded-chip" style={{ background: gradient(changes) }} /> +{range} dB
         </div>
       )}
       <div ref={plot} className="space-y-2" data-testid="spectrum-plots">
@@ -388,7 +388,7 @@ function SpectrumPlot({
         </div>
         <button
           type="button"
-          className={`relative ${eqEnabled ? "h-[clamp(4rem,calc(26dvh_-_10rem),8rem)] sm:h-[clamp(4.5rem,calc(26dvh_-_8.5rem),10rem)]" : "h-[clamp(10rem,50dvh,30rem)]"} cursor-crosshair overflow-hidden rounded-sm bg-[#0a0f1d] focus-visible:ring-2 focus-visible:ring-indigo-500`}
+          className={`relative ${eqEnabled ? "h-[clamp(4rem,calc(26dvh_-_10rem),8rem)] sm:h-[clamp(4.5rem,calc(26dvh_-_8.5rem),10rem)]" : "h-[clamp(10rem,50dvh,30rem)]"} cursor-crosshair overflow-hidden rounded-chip bg-[#0a0f1d] focus-visible:ring-2 focus-visible:ring-indigo-500`}
           aria-label={t("spectrum.seekPlot", { name })}
           onPointerMove={(e) => inspect(locate(e))}
           onKeyDown={(e) => {
