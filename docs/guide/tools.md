@@ -64,7 +64,9 @@ or their international forms if both are in the files. Refresh an older index on
 pick up the additional tags.
 
 Pick several values in a filter to include any of them. A second filter narrows the
-results. For example, choose *Jazz* and *Fusion*, then *FLAC*. Switch between album
+results. For example, choose *Jazz* and *Fusion*, then *FLAC*. Use the browser’s Back and Forward buttons to retrace your steps through artists,
+tags, folders and views. The browser remembers the search, selection and scroll
+position for each visit in this tab. Switch between album
 covers, a list of albums and a track table without losing your filters. Use *Save view* beside *Filters*
 to repeat the search in this browser. On a small screen, open *Views* first. Open *Smart playlists* to play any saved view.
 Every time you start it, FlacFlow runs the search again across the whole index.

@@ -328,3 +328,50 @@ test("the Library shows its empty page actions only after the folders load", asy
   release();
   await expect(history).toBeVisible();
 });
+
+test("album cards underline only their title on hover and keyboard focus", async ({ api, page, state }) => {
+  await withLibrary(api, state, async () => {
+    await page.goto("/#/library");
+    const album = page.getByTestId("library-album").first();
+    await eachSkin(page, async name => {
+      await album.hover();
+      await expect(album, name).toHaveCSS("text-decoration-line", "none");
+      await expect(album.locator("strong"), name).toHaveCSS("text-decoration-line", "underline");
+      await page.mouse.move(1, 1);
+      await page.keyboard.press("Tab");
+      await album.focus();
+      await expect(album, name).toHaveCSS("outline-style", "solid");
+      await expect(album, name).toHaveCSS("text-decoration-line", "none");
+      await expect(album.locator("strong"), name).toHaveCSS("text-decoration-line", "underline");
+      await page.keyboard.press("Shift+Tab");
+    });
+  });
+});
+
+test("radios without a choice stay empty and a mixed checkbox keeps its mark", async ({ page }) => {
+  await page.goto("/#/settings");
+  await page.getByTestId("settings-content").waitFor();
+  await page.evaluate(() => {
+    const group = document.createElement("div");
+    group.id = "test-options";
+    group.style.cssText = "position:fixed;top:50%;z-index:9999";
+    group.innerHTML = '<input type="radio" name="test"><input type="radio" name="test"><input type="checkbox">';
+    group.querySelectorAll("input")[2]!.indeterminate = true;
+    document.body.prepend(group);
+  });
+  const controls = page.locator("#test-options input");
+  await eachSkin(page, async name => {
+    await controls.evaluateAll(inputs => { (inputs[0] as HTMLInputElement).checked = false; });
+    const style = () => controls.evaluateAll(inputs => inputs.map(i => ({
+      fill: getComputedStyle(i).backgroundColor, mark: getComputedStyle(i, "::before").content,
+    })));
+    const empty = await style();
+    expect(empty[0], name).toEqual(empty[1]);
+    expect(empty[0]!.mark, name).toBe("none");
+    expect(empty[2]!.mark, name).not.toBe("none");
+    await controls.first().check();
+    const picked = await style();
+    expect(picked[0]!.fill, name).not.toBe(empty[0]!.fill);
+    expect(picked[1], name).toEqual(empty[1]);
+  });
+});

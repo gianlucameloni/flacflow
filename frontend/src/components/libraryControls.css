@@ -1,10 +1,11 @@
-:is(.library-page, .record-page) :is(a[href], summary:not(:where(.library-folder-toggle)), button:enabled:not(.btn, .nav-item, .filter-chip, .card, .library-play, [role], [aria-pressed]),
+:is(.library-page, .record-page) :is(a[href], summary:not(:where(.library-folder-toggle)), button:enabled:not(.btn, .nav-item, .filter-chip, .card, .library-play, .library-album-link, [role], [aria-pressed]),
   label:has(input:is([type=checkbox],[type=radio]):enabled)
 ):not([aria-disabled=true]):is(:hover, :focus-visible) {
   text-decoration: underline;
   text-underline-offset: .18em;
 }
 
+.library-page .library-album-link:enabled:is(:hover, :focus-visible) > strong,
 .library-page button.card:enabled:is(:hover, :focus-visible) .font-medium {
   text-decoration: underline;
   text-underline-offset: .18em;

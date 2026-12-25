@@ -932,6 +932,8 @@ export function NamesReview({
     const boundaryEditor = openCredit === key && (
       <div className="norm-ng-span">
         <EditCredit
+          key={currentPrimary}
+          primary={currentPrimary}
           group={group}
           label={rowLabel}
           onCancel={() => setEditingCredit()}

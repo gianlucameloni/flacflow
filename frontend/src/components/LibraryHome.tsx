@@ -85,7 +85,7 @@ export function LibraryHome({ open, play, browse, scroll, rows }: Props) {
     return items.map(a => {
       const track = resume ? history?.unfinished_albums.find(row => row.album_id === a.id) : undefined;
       return <article className="discovery-tile" key={a.id}>
-        <button type="button" className="block w-full text-left" onClick={() => open(a)}>
+        <button type="button" className="library-album-link block w-full text-left" onClick={() => open(a)}>
           <LibraryCover album={a} />
           <strong className="mt-2 block truncate" title={a.title}>{a.title}</strong>
           <span className="block truncate text-xs opacity-80">{a.artist}</span>

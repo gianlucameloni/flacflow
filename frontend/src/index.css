@@ -44,16 +44,16 @@ body {
   :where(input:is([type=checkbox], [type=radio])) {
     @apply inline-grid size-4 shrink-0 appearance-none place-content-center rounded-[min(3px,var(--radius-control))] border border-zinc-500 bg-(--surface) align-middle;
   }
-  :where(input[type=radio]) {
+  input[type=radio] {
     @apply rounded-full;
   }
-  :where(input:is([type=checkbox], [type=radio])):is(:checked, :indeterminate) {
+  /* A radio group without a choice matches :indeterminate on every option. */
+  :where(input:is([type=checkbox], [type=radio])):checked,
+  :where(input[type=checkbox]):indeterminate {
     @apply border-(--accent) bg-(--accent);
   }
-  :where(input[type=radio]:indeterminate:not(:checked)) {
-    @apply border-zinc-500 bg-(--surface);
-  }
-  :where(input:is([type=checkbox], [type=radio])):is(:checked, :indeterminate)::before {
+  :where(input:is([type=checkbox], [type=radio])):checked::before,
+  :where(input[type=checkbox]):indeterminate::before {
     content: "";
     width: .75rem;
     height: .75rem;
@@ -65,9 +65,6 @@ body {
   }
   :where(input[type=radio]):checked::before {
     clip-path: circle(28%);
-  }
-  :where(input[type=radio]):indeterminate:not(:checked)::before {
-    content: none;
   }
   :where(input:is([type=checkbox], [type=radio]):disabled) {
     @apply opacity-50;

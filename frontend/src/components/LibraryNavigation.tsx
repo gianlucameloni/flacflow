@@ -1,6 +1,7 @@
 import { LibraryMore, useLibraryPages } from "./LibraryPages";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Folder, Plus, X } from "lucide-react";
+import { useRememberVisit, useVisit } from "../hooks/useVisit";
 import { useState } from "react";
 import { api } from "../api/client";
 import {
@@ -46,7 +47,9 @@ function Choices({ field, query, choose, narrow }: {
   narrow?: (option: LibraryGroup, role: CreditRole) => void;
 }) {
   const t = useT();
-  const [text, setText] = useState("");
+  const visit = useVisit<string>("choices." + field);
+  const [text, setText] = useState(visit.initial ?? "");
+  useRememberVisit(visit, () => text);
   const values = useLibraryPages(["groups", field, query, text.trim()],
     (offset, limit, signal) => {
       const params = libraryParams(query);
