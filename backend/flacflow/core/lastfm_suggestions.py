@@ -17,7 +17,7 @@ from sqlmodel import Session
 from ..db.session import begin_write
 from . import cover_search, general, http_policy
 from .export import profiles as prof
-from .lastfm import API_URL, CREDENTIALS, SETTING_SUGGESTIONS
+from .lastfm import API_URL, CREDENTIALS, MERGED_SEARCH, SETTING_SUGGESTIONS
 from .library_media import musicbrainz_id
 from .online import http
 
@@ -35,12 +35,12 @@ class LastfmProblem(Exception):
 
 
 def enabled(session: Session) -> bool:
-    return prof.get_setting(session, SETTING_SUGGESTIONS) is True
+    return prof.get_setting(session, SETTING_SUGGESTIONS) == MERGED_SEARCH
 
 
 def enable(session: Session, value: bool) -> None:
     begin_write(session)
-    prof.store_setting(session, SETTING_SUGGESTIONS, value)
+    prof.store_setting(session, SETTING_SUGGESTIONS, MERGED_SEARCH if value else False)
     session.commit()
 
 

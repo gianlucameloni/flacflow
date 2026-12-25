@@ -10,7 +10,9 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -47,6 +49,19 @@ _PATHS = {
 }
 
 
+_check: ContextVar[Callable[[], None]] = ContextVar("check_search", default=lambda: None)
+
+
+@contextmanager
+def while_connected(check: Callable[[], None]) -> Iterator[None]:
+    """Stop between provider calls when the browser cancels this search."""
+    token = _check.set(check)
+    try:
+        yield
+    finally:
+        _check.reset(token)
+
+
 def _text(value: object) -> str:
     return value.strip()[:500] if isinstance(value, str) else ""
 
@@ -71,14 +86,17 @@ def _list(response: object) -> list[dict[str, Any]]:
 
 def _lb(url: str, ua: str, body: Any = None) -> Any:
     """ListenBrainz sometimes answers with a browser check instead of JSON. Wait and ask once more, then give up."""
+    _check.get()()
     try:
         return http._json(url, ua, gate=_GATE.wait, body=body)
     except json.JSONDecodeError:
         http._sleep(CHECK_PAUSE)
+        _check.get()()
         return http._json(url, ua, gate=_GATE.wait, body=body)
 
 
 def _mb(path: str, ua: str, **params: Any) -> dict[str, Any]:
+    _check.get()()
     return _dict(http._mb_json(f"{http.MUSICBRAINZ_URL}/{path}?{http._q(**params, fmt='json')}", ua))
 
 
@@ -132,21 +150,31 @@ def _score(position: int, weight: float = 1.0) -> float:
 
 
 def _merge_artists(items: list[dict[str, Any]], others: list[tuple[str, str | None]], name: str) -> list[dict[str, Any]]:
-    """One ranking by position. Names decide what matches, since Last.fm can hold the ID of a namesake."""
-    merged = {normalized(item["artist"]): item for item in reversed(items)}
-    scores = {normalized(item["artist"]): _score(i) for i, item in reversed(list(enumerate(items, 1)))}
+    """Keep distinct identities, even when Last.fm returns an empty list."""
+    by_name: dict[str, list[int]] = {}
+    scores = [_score(i) for i in range(1, len(items) + 1)]
+    for index, item in enumerate(items):
+        by_name.setdefault(normalized(item["artist"]), []).append(index)
     seen = {normalized(name)}
+    known = {item["id"] for item in items}
     for i, (other, mbid) in enumerate(others, 1):
         key = normalized(other)
         if key in seen:
             continue
         seen.add(key)
-        scores[key] = scores.get(key, 0) + _score(i)
-        if key in merged:
-            merged[key]["sources"].append("lastfm")
-        else:
-            merged[key] = {"id": mbid, "artist": other, "album": "", "detail": "", "basis": "artist", "sources": ["lastfm"]}
-    return sorted(merged.values(), key=lambda item: -scores[normalized(item["artist"])])
+        candidates = by_name.get(key, [])
+        if candidates:
+            # Last.fm IDs can point to namesakes. Never transfer their vote on a conflict.
+            matches = [j for j in candidates if not mbid or items[j]["id"] == mbid]
+            if len(matches) == 1:
+                j = matches[0]
+                scores[j] += _score(i)
+                items[j]["sources"].append("lastfm")
+        elif not mbid or mbid not in known:
+            items.append({"id": mbid, "artist": other, "album": "", "detail": "", "basis": "artist", "sources": ["lastfm"]})
+            scores.append(_score(i))
+            known.add(mbid)
+    return [items[j] for j in sorted(range(len(items)), key=lambda j: -scores[j])]
 
 
 def _result(items: list[dict[str, Any]], failures: list[Exception], *, ranked: bool = False) -> dict[str, Any]:
@@ -181,6 +209,7 @@ def artists(
         failures.append(exc)
     if lastfm:
         try:
+            _check.get()()
             items = _merge_artists(items, lastfm.similar_artists(name), name)
         except LastfmProblem as exc:
             failures.append(exc)
@@ -257,6 +286,7 @@ def albums(title: str, artist: str, group: str | None, recordings: list[str], ar
         _add_popular(items, artist_id, ua, failures)
     if lastfm and artist_id != VARIOUS and normalized(artist) not in ("", "various artists"):
         try:
+            _check.get()()
             others = lastfm.similar_artists(artist)
         except LastfmProblem as exc:
             failures.append(exc)
@@ -294,6 +324,7 @@ def _merge_albums(
             key = normalized(other)
             if key not in ranks:
                 continue
+            _check.get()()
             album = next((name for name in lastfm.top_albums(other) if (key, normalized(name)) not in seen), None)
             if album:
                 missing -= 1

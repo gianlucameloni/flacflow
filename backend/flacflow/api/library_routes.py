@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import mutagen
+from anyio import from_thread
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse, Response
 from PIL import Image
@@ -390,21 +391,29 @@ def get_matches(
     return library_matches.matches(session, library.Access(settings), manager.current(session))
 
 
-def _suggest(find: Callable[[str], Any], settings: Settings) -> Any:
+def _suggest(request: Request, find: Callable[[str], Any], settings: Settings) -> Any:
+    def check() -> None:
+        if from_thread.run(request.is_disconnected):
+            raise fail(499, "library.similar_unavailable")
+
     try:
-        return find(cover_search.user_agent(settings.version))
+        with similar.while_connected(check):
+            return find(cover_search.user_agent(settings.version))
     except (OSError, ValueError) as exc:
         raise fail(503, "library.similar_unavailable") from exc
 
 
 @router.post("/albums/{album_id}/similar")
 def similar_albums(
-    album_id: int, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+    request: Request,
+    album_id: int, use_lastfm: bool = False, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
     album, _ = _album_rows(session, album_id)
     seed = library_browse.album_seed(session, album)
-    source = lastfm_suggestions.source(session, settings.version)
-    return _suggest(lambda ua: similar.albums(**seed, ua=ua, lastfm=source), settings)
+    source = lastfm_suggestions.source(session, settings.version) if use_lastfm else None
+    result = _suggest(request, lambda ua: similar.albums(**seed, ua=ua, lastfm=source), settings)
+    library_browse.attach_local_albums(session, result["items"])
+    return result
 
 
 class SimilarArtists(BaseModel):
@@ -413,29 +422,34 @@ class SimilarArtists(BaseModel):
 
 @router.post("/artists/similar")
 def similar_artists(
-    body: SimilarArtists, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+    request: Request,
+    body: SimilarArtists, use_lastfm: bool = False, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
     seed = library_browse.artist_seed(session, body.artist)
     if seed is None:
         raise fail(404, "library.not_found")
-    source = lastfm_suggestions.source(session, settings.version)
-    return _suggest(lambda ua: similar.artists(**seed, ua=ua, lastfm=source), settings)
+    source = lastfm_suggestions.source(session, settings.version) if use_lastfm else None
+    result = _suggest(request, lambda ua: similar.artists(**seed, ua=ua, lastfm=source), settings)
+    library_browse.attach_local_albums(session, result["items"])
+    return result
 
 
 @router.get("/similar/{kind}/{mbid}/links")
 def similar_links(
+    request: Request,
     kind: similar.Kind, mbid: UUID, country: Literal["us", "it"] = "us", settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, str]:
-    return _suggest(lambda ua: similar.links(kind, str(mbid), country, ua), settings)
+    return _suggest(request, lambda ua: similar.links(kind, str(mbid), country, ua), settings)
 
 
 @router.get("/similar/{kind}/links")
 def similar_named_links(
+    request: Request,
     kind: similar.Kind, artist: Annotated[str, Query(min_length=1, max_length=500)],
     album: Annotated[str, Query(max_length=500)] = "", mbid: UUID | None = None, country: Literal["us", "it"] = "us",
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, str]:
-    return _suggest(lambda ua: similar.named_links(kind, str(mbid) if mbid else None, artist, album, country, ua), settings)
+    return _suggest(request, lambda ua: similar.named_links(kind, str(mbid) if mbid else None, artist, album, country, ua), settings)
 
 
 @router.get("/inspection")

@@ -3,9 +3,11 @@ import urllib.error
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
+from sqlmodel import Session
 from test_library import add, index, tagged
 
-from flacflow.core import lastfm_suggestions
+from flacflow.core import lastfm_suggestions, library_browse
+from flacflow.core.export import profiles
 from flacflow.core.online import http, similar
 
 
@@ -195,9 +197,9 @@ def test_artist_lists_merge_only_after_opt_in(client, settings, make_flac, onlin
     answers["similar-artists"] = artist_rows(12)
     extra["artist.getSimilar"] = lastfm_artists("Künstler", "BAND 5", "New", "Band 11", "BAND 5")
 
-    def search():
+    def search(allow=True):
         http.clear_cache()
-        result = client.post("/api/library/artists/similar", json={"artist": "Künstler"}).json()
+        result = client.post("/api/library/artists/similar", params={"use_lastfm": allow}, json={"artist": "Künstler"}).json()
         return [(i["artist"], i["sources"]) for i in result["items"]]
 
     both = ["listenbrainz", "lastfm"]
@@ -205,6 +207,7 @@ def test_artist_lists_merge_only_after_opt_in(client, settings, make_flac, onlin
     assert client.get("/api/lastfm").json()["suggestions"] is False
     assert search() == [(f"Band {n}", ["listenbrainz"]) for n in range(10)] and not asked
     assert client.put("/api/lastfm/suggestions", json={"enabled": True}).json()["suggestions"] is True
+    assert len(search(False)) == 10 and not asked
     merged = search()
     # High in both, then low in ListenBrainz (12th) but found by both, then the first of a single list.
     assert merged[:4] == [("Band 5", both), ("Band 11", both), ("Band 0", ["listenbrainz"]), ("Band 1", ["listenbrainz"])]
@@ -227,7 +230,7 @@ def test_album_ranking_uses_similar_artists_from_lastfm(online, lastfm):
     }[params["artist"]]
     source = lastfm_suggestions.Source("k", "1")
 
-    def search():
+    def search(allow=True):
         http.clear_cache()
         found = similar.albums("Études", "Künstler", GROUP, [TRACK], SEED, "test", source)
         return [(i["album"], i["sources"]) for i in found["items"]]
@@ -278,3 +281,59 @@ def test_lastfm_links_need_a_confirmed_name(client, online):
     answers["ws/2/release?"] = {"releases": [{"relations": [{"url": {"resource": "https://tidal.com/album/2"}}]}]}
     assert client.get("/api/library/similar/album/links", params={"artist": "Künstler", "album": "Études"}).json() == {
         "tidal": "https://tidal.com/album/2"}
+
+
+def test_legacy_consent_does_not_authorize_merged_searches(client):
+    with Session(client.app.state.engine) as session:
+        profiles.set_setting(session, "lastfm_suggestions", True)
+        assert not lastfm_suggestions.enabled(session)
+    state = client.get("/api/lastfm").json()
+    assert state["suggestions_review"] and not state["suggestions"]
+
+
+@pytest.mark.parametrize("extra", [[], [("Echo", None)], [("Echo", uid(102))], [("Echo", uid(101))]])
+def test_namesakes_keep_their_own_votes(extra):
+    items = [{"artist": "Echo", "id": uid(i), "sources": ["listenbrainz"]} for i in (100, 101)]
+    merged = similar._merge_artists(items, extra, "Seed")
+    assert len(merged) == 2
+    assert [i["id"] for i in merged if "lastfm" in i["sources"]] == ([uid(101)] if extra == [("Echo", uid(101))] else [])
+
+
+def test_local_matches_preserve_editions_and_reject_conflicts(client, settings, make_flac):
+    root = settings.export_flac / "Music"
+    for i, artist_id in enumerate((100, 100, 101)):
+        tagged(make_flac, root / str(i) / "song.flac", ARTIST="Echo", ALBUMARTIST="Echo",
+               MUSICBRAINZ_ARTISTID=uid(artist_id), MUSICBRAINZ_RELEASEGROUPID=uid(200 if i < 2 else 201))
+    add(client, root)
+    items = [{"artist": "Echo", "album": title, "id": uid(n) if n else None}
+             for title, n in [("", 100), ("", 101), ("", None), ("Études", 200), ("Études", 202), ("Études", None)]]
+    with Session(client.app.state.engine) as session:
+        library_browse.attach_local_albums(session, items)
+    assert [len(i["local"]) for i in items] == [2, 1, 0, 2, 0, 0]
+    assert "path" not in json.dumps(items)
+
+
+def test_cancel_before_second_provider(online):
+    answers, calls = online
+    answers["similar-recordings"] = []
+    answers["top-release-groups"] = []
+
+    def check():
+        if calls:
+            raise RuntimeError("cancel")
+
+    with similar.while_connected(check), pytest.raises(RuntimeError, match="cancel"):
+        similar.albums("Seed", "Band", GROUP, [TRACK], SEED, "test")
+
+
+def test_local_match_without_ids_needs_unique_name_and_title(client, settings, make_flac):
+    root = settings.export_flac / "Music"
+    tagged(make_flac, root / "1.flac")
+    add(client, root)
+    first = {"artist": "KÜNSTLER", "album": "études", "id": uid(10)}
+    second = {**first, "id": uid(11)}
+    with Session(client.app.state.engine) as session:
+        library_browse.attach_local_albums(session, [first])
+        assert first["local"][0]["title"] == "Études"
+        library_browse.attach_local_albums(session, [first, second])
+        assert not first["local"] and not second["local"]

@@ -14,7 +14,7 @@ import { Loading } from "./ui/QueryState";
 
 const PurchaseCompare = lazy(() => import("./PurchaseCompare").then(m => ({ default: m.PurchaseCompare })));
 
-export function LibraryCover({ album }: { album: LibraryAlbum }) {
+export function LibraryCover({ album }: { album: Pick<LibraryAlbum, "id" | "cover" | "available"> }) {
   const [failed, setFailed] = useState(false);
   return (
     <span className="grid aspect-square w-full place-items-center overflow-hidden rounded-cover bg-zinc-100 text-zinc-400 dark:bg-zinc-800">

@@ -323,9 +323,10 @@ export const api = {
   libraryInspect: (cursor: number, signal: AbortSignal) =>
     request<{ cursor: number | null; checked: number; items: { id: number; path: string; duplicate: string | null; available: boolean }[] }>(
       `api/library/inspection?cursor=${cursor}`, { signal }),
-  similarAlbums: (id: number) => request<SimilarResult>(`api/library/albums/${id}/similar`, { method: "POST" }),
-  similarArtists: (artist: string) =>
-    request<SimilarResult>("api/library/artists/similar", { method: "POST", ...json({ artist }) }),
+  similarAlbums: (id: number, signal: AbortSignal, lastfm: boolean) =>
+    request<SimilarResult>(`api/library/albums/${id}/similar?use_lastfm=${lastfm}`, { method: "POST", signal }),
+  similarArtists: (artist: string, signal: AbortSignal, lastfm: boolean) =>
+    request<SimilarResult>(`api/library/artists/similar?use_lastfm=${lastfm}`, { method: "POST", signal, ...json({ artist }) }),
   similarLinks: (kind: "artist" | "album", item: SimilarItem, country: "us" | "it", signal: AbortSignal) => {
     if (item.sources.includes("listenbrainz"))
       return request<SimilarLinks>(`api/library/similar/${kind}/${item.id}/links?country=${country}`, { signal });
