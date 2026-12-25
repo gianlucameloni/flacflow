@@ -49,6 +49,7 @@ class GeneralIn(BaseModel):
     accuraterip_enabled: StrictBool | None = None
     auto_analyze: bool | None = None
     dsd_rate: str | None = None
+    review_retention_minutes: int | None = Field(default=None, strict=True, ge=15, le=10080)
     max_encoders: int | None = Field(default=None, strict=True, ge=1, le=general.MAX_AUDIO_WORKERS)
     cover_min_side: int | None = None
     archive_dir: str | None = None
@@ -166,6 +167,10 @@ def put_general(
         prof.set_setting(session, general.SETTING_COVER_NAMES, new_names)
     if new_dsd is not None:
         prof.set_setting(session, general.SETTING_DSD_RATE, new_dsd)
+    if body.review_retention_minutes is not None:
+        prof.set_setting(session, general.SETTING_REVIEW_MINUTES, body.review_retention_minutes)
+        request.app.state.review_store.set_minutes(body.review_retention_minutes)
+        request.app.state.bus.publish("reviews.changed")
     if body.max_encoders is not None and "max_encoders" not in settings.model_fields_set:
         prof.set_setting(session, general.SETTING_MAX_ENCODERS, body.max_encoders)
     if new_cover_min is not None:
@@ -335,4 +340,6 @@ def reset(body: ResetRequest, request: Request, session: Session = Depends(get_s
             if previous.enabled or previous.devices:
                 devices.save(previous)
             raise
+        state.review_store.set_minutes(general.review_minutes(session))
+        state.bus.publish("reviews.changed")
         return {"backup": target.name}

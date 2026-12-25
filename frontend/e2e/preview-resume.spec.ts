@@ -73,6 +73,12 @@ test("reopening a partial export keeps the same albums", async ({ api, page }) =
   const plan = page.waitForResponse("**/api/export/plan");
   await rows.filter({ hasText: "Spectrum" }).getByRole("checkbox").check();
   const original = await plan;
+  // Simulate a return the next morning without changing the server's clock.
+  await page.addInitScript(() => {
+    const key = "flacflow.preview.export";
+    const saved = JSON.parse(localStorage.getItem(key) ?? "null");
+    if (saved) localStorage.setItem(key, JSON.stringify({ ...saved, savedAt: Date.now() - 12 * 3600000 }));
+  });
   const resumed = page.waitForResponse("**/api/export/plan");
   await page.reload();
   const response = await resumed;

@@ -3,8 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useLocation, useRouter, useSearch } from "@tanstack/react-router";
 import { AlertTriangle, ArrowRight, Check, ChevronDown, ChevronRight, ExternalLink, Info, Play, Square, X } from "lucide-react";
 import { createContext, useCallback, useContext, useImperativeHandle, type Ref, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api } from "../api/client";
-import { previewId, readPreview, resumeAlbums } from "../api/preview";
+import { api, request } from "../api/client";
+import type { Review } from "../api/reviews";
+import { previewId, readPreview, savedSelection } from "../api/preview";
 import { hasAnyIntl } from "../grid/intl";
 import { DESTINATIONS, destLabel, type Destination } from "../api/types";
 import { TRACK_TAGS_DRAWER_ID, TrackTagsDrawer, type TrackTagsSide } from "../components/TrackTagsDrawer";
@@ -723,7 +724,7 @@ function SelectionSummary({ albums }: { albums: AlbumSummary[] }) {
   );
 }
 
-function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: number | undefined; search: ExportAlbumSearch; onStarted: (id: number) => void; /** set when the report of the last run can be shown instead */ onShowReport?: () => void }) {
+function Setup({ workspaceId, search, onStarted, onShowReport, savedAlbums }: { savedAlbums?: number[]; workspaceId: number | undefined; search: ExportAlbumSearch; onStarted: (id: number) => void; /** set when the report of the last run can be shown instead */ onShowReport?: () => void }) {
   const t = useT();
   const qc = useQueryClient();
   const router = useRouter();
@@ -746,7 +747,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
   const [dests, setDests] = useState<Record<Destination, boolean> | null>(null);
   const previewScope = JSON.stringify([workspaceId, search.only, search.exclude, search.selection]);
   const [selected, setSelected] = useState<Set<number> | null>(() =>
-    restored ? new Set(restored.selected) : inputs ? (inputs.album_ids ? new Set(inputs.album_ids) : null) : resumeAlbums(previewScope));
+    restored ? new Set(restored.selected) : inputs ? (inputs.album_ids ? new Set(inputs.album_ids) : null) : savedAlbums ? new Set(savedAlbums) : null);
   const [customSuffixes, setAlbumSuffixes] = useState(() => inputs?.album_folder_suffixes ?? readExportSuffixes(workspaceId));
   const [notesAlbum, setNotesAlbum] = useState<AlbumSummary | null>(null);
   const [editingFolder, setEditingFolder] = useState<number | null>(null);
@@ -1690,6 +1691,16 @@ function ExportFlow({ search }: { search: ExportAlbumSearch }) {
   const [runId, setRunId] = useState<number | null>(null);
   const [dismissed, setDismissed] = useState<number | null>(null);
   const [reportShown, setReportShown] = useState(false);
+  // Only restore a local selection while its check is running or still available on this server.
+  const scope = JSON.stringify([ws.data?.id, search.only, search.exclude, search.selection]);
+  const saved = !resumed && !entry?.sharedReview ? savedSelection(scope) : null;
+  const previous = useQuery({
+    queryKey: ["saved-export", saved?.id],
+    enabled: !!saved,
+    queryFn: () => request<Review[]>("api/reviews"),
+    gcTime: 0,
+    retry: false,
+  });
   if (!ws.data || (search.selection === undefined && !flow.ready)) return <QueryState of={[ws, ...flow.queries]} />;
   // nothing to export without a workspace: the Workspace page offers the purchases and the folder browser
   if (ws.data?.status !== "loaded") return <Navigate to="/" replace />;
@@ -1698,6 +1709,9 @@ function ExportFlow({ search }: { search: ExportAlbumSearch }) {
   const staleReport = !!latest && latest.status !== "running" && flow.stale && !reportShown;
   const showLatest = (entry?.sharedReview?.kind !== "export" || reportShown || latest?.status === "running") && search.selection === undefined && (!resumed || reportShown || latest?.status === "running");
   const shown = runId ?? (latest && latest.id !== dismissed && !staleReport && showLatest ? latest.id : null);
+  if (shown === null && saved && previous.isPending) return <QueryState of={[previous]} />;
+  const savedAlbums = saved && previous.data?.some(r =>
+    r.kind === "export" && r.workspace === ws.data?.id && r.key === saved.id) ? saved.albums : undefined;
   return shown !== null ? (
     <RunView
       runId={shown}
@@ -1708,7 +1722,7 @@ function ExportFlow({ search }: { search: ExportAlbumSearch }) {
       }}
     />
   ) : (
-    <Setup key={`${ws.data.id}:${entry?.__TSR_key}`} workspaceId={ws.data.id} search={search} onStarted={setRunId} onShowReport={latest && search.selection === undefined ? () => (setDismissed(null), setReportShown(true)) : undefined} />
+    <Setup savedAlbums={savedAlbums} key={`${ws.data.id}:${entry?.__TSR_key}`} workspaceId={ws.data.id} search={search} onStarted={setRunId} onShowReport={latest && search.selection === undefined ? () => (setDismissed(null), setReportShown(true)) : undefined} />
   );
 }
 

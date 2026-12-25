@@ -12,6 +12,7 @@ from test_library import add, tagged
 from flacflow.core import player_copy
 from flacflow.core.export import audit, planner
 from flacflow.core.procgate import ProcessGate
+from flacflow.core.review_store import ReviewStore
 from flacflow.core.reviews import Review, Reviews
 
 
@@ -22,14 +23,16 @@ def finished(client, key):
     return wait_until(done, 15)
 
 
-def test_reports_expire_and_do_not_cross_workspaces():
-    jobs = Reviews()
+def test_reports_expire_and_do_not_cross_workspaces(tmp_path, monkeypatch):
+    store = ReviewStore(tmp_path / "checks.db", 1440)
+    jobs = Reviews(store)
     job = jobs.start(Review("audit", 4, {}), lambda: None)
     job.thread.join()
-    assert jobs.find(job.id, 4) and not jobs.find(job.id, 5)
-    assert jobs.list(None) == []
-    job.expires = time.monotonic() - 1
-    assert jobs.find(job.id, 4) is None
+    assert store.report(job.id, 4, 0) and not store.report(job.id, 5, 0)
+    assert store.recent(None, True) == []
+    tomorrow = time.time() + 86401
+    monkeypatch.setattr(time, "time", lambda: tomorrow)
+    assert store.report(job.id, 4, 0) is None
 
 
 def test_library_scan_and_large_playlist(client, settings, make_flac):

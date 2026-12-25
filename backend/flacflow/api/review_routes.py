@@ -5,6 +5,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query, Request
 from sqlmodel import Session
 
+from ..core.review_store import PAGE
 from ..core.reviews import Busy, Review, Reviews
 from ..i18n import fail
 from .deps import get_session
@@ -30,7 +31,9 @@ def recent(request: Request, details: bool = False, workspace: int | None = Depe
     jobs = state.reviews.list(workspace)
     if workspace is not None:
         jobs.extend(state.preview_results.recent(workspace, state.cleanup_previews, details))
-    return sorted(jobs, key=lambda row: row["started"], reverse=True)
+    saved = {row["id"]: row for row in state.review_store.recent(workspace, details)}
+    saved.update((job["id"], job) for job in jobs)
+    return sorted(saved.values(), key=lambda row: row["started"], reverse=True)
 
 
 def find(request: Request, key: str, workspace: int | None = Depends(workspace_id)) -> Review:
@@ -41,10 +44,17 @@ def find(request: Request, key: str, workspace: int | None = Depends(workspace_i
 
 
 @router.get("/{key}")
-def result(offset: int = Query(0, ge=0), job: Review = Depends(find)) -> dict[str, Any]:
+def result(request: Request, key: str, offset: int = Query(0, ge=0, le=2**53),
+           workspace: int | None = Depends(workspace_id)) -> dict[str, Any]:
+    job = request.app.state.reviews.find(key, workspace)
+    if not job:
+        saved = request.app.state.review_store.report(key, workspace, offset)
+        if saved is None:
+            raise fail(404, "reviews.expired")
+        return saved
     summary = job.summary()
     size = len(job.rows)
-    end = min(offset + 500, size)
+    end = min(offset + PAGE, size)
     return {**summary, "context": job.context if not offset else None, "rows": job.rows[offset:end],
             "more": end < size}
 

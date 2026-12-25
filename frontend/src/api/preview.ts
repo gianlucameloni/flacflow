@@ -11,7 +11,7 @@ export function previewId(kind: "export" | "cleanup" | "archive", scope: string,
       const previous = JSON.parse(saved);
       if (previous?.scope === scope && /^\d+(-\d+){3}$/.test(previous.id)) id = previous.id;
     }
-    localStorage.setItem(name, JSON.stringify({ scope, id, albums, savedAt: Date.now() }));
+    localStorage.setItem(name, JSON.stringify({ scope, id, albums }));
   } catch {
     // Storage is optional in private browsing.
   }
@@ -45,12 +45,12 @@ export async function readPreview<T>(load: () => Promise<T>, signal?: AbortSigna
   }
 }
 
-export function resumeAlbums(scope: string): Set<number> | null {
+export function savedSelection(scope: string): { id: string; albums: number[] } | null {
   if (opened.has("flacflow.preview.export")) return null;
   try {
     const saved = JSON.parse(localStorage.getItem("flacflow.preview.export") ?? "null");
-    if (saved?.scope === scope && Date.now() - saved.savedAt < 900_000 &&
-      Array.isArray(saved.albums) && saved.albums.every(Number.isSafeInteger)) return new Set(saved.albums);
+    if (saved?.scope === scope && typeof saved.id === "string" &&
+      Array.isArray(saved.albums) && saved.albums.every(Number.isSafeInteger)) return saved;
   } catch {
     // Use the selection from the URL.
   }
