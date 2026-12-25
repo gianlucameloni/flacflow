@@ -162,6 +162,42 @@ body {
     @apply rounded-panel border border-zinc-200 bg-white shadow-2xs dark:border-zinc-800 dark:bg-zinc-900;
   }
 
+  /* Icons grow with the text. Lucide writes the size in pixels on the element. */
+  :where(svg.lucide[width="11"]) { width: 0.6875rem; height: 0.6875rem; }
+  :where(svg.lucide[width="12"]) { width: 0.75rem; height: 0.75rem; }
+  :where(svg.lucide[width="13"]) { width: 0.8125rem; height: 0.8125rem; }
+  :where(svg.lucide[width="14"]) { width: 0.875rem; height: 0.875rem; }
+  :where(svg.lucide[width="15"]) { width: 0.9375rem; height: 0.9375rem; }
+  :where(svg.lucide[width="16"]) { width: 1rem; height: 1rem; }
+  :where(svg.lucide[width="17"]) { width: 1.0625rem; height: 1.0625rem; }
+  :where(svg.lucide[width="18"]) { width: 1.125rem; height: 1.125rem; }
+  :where(fieldset) {
+    min-width: 0;
+  }
+
+  /* One disclosure marker: a chevron that turns when the section opens. */
+  summary {
+    @apply cursor-pointer list-none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary:not(.btn, [data-marker="none"])::before {
+    content: "";
+    display: inline-block;
+    flex: none;
+    width: 0.875em;
+    height: 0.875em;
+    margin-inline-end: 0.375em;
+    vertical-align: -0.1em;
+    background: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+    transition: rotate 150ms;
+  }
+  details[open] > summary::before {
+    rotate: 90deg;
+  }
+
   /* Column headers: one line, one look. A long one is cut by its column, never broken inside a word. */
   thead :is(th, [role=columnheader]) {
     @apply overflow-hidden text-start text-xs font-medium tracking-wide text-ellipsis whitespace-nowrap text-zinc-500 uppercase dark:text-zinc-400;
@@ -169,7 +205,7 @@ body {
 
   /* Badges: neutral by default, tone via .badge-ok / -warn / -error / -info / -accent */
   .badge {
-    @apply inline-flex items-center gap-1 rounded-badge bg-zinc-100 px-2 py-0.5 align-middle text-xs leading-4 font-medium whitespace-nowrap text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300;
+    @apply inline-flex items-center gap-1 rounded-badge bg-zinc-200/70 px-2 py-0.5 align-middle text-xs leading-4 font-medium whitespace-nowrap text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300;
   }
   .badge-ok {
     @apply bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300;

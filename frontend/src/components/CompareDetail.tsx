@@ -227,7 +227,7 @@ export function SpectrumChart({ sp }: { sp: CmpSpectrum }) {
         {yt.map((v) => (
           <g key={v}>
             <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className="stroke-zinc-200 dark:stroke-zinc-800" />
-            <text x={L - 6} y={y(v) + 3} textAnchor="end" className="fill-zinc-500 text-[10px]">
+            <text x={L - 6} y={y(v) + 3} textAnchor="end" className="fill-zinc-500 text-[0.625rem]">
               {v}
             </text>
           </g>
@@ -235,12 +235,12 @@ export function SpectrumChart({ sp }: { sp: CmpSpectrum }) {
         {xt.map((f) => (
           <g key={f}>
             <line y1={T} y2={H - B} x1={x(f)} x2={x(f)} className="stroke-zinc-200 dark:stroke-zinc-800" />
-            <text x={x(f)} y={H - B + 14} textAnchor="middle" className="fill-zinc-500 text-[10px]">
+            <text x={x(f)} y={H - B + 14} textAnchor="middle" className="fill-zinc-500 text-[0.625rem]">
               {f >= 1000 ? `${f / 1000} k` : f}
             </text>
           </g>
         ))}
-        <text x={W / 2} y={H - 4} textAnchor="middle" className="fill-zinc-500 text-[10px]">
+        <text x={W / 2} y={H - 4} textAnchor="middle" className="fill-zinc-500 text-[0.625rem]">
           {t("compare.hzLogScale")}
         </text>
         {SERIES.map((s) => sp[s.key] && <path key={s.key} d={path(sp[s.key] as (number | null)[])} fill="none" stroke={s.color} strokeWidth={1.6} strokeDasharray={s.dash} data-series={s.key} />)}

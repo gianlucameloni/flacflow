@@ -105,7 +105,7 @@ export function AllTracksView({ flowSlot, hiddenAlbums, asideToggle }: { asideTo
 
   const textFilter = (
     <div className="relative">
-      <Search size={14} aria-hidden className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-zinc-500" />
+      <Search size={14} aria-hidden className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400" />
       <input
         data-filter-input
         className="input w-52 !pl-7"

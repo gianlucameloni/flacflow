@@ -382,7 +382,7 @@ function ComparisonImage({ title, source, size, url, zoom, empty }: {
             onError={() => setFailed(src)}
             data-testid="cover-comparison-image"
           />
-        ) : <p className="px-2 text-center text-sm text-zinc-500">{empty ?? t("coverSearch.imageUnavailable")}</p>}
+        ) : <p className="px-2 text-center text-sm text-zinc-500 dark:text-zinc-400">{empty ?? t("coverSearch.imageUnavailable")}</p>}
       </div>
       <figcaption className="space-y-0.5 text-sm">
         <p className="font-medium">{title}</p>

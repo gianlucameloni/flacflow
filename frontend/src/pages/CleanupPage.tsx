@@ -204,7 +204,7 @@ function StatusIcon({ status, copyOnly }: { status: CleanupAlbumStatus | "waitin
     ) : status === "done" ? (
       <Check size={14} aria-hidden className="text-green-700 dark:text-green-400" />
     ) : status === "skipped" ? (
-      <MinusCircle size={14} aria-hidden className="text-zinc-500" />
+      <MinusCircle size={14} aria-hidden className="text-zinc-500 dark:text-zinc-400" />
     ) : status === "failed" ? (
       <XCircle size={14} aria-hidden className="text-red-700 dark:text-red-400" />
     ) : (

@@ -51,8 +51,7 @@ export function EqSection() {
       <p className="text-sm opacity-80">{t("eqStore.intro")}</p>
       <BrowserPresets store={store} />
       {store.error && <Alert tone="error">{store.error.message}</Alert>}
-      <Button onClick={() => edit()} disabled={store.busy}>{t("eqStore.new")}</Button>
-      <EqFiles />
+      <EqFiles create={<Button onClick={() => edit()} disabled={store.busy}>{t("eqStore.new")}</Button>} />
       {!store.presets.length && !store.busy && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("eqStore.empty")}</p>}
       <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
         {store.presets.map((p) => <li key={p.name} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">

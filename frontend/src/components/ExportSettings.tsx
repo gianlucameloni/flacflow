@@ -1,6 +1,6 @@
 import { useSearch } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ChevronRight, Copy, Folder, Lock, Plus, Trash2, X } from "lucide-react";
+import { AlertTriangle, Copy, Folder, Lock, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { AAC_DEFAULT_BITRATE, type ChecksumMode, EXTRA_EXTENSIONS, type ExtraExtension, OPUS_DEFAULT_BITRATE, destLabel } from "../api/types";
@@ -322,7 +322,6 @@ function DestinationEditor<T extends DestinationConfig>({
       {extra}
       <details open={advOpen} onToggle={(e) => setAdvOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid={`advanced-${ext}`} className="group rounded-control border border-zinc-200 dark:border-zinc-700">
         <summary className="flex cursor-pointer select-none items-center gap-1 rounded-chip px-3 py-2 text-sm font-medium" aria-label={t("exportSettings.advancedOf", { title })}>
-          <ChevronRight size={14} aria-hidden className="transition-transform group-open:rotate-90" />
           {t("exportSettings.advanced")}
         </summary>
         <div className="space-y-3 border-t border-zinc-200 p-3 dark:border-zinc-700">
@@ -611,7 +610,7 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
   return (
     <div className="space-y-4">
       <div className="card flex flex-wrap items-end gap-3 p-4">
-        <Field label={t("exportSettings.profileName")} className="min-w-48 flex-1">
+        <Field label={t("exportSettings.profileName")} className="min-w-[min(12rem,100%)] flex-1">
           <input className="input" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
         </Field>
         <Button icon={Copy} disabled={dirty} title={dirty ? t("exportSettings.saveBeforeDuplicating") : ""} onClick={() => dup.mutate()}>

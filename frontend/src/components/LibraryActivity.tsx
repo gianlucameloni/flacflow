@@ -42,7 +42,7 @@ export function LibraryActivity() {
     {undo.isSuccess && <Alert tone="info">{t("activity.undone")}</Alert>}
     <div className="max-h-64 divide-y overflow-auto">
       {recent.data?.map(item => <div key={item.batch} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-        <span>{new Date(item.created).toLocaleString()} · {t(item.batch.startsWith("move-") ? "activity.move" : item.batch.startsWith("tags-") ? "replace.tags" : item.batch.startsWith("replace-") ? "replace.title" : item.batch.startsWith("add-") ? "complete.title" : "activity.export")} · {t("activity.files", { n: item.count })} · {label(item.status)}<span className="block break-all text-xs text-zinc-500">{item.folder}</span></span>
+        <span>{new Date(item.created).toLocaleString()} · {t(item.batch.startsWith("move-") ? "activity.move" : item.batch.startsWith("tags-") ? "replace.tags" : item.batch.startsWith("replace-") ? "replace.title" : item.batch.startsWith("add-") ? "complete.title" : "activity.export")} · {t("activity.files", { n: item.count })} · {label(item.status)}<span className="block break-all text-xs text-zinc-500 dark:text-zinc-400">{item.folder}</span></span>
         <Button size="sm" onClick={() => { undo.reset(); select(item.batch); }}>{t("activity.review")}</Button>
       </div>)}
     </div>

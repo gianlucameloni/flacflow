@@ -2509,6 +2509,7 @@ export const it = {
   "settings.archiveFolderUnusable": "La cartella impostata non è più utilizzabile: {error}",
   "settings.archiveOfOriginals": "Archivio degli originali",
   "settings.archiveOriginalsClean": "In Pulizia scegli «Archivia originali» per spostare o copiare gli acquisti dopo l’esportazione. L’archivio mantiene il percorso dalla radice della sorgente, ad esempio Qobuz/Artista/Album. Con le regole qui sotto puoi scegliere una cartella per ogni provider.",
+  "settings.rootAvailable": "cartella disponibile",
   "settings.archiveRootAvailable": "radice d'archivio disponibile",
   "settings.archiveTheOriginals": "Archivia gli originali",
   "settings.archiveRules": "Regole d'archiviazione",

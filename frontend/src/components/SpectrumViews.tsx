@@ -228,7 +228,7 @@ function MeanSpectrum({ spectra, region, correction }: { spectra: PlayerSpectra;
         <span className="text-amber-300">┄ {NAMES.equalized}</span>
       </figcaption>
       <div className="flex gap-2">
-        <div className="flex flex-col justify-between text-[10px]">
+        <div className="flex flex-col justify-between text-[0.625rem]">
           <span>0</span>
           <span>−48</span>
           <span>−96</span>
@@ -375,7 +375,7 @@ function SpectrumPlot({
         )}
       </div>
       <div className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-stretch">
-        <div className="relative select-none text-[10px] tabular-nums text-zinc-600 dark:text-zinc-300" aria-hidden>
+        <div className="relative select-none text-[0.625rem] tabular-nums text-zinc-600 dark:text-zinc-300" aria-hidden>
           {ticks.map(({ fraction, hz }) => (
             <span
               key={fraction}

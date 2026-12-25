@@ -36,6 +36,13 @@ for (const k of Object.keys(it)) {
   }
 }
 
+// English copy follows American spelling, like the product name of each step (Normalize, Analyze).
+const BRITISH = /\b\w*(?:nalys(?:e|ed|es|ing)|(?:ormal|eneral|andard|apital|ecogn|rgan|ptim|ustom|inim|axim|ynchron|nitial|qual|anit|ummar)is(?:e|ed|er|es|ing|ation)|[Cc]olour|avourite|ehaviour|ancell(?:ed|ing)|atalogue|entre|abelled|[Gg]rey)\w*\b/g;
+for (const [k, m] of Object.entries(en)) {
+  if (k.startsWith("settingsSearch.")) continue; // search terms keep both spellings
+  for (const s of forms(m)) for (const [word] of s.replace(/\{\w+\}/g, "").matchAll(BRITISH)) errors.push(`${k}: "${word}" is British spelling in en.ts`);
+}
+
 // unused keys: a key counts as used when its full name is quoted in a source file, when its prefix is passed to
 // labelMap()/dyn(), or when a template literal builds it (`prefix.${x}`).
 const files = [];

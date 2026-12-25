@@ -85,6 +85,11 @@ fields and buttons, --radius-panel for cards, --radius-dialog for dialogs and
 rounded-dialog and rounded-cover. Use rounded-chip for small highlights in text
 and rounded-badge for badges and pills. Circular indicators stay round.
 
+Set font sizes in rem, so the page follows the text size of the browser. Check
+200% on a phone. Every `summary` gets the same chevron from index.css. Use
+`data-marker="none"` when the summary is only an icon. Technical text uses
+`font-mono` or `var(--font-mono)`.
+
 Buttons, icon buttons, fields and selects have two heights: --control-height
 and --control-height-sm. The compact height grows on phones to leave room for
 touch. Do not set a height or vertical padding on a single control.

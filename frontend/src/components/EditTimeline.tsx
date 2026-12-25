@@ -157,7 +157,7 @@ export function EditTimeline({ workspaceId }: { workspaceId: number }) {
                     data-testid={`edit-state-${entry.seq}`}
                   >
                     <span className="min-w-0 flex-1 truncate">{entry.seq === 0 ? t("editTimeline.initial") : t.msg(entry.label)}</span>
-                    {entry.created_at && <time dateTime={entry.created_at} className="hidden text-xs font-normal text-zinc-500 sm:inline">
+                    {entry.created_at && <time dateTime={entry.created_at} className="hidden text-xs font-normal text-zinc-500 dark:text-zinc-400 sm:inline">
                       {fmtDateTime(entry.created_at)}
                     </time>}
                     <span className="text-xs font-normal">

@@ -17,8 +17,8 @@ const RULES = {
     match: /(?<![\w-])(?:text|bg|border|ring|outline|fill|stroke|divide)-(?:blue|cyan|emerald|fuchsia|lime|orange|pink|purple|rose|slate|stone|teal|violet|yellow)-\d{2,3}/g,
   },
   fontSize: {
-    help: "font size in pixels: use text-caption, text-xs or text-sm",
-    match: /text-\[\d+(?:\.\d+)?px\]|font-size:\s*\d+(?:\.\d+)?px|font:[^;{}]*?\b\d+(?:\.\d+)?px/g,
+    help: "font size in pixels, which ignores the text size of the browser: use text-caption, text-xs or rem",
+    match: /text-\[\d+(?:\.\d+)?px\]|font-size:[^;{}]*?\b\d+(?:\.\d+)?px|font:[^;{}]*?\b\d+(?:\.\d+)?px/g,
   },
   buttonSize: {
     help: "Button with its own height or padding: use its size",

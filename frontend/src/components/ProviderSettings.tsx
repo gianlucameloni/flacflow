@@ -68,7 +68,7 @@ function ProviderEditor({ provider, common }: { provider: ProviderDef; common: R
     <div className="space-y-4">
       <div className="card space-y-3 p-4">
         <div className="flex flex-wrap items-end gap-3">
-          <Field label={t("common.name")} className="min-w-48 flex-1">
+          <Field label={t("common.name")} className="min-w-[min(12rem,100%)] flex-1">
             <input
               className="input"
               value={name}

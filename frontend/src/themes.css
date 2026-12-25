@@ -55,7 +55,7 @@ html[data-theme="archivio"] {
   --radius-dialog: 3px;
   --radius-cover: 2px;
   --radius-badge: 2px;
-  --surface-selected: #efcfbf;
+  --surface-selected: #f2d6c8;
   color-scheme: light;
 
   --color-white: #fbf8f1;
@@ -163,7 +163,7 @@ html[data-theme="archivio"] .ff-player-bar {
 @media (min-width: 1024px) {
   html[data-theme="archivio"] .ff-shell {
     display: grid;
-    grid-template-columns: 244px minmax(0, 1fr);
+    grid-template-columns: 15.25rem minmax(0, 1fr);
   }
 
   html[data-theme="archivio"] .ff-header {
@@ -233,7 +233,7 @@ html[data-theme="archivio"] .ff-player-bar {
   }
 
   html[data-theme="archivio"] .ff-player-bar {
-    left: 244px;
+    left: 15.25rem;
     right: 0;
   }
 }
@@ -315,7 +315,7 @@ html[data-theme="archivio"] .ff-player-bar {
   }
 
   html[data-theme="archivio"] .badge {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     border: 1px solid rgba(159, 148, 130, 0.45);
   }
@@ -326,7 +326,7 @@ html[data-theme="archivio"] .ff-player-bar {
 }
 
 html[data-theme="archivio"] thead th {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.75rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -355,7 +355,7 @@ html[data-theme="archivio"] .ff-flow-step[aria-current="step"] {
 
 html[data-theme="archivio"] .ff-flow-marker {
   border-radius: 2px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -435,7 +435,7 @@ html[data-theme="console"] {
   --radius-dialog: 6px;
   --radius-cover: 4px;
   --radius-badge: 3px;
-  --surface-selected: #49340f;
+  --surface-selected: #45310e;
   --on-accent: #111316;
   color-scheme: dark;
 
@@ -510,7 +510,7 @@ html[data-theme="console"] .ff-nav .ff-nav-link {
   border: 1px solid #2a303b;
   background-color: #1f232b;
   color: #c5cddb;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.75rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -543,7 +543,7 @@ html[data-theme="console"] .ff-flow {
 html[data-theme="console"] .ff-flow-step {
   border-radius: 3px;
   border: 1px solid transparent;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.75rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -664,13 +664,13 @@ html[data-theme="console"] .ff-flow-sep {
   }
 
   html[data-theme="console"] .badge {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
 }
 
 html[data-theme="console"] thead th {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.75rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -1083,12 +1083,6 @@ html[data-theme] .ff-player-inner > .ff-play {
   height: 34px;
 }
 
-html[data-theme="vetro"] .ff-player-inner > .ff-play {
-  border-radius: 50%;
-  background: white;
-  color: #101731;
-}
-
 html[data-theme] .ff-player-inner .btn-ghost:is([data-active="true"], [aria-expanded="true"]) {
   color: light-dark(var(--color-indigo-800),var(--color-indigo-200));
   background: var(--surface-selected);
@@ -1140,7 +1134,7 @@ html[data-theme] .ff-player-inner .btn-ghost:is([data-active="true"], [aria-expa
   html[data-theme] .ff-nav .ff-nav-link {
     gap: 3px;
     padding-inline: 4px;
-    font-size: 12px;
+    font-size: 0.75rem;
     letter-spacing: normal;
     text-transform: none;
   }
@@ -1149,7 +1143,7 @@ html[data-theme] .ff-player-inner .btn-ghost:is([data-active="true"], [aria-expa
   .ff-nav-active { box-shadow: inset 0 -2px var(--modified); }
   html[data-theme] .ff-flow-step {
     padding-inline: 4px;
-    font-size: 12px;
+    font-size: 0.75rem;
     gap: 4px;
   }
   html[data-theme] .ff-flow-sep { display: none; }

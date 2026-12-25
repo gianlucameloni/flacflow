@@ -84,7 +84,7 @@ export function LibraryAlbumResults({ albums, grid, open, selected, toggle, size
           className="group flex w-full flex-col gap-1 rounded-panel text-left text-sm focus-visible:outline-2 focus-visible:outline-indigo-500" title={a.folder}>
           <LibraryCover album={a} />
           <strong className="mt-1 line-clamp-2 w-full break-words group-hover:underline">{a.title}</strong>
-          <span className="w-full line-clamp-2 wrap-anywhere" title={a.artist}>{a.artist}</span>
+          <span className="w-full line-clamp-2 wrap-anywhere" title={a.artist}>{a.artist || t("listening.unknownArtist")}</span>
           <AlbumCardMetadata album={a} />
           <span className={muted}>{a.matched_tracks === a.track_count ? t("count.track", { n: a.track_count }) : t("library.matchCount", { n: a.matched_tracks, total: a.track_count })}</span>
           {!a.available && <Badge tone="warn">{t("library.offline")}</Badge>}
@@ -110,7 +110,7 @@ export function LibraryAlbumResults({ albums, grid, open, selected, toggle, size
             {a.year && <div className={muted}>{a.year}</div>}
             {!a.available && <div><Badge tone="warn">{t("library.offline")}</Badge></div>}
           </td>
-          <td className={cell}>{a.artist}</td>
+          <td className={cell}>{a.artist || t("listening.unknownArtist")}</td>
           <td className={cell}>{[a.edition, a.provider].filter(Boolean).join(" · ")}</td>
           <td className={cell}><AlbumFormats album={a} /></td>
           <td className={cell}>{t("library.matchCount", { n: a.matched_tracks, total: a.track_count })}</td>

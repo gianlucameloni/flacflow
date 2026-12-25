@@ -25,7 +25,7 @@ export function PurchasesBell() {
       >
         <Inbox size={18} aria-hidden />
         {count > 0 && (
-          <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-indigo-600 px-1 text-center text-[10px] font-semibold leading-4 text-(--on-accent)" data-testid="purchases-count">
+          <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-indigo-600 px-1 text-center text-[0.625rem] font-semibold leading-4 text-(--on-accent)" data-testid="purchases-count">
             {count > 99 ? "99+" : count}
           </span>
         )}

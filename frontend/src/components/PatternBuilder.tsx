@@ -177,7 +177,7 @@ export function PatternBuilder({ open, onClose, source, onUse }: Props) {
                 const a = r.g >= 0 ? assignments[r.g] : null;
                 return (
                   <span key={`${r.from}`} className="inline-flex flex-col items-start">
-                    <span className="h-3.5 px-0.5 text-[10px] leading-3.5 font-sans font-semibold text-zinc-600 dark:text-zinc-300">{a ? a.field : ""}</span>
+                    <span className="h-3.5 px-0.5 text-[0.625rem] leading-3.5 font-sans font-semibold text-zinc-600 dark:text-zinc-300">{a ? a.field : ""}</span>
                     <span className={`inline-flex rounded-chip ${a ? HUES[r.g % HUES.length] : ""}`}>
                       {chars.slice(r.from, r.to).map((c, k) => {
                         const i = r.from + k;
@@ -209,7 +209,7 @@ export function PatternBuilder({ open, onClose, source, onUse }: Props) {
                   </span>
                 );
               })}
-              {chars.length === 0 && <span className="text-sm text-zinc-500">{samples.isLoading ? t("common.loading") : t("export.noSampleAvailable")}</span>}
+              {chars.length === 0 && <span className="text-sm text-zinc-500 dark:text-zinc-400">{samples.isLoading ? t("common.loading") : t("export.noSampleAvailable")}</span>}
             </div>
             <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400" aria-live="polite">
               {sel ? (

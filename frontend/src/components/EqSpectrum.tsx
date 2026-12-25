@@ -119,7 +119,7 @@ export function EqSpectrum({ hz }: { hz: number }) {
             <span
               key={n}
               style={{ top: (100 * (8 - n)) / 108 + "%" }}
-              className="absolute -translate-y-1/2 bg-[#101422]/80 text-[10px]"
+              className="absolute -translate-y-1/2 bg-[#101422]/80 text-[0.625rem]"
             >
               {n}
             </span>

@@ -479,7 +479,7 @@ export function WorkspacePage() {
             <div className="min-w-0 break-words">
               <strong>{item.name}</strong>
               <p className="text-sm">{item.roots.join(" · ")}</p>
-              <p className="text-xs text-zinc-500">{t("count.album", { n: item.albums })} · {t("sessions.pending", { n: item.pending })} · {new Date(item.saved).toLocaleString()} · {fmtSize(item.size)}</p>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("count.album", { n: item.albums })} · {t("sessions.pending", { n: item.pending })} · {new Date(item.saved).toLocaleString()} · {fmtSize(item.size)}</p>
             </div>
             <div className="flex flex-wrap gap-2">
               {item.archive_paths.map(archive => <AppendSource key={archive} id={item.id} roots={item.roots} relink={{ item, archive }} />)}
@@ -610,7 +610,7 @@ export function WorkspacePage() {
             <UndoRedo />
             {w.id && <AppendSource key={w.id} id={w.id} roots={w.source_roots ?? [w.root_rel ?? ""]} />}
             {!w.assisted && <AutoSimulation />}
-            <Button disabled={!albums.isSuccess || suspend.isPending} onClick={() => setName(w.name ?? "")}>{t("sessions.pause")}</Button>
+            <Button variant="ghost" disabled={!albums.isSuccess || suspend.isPending} onClick={() => setName(w.name ?? "")}>{t("sessions.pause")}</Button>
             {closeButton}
           </>
         }

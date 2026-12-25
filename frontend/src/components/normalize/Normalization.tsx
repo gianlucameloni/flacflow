@@ -682,7 +682,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
       }
     >
       <div ref={root} onFocusCapture={section.endTyping} className="norm-layout" inert={locked}>
-        <div className="norm-nav">
+        <div className="norm-nav"><div>
           <div className="norm-album">
             <Cover albumId={id} has={!!data.album.cover} size={256} px={164} />
             <h3>{albumTitle(data.album)}</h3>
@@ -719,7 +719,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
               );
             })}
           </nav>
-        </div>
+        </div></div>
         <div className="min-w-0 space-y-4">
           <small>
             {step < 0 ? (

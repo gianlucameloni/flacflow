@@ -41,7 +41,7 @@ export function HintsEditor({ hints, onChange }: { hints: Hints; onChange: (h: H
               aria-label={t("settings.tagName")}
               onChange={(e) => setTag(i, { key: e.target.value })}
             />
-            <div className="min-w-48 flex-1">
+            <div className="min-w-[min(12rem,100%)] flex-1">
               <input
                 className={`input font-mono ${regexError(h.regex) ? "!border-red-500" : ""}`}
                 value={h.regex}
