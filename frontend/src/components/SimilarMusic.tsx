@@ -1,10 +1,10 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Download, ExternalLink, Radio, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { SimilarLinks, SimilarResult } from "../api/types";
 import { useLang, useT } from "../i18n";
-import { providers, searchLink, similarCsv, similarName } from "./similarLinks";
+import { providers, searchLink, similarCsv, similarKey, similarName } from "./similarLinks";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 
@@ -17,6 +17,8 @@ export function SimilarMusic({ kind, artist, album, load }: {
   const [links, setLinks] = useState<Record<string, SimilarLinks>>({});
   const [checked, setChecked] = useState(0);
   const items = search.data?.items;
+  const lastfm = useQuery({ queryKey: ["lastfm"], queryFn: api.lastfm, staleTime: 60_000 }).data;
+  const usesLastfm = !!lastfm?.suggestions && lastfm.api_key !== "none";
 
   // MusicBrainz takes one request per second, so the pages arrive one item at a time.
   useEffect(() => {
@@ -25,10 +27,10 @@ export function SimilarMusic({ kind, artist, album, load }: {
     setLinks({});
     setChecked(0);
     void (async () => {
-      for (const { id } of items) {
+      for (const item of items) {
         try {
-          const found = await api.similarLinks(kind, id, lang === "it" ? "it" : "us", stop.signal);
-          if (!stop.signal.aborted) setLinks(old => ({ ...old, [id]: found }));
+          const found = await api.similarLinks(kind, item, lang === "it" ? "it" : "us", stop.signal);
+          if (!stop.signal.aborted) setLinks(old => ({ ...old, [similarKey(item)]: found }));
         } catch {
           // The search links stay in place.
         }
@@ -53,7 +55,7 @@ export function SimilarMusic({ kind, artist, album, load }: {
   return <section className="mt-6 space-y-3" data-testid={`similar-${kind}s`} aria-label={t(`similar.${kind}`)}>
     <h2 className="text-base font-semibold">{t(`similar.${kind}`)}</h2>
     {!items?.length && <>
-      <p className="text-xs">{t("similar.privacy")}</p>
+      <p className="text-xs">{t("similar.privacy")} {usesLastfm && t("similar.privacyLastfm")}</p>
       <Button size="sm" icon={Radio} disabled={search.isPending} onClick={() => search.mutate()}>{t(`similar.find.${kind}`)}</Button>
     </>}
     <div role="status" className="text-sm">
@@ -61,23 +63,25 @@ export function SimilarMusic({ kind, artist, album, load }: {
       {items && !items.length && t(search.data?.matched ? "similar.none" : "similar.unknown")}
     </div>
     {search.error && <Alert tone="error">{search.error.message}</Alert>}
+    {search.data?.lastfm && <Alert tone="warn">{t(`be.lastfm.${search.data.lastfm}`)}</Alert>}
     {!!items?.length && <>
       {search.data?.partial && <Alert tone="warn">
         {t("similar.partial")} <button className="link" disabled={search.isPending} onClick={() => search.mutate()}>{t("common.retry")}</button>
       </Alert>}
       <p className="text-xs">{t("similar.source")} {t("similar.searchNote")}</p>
       <ol className="divide-y divide-zinc-200 dark:divide-zinc-800">
-        {items.map((item, i) => <li key={item.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 text-sm">
+        {items.map((item, i) => <li key={similarKey(item)} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 text-sm">
           <span className="w-5 text-right tabular-nums">{i + 1}</span>
           <span className="min-w-48 flex-1 break-words">
             <span className="font-medium">{item.album || item.artist}</span>
             {item.album && <span className="block text-xs">{item.artist}</span>}
             {item.detail && <span className="block text-xs">{item.detail}</span>}
             {item.basis === "popular" && <span className="block text-xs">{t("similar.popular")}</span>}
+            {item.source === "lastfm" && <span className="block text-xs">{t("similar.fromLastfm")}</span>}
           </span>
           <span className="flex flex-wrap gap-x-3 gap-y-1">
             {providers.map(({ id, name }) => {
-              const direct = links[item.id]?.[id];
+              const direct = links[similarKey(item)]?.[id];
               const Icon = direct ? ExternalLink : Search;
               const label = t(direct ? "similar.direct" : "similar.search", { name: similarName(item), provider: name });
               return <a key={id} className="link inline-flex items-center gap-1" href={direct ?? searchLink(id, item, lang)}

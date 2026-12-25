@@ -1236,6 +1236,8 @@ EN: dict[str, Any] = {
     "lastfm.credentials_missing": "Save an API key and shared secret first.",
     "lastfm.invalid": "Use only letters and digits for the API key and shared secret.",
     "lastfm.not_connected": "Connect a Last.fm account first.",
+    "lastfm.pro_required": "Last.fm requires a Pro subscription on the account that owns this API key. Suggestions use ListenBrainz only.",
+    "lastfm.suggestion_key": "Last.fm rejected the API key. Check it in Settings › Library › Last.fm.",
     "lastfm.reconnect": "Last.fm no longer accepts this connection. Connect the account again.",
     "lastfm.refused": "Last.fm refused the request (error {code}).",
     "lastfm.restart": "This authorization has expired. Start the connection again.",

@@ -75,7 +75,7 @@ the installation owner's own API key and an authorized profile. Only plays that
 start after it is turned on are sent, with track details and never paths. The
 current track is announced after a few seconds, before it counts as a play. No
 files change. Turning it off discards plays that are still waiting. FlacFlow ships
-no Last.fm key and reads nothing back for recommendations.
+no Last.fm key. Scrobbling reads nothing back.
 
 Similar albums and artists help a collector decide what to look for next. This is
 a limited exception to the boundary on recommendations. A search starts only when
@@ -84,6 +84,11 @@ ten results. It sends MusicBrainz IDs or the artist and album names to ListenBra
 and MusicBrainz, never paths or listening history. Results link to Qobuz, iTunes,
 Spotify and Tidal, with the stores that sell downloads first. FlacFlow does not
 play, buy or download anything from them, and no files change.
+
+Collectors who already have a Last.fm key can let it complete a list with fewer
+than ten results. This choice starts off and is separate from scrobbling. Only the
+names of the artists being looked up are sent, never plays. ListenBrainz comes first,
+and results from Last.fm are labeled.
 
 Two cases qualify the usual review path.
 

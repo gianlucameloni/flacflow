@@ -5,6 +5,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import pytest
 from test_library import add, index, tagged
 
+from flacflow.core import lastfm_suggestions
 from flacflow.core.online import http, similar
 
 
@@ -101,8 +102,8 @@ def test_similar_artists_find_the_id_through_an_album(client, settings, make_fla
 def test_namesakes_are_not_guessed(online):
     answers, calls = online
     answers["release-group"] = {"release-groups": [group(), group(artist=uid(9))]}
-    assert similar.artists("Künstler", None, [("Études", None)], "test") == {"matched": False, "items": [], "partial": False}
-    assert similar.albums("Études", "Künstler", None, [], None, "test") == {"matched": False, "items": [], "partial": False}
+    assert similar.artists("Künstler", None, [("Études", None)], "test") == {"matched": False, "items": [], "partial": False, "lastfm": None}
+    assert similar.albums("Études", "Künstler", None, [], None, "test") == {"matched": False, "items": [], "partial": False, "lastfm": None}
     assert similar.artists("", None, [("", None)], "test")["matched"] is False
     assert all("musicbrainz.org" in unquote(url) for url, _ in calls)
 
@@ -160,3 +161,97 @@ def test_links_accept_only_provider_pages(client, online):
     http.clear_cache()
     answers["ws/2/artist/"] = urllib.error.URLError("down")
     assert client.get(f"/api/library/similar/artist/{SEED}/links").status_code == 503
+
+
+@pytest.fixture
+def lastfm(monkeypatch):
+    """Fake Last.fm read methods, keyed by method. Records the parameters of each request."""
+    monkeypatch.delenv("FLACFLOW_LASTFM_API_KEY", raising=False)
+    monkeypatch.setattr(lastfm_suggestions._GATE, "wait", lambda: None)
+    answers, calls = {}, []
+
+    def get(url, headers):
+        assert url.startswith("https://ws.audioscrobbler.com/2.0/?")
+        params = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+        calls.append(params)
+        answer = answers[params["method"]]
+        if isinstance(answer, Exception):
+            raise answer
+        return json.dumps(answer(params) if callable(answer) else answer).encode()
+
+    monkeypatch.setattr(lastfm_suggestions, "_get", get)
+    return answers, calls
+
+
+def lastfm_artists(*names):
+    return {"similarartists": {"artist": [{"name": name, "mbid": "", "match": "1"} for name in names]}}
+
+
+def test_lastfm_completes_short_lists_only_after_opt_in(client, settings, make_flac, online, lastfm):
+    answers, _ = online
+    extra, asked = lastfm
+    tagged(make_flac, settings.export_flac / "A" / "1.flac", MUSICBRAINZ_ARTISTID=SEED)
+    add(client, settings.export_flac / "A")
+    answers["similar-artists"] = artist_rows(8)
+    extra["artist.getSimilar"] = lastfm_artists("Künstler", "BAND 0", "New 1", "New 2", "New 3")
+
+    def names():
+        http.clear_cache()
+        result = client.post("/api/library/artists/similar", json={"artist": "Künstler"}).json()
+        return [(i["artist"], i["source"]) for i in result["items"]]
+
+    assert client.put("/api/lastfm/credentials", json={"api_key": "k" * 32}).is_success
+    assert client.get("/api/lastfm").json()["suggestions"] is False
+    assert len(names()) == 8 and not asked
+    assert client.put("/api/lastfm/suggestions", json={"enabled": True}).json()["suggestions"] is True
+    assert names()[8:] == [("New 1", "lastfm"), ("New 2", "lastfm")]
+    assert asked[0]["artist"] == "Künstler" and set(asked[0]) == {"method", "artist", "limit", "api_key", "format"}
+    asked.clear()
+    answers["similar-artists"] = artist_rows(10)
+    assert len(names()) == 10 and not asked
+
+
+def test_lastfm_adds_one_album_per_artist(online, lastfm):
+    answers, _ = online
+    extra, _ = lastfm
+    answers["similar-recordings"] = [{"recording_mbid": uid(11), "score": 5, "reference_mbid": TRACK}]
+    answers["metadata/recording"] = {uid(11): recording(21, "One", "A", uid(31))}
+    answers["similar-artists"] = []
+    extra["artist.getSimilar"] = lastfm_artists("A", "B", "C")
+    extra["artist.getTopAlbums"] = lambda params: {
+        "A": {"topalbums": {"album": [{"name": "One"}, {"name": "(null)"}, {"name": "Two"}]}},
+        "B": {"topalbums": {"album": {"name": "Solo"}}},
+        "C": {"error": 6, "message": "not found"},
+    }[params["artist"]]
+    found = similar.albums("Études", "Künstler", GROUP, [TRACK], SEED, "test", lastfm_suggestions.Source("k", "1"))
+    assert [(i["artist"], i["album"], i["source"]) for i in found["items"]] == [
+        ("A", "One", "listenbrainz"), ("A", "Two", "lastfm"), ("B", "Solo", "lastfm")]
+
+
+@pytest.mark.parametrize(("answer", "problem"), [
+    ({"error": 33}, "pro_required"), ({"error": 10}, "suggestion_key"), ({"error": 29}, "unavailable"),
+    (urllib.error.URLError("down"), "unavailable"),
+])
+def test_lastfm_problems_keep_the_listenbrainz_results(online, lastfm, answer, problem):
+    answers, _ = online
+    answers["similar-artists"] = artist_rows(2)
+    lastfm[0]["artist.getSimilar"] = answer
+    found = similar.artists("Künstler", SEED, [], "test", lastfm_suggestions.Source("secret-key", "1"))
+    assert len(found["items"]) == 2 and found["lastfm"] == problem and not found["partial"]
+    with pytest.raises(lastfm_suggestions.LastfmProblem) as caught:
+        lastfm_suggestions.Source("secret-key", "1").similar_artists("Künstler")
+    assert "secret-key" not in repr(caught.value) and caught.value.__suppress_context__ is (problem == "unavailable" and answer != {"error": 29})
+
+
+def test_lastfm_links_need_a_confirmed_name(client, online):
+    answers, _ = online
+    page = {"relations": [{"url": {"resource": "https://tidal.com/artist/1"}}]}
+    answers["ws/2/artist/"] = {"name": "Genesis", **page}
+    url = f"/api/library/similar/artist/links?mbid={SEED}&artist="
+    assert client.get(url + "genesis").json() == {"tidal": "https://tidal.com/artist/1"}
+    assert client.get(url + "Another").json() == {}
+    assert client.get("/api/library/similar/artist/links?artist=Genesis").json() == {}
+    answers["ws/2/release-group"] = {"release-groups": [group()]}
+    answers["ws/2/release?"] = {"releases": [{"relations": [{"url": {"resource": "https://tidal.com/album/2"}}]}]}
+    assert client.get("/api/library/similar/album/links", params={"artist": "Künstler", "album": "Études"}).json() == {
+        "tidal": "https://tidal.com/album/2"}

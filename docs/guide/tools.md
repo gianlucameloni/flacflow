@@ -455,6 +455,13 @@ Nothing is sent until you start a search. FlacFlow then sends MusicBrainz IDs to
 or the artist and album names to MusicBrainz if the tags have no ID. File names and listening history stay on
 your server. No account or API key is needed.
 
+If you have a Last.fm API key, you can use it to complete short lists. Save it in *Settings → Library → Last.fm*
+and turn on *Complete similar albums and artists with Last.fm*. You do not need to connect an account or turn on
+scrobbling. When ListenBrainz finds fewer than ten results, FlacFlow sends artist names to Last.fm and adds its
+results after the others, marked *From Last.fm*. Last.fm answers these requests only if the owner of the key has
+[Pro](https://support.last.fm/t/api-update-pro-will-not-be-required-to-use-scrobbling-methods/121188). Without it,
+a notice explains why and the ListenBrainz results stay.
+
 ## Compare
 
 Tools › *Compare* validates FlacFlow against what you did before (MP3s produced by other programs, FLACs cleaned up with scripts). It requires an open workspace. It never writes anything to the export folders or the sources.
