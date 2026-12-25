@@ -17,11 +17,11 @@ import { TrackWorkbench } from "../components/TrackWorkbench";
 import { Alert } from "../components/ui/Alert";
 import { Button } from "../components/ui/Button";
 import { EmptyState } from "../components/ui/EmptyState";
-import { Spinner } from "../components/ui/Spinner";
 import { albumTitle } from "../lib";
 import { useT } from "../i18n";
 import { exportReturnForAlbum } from "./exportReturn";
 import { RestoreVersion, VersionComparison } from "./VersionComparison";
+import { Loading } from "../components/ui/QueryState";
 
 export function AlbumPage({ albumId, trackId, focusTag, review, release, field, mode }: { albumId: number; trackId?: number; focusTag?: string; review?: string; release?: string; field?: string; mode?: string }) {
   const t = useT();
@@ -91,11 +91,7 @@ export function AlbumPage({ albumId, trackId, focusTag, review, release, field, 
       </EmptyState>
     );
   if (ws.isLoading || q.isLoading)
-    return (
-      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> {t("common.loading")}
-      </p>
-    );
+    return <Loading />;
   if (q.error) {
     return (
       <div className="space-y-3">

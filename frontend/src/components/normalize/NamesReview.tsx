@@ -43,6 +43,8 @@ import {
   sameSpelling,
   styleDiffParts,
 } from "./nameMode";
+import { Segmented } from "../ui/Tabs";
+import { FilterChip } from "../ui/FilterChip";
 
 interface Props {
   albumId: number;
@@ -1279,19 +1281,8 @@ export function NamesReview({
       {/* Top Mode & Context Bar */}
       <div className="flex flex-wrap items-center gap-2">
         {remote && (
-          <div className="norm-seg" role="group" aria-label={t("norm.modeHeading")}>
-            {modes.map((m) => (
-              <button
-                key={m}
-                type="button"
-                aria-pressed={activeMode === m}
-                data-testid={`norm-mode-${m}`}
-                onClick={() => onModeChange(m)}
-              >
-                {t(`norm.modeShort.${m}`)}
-              </button>
-            ))}
-          </div>
+          <Segmented buttons size="sm" label={t("norm.modeHeading")} value={activeMode} onChange={onModeChange}
+            items={modes.map((value) => ({ value, label: t(`norm.modeShort.${value}`), testId: `norm-mode-${value}` }))} />
         )}
         {hasPairedScript && (
           <Button size="sm" icon={ArrowLeftRight} variant={swapAll ? "primary" : "secondary"} data-testid="norm-swap-all" onClick={onSwapAll}>
@@ -1339,7 +1330,7 @@ export function NamesReview({
 
       {/* Filter Bar */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="norm-seg" role="group" aria-label={t("norm.filter")}>
+        <div className="flex flex-wrap gap-1" role="group" aria-label={t("norm.filter")}>
           {(
             [
               ["all", t("norm.filterAll", { n: allNamePrimaries.length + creditGroups.length })],
@@ -1348,9 +1339,9 @@ export function NamesReview({
               ...(manualCount ? ([["manual", t("norm.filterManual", { n: manualCount })]] as const) : []),
             ] as const
           ).map(([k, lbl]) => (
-            <button key={k} type="button" aria-pressed={filter === k} data-testid={`norm-filter-${k}`} onClick={() => setFilter(k)}>
+            <FilterChip key={k} active={filter === k} data-testid={`norm-filter-${k}`} onClick={() => setFilter(k)}>
               {lbl}
-            </button>
+            </FilterChip>
           ))}
         </div>
       </div>

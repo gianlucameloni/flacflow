@@ -325,7 +325,7 @@ html[data-theme="archivio"] .ff-player-bar {
   }
 }
 
-html[data-theme="archivio"] th {
+html[data-theme="archivio"] thead th {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.75rem;
   letter-spacing: 0.06em;
@@ -669,7 +669,7 @@ html[data-theme="console"] .ff-flow-sep {
   }
 }
 
-html[data-theme="console"] th {
+html[data-theme="console"] thead th {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.75rem;
   letter-spacing: 0.06em;

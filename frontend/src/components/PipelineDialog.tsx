@@ -11,6 +11,7 @@ import { Dialog } from "./ui/Dialog";
 import { Spinner } from "./ui/Spinner";
 import { useProviders } from "./ProviderPicker";
 import { useT } from "../i18n";
+import { Loading } from "./ui/QueryState";
 
 interface Props {
   /** null = closed */
@@ -169,11 +170,7 @@ export function PipelineDialog({ request, title, onClose, onApplied }: Props) {
           >
             {t(trace ? "rules.hideTrace" : "rules.showTrace")}
           </Button>
-          {preview.isFetching && (
-            <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400" role="status">
-              <Spinner /> {t("common.loading")}
-            </p>
-          )}
+          {preview.isFetching && <Loading />}
           <DiffView
             albums={data.albums}
             showTrace={trace && !preview.isPlaceholderData}

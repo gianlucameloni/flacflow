@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { DestinationConfig, EncoderProfile } from "../api/types";
 import { useT } from "../i18n";
 import { buildDiskPreview, type SampleId } from "./exportTagPreviewModel";
+import { Loading } from "./ui/QueryState";
+import { FilterChip } from "./ui/FilterChip";
 
 export interface PeerDestination {
   label: string;
@@ -65,27 +67,19 @@ export function ExportTagPreview({
         </p>
         <div className="flex flex-wrap gap-1" role="group" aria-label={t("exportPreview.sampleGroup")}>
           {sampleButtons.map(([id, label]) => (
-            <button
+            <FilterChip
               key={id}
-              type="button"
               data-testid={`export-preview-sample-${ext}-${id}`}
-              aria-pressed={sampleId === id}
+              active={sampleId === id}
               onClick={() => setSampleId(id)}
-              className={`rounded-full border px-2 py-0.5 text-caption font-medium transition ${
-                sampleId === id
-                  ? "border-indigo-500/50 bg-indigo-500/15 text-indigo-700 dark:text-indigo-200"
-                  : "border-zinc-300/70 text-zinc-600 hover:border-zinc-400 dark:border-zinc-700 dark:text-zinc-300"
-              }`}
             >
               {label}
-            </button>
+            </FilterChip>
           ))}
         </div>
       </div>
 
-      {loading && sampleId === "default" && !backendExample && (
-        <p className="text-zinc-500 dark:text-zinc-400">{t("common.loading")}</p>
-      )}
+      {loading && sampleId === "default" && !backendExample && <Loading />}
       {error && <p className="text-red-700 dark:text-red-400">{error}</p>}
 
       <dl className="grid grid-cols-[max-content_1fr] items-baseline gap-x-3 gap-y-1.5 font-mono">

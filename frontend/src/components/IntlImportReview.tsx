@@ -9,7 +9,7 @@ import { useT } from "../i18n";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
-import { Spinner } from "./ui/Spinner";
+import { Loading } from "./ui/QueryState";
 
 const reasons = {
   missing: "intlImport.missing",
@@ -105,7 +105,7 @@ export function IntlImportReview({ workspaceId, createdAt, status }: {
         testId="intl-import-dialog"
         footer={(
           <>
-            <Button variant="ghost" onClick={() => setOpen(false)} disabled={choice.isPending}>{t("common.close")}</Button>
+            <Button onClick={() => setOpen(false)} disabled={choice.isPending}>{t("common.close")}</Button>
             <Button onClick={() => choice.mutate("keep")} disabled={choice.isPending} data-testid="intl-import-keep">
               {t(status === "pending" ? "intlImport.keep" : "intlImport.dismiss")}
             </Button>
@@ -118,7 +118,7 @@ export function IntlImportReview({ workspaceId, createdAt, status }: {
           </>
         )}>
         <p className="text-sm">{t("intlImport.overlayHelp")}</p>
-        {preview.isFetching && <p className="flex items-center gap-2 text-sm"><Spinner /> {t("common.loading")}</p>}
+        {preview.isFetching && <Loading />}
         {(choice.error || preview.error) && <Alert tone="error">{(choice.error ?? preview.error)?.message}</Alert>}
         {data && (
           <>

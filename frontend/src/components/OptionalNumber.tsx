@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { useT } from "../i18n";
-import { RestoreDefault } from "./SettingsShell";
 import { Field } from "./ui/Field";
+import { ResetButton } from "./ui/ResetButton";
 
 export function useOptionalNumber(saved: number, fallback: number, max: number, last?: number | null) {
   const initial = saved || (last && last > 0 && last <= max ? last : fallback);
@@ -41,11 +41,10 @@ export function CheckThreshold({ control, title, label, hint, error, defaultValu
       <input type="checkbox" checked={control.enabled} onChange={e => control.toggle(e.target.checked)} data-testid={`${id}-enabled`} />
       {title}
     </label>
-    <Field label={label} hint={hint} error={control.valid ? undefined : error}>
+    <Field label={label} hint={hint} error={control.valid ? undefined : error} action={<ResetButton onClick={() => control.restore(defaultValue)} disabled={control.value === defaultValue} testId={`${id}-default`} />}>
       <input className="input w-28 tabular-nums" inputMode="numeric" data-testid={id} aria-label={label}
         disabled={!control.enabled} value={control.text} onChange={e => control.setText(e.target.value)} />
     </Field>
-    <RestoreDefault onClick={() => control.restore(defaultValue)} disabled={control.value === defaultValue} testId={`${id}-default`} />
   </div>;
 }
 
@@ -70,10 +69,10 @@ export function HistoryDuration({ control, label, defaultValue, id, busy }: {
         data-testid={`${id}-days`} value={control.text} onChange={e => control.setText(e.target.value)}
         disabled={!control.enabled} aria-invalid={!control.valid} aria-describedby={control.valid ? undefined : name} />
       {t(Number(control.text) === 1 ? "tools.day" : "tools.days")}
+      <ResetButton onClick={() => control.restore(defaultValue)} disabled={control.value === defaultValue} testId={`${id}-default`} />
     </div>
     {!control.valid && <p id={name} role="alert" className="text-xs text-red-700 dark:text-red-400">
       {t("settings.retentionInvalid", { n: control.max })}
     </p>}
-    <RestoreDefault onClick={() => control.restore(defaultValue)} disabled={control.value === defaultValue} testId={`${id}-default`} />
   </fieldset>;
 }

@@ -5,6 +5,7 @@ import { useT } from "../i18n";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
+import { Loading } from "./ui/QueryState";
 
 export function AccurateRipPanel({ albumId }: { albumId: number }) {
   const t = useT();
@@ -15,7 +16,7 @@ export function AccurateRipPanel({ albumId }: { albumId: number }) {
   return (
     <section className="space-y-2 border-t border-zinc-200 pt-3 text-sm dark:border-zinc-700" aria-labelledby="accuraterip-heading">
       <h3 id="accuraterip-heading" className="font-semibold">{t("accuraterip.title")}</h3>
-      {disc.isLoading && <p role="status">{t("common.loading")}</p>}
+      {disc.isLoading && <Loading />}
       {disc.error && <p>{disc.error.message}</p>}
       {disc.data && (
         <>

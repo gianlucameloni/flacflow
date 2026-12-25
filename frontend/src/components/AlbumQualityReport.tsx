@@ -23,6 +23,7 @@ import {
 } from "./qualityMeasurements";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
+import { Loading } from "./ui/QueryState";
 
 // i18n-ignore (offline report stylesheet)
 const REPORT_STYLE = `
@@ -209,9 +210,7 @@ export function AlbumQualityReport({
                 </span>
               )}
             </p>
-            {notes.isFetching ? (
-              <p role="status">{t("common.loading")}</p>
-            ) : notes.isError ? (
+            {notes.isFetching ? <Loading /> : notes.isError ? (
               <p>{t("ripNotes.failed")}</p>
             ) : (
               notes.data && <RipDeclarations notes={notes.data} />

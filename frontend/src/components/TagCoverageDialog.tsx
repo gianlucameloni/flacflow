@@ -9,7 +9,7 @@ import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
-import { Spinner } from "./ui/Spinner";
+import { Loading } from "./ui/QueryState";
 
 /** complete / partial / missing as a stacked bar; the text alternative carries the numbers */
 function CoverageBar({ row, total, label }: { row: TagCoverageRow; total: number; label: string }) {
@@ -48,20 +48,14 @@ export function TagCoverageDialog({ open, onClose, onPick }: { open: boolean; on
           <SettingsLink button search={{ tab: "albums", section: "tags" }} data-testid="coverage-edit-schema">
             {t("coverage.editSchema")}
           </SettingsLink>
+          <Button data-enter onClick={onClose}>{t("common.close")}</Button>
           <Button icon={CloudDownload} disabled={!anyFillable || fill.isPending} onClick={() => fill.mutate(null)} title={t("coverage.fillAllHint")} data-testid="coverage-fill-all">
             {t("coverage.fillAll")}
-          </Button>
-          <Button variant="primary" onClick={onClose}>
-            {t("common.close")}
           </Button>
         </>
       }
     >
-      {q.isLoading && (
-        <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-          <Spinner /> {t("common.loading")}
-        </p>
-      )}
+      {q.isLoading && <Loading />}
       {q.error && <Alert tone="error">{q.error.message}</Alert>}
       {q.data && rows.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("coverage.empty")}</p>}
       {rows.length > 0 && (
@@ -84,7 +78,7 @@ export function TagCoverageDialog({ open, onClose, onPick }: { open: boolean; on
                   onClick={() => onPick(r.tag)}
                   data-testid="coverage-row"
                   data-tag={r.tag}
-                  className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 py-2 text-left @[48rem]:flex-1 @[48rem]:grid-cols-[minmax(7rem,10rem)_6.5rem_1fr_auto] @[48rem]:gap-3 enabled:hover:bg-zinc-50 enabled:dark:hover:bg-zinc-800/50"
+                  className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 py-2 text-left @[48rem]:flex-1 @[48rem]:grid-cols-[minmax(7rem,10rem)_6.5rem_1fr_9rem] @[48rem]:gap-3 enabled:hover:bg-zinc-50 enabled:dark:hover:bg-zinc-800/50"
                 >
                   <span className="truncate font-mono text-sm font-medium">{r.tag}</span>
                   <span>
@@ -106,11 +100,13 @@ export function TagCoverageDialog({ open, onClose, onPick }: { open: boolean; on
                     )}
                   </span>
                 </button>
-                {r.fillable && todo > 0 && (
-                  <Button size="sm" icon={CloudDownload} disabled={fill.isPending} onClick={() => fill.mutate([r.tag])} title={t("coverage.fillHint", { tag: r.tag })} data-testid="coverage-fill" data-tag={r.tag}>
-                    {t("coverage.fill")}
-                  </Button>
-                )}
+                <div className="empty:hidden @[48rem]:w-36 @[48rem]:text-right @[48rem]:empty:block">
+                  {r.fillable && todo > 0 && (
+                    <Button size="sm" icon={CloudDownload} disabled={fill.isPending} onClick={() => fill.mutate([r.tag])} title={t("coverage.fillHint", { tag: r.tag })} data-testid="coverage-fill" data-tag={r.tag}>
+                      {t("coverage.fill")}
+                    </Button>
+                  )}
+                </div>
               </li>
             );
           })}

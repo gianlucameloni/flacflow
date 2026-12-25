@@ -29,7 +29,7 @@ test("shared history measures actual browser playback, excludes seeks and respec
     await expect(panel.getByLabel("Save listening history on this server")).not.toBeChecked();
     await panel.getByLabel("Save listening history on this server").click();
     await expect(panel.getByLabel("Save listening history on this server")).toBeChecked();
-    await panel.getByRole("navigation").getByRole("button", { name: "Listening statistics", exact: true }).click();
+    await panel.getByRole("group", { name: "Listening history" }).getByRole("button", { name: "Listening statistics", exact: true }).click();
     await expect(panel.getByRole("button", { name: "Enable listening history…" })).toHaveCount(0);
     await panel.getByRole("button", { name: "Close", exact: true }).click();
 
@@ -54,7 +54,7 @@ test("shared history measures actual browser playback, excludes seeks and respec
     await expect(panel.getByText("Opening", { exact: true })).toBeVisible();
     await expect(panel.getByText("FlacFlow", { exact: true })).toBeVisible();
     await expect(panel.getByText(/Subsonic clients report/)).toHaveCount(0);
-    await panel.getByRole("navigation").getByRole("button", { name: "Listening privacy", exact: true }).click();
+    await panel.getByRole("group", { name: "Listening history" }).getByRole("button", { name: "Listening privacy", exact: true }).click();
     await panel.getByLabel("Exclude this browser from listening history").check();
     await panel.getByRole("button", { name: "Close", exact: true }).click();
     const atExclusion = await read();

@@ -15,6 +15,7 @@ import { ProviderPicker, ruleProviderOf } from "./ProviderPicker";
 import { guideStages } from "./normalize/stages";
 import { preparationFields, albumStatus } from "./statusModel";
 import { Badge } from "./ui/Badge";
+import { Loading } from "./ui/QueryState";
 
 export function guideState(album: AlbumSummary) {
   const model = albumStatus(album);
@@ -162,7 +163,7 @@ function DeleteDraft({ album, close }: { album: AlbumSummary; close: () => void 
           onClick={() => remove.mutate()}>{t("guide.deleteDraft")}</Button>
       </>}>
       <p>{t("guide.deleteDraftHelp")}</p>
-      {snapshot.isPending && <p role="status">{t("common.loading")}</p>}
+      {snapshot.isPending && <Loading />}
       {error && <p role="alert">{error.message}</p>}
       {snapshot.data && !snapshot.data.draft && <p role="alert">{t("metadata.stale")}</p>}
     </Dialog>

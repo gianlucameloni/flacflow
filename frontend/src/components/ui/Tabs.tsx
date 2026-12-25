@@ -4,6 +4,7 @@ export interface TabItem<T extends string> {
   value: T;
   label: ReactNode;
   disabled?: boolean;
+  testId?: string;
 }
 
 function useArrowKeys<T extends string>(items: TabItem<T>[], value: T, onChange: (v: T) => void, manual = false) {
@@ -84,18 +85,19 @@ export function TabPanel({ idPrefix, value, active, children, className = "" }: 
 }
 
 /**
- * Pill-style tab switcher (view modes). With `idPrefix` it is a real tablist (tabpanel linked via
- * aria-controls); without it, a radio-like group of toggle buttons (role radiogroup) for filters.
+ * Pill-style switcher for one choice among a few. With `idPrefix` it is a real tablist (tabpanel linked via
+ * aria-controls); with `buttons`, toggle buttons each reached by Tab, for a choice that acts at once
+ * (playback, a mode of an editor); otherwise a radiogroup.
  */
-export function Segmented<T extends string>({ items, value, onChange, label, idPrefix, className = "", size = "md" }: BaseProps<T> & { idPrefix?: string; size?: "sm" | "md" }) {
-  const { refs, onKeyDown } = useArrowKeys(items, value, onChange);
+export function Segmented<T extends string>({ items, value, onChange, label, idPrefix, className = "", size = "md", buttons = false }: Omit<BaseProps<T>, "value"> & { value: T | undefined; idPrefix?: string; size?: "sm" | "md"; buttons?: boolean }) {
+  const { refs, onKeyDown } = useArrowKeys(items, value as T, onChange);
   const asTabs = idPrefix !== undefined;
   const useId_ = useId();
   return (
     <div
-      role={asTabs ? "tablist" : "radiogroup"}
+      role={asTabs ? "tablist" : buttons ? "group" : "radiogroup"}
       aria-label={label}
-      onKeyDown={onKeyDown}
+      onKeyDown={buttons ? undefined : onKeyDown}
       className={`inline-flex max-w-full flex-wrap rounded-control border border-zinc-300 p-0.5 dark:border-zinc-700 ${className}`}
     >
       {items.map((it) => {
@@ -108,12 +110,14 @@ export function Segmented<T extends string>({ items, value, onChange, label, idP
               else refs.current.delete(it.value);
             }}
             type="button"
-            role={asTabs ? "tab" : "radio"}
+            role={asTabs ? "tab" : buttons ? undefined : "radio"}
             id={asTabs ? `${idPrefix}-tab-${it.value}` : `${useId_}-${it.value}`}
             aria-selected={asTabs ? active : undefined}
-            aria-checked={asTabs ? undefined : active}
+            aria-checked={asTabs || buttons ? undefined : active}
+            aria-pressed={buttons ? active : undefined}
+            data-testid={it.testId}
             aria-controls={asTabs ? `${idPrefix}-panel-${it.value}` : undefined}
-            tabIndex={active ? 0 : -1}
+            tabIndex={active || buttons ? 0 : -1}
             disabled={it.disabled}
             onClick={() => onChange(it.value)}
             className={`inline-flex items-center gap-1.5 rounded-[max(2px,calc(var(--radius-control)-2px))] font-medium transition-colors disabled:opacity-50 ${size === "sm" ? "px-2 py-0.5 text-xs" : "px-3 py-1 text-sm"} ${

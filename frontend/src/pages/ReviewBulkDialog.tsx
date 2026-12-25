@@ -6,10 +6,10 @@ import { TagDiffLine } from "../components/DiffView";
 import { Alert } from "../components/ui/Alert";
 import { Button } from "../components/ui/Button";
 import { Dialog } from "../components/ui/Dialog";
-import { Spinner } from "../components/ui/Spinner";
 import { toastUndoable } from "../hooks/useHistory";
 import { useT } from "../i18n";
 import { albumTitle } from "../lib";
+import { Loading } from "../components/ui/QueryState";
 
 function valueChanges(row: ReviewCorrection) {
   const grouped = new Map<string, { diff: TagDiffEntry; tracks: number }>();
@@ -80,7 +80,7 @@ export function ReviewBulkDialog({ findingKey, albums, onClose }: {
         </>
       }
     >
-      {preview.isPending && <p className="flex items-center gap-2 text-sm" role="status"><Spinner /> {t("common.loading")}</p>}
+      {preview.isPending && <Loading />}
       {preview.error && <Alert tone="error">{preview.error.message}</Alert>}
       {apply.error && <Alert tone="error">{apply.error.message}</Alert>}
       {preview.data && preview.data.items.length < albums.length && <Alert tone="warn">{t("workspaceReview.bulkUnavailable")}</Alert>}

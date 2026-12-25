@@ -21,8 +21,11 @@ dialog.norm-dialog {width:min(97vw,1580px); max-width:none; height:94dvh; max-he
 .norm-table{overflow:auto}
 .norm-table table{width:100%;text-align:left;border-collapse:separate;border-spacing:0;font-size:13px}
 .norm-table :is(th,td){padding:11px 14px;max-width:340px;overflow-wrap:anywhere;vertical-align:middle;border-bottom:1px solid #8883}
-.norm-table th{font-weight:550;font-size:12px}
-.norm-table thead,.norm-table thead th{background:var(--surface-raised);color:light-dark(var(--color-zinc-800),var(--color-zinc-100))}
+.norm-table tbody th{font-weight:550;font-size:12px}
+.norm-table thead,.norm-table thead th{background:var(--surface-raised)}
+.norm-table thead th{overflow-wrap:normal}
+.norm-table:not(.norm-scroll) thead th:first-child{min-width:4.5rem}
+.norm-table:not(.norm-scroll) thead th:nth-child(3){min-width:7rem}
 .norm-table tbody tr:last-child>*{border-bottom:0}
 .norm-dialog .norm-attention {
   outline:1px solid color-mix(in srgb,var(--warning) 58%,transparent);
@@ -44,10 +47,6 @@ dialog.norm-dialog {width:min(97vw,1580px); max-width:none; height:94dvh; max-he
 dialog.norm-drawer{margin:0 0 0 auto;height:100dvh;max-height:100dvh;border-radius:0}
 
 /* Unified Adaptive Names Grid (4-col Monolingual / 6-col International) */
-.norm-seg{display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px;border-radius:var(--radius-control);border:1px solid #8884;background:color-mix(in srgb,currentColor 4%,transparent)}
-.norm-seg button{border:1px solid transparent;border-radius:calc(var(--radius-control) - 2px);padding:4px 10px;font-size:12.5px;font-weight:550;background:transparent;cursor:pointer}
-.norm-seg button:hover{background:color-mix(in srgb,currentColor 7%,transparent)}
-.norm-seg button[aria-pressed="true"]{background:var(--surface-selected);border-color:var(--modified);font-weight:650}
 
 dialog.norm-edition-dialog{width:min(96vw,82rem);max-width:none}
 .norm-edition-dialog [data-dialog-body]{container-type:inline-size}

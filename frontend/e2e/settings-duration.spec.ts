@@ -83,7 +83,7 @@ test("listening history keeps recording and expiry independent", async ({ page, 
     await days.fill("366");
     await expect(save).toBeDisabled();
     await days.fill("1");
-    await expect(days.locator("..")).toContainText(/day$/);
+    await expect(days.locator("..")).toContainText(/day(?!s)/);
     await days.fill("45");
     await save.click();
     await page.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();

@@ -1,4 +1,4 @@
-:is(.library-page, .record-page) :is(a[href], summary:not(:where(.library-folder-toggle)), button:enabled:not(.btn, .card, .library-play),
+:is(.library-page, .record-page) :is(a[href], summary:not(:where(.library-folder-toggle)), button:enabled:not(.btn, .nav-item, .filter-chip, .card, .library-play, [role], [aria-pressed]),
   label:has(input:is([type=checkbox],[type=radio]):enabled)
 ):not([aria-disabled=true]):is(:hover, :focus-visible) {
   text-decoration: underline;

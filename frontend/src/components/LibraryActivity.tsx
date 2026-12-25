@@ -5,7 +5,7 @@ import { useT } from "../i18n";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
-import { QueryState } from "./ui/QueryState";
+import { QueryState, Loading } from "./ui/QueryState";
 
 export function LibraryActivity() {
   const t = useT();
@@ -50,7 +50,7 @@ export function LibraryActivity() {
       footer={<Button variant="primary" disabled={!plan.data?.ready || plan.isFetching || undo.isPending}
         onClick={() => plan.data && undo.mutate(plan.data.token)}>{t("activity.confirm")}</Button>}>
       {(plan.error || undo.error) && <Alert tone="error">{(plan.error ?? undo.error)?.message}</Alert>}
-      {plan.isFetching && <p>{t("common.loading")}</p>}
+      {plan.isFetching && <Loading />}
       {!!plan.data?.references.length && <Alert tone="warn">
         {t("activity.links")}
         {plan.data.references.map(path => <p key={path} className="break-all font-mono text-xs">{path}</p>)}

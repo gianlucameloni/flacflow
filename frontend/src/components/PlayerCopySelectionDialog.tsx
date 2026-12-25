@@ -6,6 +6,7 @@ import { useT } from "../i18n";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
+import { Loading } from "./ui/QueryState";
 
 const EMPTY: PlayerCopySelection = { albums: [], playlists: [] };
 
@@ -45,7 +46,7 @@ export function PlayerCopySelectionDialog({ folders, selection, onPick, onClose 
         </>
       }
     >
-      {q.isPending && <p role="status">{t("common.loading")}</p>}
+      {q.isPending && <Loading />}
       {q.error && <Alert tone="error">{q.error.message}</Alert>}
       {q.data && (
         <>

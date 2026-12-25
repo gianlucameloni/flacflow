@@ -14,7 +14,7 @@ test("lossy purchase: Source column, export only to the MP3 destination, no re-e
 
   // Workspace > By album: the Source column says what the files are
   const row = page.locator("tr[data-album-id]").filter({ hasText: "Paper Boats" });
-  await expect(row.getByTestId("source-cell")).toContainText("Lossy · MP3 320 kbps CBR");
+  await expect(row.getByTestId("source-cell")).toHaveText("LossyMP3 320 kbps CBR");
   await expect(row.getByTestId("source-badge")).toHaveText("Lossy");
   await expect(page.getByRole("columnheader", { name: "Sorgente" })).toBeVisible();
 

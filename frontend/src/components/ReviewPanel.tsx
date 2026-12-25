@@ -17,6 +17,8 @@ import { type Parts, type ReviewFilter, type ReviewKind, sections } from "./revi
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
+import { Segmented } from "./ui/Tabs";
+import { ReviewFooter } from "./reviewFooter";
 
 export type { ReviewKind } from "./reviewDraft";
 export const isReviewKind = (k: unknown): k is ReviewKind => sections.some((kind) => kind === k);
@@ -106,6 +108,7 @@ function AlbumDraft({ albumId, kind, onClose, release: initialRelease, field, mo
       save.reset();
     }
   };
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   const body: ReviewCommit = { revision: revision ?? "", release: reference, save_identity: !!explicit, edits, intl_edits: names, cover, credit_edits: creditEdits.length ? creditEdits : undefined };
   const submit = (identity: boolean) => {
     if (blocked || !revision || (!identity && mismatch)) return;
@@ -126,6 +129,7 @@ function AlbumDraft({ albumId, kind, onClose, release: initialRelease, field, mo
       {exporting && <span role="status">{t("onlineFill.exportRunning")}</span>}
       {revision && !nested && <span role="status" className="mr-auto text-xs">{t("metadata.summary", { n: count, tracks: affected, hidden })}</span>}
       {!nested && <Button onClick={close} disabled={save.isPending} data-testid="review-close">{t("common.close")}</Button>}
+      {!nested && <div ref={setSlot} className="contents" />}
       {revision && !nested && <>
         {!!reference && reference !== saved && <Button disabled={blocked} data-testid="review-save-identity" onClick={() => count || dirty ? setConfirm("identity") : submit(true)}>{t("metadata.save")}</Button>}
         <Button variant="primary" data-testid="review-apply" disabled={!count || blocked || mismatch} onClick={() => reviewFirst ? setConfirm("apply") : submit(false)}>
@@ -135,19 +139,16 @@ function AlbumDraft({ albumId, kind, onClose, release: initialRelease, field, mo
     </div>
   );
   return (
-    <Dialog enterPrimary open onClose={close} busy={save.isPending} title={album.data ? albumTitle(album.data.album) : t(kind === "cover" ? "coverSearch.title" : kind === "intl_titles" ? "intlReview.title" : "metadata.title")}
+    <Dialog enterPrimary={!!revision} open onClose={close} busy={save.isPending} title={album.data ? albumTitle(album.data.album) : t(kind === "cover" ? "coverSearch.title" : kind === "intl_titles" ? "intlReview.title" : "metadata.title")}
       subtitle={revision ? [saved ? t("metadata.saved") + " · " + saved : t("metadata.absent"), explicit ? t("metadata.draft") + " · " + explicit : ""].filter(Boolean).join(" / ") : t("metadata.title")}
       size="full" className="intl-name-dialog" testId="review-panel" dataKind={kind}
-      headerAside={!nested && <nav aria-label={t("metadata.title")} className="flex max-w-full flex-wrap gap-1">
-        {filters.map((tab) => <Button key={tab} size="sm" variant={filter === tab ? "secondary" : "ghost"} aria-pressed={filter === tab}
-          data-testid={`review-${tab}`} disabled={save.isPending || editing} onClick={() => {
-            if ((tab === "artists" || tab === "all") && !loaded.includes("artists")) setLoaded((previous) => [...previous, "artists"]);
-            setFilter(tab);
-            root.current?.closest("[data-dialog-body]")?.scrollTo(0, 0);
-          }}>{t(`metadata.${tab}`)}</Button>)}
-      </nav>}
+      headerAside={!nested && <Segmented buttons size="sm" label={t("metadata.title")} value={filter} onChange={(tab) => {
+        if ((tab === "artists" || tab === "all") && !loaded.includes("artists")) setLoaded((previous) => [...previous, "artists"]);
+        setFilter(tab);
+        root.current?.closest("[data-dialog-body]")?.scrollTo(0, 0);
+      }} items={filters.map((value) => ({ value, label: t(`metadata.${value}`), disabled: save.isPending || editing, testId: `review-${value}` }))} />}
       footer={!nested && footer}>
-      <div ref={root} className="space-y-4" inert={save.isPending}>
+      <ReviewFooter value={slot}><div ref={root} className="space-y-4" inert={save.isPending}>
         {editing && <p className="text-sm" role="status">{t("credits.open")}</p>}
         {overlap && <Alert tone="warn">{t("credits.overlap")}</Alert>}
         {stale && <Alert tone="error">{t("metadata.stale")}</Alert>}
@@ -175,7 +176,7 @@ function AlbumDraft({ albumId, kind, onClose, release: initialRelease, field, mo
               </div>}
           </div>;
         })}
-      </div>
+      </div></ReviewFooter>
       <Dialog open={!!confirm} onClose={cancelConfirm} busy={save.isPending} destructive title={t(confirm === "discard" ? "metadata.discard" : confirm === "identity" ? "metadata.save" : "metadata.preview")}
         testId="review-confirmation" footer={<>
           <Button onClick={cancelConfirm} disabled={save.isPending}>{t("metadata.back")}</Button>

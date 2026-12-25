@@ -16,6 +16,8 @@ import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { NavItem } from "./ui/NavItem";
 import { Dialog } from "./ui/Dialog";
+import { Loading } from "./ui/QueryState";
+import { Segmented } from "./ui/Tabs";
 
 const tabs = {
   overview: "listening.overview", recent: "listening.recent", discover: "listening.discover", privacy: "listening.privacy",
@@ -99,7 +101,7 @@ function ListeningPanel({ close, initialTab = "overview" }: { close?: () => void
       {(options.error ?? stats.error ?? apply.error)?.message}
     </Alert>}
     {!options.error && (options.isPending || (config?.started_at && stats.isPending && tab !== "privacy"))
-      && <p role="status">{t("common.loading")}</p>}
+      && <Loading />}
     {config && !config.enabled && tab !== "privacy" && <HistoryOff openPrivacy={() => changeTab("privacy")} />}
     {tab === "overview" && stats.data && <>
       <PeriodOverview data={stats.data} period={period} setPeriod={setPeriod} />
@@ -191,12 +193,8 @@ function ListeningPanel({ close, initialTab = "overview" }: { close?: () => void
   if (!close) return content;
   return <Dialog open size="lg" title={t("listening.title")} onClose={close}
     footer={<Button onClick={close}>{t("common.close")}</Button>}>
-    <nav className="flex flex-wrap gap-2" aria-label={t("listening.title")}>
-      {Object.entries(tabs).map(([key, label]) => <Button key={key} size="sm" aria-pressed={tab === key}
-        variant={tab === key ? "primary" : "secondary"} onClick={() => changeTab(key as keyof typeof tabs)}>
-        {t(label)}
-      </Button>)}
-    </nav>
+    <Segmented buttons size="sm" label={t("listening.title")} value={tab} onChange={changeTab}
+      items={(Object.keys(tabs) as (keyof typeof tabs)[]).map((value) => ({ value, label: t(tabs[value]) }))} />
     {content}
   </Dialog>;
 }
@@ -340,7 +338,7 @@ export function ListeningStats() {
   return <section className="space-y-4" data-testid="listening-stats">
     <h2 className="text-xl font-semibold">{t("listening.overview")}</h2>
     {error ? <Alert tone="error">{error.message}</Alert> :
-      options.isPending || (enabled && stats.isPending) ? <p role="status">{t("common.loading")}</p> :
+      options.isPending || (enabled && stats.isPending) ? <Loading /> :
       enabled && stats.data ? <>
         <p className={muted}>{options.data!.retention_days ? t("discover.period", { n: options.data!.retention_days }) : t("discover.forever")}</p>
         <PeriodOverview data={stats.data} period={period} setPeriod={setPeriod} />

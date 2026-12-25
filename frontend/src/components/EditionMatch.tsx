@@ -11,7 +11,7 @@ import { ProviderIssues } from "./normalize/ReviewAlerts";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
-import { Spinner } from "./ui/Spinner";
+import { Loading } from "./ui/QueryState";
 
 const FACTS = {
   BARCODE: "edition.factBarcode",
@@ -118,7 +118,7 @@ export function RemoteTrackPreview({ albumId, release, includeRules }: {
   const { tracks, loading, error, retry } = useEditionEvidence(albumId, release, includeRules);
   return (
     <>
-      {loading && <p role="status"><Spinner /> {t("common.loading")}</p>}
+      {loading && <Loading />}
       {error && <ProviderIssues partial busy={loading} retry={retry}
         issues={error instanceof Error ? [] : [{ source: release.source, error }]}
         errors={error instanceof Error ? [error] : []} />}
@@ -351,7 +351,7 @@ export function EditionMatch({ albumId, includeRules, comparison, candidates, ma
               </tbody>
             </table>
           </div>
-          {waiting && <p className="flex items-center gap-2 text-sm" role="status"><Spinner /> {t("common.loading")}</p>}
+          {waiting && <Loading />}
           {!onlinePair && workspaceError && <Alert tone="warn">{workspaceError}</Alert>}
           {[leftEvidence, rightEvidence].map(({error, retry, loading},i) => {
             if (!error) return null;

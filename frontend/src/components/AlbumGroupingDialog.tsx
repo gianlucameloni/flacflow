@@ -8,7 +8,7 @@ import { useT } from "../i18n";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
-import { Spinner } from "./ui/Spinner";
+import { Loading } from "./ui/QueryState";
 
 export function AlbumGroupingDialog({ onClose, onApplied }: { onClose: () => void; onApplied: () => void }) {
   const t = useT();
@@ -69,7 +69,7 @@ export function AlbumGroupingDialog({ onClose, onApplied }: { onClose: () => voi
           </label>
         ))}
       </fieldset>
-      {preview.isPending && <p className="flex items-center gap-2 text-sm" role="status"><Spinner /> {t("common.loading")}</p>}
+      {preview.isPending && <Loading />}
       {preview.error && <Alert tone="error">{preview.error.message}</Alert>}
       {apply.error && <Alert tone="error">{apply.error.message}</Alert>}
       {result && (

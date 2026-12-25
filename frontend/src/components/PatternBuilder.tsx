@@ -293,9 +293,9 @@ export function PatternBuilder({ open, onClose, source, onUse }: Props) {
                     <table className="w-full text-left text-xs">
                       <thead className="sticky top-0 bg-zinc-50 dark:bg-zinc-800">
                         <tr>
-                          <th className="px-2 py-1 font-medium">{t("common.file")}</th>
+                          <th className="px-2 py-1">{t("common.file")}</th>
                           {shownGroups.map((g) => (
-                            <th key={g} className="px-2 py-1 font-medium">
+                            <th key={g} className="px-2 py-1">
                               {g}
                             </th>
                           ))}

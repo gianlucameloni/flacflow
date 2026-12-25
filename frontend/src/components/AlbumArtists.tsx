@@ -14,6 +14,7 @@ import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Spinner } from "./ui/Spinner";
+import { Segmented } from "./ui/Tabs";
 
 interface Props {
   editionReview?: EditionReview;
@@ -94,13 +95,10 @@ export function EditCredit({ group, label, onConfirm, onCancel, previewVariants 
     changeManual({ ...manual, names });
   };
   return <div tabIndex={-1} ref={editor} data-testid="credit-editor" className="mt-3 space-y-4 rounded-panel border border-indigo-300 bg-white p-3 text-sm focus:outline-none dark:border-indigo-800 dark:bg-zinc-900">
-    <div className="flex flex-wrap gap-1">
-      {modes.map((item) => <Button key={item} size="sm" aria-pressed={mode === item} variant={mode === item ? "secondary" : "ghost"}
-        data-testid={`credit-${item}`} onClick={() => {
-          if (item === "manual" && mode !== "manual" && !manualChanged) setManual(layout);
-          setMode(item);
-        }}>{t(`credits.${item}`)}</Button>)}
-    </div>
+    <Segmented buttons size="sm" label={t("intlReview.artistMode")} value={mode} onChange={(item) => {
+      if (item === "manual" && mode !== "manual" && !manualChanged) setManual(layout);
+      setMode(item);
+    }} items={modes.map((value) => ({ value, label: t(`credits.${value}`), testId: `credit-${value}` }))} />
     {mode === "boundaries" && <>
       {separator === undefined && <>
         <p className={muted}>{t("credits.markHelp")}</p>

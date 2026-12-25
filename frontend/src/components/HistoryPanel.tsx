@@ -9,11 +9,10 @@ import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
-import { Spinner } from "./ui/Spinner";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { toast } from "./Toast";
 import { msgCode, useT } from "../i18n";
-import { QueryState } from "./ui/QueryState";
+import { QueryState, Loading } from "./ui/QueryState";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const fmtSize = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(n / 1e3))} kB`);
@@ -60,11 +59,7 @@ function RunFiles({ run }: { run: HistoryRunInfo }) {
   const [offset, setOffset] = useState(0);
   const q = useQuery({ queryKey: ["history-files", run.id, offset], queryFn: () => api.exportHistoryFiles(run.id, offset) });
   if (q.isLoading)
-    return (
-      <p className="flex items-center gap-2 px-3 py-2 text-xs text-zinc-500 dark:text-zinc-400">
-        <Spinner size={14} /> {t("common.loading")}
-      </p>
-    );
+    return <Loading className="px-3 py-2" />;
   if (q.error) return <Alert tone="error" className="m-3">{errMsg(q.error)}</Alert>;
   const d = q.data!;
   return (

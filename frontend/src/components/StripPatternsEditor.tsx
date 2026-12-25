@@ -51,7 +51,7 @@ export function StripPatternsEditor({ params, onChange }: { params: Params; onCh
                 {columns.map(tag => {
                   const count = rows.filter(row => has(row, tag)).length;
                   return (
-                    <th key={tag} scope="col" className="whitespace-nowrap px-2 py-2">
+                    <th key={tag} scope="col" className="px-2 py-2">
                       <label className="flex cursor-pointer flex-col items-center gap-1">
                         <span>{tag}</span>
                         <input type="checkbox" aria-label={t("settings.stripAll", { tag })}

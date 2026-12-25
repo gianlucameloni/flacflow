@@ -964,6 +964,7 @@ export const it = {
   "common.queuedN": "{n} in coda",
   "common.remove": "Rimuovi",
   "common.removeTheExported": "Rimuovi dal workspace gli album esportati",
+  "common.reset": "Ripristina",
   "common.retry": "Riprova",
   "common.runRules": "Applica regole",
   "common.runRules2": "Applica regole…",

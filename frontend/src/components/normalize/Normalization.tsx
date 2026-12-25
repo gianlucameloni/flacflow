@@ -33,6 +33,7 @@ import { applyNameMode, hasStoredOriginalTags, isIntlContext, isPendingNamePropo
 import { useSectionUndo } from "./useSectionUndo";
 import { guideStages, normalizeDraftStep, stageIndex } from "./stages";
 import "./normalize.css";
+import { Loading } from "../ui/QueryState";
 
 const stages = guideStages.map(([, label]) => label);
 const SUMMARY_STEP = stages.length - 1; // 3
@@ -617,7 +618,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
     </>
   ) : (
     <>
-      <Button variant="ghost" onClick={dismiss}>
+      <Button onClick={dismiss}>
         {t("common.close")}
       </Button>
       <Button onClick={() => save.mutate("save")} disabled={saveDisabled} data-testid="norm-save">
@@ -769,11 +770,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                 </Alert>
               )}
               {stale && <Alert tone="warn">{t("metadata.stale")}</Alert>}
-              {busy && !(step === 0 && lookup.isFetching) && (
-                <div role="status">
-                  <Spinner /> {t("common.loading")}
-                </div>
-              )}
+              {busy && !(step === 0 && lookup.isFetching) && <Loading />}
               {step >= 0 && !invalid && unavailable && <Alert tone="warn">{t("metadata.unavailable")}</Alert>}
               {remote && names.data?.chosen && names.data.chosen !== reference && (
                 <Alert tone="warn">{t("metadata.different")}</Alert>

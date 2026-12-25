@@ -40,6 +40,7 @@ import { WorkspaceReview, workspaceReviewItems } from "./WorkspaceReview";
 import { FolderBrowser } from "./FolderBrowser";
 import { markWorkspaceClosed, useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { labelMap, msgCode, useT } from "../i18n";
+import { Loading } from "../components/ui/QueryState";
 
 const AlbumGroupingDialog = lazy(() => import("../components/AlbumGroupingDialog").then(m => ({ default: m.AlbumGroupingDialog })));
 const WorkspaceArtistCreditReview = lazy(() => import("../components/WorkspaceArtistCreditReview").then(m => ({ default: m.WorkspaceArtistCreditReview })));
@@ -76,7 +77,7 @@ const AlbumDetails = memo(function AlbumDetails({ a }: { a: AlbumSummary }) {
   return (
     <>
       <td className="px-3 py-2">
-        <SourceBadge kind={a.source_kind} summary={a.source_summary} />
+        <SourceBadge stacked kind={a.source_kind} summary={a.source_summary} />
         {sourceFormats.length > 0 && a.source_formats.length > 1 && (
           <div className="text-xs text-zinc-600 dark:text-zinc-400">
             {t("status.fromFormat", { format: sourceFormats.join(", ") })}
@@ -318,28 +319,28 @@ function AlbumList({ asideToggle, hiddenAlbums, workspaceId, flowSlot, missing, 
         <table className="w-full min-w-[69rem] table-fixed text-left text-sm">
           <colgroup>
             <col className="w-10" />
-            <col className="w-20" />
+            <col className="w-16" />
             <col />
-            <col className="w-36 xl:w-44" />
-            <col className="w-44" />
-            <col className="w-44 xl:w-48" />
             <col className="w-40" />
-            <col className="w-24" />
+            <col className="w-44" />
+            <col className="w-44" />
+            <col className="w-36" />
+            <col className="w-20" />
           </colgroup>
-          <thead className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+          <thead>
             <tr>
-              <th className="px-3 py-2 font-medium">
+              <th className="px-3 py-2">
                 <input type="checkbox" checked={allPicked} onChange={() => setPicked(allPicked ? new Set() : new Set(list.map((a) => a.id)))} aria-label={t("workspace.selectAllAlbums")} data-testid="select-all-albums" />
               </th>
-              <th className="px-3 py-2 font-medium">
+              <th className="px-3 py-2">
                 <span className="sr-only">{t("common.cover")}</span>
               </th>
-              <th className="px-3 py-2 font-medium">{t("common.album")}</th>
-              <th className="px-3 py-2 font-medium">{t("source.column")}</th>
-              <th className="px-3 py-2 font-medium">{t("workspace.rulesLabel")}</th>
-              <th className="px-3 py-2 font-medium">{t("status.column")}</th>
-              <th className="px-2 py-2 text-center font-medium">{t("workspace.nextStep")}</th>
-              <th className="px-2 py-2 text-center font-medium">{t("workspace.actions")}</th>
+              <th className="px-3 py-2">{t("common.album")}</th>
+              <th className="px-3 py-2">{t("source.column")}</th>
+              <th className="px-3 py-2">{t("workspace.rulesLabel")}</th>
+              <th className="px-3 py-2">{t("status.column")}</th>
+              <th className="px-2 py-2 text-center">{t("workspace.nextStep")}</th>
+              <th className="px-2 py-2 text-center">{t("workspace.actions")}</th>
             </tr>
           </thead>
           <tbody>
@@ -456,11 +457,7 @@ export function WorkspacePage() {
   const [flowSlot, setFlowSlot] = useState<HTMLElement | null>(null);
 
   if (ws.isLoading)
-    return (
-      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> {t("common.loading")}
-      </p>
-    );
+    return <Loading />;
   if (ws.error) return <Alert tone="error">{t("workspace.backendUnreachable", { message: ws.error.message })}</Alert>;
   const w = ws.data;
   if (search.coverage && (!w || w.status === "empty")) return (
@@ -695,9 +692,7 @@ export function WorkspacePage() {
         {asideNotice ?? (
           <Suspense
             fallback={
-              <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-                <Spinner /> {t("common.loading")}
-              </p>
+              <Loading />
             }
           >
             <AllTracksView asideToggle={asideToggle} hiddenAlbums={hiddenAlbums} flowSlot={flowSlot} />

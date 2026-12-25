@@ -54,7 +54,7 @@ function FormatTab({ rows }: { rows: CmpFormatRow[] }) {
   const t = useT();
   return (
     <table className="w-full text-sm" data-testid="cmp-format">
-      <thead className="text-left text-xs uppercase text-zinc-500 dark:text-zinc-400">
+      <thead>
         <tr>
           <th className="px-2 py-1">{t("compare.item")}</th>
           <th className="px-2 py-1">{t("compare.reference")}</th>
@@ -109,7 +109,7 @@ function TagsTab({ tags }: { tags: CompareItem["tags"] }) {
         <input type="checkbox" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} /> {t("compare.differencesOnly")}
       </label>
       <table className="w-full text-sm">
-        <thead className="text-left text-xs uppercase text-zinc-500 dark:text-zinc-400">
+        <thead>
           <tr>
             <th className="px-2 py-1">{t("compare.frameField")}</th>
             <th className="px-2 py-1">{t("compare.reference")}</th>
@@ -288,7 +288,7 @@ function AudioTab({ item }: { item: CompareItem }) {
       {m && (
         <>
           <table className="w-full max-w-3xl text-sm">
-            <thead className="text-left text-xs uppercase text-zinc-500 dark:text-zinc-400">
+            <thead>
               <tr>
                 <th className="px-2 py-1">{t("compare.metric")}</th>
                 <th className="px-2 py-1">{t("compare.reference")}</th>

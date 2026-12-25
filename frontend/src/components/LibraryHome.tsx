@@ -17,6 +17,7 @@ import { usePlayer, usePlayerClock } from "./Player";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
+import { Loading } from "./ui/QueryState";
 
 function CurrentTrack() {
   const p = usePlayer();
@@ -75,7 +76,7 @@ export function LibraryHome({ open, play, browse, scroll, rows }: Props) {
     return () => cancelAnimationFrame(frame);
   }, [ready, scroll, rows]);
   if (home.error) return <Alert tone="error">{home.error.message}</Alert>;
-  if (!data) return <p role="status">{t("common.loading")}</p>;
+  if (!data) return <Loading />;
   const byId = new Map(data.albums.map(a => [a.id, a]));
   const album = byId.get(data.featured ?? -1);
   if (!album) return <p>{t("library.empty")}</p>;

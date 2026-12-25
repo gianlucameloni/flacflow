@@ -8,6 +8,7 @@ import { labelMap, useT } from "../i18n";
 import { formatDuration } from "../lib";
 import type { PlayItem } from "./Player";
 import { Button } from "./ui/Button";
+import { Segmented } from "./ui/Tabs";
 
 type Panel = Exclude<ListenMode, "normal">;
 const PANELS: Panel[] = ["original", "equalized", "difference"];
@@ -141,20 +142,10 @@ export function PlayerSpectrum({ item, url, playback, time, duration, openEq, se
   useImperativeHandle(seekRef, () => seekTo);
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("spectrum.listen")}>
-        {PANELS.map((mode) => (
-          <Button
-            key={mode}
-            size="sm"
-            variant={active === mode ? "primary" : "secondary"}
-            disabled={!audioReady || (!eqSettings.enabled && mode !== "original")}
-            aria-pressed={active === mode}
-            onClick={() => listen(mode)}
-            data-testid={`spectrum-listen-${mode}`}
-          >
-            {NAMES[mode]}
-          </Button>
-        ))}
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented buttons size="sm" label={t("spectrum.listen")} value={active} onChange={listen} items={PANELS.map((mode) => ({
+          value: mode, label: NAMES[mode], disabled: !audioReady || (!eqSettings.enabled && mode !== "original"), testId: `spectrum-listen-${mode}`,
+        }))} />
         {eqSettings.enabled && <Button size="sm" onClick={openEq}>{t("comparison.edit")}</Button>}
         {!audioUnavailable && !eqSettings.enabled && <>
           <span role="status" className="text-xs text-zinc-500 dark:text-zinc-400">{t("spectrum.eqBypassed")}</span>
@@ -187,10 +178,9 @@ export function PlayerSpectrum({ item, url, playback, time, duration, openEq, se
               </Button>
             )}
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" aria-pressed={!dynamics} variant={!dynamics?"primary":"secondary"} onClick={()=>setDynamics(false)}>{t("workspace.spectrogram")}</Button>
-            <Button size="sm" aria-pressed={dynamics} variant={dynamics?"primary":"secondary"} onClick={()=>setDynamics(true)}>{t("dynamics.title")}</Button>
-          </div>
+          <Segmented buttons size="sm" label={t("spectrum.view")} value={dynamics ? "dynamics" : "spectrogram"} onChange={(value) => setDynamics(value === "dynamics")} items={[
+            { value: "spectrogram", label: t("workspace.spectrogram") }, { value: "dynamics", label: t("dynamics.title") },
+          ]} />
           {dynamics ? source && !pending && <PlayerDynamics wet={wet} setWet={setWet} source={source} settings={eqSettings} time={time} seek={seekTo} /> : <>
           <SpectrumViews spectra={result} enabled={eqSettings.enabled} preamp={rendered?.settings.preampDb ?? 0} plot={plot} seek={seekTo} />
           <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("player.seekHint")}</p>

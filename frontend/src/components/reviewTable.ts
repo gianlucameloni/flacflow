@@ -3,9 +3,9 @@
  * a neutral header rule, cells with real padding, and a highlighted row that keeps its accent clear of the text.
  */
 export const RT = {
-  table: "w-full min-w-[44rem] table-fixed text-sm",
-  thead: "border-b border-zinc-200 text-left text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400",
-  th: "px-3 py-2 font-medium",
+  table: "review-table w-full min-w-[44rem] table-fixed text-sm",
+  thead: "border-b border-zinc-200 dark:border-zinc-700",
+  th: "px-3 py-2",
   row: "align-top odd:bg-zinc-50 dark:odd:bg-zinc-800/30",
   /** the row of the finding's own field: subtle background plus an inset left accent (no outline touching the text) */
   rowHighlight: "!bg-(--surface-selected) shadow-[inset_3px_0_var(--accent)]",

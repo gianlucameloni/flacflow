@@ -11,6 +11,7 @@ import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
+import { Loading } from "./ui/QueryState";
 
 const PurchaseCompare = lazy(() => import("./PurchaseCompare").then(m => ({ default: m.PurchaseCompare })));
 
@@ -51,7 +52,7 @@ export function LibraryDetail({ album, close }: { album: LibraryAlbum; close: ()
           </div>}
         </div>
       </div>
-      {detail.isPending && <p role="status">{t("common.loading")}</p>}
+      {detail.isPending && <Loading />}
       {detail.error && <Alert tone="error">{detail.error.message}</Alert>}
       {(!a.available || tracks.length > queue.length) && <Alert tone="warn">{t("library.missing")}</Alert>}
       <ol className="divide-y divide-zinc-200 dark:divide-zinc-800">

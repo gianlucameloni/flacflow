@@ -21,6 +21,7 @@ export interface DialogProps {
   /** right-aligned buttons: secondary first, primary last */
   footer?: ReactNode;
   /** Allow Enter from neutral focus to activate the sole primary footer action. */
+  /** a footer without a primary action can mark the button for Enter with data-enter */
   enterPrimary?: boolean;
   /** an operation is running: Esc does not close */
   busy?: boolean;
@@ -59,7 +60,7 @@ function onEnter(event: KeyboardEvent) {
   if (target !== document.body && target !== dialog &&
       !target.matches('[data-dialog-header] > h2, [data-dialog-body], input[type="radio"]:checked, [role="radio"][aria-checked="true"]')) return;
   if (target.isContentEditable) return;
-  const actions = dialog.querySelectorAll<HTMLButtonElement>(":scope > [data-dialog-footer] button.btn-primary");
+  const actions = dialog.querySelectorAll<HTMLButtonElement>(":scope > [data-dialog-footer] button:is(.btn-primary, [data-enter])");
   const button = actions[0];
   if (actions.length !== 1 || !button || button.closest("dialog") !== dialog ||
       button.matches(":disabled, .btn-danger, .btn-danger-ghost") ||
