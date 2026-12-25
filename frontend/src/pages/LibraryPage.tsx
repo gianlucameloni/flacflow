@@ -80,7 +80,7 @@ const defaultView: BrowseView = {
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
-    libraryVisit?: { panel: Panel; view: BrowseView; name?: string };
+    libraryVisit?: Pick<LibraryVisit, "panel" | "view" | "name" | "expanded">;
     libraryOrigin?: { query: LibraryQuery; filtered: boolean };
     checkFolder?: string;
     libraryFind?: string;
@@ -93,6 +93,7 @@ type LibraryVisit = {
   panel: Panel;
   view: BrowseView;
   selected: number[];
+  expanded: string[];
   rows: Record<string, number>;
   scroll: number;
   name?: string;
@@ -135,13 +136,14 @@ function LibraryBrowser() {
   const [saveName, setSaveName] = useState<string>();
   const [smart, setSmart] = useState(false);
   const [savedName, setSavedName] = useState(initial?.name ?? "");
+  const [expanded, setExpanded] = useState<string[]>(initial?.expanded ?? []);
   const [selected, setSelected] = useState<number[]>(restore?.selected ?? []);
   useRememberVisit(visit, () => ({
-    panel, view, selected, rows: rows.current, scroll: window.scrollY, name: savedName,
+    panel, view, expanded, selected, rows: rows.current, scroll: window.scrollY, name: savedName,
   }));
   function go(next: Panel, target = view, name?: string) {
     if (panel === next && target === view) return;
-    void navigate({ to: "/library", state: { libraryVisit: { panel: next, view: target, name } } });
+    void navigate({ to: "/library", state: { libraryVisit: { panel: next, view: target, name, expanded } } });
   }
   function browse(patch: Partial<BrowseView>) {
     go("browse", { ...view, ...patch });
@@ -474,7 +476,9 @@ function LibraryBrowser() {
         }} /> : <>
       {compact && <div className="flex flex-wrap items-center gap-2 empty:hidden">{scope}</div>}
       <div className="library-filter-row">
-        <LibraryFilters options={facets.data?.facets} values={filters} change={(next) => update({ filters: next }, true)} />
+        <LibraryFilters expanded={expanded} toggle={(field, open) => setExpanded(prev =>
+          prev.includes(field) === open ? prev : open ? [...prev, field] : prev.filter(key => key !== field))}
+          options={facets.data?.facets} values={filters} change={(next) => update({ filters: next }, true)} />
         {compact ? <details className="library-views text-sm">
           <summary className="cursor-pointer px-2 py-1.5 font-medium">{t("library.views")}</summary>
           {viewActions}

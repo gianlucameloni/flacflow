@@ -937,9 +937,15 @@ export function NamesReview({
           group={group}
           label={rowLabel}
           onCancel={() => setEditingCredit()}
-          previewVariants={intlActive ? (layout) => layoutVariants(first, layout, known) : undefined}
+          previewVariants={intlActive ? (layout) =>
+            useOffer && currentIntl && layout.names.length === 1 && layout.names[0] === currentPrimary
+              ? [currentIntl] : layoutVariants(first, layout, known) : undefined}
           onConfirm={(selected, layout, replace, international) => {
-            onChangeCredits(confirmLayout(creditRows, selected, layout, replace, international), t("credits.title"));
+            // Keeping a paired edition as one artist must preserve both spellings
+            // and the edition source instead of replacing it with a manual credit.
+            const keepPair = useOffer && currentIntl && !replace && layout.names.length === 1 &&
+              layout.names[0] === currentPrimary && (!international || international[0] === currentIntl);
+            if (!keepPair) onChangeCredits(confirmLayout(creditRows, selected, layout, replace, international), t("credits.title"));
             setEditingCredit();
           }}
         />
