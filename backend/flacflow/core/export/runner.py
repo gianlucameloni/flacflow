@@ -813,6 +813,8 @@ class ExportManager:
                 row.message = Msg("export.recovery_kept") if fp else job.message or Msg("export.retry_untouched")
                 if key in recovery.previously_verified:
                     row.message = Msg("export.previously_verified")
+                elif key in recovery.previously_written:
+                    row.message = Msg("export.previously_written")
                 row.source_sha256 = recovery.sources.get(key)
                 row.output_sha256 = fp[2] if fp else recovery.expected.get(key)
                 rows[job.item_id] = (*rows[job.item_id][:4], "skipped")

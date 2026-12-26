@@ -5185,6 +5185,7 @@ export const it = {
   "be.export.playlist_not_written": "Non scritta: non tutti i file dell'album sono stati scritti e verificati",
   "be.export.playlist_reread_differs": "Playlist riletta diversa dall'attesa",
   "be.export.previously_verified": "Copia verificata in un export precedente e riutilizzata in questo.",
+  "be.export.previously_written": "Questa esecuzione ha riutilizzato una copia scritta in precedenza con la verifica disattivata.",
   "be.export.profile_exists": "Esiste già un profilo chiamato «{name}»",
   "be.export.profile_invalid": "Profilo non valido: {error}",
   "be.export.profile_last": "Deve esistere almeno un profilo di export",

@@ -96,7 +96,9 @@ Safety rules:
   counts, and blocks the album even for *Remove from workspace*). Files *skipped* because they were already
   present at the destination count only for FLAC, and only if the existing FLAC has the same audio MD5
   (STREAMINFO, non-null) as the source.
-  After a retry, Cleanup checks reused copies against their recorded SHA-256 fingerprints. An unchanged MP3 verified in the earlier run counts toward the requested outputs. A lossless original still needs a full-quality copy.
+  After a retry, Cleanup checks reused copies against their recorded SHA-256 fingerprints. This applies across multiple retries.
+  An unchanged copy keeps its earlier result, even if the source FLAC has no audio MD5.
+  If you turned verification off for a destination, its copies still count as written. A lossless original still needs a full-quality copy.
   If a copy is missing, has changed or lacks a fingerprint, check the destination. You can select *Archive originals* and explicitly include albums with unverified skipped files, even when this applies to every album.
   They can also be removed from the workspace. They cannot be deleted.
 - If tags, covers, album grouping or the source file were modified after the export,

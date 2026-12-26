@@ -99,6 +99,7 @@ EN: dict[str, Any] = {
     "cleanup.output_missing": "Deletion blocked. Audio file missing or inaccessible ({path}).",
     "cleanup.output_changed": "Deletion blocked. The audio copy differs from the file recorded during export ({path}).",
     "export.previously_verified": "Verified in an earlier export. This run reused the copy.",
+    "export.previously_written": "This run reused a copy written earlier with verification off.",
     "cleanup.source_metadata": "The existing FLAC lacks tags or embedded pictures from {path}. Archive the original to keep them.",
     "cleanup.reused_metadata": "The FLAC reused from an earlier export lacks tags or embedded pictures from {path}. Archive the original to keep them.",
     "cleanup.verified_metadata": "The FLAC passed export verification. It lacks tags or embedded pictures from {path}. Archive the original to keep them.",

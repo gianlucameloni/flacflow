@@ -24,6 +24,7 @@ class Recovery:
     # Unaffected files are outside a failed-only retry. Keep the expected digest
     # for Cleanup without treating the file as verified or opening it during retry.
     previously_verified: set[OutputKey] = field(default_factory=set)
+    previously_written: set[OutputKey] = field(default_factory=set)
     sources: dict[OutputKey, str] = field(default_factory=dict)
     expected: dict[OutputKey, str] = field(default_factory=dict)
     confirmed: dict[OutputKey, tuple[int, int, str]] = field(default_factory=dict)
@@ -50,6 +51,10 @@ def inspect(session: Session, run: ExportRun, plan: ExportPlan, *, failed_only: 
     result.previously_verified = {
         (r.destination, r.path) for r in rows if r.kind == "track" and r.output_sha256
         and (r.status == "verified" or (r.status == "skipped" and code_of(r.message) == "export.previously_verified"))
+    }
+    result.previously_written = {
+        (r.destination, r.path) for r in rows if r.kind == "track" and r.output_sha256 and not r.verify_enabled
+        and (r.status == "written" or (r.status == "skipped" and code_of(r.message) == "export.previously_written"))
     }
     result.sources = {(r.destination, r.path): r.source_sha256 for r in rows if r.source_sha256}
     if failed_only:
