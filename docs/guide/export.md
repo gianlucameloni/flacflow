@@ -543,6 +543,15 @@ Choose *Review recovery* on a cancelled, interrupted or failed report. FlacFlow 
 
 On a finished report with file errors, *Retry failed files* starts a run for the failed outputs and any dependent sidecars that can now be completed. If a failed output still occupies its destination, such as a file that failed verification, review it before retrying. The retry leaves all existing files in place.
 
+If Docker reports `[Errno 22] Invalid argument` during export, search the container log for
+`Export EINVAL`. On Unraid, open the container menu and choose **Logs**. The line identifies
+the run, item, destination and operation. It includes a traceback with code locations and
+the number of export tasks writing at the time, including the failed task if it was writing.
+`filesystem` is the destination mount type visible inside the container. A FUSE mount can
+hide the underlying storage. `pid1_age_s` is the age in seconds of the container’s first
+process. Unavailable values appear as `unknown`. You can share just this line.
+It omits media paths, tags and the original error text.
+
 Select a destination count to open the corresponding audio or accessory rows. This clears earlier search terms. Filter by action or file type and choose *Show all* to clear the filters. Filters only change what you see. Starting an export or confirming replacements still applies to the whole plan.
 
 Under *File details*, switch from *List* to *Folder tree* to browse the planned paths below each destination base. Folder counts reflect the active filters. Expand a folder to see the action for each file. Rows without a path appear under *No path* in the destination. Select a filename to see its full output path, album, existing-file status and any warnings. A track also offers a read-only preview of its destination tags. The destination, issue and search filters apply to both layouts.

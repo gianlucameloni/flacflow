@@ -43,6 +43,7 @@ from mutagen.mp3 import MP3
 from ...i18n import LocalizedError, Msg, error_msg, join
 from .. import tags as T
 from ..media_input import LOCAL_AUDIO
+from . import diagnostics
 from .flac_lite import LiteDecision
 from .flac_writer import PictureSpec, prepare_pictures
 from .id3 import build_id3
@@ -154,6 +155,7 @@ def verify_flac(
     except VerifyError as exc:
         return False, error_msg(exc)
     except Exception as exc:  # noqa: BLE001
+        diagnostics.report(exc)
         return False, Msg("verify.failed", type=type(exc).__name__, error=str(exc))
 
 
@@ -224,6 +226,7 @@ def verify_flac_lite(
     except VerifyError as exc:
         return False, error_msg(exc)
     except Exception as exc:  # noqa: BLE001
+        diagnostics.report(exc)
         return False, Msg("verify.failed", type=type(exc).__name__, error=str(exc))
 
 
@@ -282,6 +285,7 @@ def verify_mp3(
     except VerifyError as exc:
         return False, error_msg(exc)
     except Exception as exc:  # noqa: BLE001
+        diagnostics.report(exc)
         return False, Msg("verify.failed", type=type(exc).__name__, error=str(exc))
 
 
@@ -366,6 +370,7 @@ def verify_lossy(
     except VerifyError as exc:
         return False, error_msg(exc)
     except Exception as exc:  # noqa: BLE001
+        diagnostics.report(exc)
         return False, Msg("verify.failed", type=type(exc).__name__, error=str(exc))
 
 
@@ -475,6 +480,7 @@ def verify_alac(
     except VerifyError as exc:
         return False, error_msg(exc)
     except Exception as exc:  # noqa: BLE001
+        diagnostics.report(exc)
         return False, Msg("verify.failed", type=type(exc).__name__, error=str(exc))
 
 
@@ -521,4 +527,5 @@ def verify_lossy_copy(
     except LossyError as exc:
         return False, Msg("verify.failed", type="LossyError", error=str(exc))
     except Exception as exc:  # noqa: BLE001
+        diagnostics.report(exc)
         return False, Msg("verify.failed", type=type(exc).__name__, error=str(exc))

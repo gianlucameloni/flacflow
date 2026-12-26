@@ -15,6 +15,7 @@ from ...db.models import EncoderProfile
 from ...i18n import LocalizedError, Msg
 from .. import tags as T
 from ..media_input import LOCAL_AUDIO
+from . import diagnostics
 from .flac_writer import Cancelled, tmp_path_for
 from .id3 import build_id3, write_id3
 from .images import PreparedImage
@@ -192,12 +193,15 @@ def write_mp3(
     unregister_tmp: Callable[[Path], None] | None = None,
     check_cancel: Callable[[], None] | None = None,
 ) -> None:
+    diagnostics.phase("mkdir")
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = tmp_path_for(dest)
     if register_tmp:
         register_tmp(tmp)
     try:
+        diagnostics.phase("encode")
         encode_mp3(src, tmp, profile, sample_rate, channels, registry, check_cancel)
+        diagnostics.phase("metadata")
         write_id3(tmp, build_id3(tags, cover, profile.id3_version), profile.id3_version, profile.id3v1)
         if check_cancel:
             check_cancel()

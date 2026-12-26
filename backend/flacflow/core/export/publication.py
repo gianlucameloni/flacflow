@@ -6,12 +6,15 @@ import sys
 from contextvars import ContextVar
 from pathlib import Path
 
+from . import diagnostics
+
 recovery_write: ContextVar[bool] = ContextVar("recovery_write", default=False)
 
 
 def publish(tmp: Path, dest: Path) -> None:
     from ..activity import publishing
 
+    diagnostics.phase("publish")
     with publishing(tmp, dest):
         _publish(tmp, dest)
 
