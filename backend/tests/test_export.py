@@ -1017,6 +1017,55 @@ def test_missing_original_metadata_reports_counts_without_tag_values_or_picture_
     assert not _missing_original_metadata(src, src)
 
 
+@pytest.mark.parametrize("verify_mp3", [True, False])
+def test_cleanup_keeps_album_results_across_retries(client, library, settings, monkeypatch, verify_mp3):
+    # A missing STREAMINFO MD5 is valid. Export verifies these files by other means.
+    for path in library.rglob("*.flac"):
+        with path.open("r+b") as stream:
+            assert stream.read(4) == b"fLaC"
+            stream.seek(26)
+            stream.write(bytes(16))
+    before = hash_tree(settings.source)
+    open_ws(client)
+    profile = std_profile(client)
+    profile["mp3"]["verify"] = verify_mp3
+    assert client.put(f"/api/export-profiles/{profile['id']}", json=profile).is_success
+    preview = plan(client)
+    export_track = runner.ExportManager._export_track
+    failures = []
+
+    def fail_twice(self, job, cfg):
+        if job.destination == "mp3" and job.path.startswith("Rina/") and len(failures) < 2:
+            failures.append(job.path)
+            raise OSError("test failure")
+        return export_track(self, job, cfg)
+
+    monkeypatch.setattr(runner.ExportManager, "_export_track", fail_twice)
+    run = run_export(client, preview)
+    for _ in range(2):
+        assert run["totals"]["error"] == 1
+        started = client.post(f"/api/export/runs/{run['id']}/retry")
+        run = wait_run(client, started.json()["id"])
+    assert run["totals"]["skipped"] == 21
+    assert run["totals"]["error"] == 0
+    url = f"/api/export/runs/{run['id']}/cleanup"
+    cleanup = client.get(url).json(raw=True)
+    assert not cleanup["unverified"]
+    assert not cleanup["blocked"]
+    assert cleanup["has_flac"]
+    assert len(cleanup["album_ids"]) == 3
+    assert not cleanup["archive"]["unverified"]
+
+    destination = "flac" if verify_mp3 else "mp3"
+    reused = next(i for i in preview["items"] if i["destination"] == destination and i["path"].startswith("Yuki/"))
+    (settings.default_base(destination) / reused["path"]).write_bytes(b"changed")
+    changed = client.get(url).json(raw=True)
+    assert reused["album_id"] not in changed["album_ids"]
+    assert reused["album_id"] not in changed["archive"]["album_ids"]
+    assert any(b["reason"]["code"] == "cleanup.output_changed" for b in changed["blocked"])
+    assert hash_tree(settings.source) == before
+
+
 @pytest.mark.parametrize("reduce_tags", [False, True])
 def test_cleanup_after_retry_explains_reused_flacs_and_preserves_originals(client, library, settings, monkeypatch, reduce_tags):
     from sqlmodel import select

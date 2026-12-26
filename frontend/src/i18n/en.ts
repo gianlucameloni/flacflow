@@ -5185,6 +5185,7 @@ export const en: Record<MessageKey, Message> = {
   "be.export.playlist_not_written": "Not written: not all the album files were written and verified",
   "be.export.playlist_reread_differs": "Re-read playlist differs from the expected",
   "be.export.previously_verified": "Verified in an earlier export. This run reused the copy.",
+  "be.export.previously_written": "This run reused a copy written earlier with verification off.",
   "be.export.profile_exists": "A profile named “{name}” already exists",
   "be.export.profile_invalid": "Invalid profile: {error}",
   "be.export.profile_last": "At least one export profile must exist",

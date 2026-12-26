@@ -212,6 +212,19 @@ def _flac_md5(path: Path) -> int:
         return 0
 
 
+def _verified_export(item: ExportItem) -> bool:
+    return item.status == "verified" or (
+        item.status == "skipped" and bool(item.output_sha256) and code_of(item.message) == "export.previously_verified"
+    )
+
+
+def _reused_export(item: ExportItem) -> bool:
+    """Identify a prior success. The caller must also check the output against its digest."""
+    if item.status != "skipped" or not item.output_sha256:
+        return False
+    return _verified_export(item) or (not item.verify_enabled and code_of(item.message) == "export.previously_written")
+
+
 def _skipped_verified(settings: Settings, item: ExportItem, src_rel: str) -> bool:
     """A skipped item counts as exported only if the existing FLAC destination has the same audio."""
     if item.destination != "flac" or not src_rel or not item.output_sha256:
@@ -296,7 +309,7 @@ def _output_issue(settings: Settings, item: ExportItem, *, deleting: bool = True
                 return Msg("cleanup.output_changed", path=str(path))
             if deleting and item.destination == "flac" and not (track and track.lossy):
                 origin = code_of(item.message)
-                verified = item.status == "verified" or (item.status == "skipped" and origin == "export.previously_verified")
+                verified = _verified_export(item)
                 edited = track if verified and track and overlay.track_digest(track) == item.track_digest else None
                 loss = _missing_original_metadata(sources.resolve_source(settings, item.src_rel), dest, edited)
                 if loss:
@@ -402,9 +415,7 @@ def _unavailable_outputs(session: Session, settings: Settings, items: list[Expor
     tracks = {t.id: t for t in session.exec(select(Track).where(col(Track.album_id).in_(album_ids)))}
     for index, item in enumerate(outputs):
         preview.advance("outputs", index, len(outputs))
-        if item.status != "verified" and not (
-            item.status == "skipped" and code_of(item.message) == "export.previously_verified"
-        ):
+        if not _verified_export(item):
             unverified.add(item.album_id)
         issue = _output_issue(settings, item, track=tracks.get(item.track_id))
         if issue is not None:
@@ -464,9 +475,7 @@ def classify_albums(
             r for r in track_rows
             if r.status == "skipped" and not (
                 _output_issue(settings, r, deleting=False) is None
-                if r.output_sha256 and (archive or (
-                    r.destination != "flac" and code_of(r.message) == "export.previously_verified"
-                ))
+                if (archive and r.output_sha256) or _reused_export(r)
                 else _skipped_verified(settings, r, r.src_rel)
             )
         ]
@@ -665,7 +674,7 @@ def plan_cleanup(
     plan = CleanupPlan(
         fs_albums, track_ids=[], blocked=[*failed, *modified, *unavailable], whole_folders=[], files=[], left=[],
         file_count=0, track_count=0, unverified=unverified,
-        has_flac=any(i.destination == "flac" and i.status == "verified" for i in items),
+        has_flac=any(i.destination == "flac" and _verified_export(i) for i in items),
     )
     archive_only_ids = set(archive_only_album_ids or ())
     if (archive_only_ids or review_archive_only) and mode == "archive":
@@ -861,7 +870,9 @@ def _previous_zip_outputs(
             issue = _output_issue(settings, item)
             if issue is not None:
                 return issue
-            verified_skip = item.status == "skipped" and _skipped_verified(settings, item, item.src_rel)
+            verified_skip = item.status == "skipped" and (
+                _reused_export(item) or _skipped_verified(settings, item, item.src_rel)
+            )
             if item.forced or not (counts_as_exported(item) or verified_skip):
                 return Msg("cleanup.zip_unexported_audio", path=member)
         if not any(item.destination == "flac" and (

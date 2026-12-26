@@ -99,6 +99,7 @@ IT: dict[str, Any] = {
     "cleanup.output_missing": "Eliminazione bloccata. File audio assente o non accessibile ({path}).",
     "cleanup.output_changed": "Eliminazione bloccata. La copia audio è diversa da quella registrata durante l’export ({path}).",
     "export.previously_verified": "Copia verificata in un export precedente e riutilizzata in questo.",
+    "export.previously_written": "Questa esecuzione ha riutilizzato una copia scritta in precedenza con la verifica disattivata.",
     "cleanup.source_metadata": "Nel FLAC esistente mancano tag o immagini incorporate presenti in {path}. Archivia l’originale per conservarli.",
     "cleanup.reused_metadata": "Nel FLAC riutilizzato da un export precedente mancano tag o immagini incorporate presenti in {path}. Archivia l’originale per conservarli.",
     "cleanup.verified_metadata": "Il FLAC ha superato la verifica di export. Mancano tag o immagini incorporate presenti in {path}. Archivia l’originale per conservarli.",
