@@ -46,6 +46,7 @@ from ..providers import load_book
 from ..summary import album_summary, effective_disc
 from . import checksums as cks
 from . import destinations as dst
+from . import diagnostics
 from . import extras as ex
 from . import playlists as pl
 from .artist_tags import destination_tags
@@ -274,6 +275,7 @@ class RunConfig:
     recovering: bool = False
     separate_albums: bool = False
     existing_signatures: dict[str, str] = field(default_factory=dict)
+    writers: diagnostics.Writers = field(default_factory=diagnostics.Writers)
 
 
 def summarize(
@@ -1178,10 +1180,13 @@ class ExportManager:
         publication = recovery_write.set(approved is None)
         source_sha256 = None
         skipped_sha256 = None
+        op = diagnostics.Operation(run_id, job.item_id, job.destination, original.dest, cfg.writers)
+        token = diagnostics.current.set(op)
         try:
             if isinstance(job, TrackJob):
                 stamp = self._source_stamp(job.src)
                 source_sha256 = self._digest_file(job.src)
+            op.phase = "destination"
             if cfg.recovering and os.path.lexists(job.dest):
                 raise ExportError(Msg("export.recovery_arrived"))
             if os.path.lexists(job.dest) and cfg.policy != "overwrite":
@@ -1193,10 +1198,13 @@ class ExportManager:
                 with self.gate.slot(self._cancel) as got:
                     if not got:
                         raise Cancelled
-                    prepared = self._export_track(job, cfg)
+                    with op.writing("write"):
+                        prepared = self._export_track(job, cfg)
+                    op.phase = "fingerprint"
                     wrote = not staged
                     fp = hist.fingerprint(job.dest)
                     if cfg.cfgs[job.destination].verify:
+                        op.phase = "verify"
                         status, message = self._verify_track(run_id, job, cfg, prepared)
                     if job.filled_md5:
                         with self._lock:
@@ -1204,40 +1212,54 @@ class ExportManager:
                         if message is None and status in ("written", "verified"):
                             message = Msg("export.md5_filled")
             elif isinstance(job, CoverJob):
-                status, message = self._export_cover(job, cfg)
+                with op.writing("cover"):
+                    status, message = self._export_cover(job, cfg)
+                op.phase = "fingerprint"
                 wrote = status in ("written", "verified", "verify_failed")
                 if status in ("written", "verified"):
                     fp = hist.fingerprint(job.dest)
             elif isinstance(job, ExtraJob):
-                status, message = self._export_extra(job, cfg)
+                with op.writing("extra"):
+                    status, message = self._export_extra(job, cfg)
+                op.phase = "fingerprint"
                 wrote = status in ("written", "verified", "verify_failed")
                 if status in ("written", "verified"):
                     fp = job.fp or hist.fingerprint(job.dest)
             elif isinstance(job, ChecksumJob):
-                status, message = self._export_checksum(job, cfg)
+                with op.writing("checksum"):
+                    status, message = self._export_checksum(job, cfg)
+                op.phase = "fingerprint"
                 wrote = status in ("written", "verified", "verify_failed")
                 if status in ("written", "verified"):
                     fp = hist.fingerprint(job.dest)
             elif isinstance(job, LrcJob):
-                status, message = self._export_lrc(job, cfg)
+                with op.writing("lrc"):
+                    status, message = self._export_lrc(job, cfg)
+                op.phase = "fingerprint"
                 wrote = status in ("written", "verified", "verify_failed")
                 if status in ("written", "verified"):
                     fp = hist.fingerprint(job.dest)
             elif isinstance(job, PlaylistJob):
-                status, message = self._export_playlist(job, cfg)
+                with op.writing("playlist"):
+                    status, message = self._export_playlist(job, cfg)
+                op.phase = "fingerprint"
                 wrote = status in ("written", "verified", "verify_failed")
                 if status in ("written", "verified"):
                     fp = hist.fingerprint(job.dest)
             else:
-                status, message = self._export_manifest(job, cfg)
+                with op.writing("manifest"):
+                    status, message = self._export_manifest(job, cfg)
+                op.phase = "fingerprint"
                 wrote = status in ("written", "verified", "verify_failed")
                 if status in ("written", "verified"):
                     fp = hist.fingerprint(job.dest)
+            op.phase = "source_recheck"
             if isinstance(job, TrackJob) and self._source_stamp(job.src) != stamp:
                 raise ExportError(Msg("export.src_changed_preview"))
             if staged and status == "verified":
                 self._check_cancel()
-                publish(job.dest, original.dest)
+                with op.writing("publish"):
+                    publish(job.dest, original.dest)
         except FileExistsError as exc:
             if cfg.policy == "overwrite" and not cfg.recovering:
                 status, message = "error", Msg("export.plan_changed")
@@ -1250,8 +1272,10 @@ class ExportManager:
             if wrote and not staged:
                 message = Msg("export.verify_cancelled")
         except Exception as exc:  # noqa: BLE001
+            diagnostics.report(exc)
             status, message = "error", Msg("export.exception", type=type(exc).__name__, error=error_msg(exc))
         finally:
+            diagnostics.current.reset(token)
             activity.publication.reset(capture)
             recovery_write.reset(publication)
             if staged:
