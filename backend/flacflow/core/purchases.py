@@ -36,7 +36,7 @@ from sqlmodel import Session, col, select
 from ..db.models import Suspended, Workspace
 from ..i18n import LocalizedValueError, Msg
 from ..settings import Settings
-from . import general, processed, zipimport
+from . import general, history, processed, zipimport
 from .events import EventBus
 from .export import profiles as prof
 from .paths import UnsafePathError, resolve_inside, to_rel
@@ -434,7 +434,10 @@ class PurchaseWatcher:
         done = 0
         for index, item in enumerate(candidates):
             task.update(purchase=item.path, completed=index)
-            matched = processed.matches(session, self.settings, item.files, task, done)
+            matched = history.matching_previous_sources(
+                session, self.settings, item.files, task.check,
+                lambda index, rel, offset=done: task.update(done=offset + index, path=rel),
+            )
             full = item.complete and matched and len(matched) == len(item.files)
             result[item.path] = "full" if full else "partial" if matched else "none"
             done += len(item.files)

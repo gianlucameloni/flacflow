@@ -4,18 +4,15 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from sqlmodel import Session
 
-from ..db.models import HistoryFile, Track, Workspace
+from ..db.models import Track, Workspace
 from ..settings import Settings
-from . import cueimport, history, sources, zipimport
+from . import cueimport, sources, zipimport
 from .export import profiles
-from .export.destinations import inside_allowed_root
 from .paths import resolve_inside, split_staged_rel, to_rel
-from .purchase_review import Review
 from .scan import SOURCE_EXTS
 
 Files = dict[str, tuple[int, int]]
@@ -100,46 +97,3 @@ def exported_sources(settings: Settings, ws: Workspace, tracks: list[Track],
         except (OSError, ValueError, zipimport.ZipImportError, cueimport.CueError):
             continue
     return result
-
-
-def matches(session: Session, settings: Settings, files: Files, review: Review, offset: int) -> set[str]:
-    """Count each source once, even with multiple historical destinations or none."""
-    found: set[str] = set()
-    paths = list(files)
-    for start in range(0, len(paths), 500):
-        review.check()
-        batch = paths[start:start + 500]
-        outputs: dict[str, list[HistoryFile]] = defaultdict(list)
-        for old in history.previous_exports(session, batch):
-            outputs[old.src_rel].append(old)
-        for index, rel in enumerate(batch, offset + start):
-            review.update(done=index, path=rel)
-            if _matches(settings, rel, files[rel], outputs[rel], review):
-                found.add(rel)
-    return found
-
-
-def _matches(settings: Settings, rel: str, stamp: tuple[int, int], outputs: list[HistoryFile], review: Review) -> bool:
-    """A path or file size alone cannot identify a previous export."""
-    for old in outputs:
-        review.check()
-        if old.status != "verified" or not old.sha256 or not old.src_md5:
-            continue
-        if not rel.lower().endswith(".flac") or old.src_size != stamp[0]:
-            continue
-        try:
-            src = resolve_inside(settings.source, rel)
-            base = Path(old.base_path)
-            dest = resolve_inside(base, Path(old.dest_path).relative_to(base).as_posix())
-            if (not inside_allowed_root(settings, dest) or dest.is_relative_to(settings.source.resolve())
-                    or not dest.is_file() or not src.is_file()):
-                continue
-            stat = src.stat()
-            if (stat.st_size, stat.st_mtime_ns) != stamp or stat.st_mtime_ns > old.mtime_ns:
-                continue
-            if (dest.stat().st_size == old.size and history.streaminfo_md5(src) == old.src_md5
-                    and history.file_sha256(dest, check=review.check) == old.sha256):
-                return True
-        except (OSError, ValueError, RuntimeError):
-            continue
-    return False

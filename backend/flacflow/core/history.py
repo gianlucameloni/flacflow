@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import threading
+from collections import defaultdict
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -22,9 +23,12 @@ from sqlmodel import Session, col, select
 
 from ..db.models import ArchiveMove, HistoryFile, HistoryRun, utcnow
 from ..i18n import LocalizedValueError, Msg
+from ..settings import Settings
 from . import library_listening
 from .export import profiles as prof
+from .export.destinations import inside_allowed_root
 from .export.profiles import DESTINATIONS, dest_label
+from .paths import resolve_inside
 
 PRUNE_REASON_OVERWRITTEN = "history.pruned_overwritten"
 SETTING_RETENTION = "history_retention_days"
@@ -428,3 +432,52 @@ def matching_output_path(
         except (OSError, ValueError, UnsafePathError, RuntimeError):
             continue
     return None
+
+
+def matching_previous_sources(
+    session: Session, settings: Settings, files: dict[str, tuple[int, int]],
+    check: Callable[[], None], on_file: Callable[[int, str], None],
+) -> set[str]:
+    """Count each source once, even with multiple historical destinations or none."""
+    found: set[str] = set()
+    paths = list(files)
+    for start in range(0, len(paths), 500):
+        check()
+        batch = paths[start:start + 500]
+        outputs: dict[str, list[HistoryFile]] = defaultdict(list)
+        for old in previous_exports(session, batch):
+            outputs[old.src_rel].append(old)
+        for index, rel in enumerate(batch, start):
+            on_file(index, rel)
+            if _matches_previous_source(settings, rel, files[rel], outputs[rel], check):
+                found.add(rel)
+    return found
+
+
+def _matches_previous_source(
+    settings: Settings, rel: str, stamp: tuple[int, int], outputs: list[HistoryFile],
+    check: Callable[[], None],
+) -> bool:
+    """A path or file size alone cannot identify a previous export."""
+    for old in outputs:
+        check()
+        if old.status != "verified" or not old.sha256 or not old.src_md5:
+            continue
+        if not rel.lower().endswith(".flac") or old.src_size != stamp[0]:
+            continue
+        try:
+            src = resolve_inside(settings.source, rel)
+            base = Path(old.base_path)
+            dest = resolve_inside(base, Path(old.dest_path).relative_to(base).as_posix())
+            if (not inside_allowed_root(settings, dest) or dest.is_relative_to(settings.source.resolve())
+                    or not dest.is_file() or not src.is_file()):
+                continue
+            stat = src.stat()
+            if (stat.st_size, stat.st_mtime_ns) != stamp or stat.st_mtime_ns > old.mtime_ns:
+                continue
+            if (dest.stat().st_size == old.size and streaminfo_md5(src) == old.src_md5
+                    and file_sha256(dest, check=check) == old.sha256):
+                return True
+        except (OSError, ValueError, RuntimeError):
+            continue
+    return False
