@@ -394,7 +394,11 @@ def test_cross_device_copy_verify_delete(aclient, library, settings, arch, monke
         return real(src, dst, *a, **k)
 
     monkeypatch.setattr(cleanup, "rename_exclusive", exdev)
+    phases = set()
+    aclient.app.state.bus.listen("cleanup.progress", lambda event: phases.add(event["phase"]))
     rep = archive(aclient, run).json()
+    assert {"copying", "pruning", "finalizing"} <= phases
+    assert phases.isdisjoint({"moving"})
     assert renames and rep["errors"] == [] and rep["moved"][0]["files"] == 4
     assert hash_tree(arch / "Acquisti" / "OTOTOY" / "Night") == original
     assert not (settings.source / "Acquisti/OTOTOY").exists()

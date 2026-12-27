@@ -1448,9 +1448,14 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+# Report the actual transfer, including a rename that falls back to a verified copy.
+_transfer_phase: ContextVar[Callable[[str], None]] = ContextVar("transfer_phase", default=lambda _: None)
+
+
 def _copy_file_verified(src: Path, dest: Path) -> None:
     if _is_link(src):
         raise CleanupError(Msg("cleanup.symlink_skipped", name=src.name))
+    _transfer_phase.get()("copying")
     created = False
     try:
         with src.open("rb") as source, dest.open("xb") as target:
@@ -1545,10 +1550,12 @@ def _move_into_archive(src: Path, dest: Path, stop: Path) -> int:
         files = sum(len(fs) for _, _, fs in os.walk(src)) if src.is_dir() else 1
         try:
             rename_exclusive(src, dest)
-            return files
         except OSError as exc:
             if exc.errno not in (errno.EXDEV, errno.ENOTSUP):
                 raise
+        else:
+            _transfer_phase.get()("moving")
+            return files
         files = _copy_verified(src, dest)
     except BaseException:
         _remove_created_dirs(created)
@@ -1590,10 +1597,12 @@ def _move_file(src: Path, dest: Path) -> None:
         raise FileExistsError(errno.EEXIST, "destination exists", str(dest))
     try:
         rename_exclusive(src, dest)
-        return
     except OSError as exc:
         if exc.errno not in (errno.EXDEV, errno.ENOTSUP):
             raise
+    else:
+        _transfer_phase.get()("moving")
+        return
     _copy_file_verified(src, dest)
     try:
         src.unlink()
@@ -1622,6 +1631,8 @@ def _replace_file(src: Path, dest: Path, *, copy_only: bool = False) -> None:
             if exc.errno not in (errno.EXDEV, errno.ENOTSUP):
                 raise
             _copy_file_verified(src, tmp)
+        else:
+            _transfer_phase.get()("moving")
         os.replace(tmp, dest)
     except BaseException:
         if renamed:
@@ -1839,7 +1850,15 @@ def _archive_targets(
     total_albums = len(plan.album_ids)
     seen_albums: set[int] = set()
     files_done = 0
-    say(phase="copying" if copy_only else "moving", albums_total=total_albums, albums_done=0,
+
+    # A merged folder can contain thousands of files. Emit only phase changes.
+    def transfer(phase: str) -> None:
+        nonlocal last_phase
+        if phase != last_phase:
+            say(phase=phase)
+            last_phase = phase
+
+    say(albums_total=total_albums, albums_done=0,
         files_total=plan.file_count, files_done=0)
     for g in ap.groups:
         for t in g.targets:
@@ -1847,12 +1866,10 @@ def _archive_targets(
             nfail = len(report["failed"])
             archived_files = 0
             skipped_any = g.do_not_move
-            copying = copy_only
-            if not copy_only and g.destination is not None and not g.do_not_move:
-                with contextlib.suppress(OSError):
-                    copying = os.stat(t.path).st_dev != os.stat(g.destination).st_dev
-            say(phase="copying" if copying else "moving", current=", ".join(t.albums) or t.key,
+            last_phase = "processing"
+            say(phase=last_phase, current=", ".join(t.albums) or t.key,
                 album_status={i: "running" for i in ids})
+            token = _transfer_phase.set(transfer)
             try:
                 path, key = t.path, t.key
                 rel = to_rel(settings.source, path)
@@ -1962,8 +1979,10 @@ def _archive_targets(
                         ):
                             handled.add(tid)
                 if not copy_only:
+                    say(phase="pruning")
                     _prune_empty(path.parent, root, settings.source)
             finally:
+                _transfer_phase.reset(token)
                 seen_albums.update(ids)
                 files_done += archived_files
                 failed_now = len(report["failed"]) > nfail
@@ -1972,10 +1991,9 @@ def _archive_targets(
     # the workspace root goes only when it IS an archived album's folder (the purchase itself):
     # a container such as "Acquisti" is the inbox and stays, even when emptied. Never the source
     # root, nor anything above the workspace root.
-    if not copy_only:
+    if not copy_only and archived:
         say(phase="pruning", current="")
-        if archived:
-            _prune_workspace_root(session, settings, ws, plan, root)
+        _prune_workspace_root(session, settings, ws, plan, root)
     return handled
 
 
@@ -2107,9 +2125,10 @@ def execute_cleanup(
             raise CleanupError(Msg("cleanup.nothing_to_keep"))
         if check_only:
             return report
-        say(phase="moving", albums_total=len(plan.keep_album_ids), albums_done=0, files_total=len(plan.keep_track_ids), files_done=0)
+        say(phase="processing", albums_total=len(plan.keep_album_ids), albums_done=0, files_total=len(plan.keep_track_ids), files_done=0)
         records = removal_records(session, settings, ws, plan.keep_track_ids, plan, run)
         processed.remember(session, settings, records, "automatic" if ws.automatic else "cleanup")
+        say(phase="finalizing")
         _forget(session, ws, plan.keep_track_ids)
         report["albums"] = len(plan.keep_album_ids)
         report["tracks"] = len(plan.keep_track_ids)
@@ -2167,9 +2186,10 @@ def execute_cleanup(
                 say(albums_done=min(len(seen), len(plan.album_ids)), files_done=files_done,
                     album_status={i: "done" if ok else "failed" for i in ids})
     report["tracks"] = len(handled)
-    say(phase="finalizing" if report.get("copy_only") else "pruning", current="")
     if mode == "delete" and handled:
+        say(phase="pruning", current="")
         _prune_workspace_root(session, settings, ws, plan, root)
+    say(phase="finalizing", current="")
     _forget(session, ws, sorted(handled))
     _drop_staging_if_empty(session, ws, report)
     run.cleanup = dict(report)

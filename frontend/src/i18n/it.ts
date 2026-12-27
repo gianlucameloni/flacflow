@@ -4237,6 +4237,7 @@ export const it = {
   "cleanup.phase.idle": "In attesa",
   "cleanup.phase.verifying": "Verifica delle copie",
   "cleanup.phase.preparing": "Preparazione",
+  "cleanup.phase.processing": "Elaborazione",
   "cleanup.phase.moving": "Spostamento",
   "cleanup.phase.copying": "Copia e verifica",
   "cleanup.phase.deleting": "Eliminazione",

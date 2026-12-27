@@ -69,7 +69,7 @@ def test_archive_copy_preserves_album_extras_and_source_parents(aclient, library
     assert hash_tree(settings.source) == before
     assert {path: path.stat().st_mtime_ns for path in parent_stats} == parent_stats
     assert hash_tree(arch / NIGHT) == hash_tree(folder)
-    assert phases == ["copying", "copying", "finalizing"]
+    assert phases == ["processing", "copying", "finalizing"]
     assert aclient.get(f"{url}/status").json()["copy_only"] is True
     history = aclient.get("/api/export-history").json()["archive"]
     assert [(row["from"], row["copy_only"]) for row in history] == [(NIGHT, True)]
