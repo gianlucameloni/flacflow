@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures";
+import { checkMobileThemes } from "./mobileThemes";
 
 test("identification keeps country preferences separate from hits and refreshes the current fields", async ({ api, page }) => {
   const settings = "/api/settings/general";
@@ -45,7 +46,11 @@ test("identification keeps country preferences separate from hits and refreshes 
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await toggle.click();
     await expect(summary.locator("dt")).toHaveText(["MusicBrainz", "Discogs", "iTunes"]);
-    await expect(summary.locator("dd")).toHaveText(["US→JP→XW", "US→JP→XW", "US→JP"]);
+    const orders = summary.locator("dd");
+    for (const index of [0, 1]) {
+      await expect(orders.nth(index).locator("li")).toHaveText(["1. US", "2. JP", "3. XW"]);
+    }
+    await expect(orders.nth(2).locator("li")).toHaveText(["1. US", "2. JP"]);
     await expect(changed).toBeHidden();
     await add("IT");
     await expect(changed).toBeVisible();
@@ -93,4 +98,26 @@ test("identification keeps country preferences separate from hits and refreshes 
     await api.json("put", settings, { edition_markets });
     await api.closeWorkspace();
   }
+});
+
+test.describe("Edition priority on mobile", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("six markets stay numbered after reordering and filtering by service", async ({ api, page }) => {
+    const url = "/api/settings/general";
+    const { edition_markets } = await api.json<{ edition_markets: unknown }>("get", url);
+    try {
+      await api.json("put", url, { edition_markets: { global: ["JP", "US", "XE", "IT", "XW", "GB"] } });
+      await page.goto("/#/settings?tab=albums&section=online");
+      const global = page.getByTestId("markets-global");
+      await global.getByRole("button", { name: "Sposta prima US" }).tap();
+      await page.getByText("Eccezioni per servizio").tap();
+      await checkMobileThemes(page, async () => {
+        await expect(global.locator("[draggable=true] span")).toHaveText(["1. US", "2. JP", "3. XE", "4. IT", "5. XW", "6. GB"]);
+        await expect(page.getByTestId("markets-itunes").locator("li")).toHaveText(["1. US", "2. JP", "3. IT", "4. GB"]);
+      });
+    } finally {
+      await api.json("put", url, { edition_markets });
+    }
+  });
 });
