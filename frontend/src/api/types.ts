@@ -1674,7 +1674,7 @@ export interface CleanupJobState {
   run_id: number | null;
   mode: "keep" | "archive" | "delete" | null;
   copy_only?: boolean;
-  /** idle | preparing | moving | copying | deleting | pruning | finalizing | done | error */
+  /** idle | preparing | verifying | processing | moving | copying | deleting | pruning | finalizing | done | error */
   phase: string;
   current: string;
   albums_total: number;

@@ -445,3 +445,32 @@ test("cleanup leaves only set-aside albums and offers to show them or close the 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test.describe("Keep originals progress", () => {
+  test.use({ hasTouch: true, locale: "en-US" });
+
+  test("processing a purchase does not announce a file move", async ({ api, page }) => {
+    await api.openWorkspace("Acquisti/HDtracks");
+    await api.applyPipeline();
+    await page.goto("/#/export");
+    await page.getByTestId("start-export").click();
+    const open = page.getByTestId("cleanup-open");
+    await expect(open).toBeVisible({ timeout: 60_000 });
+    await open.press("Enter");
+    await page.getByRole("radio", { name: /Keep originals/ }).check();
+    // Hold the short processing phase long enough to inspect the progress label.
+    const job = {
+      running: true, run_id: 1, mode: "keep", phase: "processing", current: "",
+      albums_total: 1, albums_done: 0, files_total: 2, files_done: 0, album_status: {},
+    };
+    await page.route("**/api/export/cleanup-job", route => route.fulfill({ json: job }));
+    await page.route("**/api/export/runs/*/cleanup", route => route.fulfill({ status: 202, json: job }));
+    await page.getByTestId("cleanup-run").tap();
+    const progress = page.getByTestId("cleanup-progress");
+    await expect(progress).toContainText("Processing");
+    await expect(progress).not.toContainText("Moving");
+    await checkMobileThemes(page, async () => {
+      await expect(progress.getByText("Processing", { exact: true })).toBeVisible();
+    });
+  });
+});

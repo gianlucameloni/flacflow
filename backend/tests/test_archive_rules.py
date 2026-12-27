@@ -283,7 +283,11 @@ def test_do_not_move_group_only_removes_from_the_workspace(aclient, library, set
     groups = [{"id": "default", "do_not_move": True}]
     pv = preview(aclient, run, groups)
     assert pv["moves"] == [] and pv["groups"][0]["do_not_move"] and pv["groups"][0]["moves"][0]["to"] is None
+    phases = set()
+    aclient.app.state.bus.listen("cleanup.progress", lambda event: phases.add(event["phase"]))
     rep = run_archive(aclient, run, pv, groups).json()
+    assert {"processing", "finalizing"} <= phases
+    assert phases.isdisjoint({"moving", "copying", "pruning"})
     assert rep["errors"] == [] and rep["moved"] == [] and rep["not_moved"] == [NIGHT]
     assert hash_tree(settings.source) == before and not any(arch.rglob("*"))
     assert sorted(a["name"] for a in aclient.get("/api/albums").json()) == ["Blue", "Live"]
@@ -449,7 +453,11 @@ def test_merge_across_devices_verifies_and_keeps_existing_files(aclient, library
 
     monkeypatch.setattr(cleanup, "rename_exclusive", exdev)
     pv = preview(aclient, run)
+    phases = set()
+    aclient.app.state.bus.listen("cleanup.progress", lambda event: phases.add(event["phase"]))
     rep = run_archive(aclient, run, pv, policy="overwrite", confirm_overwrite=True).json()
+    assert {"copying", "finalizing"} <= phases
+    assert phases.isdisjoint({"moving"})
     assert rep["errors"] == [] and rep["overwritten_count"] == 1 and rep["moved"][0]["files"] == 4
     assert (dest / "other.txt").read_text() == "keep me" and len(list(dest.glob("*.flac"))) == 4
     assert not (settings.source / "Acquisti/OTOTOY").exists()
@@ -631,7 +639,8 @@ def test_cleanup_job_reports_progress_and_the_same_report(aclient, library, arch
     assert rep["mode"] == "archive" and rep["errors"] == [] and rep["workspace_closed"] is False
     assert [m["from"] for m in rep["moved"]] == [NIGHT] and (arch / NIGHT / FIRST).is_file()
     phases = {e["phase"] for e in seen}
-    assert {"preparing", "moving", "pruning", "done"} <= phases
+    assert {"preparing", "moving", "pruning", "finalizing", "done"} <= phases
+    assert "copying" not in phases
     last = seen[-1]
     assert last["albums_total"] == 1 and last["albums_done"] == 1 and last["files_done"] > 0
     assert set(last["album_status"].values()) == {"done"}

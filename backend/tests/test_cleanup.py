@@ -102,7 +102,11 @@ def test_keep_forgets_albums_without_touching_source(client, library, settings):
     open_ws(client)
     before = hash_tree(settings.source)
     run = export(client, ["Night"])
+    phases = set()
+    client.app.state.bus.listen("cleanup.progress", lambda event: phases.add(event["phase"]))
     r = do_cleanup(client, run, "keep")
+    assert {"processing", "finalizing"} <= phases
+    assert phases.isdisjoint({"moving", "copying", "pruning", "deleting"})
     assert r.status_code == 200 and r.json()["workspace_closed"] is False
     assert hash_tree(settings.source) == before
     assert sorted(a["name"] for a in client.get("/api/albums").json()) == ["Blue", "Live"]
@@ -119,7 +123,11 @@ def test_delete_whole_folder_prunes_and_keeps_others(client, library, settings):
     assert pv["whole_folders"] == ["Acquisti/OTOTOY/Night"] and pv["file_count"] == 4 and pv["left"] == []
     assert pv["delete_allowed"] is True and pv["forced_albums"] == []
     assert "processed_dir" not in pv and "processed_error" not in pv
+    phases = set()
+    client.app.state.bus.listen("cleanup.progress", lambda event: phases.add(event["phase"]))
     r = do_cleanup(client, run, "delete", 4)
+    assert {"verifying", "deleting", "pruning", "finalizing"} <= phases
+    assert phases.isdisjoint({"moving", "copying"})
     assert r.status_code == 200, r.text
     rep = r.json()
     assert rep["deleted"] == ["Acquisti/OTOTOY/Night"] and "moved" not in rep

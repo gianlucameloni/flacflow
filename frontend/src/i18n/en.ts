@@ -4237,6 +4237,7 @@ export const en: Record<MessageKey, Message> = {
   "cleanup.phase.idle": "Idle",
   "cleanup.phase.verifying": "Verifying copies",
   "cleanup.phase.preparing": "Preparing",
+  "cleanup.phase.processing": "Processing",
   "cleanup.phase.moving": "Moving",
   "cleanup.phase.copying": "Copying and verifying",
   "cleanup.phase.deleting": "Deleting",
