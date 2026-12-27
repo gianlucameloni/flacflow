@@ -19,7 +19,7 @@ class ShardTests(unittest.TestCase):
         self.assertEqual(shards, [["a"], ["b"], []])
 
     def test_exact_coverage(self):
-        for suite, count in (("backend", 3), ("e2e", 4)):
+        for suite, count in (("backend", 3), ("e2e", 6)):
             paths = discover(suite)
             weights = json.loads(HISTORY.read_text())[suite]
             for group in (

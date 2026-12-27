@@ -212,13 +212,13 @@ jobs:
     permissions:
       contents: read
       packages: read
-    name: End-to-end (Playwright ${{ matrix.shard }}/4)
+    name: End-to-end (Playwright ${{ matrix.shard }}/6)
     needs: changes
     if: needs.changes.outputs.e2e == 'true'
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     runs-on: ubuntu-24.04
     # The browser image includes the Chromium version required by the frontend lockfile.
     container: >-
@@ -269,7 +269,7 @@ jobs:
         run: |
           setpriv --reuid=1001 --regid=1001 --init-groups env HOME=/home/ci sh -euc '
             npm run build
-            files="$(python3 ../scripts/ci/shards.py e2e --index ${{ matrix.shard }} --count 4 --groups "${{ needs.changes.outputs.groups }}")"
+            files="$(python3 ../scripts/ci/shards.py e2e --index ${{ matrix.shard }} --count 6 --groups "${{ needs.changes.outputs.groups }}")"
             [ -n "$files" ] || exit 0
             npm run e2e -- $files
           '
@@ -285,14 +285,19 @@ jobs:
           retention-days: 7
 
   # WebKit runs the macOS app. The reference screens compare a pull request with its base in one browser, so no
-  # image is kept in the repository. Differences go to the job summary and the ui-references artifact.
+  # image is kept in the repository. Differences go to the job summary and the ui-references artifact. The two
+  # checks share no state, so they run side by side. Without a pull request there is no base to compare with.
   ui:
     permissions:
       contents: read
       packages: read
-    name: Interface consistency (WebKit, reference screens)
+    name: Interface consistency (${{ matrix.check }})
     needs: changes
     if: needs.changes.outputs.e2e == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        check: ${{ fromJSON(github.event_name == 'pull_request' && '["WebKit", "reference screens"]' || '["WebKit"]') }}
     runs-on: ubuntu-24.04
     container: >-
       ${{ startsWith(needs.changes.outputs.e2e_image, 'ghcr.io/') &&
@@ -311,7 +316,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/checkout@v7.0.1
-        if: github.event_name == 'pull_request'
+        if: matrix.check == 'reference screens'
         with:
           ref: ${{ env.BASE }}
           path: .ui-base
@@ -339,10 +344,13 @@ jobs:
       - name: Browsers and their system libraries
         # apt needs root; the browser binaries are then readable by uid 1001
         working-directory: frontend
+        env:
+          BROWSER: ${{ matrix.check == 'WebKit' && 'webkit' || 'chromium' }}
         run: |
-          npx playwright install --with-deps chromium webkit
+          npx playwright install --with-deps "$BROWSER"
           chmod -R a+rX "$PLAYWRIGHT_BROWSERS_PATH"
       - name: Consistency checks in WebKit
+        if: matrix.check == 'WebKit'
         working-directory: frontend
         run: |
           setpriv --reuid=1001 --regid=1001 --init-groups env HOME=/home/ci FLACFLOW_E2E_BROWSER=webkit sh -euc '
@@ -350,7 +358,7 @@ jobs:
             npm run e2e -- ui-consistency.spec.ts ui-interactions.spec.ts
           '
       - name: Reference screens against the base branch
-        if: github.event_name == 'pull_request'
+        if: matrix.check == 'reference screens'
         working-directory: frontend
         run: |
           setpriv --reuid=1001 --regid=1001 --init-groups env HOME=/home/ci \
@@ -359,7 +367,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         if: "!cancelled() && github.event_name == 'pull_request'"
         with:
-          name: ui-references
+          name: ${{ matrix.check == 'WebKit' && 'ui-webkit' || 'ui-references' }}
           path: |
             .ui-references
             frontend/test-results

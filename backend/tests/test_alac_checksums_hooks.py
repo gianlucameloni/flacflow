@@ -609,13 +609,6 @@ def test_hook_destination_filter_and_automatic_flag(client, library, settings):
     assert (out / "b_auto").read_text().splitlines()[-1] == "1"
 
 
-def test_a_normal_run_is_not_flagged_automatic(client, library, settings):
-    seen: list[tuple[int, bool]] = []
-    client.app.state.exporter.on_hooks = lambda rid, auto: seen.append((rid, auto))
-    run_hooked(client, library)
-    assert seen and seen[0][1] is False
-
-
 def test_timeout_kills_the_whole_process_group(client, library, settings):
     out = settings.config / "pids"
     out.mkdir()

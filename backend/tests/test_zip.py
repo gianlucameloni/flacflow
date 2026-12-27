@@ -283,12 +283,6 @@ def test_cancel_removes_partial_staging(client, bandcamp, settings, monkeypatch)
     assert client.get("/api/workspace").json()["status"] == "empty"
 
 
-def test_extraction_progress_reported(client, bandcamp):
-    client.post("/api/workspace/open", json={"path": ZIP_REL})
-    wait_loaded(client)
-    # (the bytes progress is exercised by the extract unit below)
-
-
 def test_extract_reports_bytes(bandcamp, settings, tmp_path):
     plan_ = zipimport.inspect_zip(bandcamp, settings)
     seen: list[tuple[int, int]] = []

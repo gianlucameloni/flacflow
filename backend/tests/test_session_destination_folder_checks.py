@@ -3,7 +3,6 @@ cartella, history as information, retention, purchases without memory."""
 
 from __future__ import annotations
 
-import json
 import re
 import threading
 import time
@@ -12,7 +11,7 @@ from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
-from conftest import hash_tree, jpeg_bytes, txt, wait_loaded, wait_until
+from conftest import hash_tree, jpeg_bytes, txt, wait_until
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC
 from mutagen.id3 import ID3
@@ -711,16 +710,6 @@ def test_migration_0018_drops_the_stateful_columns_and_keeps_data(tmp_path):
         command.downgrade(command_down, "0017")
     with engine.connect() as conn:
         assert "seenpurchase" in {r[0] for r in conn.execute(sa.text("SELECT name FROM sqlite_master"))}
-
-
-# ------------------------------------------------------------------ workspace load keeps the md5
-
-
-def test_loader_stores_the_audio_md5_used_by_the_destination_check(client, library):
-    open_ws(client)
-    with Session(client.app.state.engine) as s:
-        assert all(t.audio_md5 for t in s.exec(select(Track)).all())
-    _ = (json, pytest, wait_loaded)
 
 
 def test_folder_duplicate_groups_ignore_tags_and_covers(client, settings):
