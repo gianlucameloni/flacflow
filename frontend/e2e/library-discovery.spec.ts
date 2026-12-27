@@ -110,6 +110,7 @@ test("Library appends results, retries a failed batch and preserves the selectio
     await expect(albums).toHaveCount(41);
     for (const name of ["Tracks", "Artists", "Tags"]) {
       await page.getByRole("button", { name, exact: true }).first().click();
+      if (name === "Artists") await page.getByRole("button", { name: "Main artists", exact: true }).click();
       const rows = name === "Tracks" ? page.getByTestId("library-track") : page.getByRole("button", { name: /^Group / });
       await rows.nth(35).scrollIntoViewIfNeeded();
       await expect(rows).toHaveCount(41);
@@ -161,6 +162,7 @@ test("Library controls show pointer feedback across views and highlight artist c
     await click("Tracks");
     await audit("[data-testid=library-track]");
     await click("Artists");
+    await click("Main artists");
     await audit("section li button.card");
     const card = page.locator("section li button.card").first();
     for (const theme of ["default", "vetro", "archivio", "console"]) {

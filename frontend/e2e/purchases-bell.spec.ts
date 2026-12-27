@@ -96,3 +96,78 @@ test("review previous exports, mark a purchase manually and restore it", async (
     await api.json("post", "/api/purchases/state", { paths: [path], state: "inbox" });
   }
 });
+
+test.describe("previous export progress", () => {
+  test.use({ hasTouch: true, locale: "en-US" });
+
+  test("a slow check can be stopped, retried and cancelled again during confirmation", async ({ api, page }) => {
+    const view = await api.json<{ items: { path: string }[] }>("post", "/api/purchases/check");
+    const path = view.items[0]!.path;
+    let attempt = 0;
+    let key = "";
+    let release = () => {};
+    const slow = async (route: import("@playwright/test").Route) => {
+      key = route.request().headers()["x-preview-id"]!;
+      await new Promise<void>(resolve => { release = resolve; });
+      await route.fulfill({ status: 409, json: { detail: { code: "purchases.stopped", params: {} } } });
+    };
+    await page.route("**/api/purchases/review", async route => {
+      attempt++;
+      if (attempt === 1) return slow(route);
+      if (attempt === 2) return route.fulfill({ status: 503, json: { detail: "Offline" } });
+      return route.fulfill({ json: { ...view, matches: { [path]: "full" } } });
+    });
+    await page.route("**/api/purchases/state", slow);
+    await page.route("**/api/purchases/review/*", route => route.fulfill({ json: {
+      done: 2, total: 8, completed: 1, purchases: 4, path: path + "/" + "Track".repeat(36) + ".flac",
+    } }));
+    await page.route("**/api/purchases/review/*/stop", async route => {
+      expect(route.request().url()).toContain("/" + key + "/stop");
+      await route.fulfill({ json: { cancelled: true } });
+      release();
+    });
+    await page.goto("/#/settings");
+    await page.getByTestId("purchases-bell").click();
+    const find = page.getByTestId("purchases-find");
+    const dialog = page.getByTestId("purchase-review-progress");
+    const stop = dialog.getByRole("button", { name: "Stop" });
+    try {
+      await find.click();
+      await expect(dialog.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "25");
+      await expect(dialog).toContainText("Purchases 1 of 4");
+      await expect(dialog).toContainText("Files 2 of 8");
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeVisible();
+      const first = key;
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        for (const [theme, colorScheme] of [["default", "light"], ["default", "dark"], ["archivio", "light"], ["console", "dark"], ["vetro", "light"]] as const) {
+          await page.emulateMedia({ colorScheme });
+          await page.evaluate(({ theme, width }) => {
+            document.documentElement.dataset.theme = theme;
+            document.documentElement.style.fontSize = width === 390 ? "200%" : "";
+          }, { theme, width });
+          await expect(stop).toBeInViewport();
+          expect(await dialog.locator("[data-dialog-body]").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        }
+      }
+      await stop.tap();
+      await expect(dialog).toHaveCount(0);
+      await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await expect(page.getByTestId("purchases-panel")).toContainText("Check stopped");
+      await find.click();
+      await page.getByRole("button", { name: "Retry", exact: true }).click();
+      await page.getByTestId("purchases-mark").click();
+      await page.getByRole("dialog", { name: /Mark selected/ }).getByRole("button", { name: "Mark as processed" }).click();
+      await expect(dialog).toContainText("Rechecking selected purchases");
+      await expect(stop).toBeEnabled();
+      expect(key).not.toBe(first);
+      await stop.press("Enter");
+      await expect(dialog).toHaveCount(0);
+      await expect(page.getByRole("checkbox", { name: path, exact: true })).toBeChecked();
+    } finally {
+      release();
+    }
+  });
+});

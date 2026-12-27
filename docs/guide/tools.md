@@ -166,7 +166,12 @@ play the matching tracks later.
 
 ### Browse by artist, tag or folder
 
-In *Artists*, choose *All credits* to see each name across roles. Select the
+*Artists* opens with *Album artist* selected unless you already chose a view.
+It groups music by the names in `ALBUMARTISTS`, falling back to `ALBUMARTIST`.
+Choose *Main artists* to include track artists, even on tracks without an
+album artist. *Guest artists* shows featured performers.
+
+Choose *All credits* to see each name across roles. Select the
 name to find all appearances or a role to see only those tracks. For example,
 a composer may also appear as a producer on a different album.
 
@@ -463,7 +468,7 @@ blocks new requests. A stream already in progress may finish.
 
 ### Find similar music
 
-Choose *Find similar albums* under the album heading, or go to Library › *Artists*, pick a main
+Choose *Find similar albums* under the album heading, or go to Library › *Artists* › *Main artists*, pick a main
 artist and choose *Find similar artists* under their name. You can cancel while waiting. A request
 already sent to a service may finish. Press Escape within the panel to close it.
 

@@ -647,11 +647,15 @@ export const api = {
   deleteBackup: (name: string) => request<void>(`api/backup/${name}`, { method: "DELETE" }),
   removeQueuedPurchases: (paths: string[]) =>
     request<PurchasesView>("api/purchases/queue", { method: "POST", ...json({ paths, action: "remove" }) }),
-  reviewPurchases: () => request<PurchasesView & { matches: Record<string, "full" | "partial" | "none"> }>(
-    "api/purchases/review", { method: "POST" }),
-  changePurchases: (paths: string[], state: PurchaseState, signatures?: Record<string, string>, matched?: string[]) =>
+  purchaseReviewProgress: (id: string) => request<{
+    done?: number; total?: number; completed: number; purchases: number; path?: string; purchase?: string; phase?: string;
+  } | null>("api/purchases/review/" + id),
+  stopPurchaseReview: (id: string) => request<{ cancelled: boolean }>("api/purchases/review/" + id + "/stop", { method: "POST" }),
+  reviewPurchases: (id: string) => request<PurchasesView & { matches: Record<string, "full" | "partial" | "none"> }>(
+    "api/purchases/review", { method: "POST", headers: { "X-Preview-Id": id } }),
+  changePurchases: (paths: string[], state: PurchaseState, signatures?: Record<string, string>, matched?: string[], id?: string) =>
     request<PurchasesView & { updated: number; undo_token: string | null }>("api/purchases/state", {
-      method: "POST", ...json({ paths, state, signatures, matched, undoable: true }),
+      method: "POST", headers: id ? { "X-Preview-Id": id } : undefined, ...json({ paths, state, signatures, matched, undoable: true }),
     }),
   undoPurchases: (token: string) => request<PurchasesView>("api/purchases/undo", { method: "POST", ...json({ token }) }),
   purchaseState: (paths: string[], state: PurchaseState) => request<PurchasesView>("api/purchases/state", { method: "POST", ...json({ paths, state }) }),

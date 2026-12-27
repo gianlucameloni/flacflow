@@ -14,6 +14,8 @@ If a folder contains several albums, exporting one leaves the others in *New pur
 
 In *New purchases*, choose *Find previous exports* to compare the listed purchases with the local export history. This can take a while on network storage because FlacFlow reads the exported files to verify them. It preselects only complete matches. Each source FLAC must match a recorded path, size and audio MD5, and the verified output must still match its recorded SHA-256. A changed, missing or unverifiable copy can prevent a match. ZIPs, split CUE tracks and sources without a recorded audio MD5 need manual review.
 
+The progress window shows the current path and how many purchases and files FlacFlow has checked. The percentage counts files, so it may pause while a large file is read. When you confirm, FlacFlow rechecks the selected matches and then checks each purchase against its source folder. Choose *Stop* during either check to leave all Inbox decisions unchanged. You can try again from the Inbox.
+
 Select the purchases you have finished and choose *Mark as processed*. Review the paths before confirming. You can also do this without a history check. The decision covers every album in each selected purchase. Everyone managing this installation sees the same list. Clearing export history leaves these decisions intact.
 
 In *Processed*, choose *Open* to work on a purchase again or *Restore to inbox* to put it back on the list. Neither action moves the originals.

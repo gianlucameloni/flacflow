@@ -24,11 +24,14 @@ const tagLabels = {
   label: "edition.factLabel",
 } as const satisfies Record<LibraryTagField, MessageKey>;
 
+export type ArtistView = LibraryArtistRole | "albumartist";
+
 export const creditLabels = {
+  albumartist: tagLabels.albumartist,
   credit_main: "credit.main", credit_guest: "library.guest", credit_composer: "library.composer",
   credit_conductor: "library.conductor", credit_producer: "credit.producer", credit_performer: "library.performer",
   credit_remixer: "credit.remixer", credit: "credit.browse", main_artist: "builder.artist", guest_artist: "library.guest",
-} as const satisfies Record<CreditRole | LibraryArtistRole, MessageKey>;
+} as const satisfies Record<CreditRole | ArtistView, MessageKey>;
 
 export type DrillValue<T extends LibraryTagField | LibraryArtistRole | CreditRole> = { field: T; key: string; value: string };
 export type BrowseDirectory = Pick<LibraryDirectory, "folder_id" | "name" | "path">;
@@ -68,7 +71,9 @@ function Choices({ field, query, choose, narrow }: {
       }} />
     {values.error && <Alert tone="error">{values.error.message}</Alert>}
     {values.isPending && <Loading />}
-    {values.data && !total && <p className={muted} role="status">{t("library.noValues")}</p>}
+    {values.data && !total && <p className={muted} role="status">
+      {field === "albumartist" && narrow && !text.trim() ? t("library.noAlbumArtists") : t("library.noValues")}
+    </p>}
     {total > 0 && <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
       {values.items.map((choice) => <li key={choice.key} className="flex flex-col">
         <button type="button" className="card flex h-full w-full items-center justify-between gap-2 p-3 text-left hover:border-indigo-500"
@@ -93,14 +98,15 @@ function Choices({ field, query, choose, narrow }: {
 }
 
 export function LibraryArtists({ role, query, changeRole, choose }: {
-  role: LibraryArtistRole;
+  role: ArtistView;
   query: LibraryQuery;
-  changeRole: (role: LibraryArtistRole) => void;
-  choose: (artist: DrillValue<LibraryArtistRole | CreditRole>) => void;
+  changeRole: (role: ArtistView) => void;
+  choose: (artist: DrillValue<ArtistView | CreditRole>) => void;
 }) {
   const t = useT();
   return <section className="space-y-3" aria-label={t("library.artists")}>
     <Segmented buttons size="sm" label={t("library.artists")} value={role} onChange={changeRole} items={[
+      { value: "albumartist", label: t("library.albumArtist") },
       { value: "main_artist", label: t("library.mainArtists") },
       { value: "guest_artist", label: t("library.guests") },
       { value: "credit", label: t("credit.browse") },

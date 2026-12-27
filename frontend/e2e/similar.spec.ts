@@ -37,6 +37,7 @@ test("similar artists separate local copies, wait for consent and support cancel
     });
     await page.route("**/api/library/similar/**", route => route.fulfill({ json: { qobuz: "https://play.qobuz.com/artist/1" } }));
     await page.getByRole("button", { name: "Artists", exact: true }).click();
+    await page.getByRole("button", { name: "Main artists", exact: true }).click();
     await page.getByRole("button", { name: /^Yuki Tanaka/ }).click();
     const s = page.getByTestId("similar-artists");
     const find = s.getByRole("button", { name: "Find similar artists" });

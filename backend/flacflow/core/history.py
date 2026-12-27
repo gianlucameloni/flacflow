@@ -12,7 +12,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -53,10 +53,12 @@ def iso(dt: datetime | None) -> str | None:
     return dt.isoformat()
 
 
-def file_sha256(path: Path) -> str:
+def file_sha256(path: Path, *, check: Callable[[], None] | None = None) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
         while chunk := f.read(1 << 20):
+            if check:
+                check()
             h.update(chunk)
     return h.hexdigest()
 

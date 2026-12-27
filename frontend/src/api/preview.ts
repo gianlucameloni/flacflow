@@ -2,9 +2,13 @@
 // recalculations and edits in this document always get a new ID.
 const opened = new Set<string>();
 
+export function newRequestId() {
+  return Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+}
+
 export function previewId(kind: "export" | "cleanup" | "archive", scope: string, albums?: number[] | null) {
   const name = "flacflow.preview." + kind;
-  let id = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+  let id = newRequestId();
   try {
     const saved = localStorage.getItem(name);
     if (!opened.has(name) && saved) {
