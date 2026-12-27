@@ -29,7 +29,7 @@ from .flac_writer import PictureSpec, rewrite_metadata, tmp_path_for, write_flac
 from .images import CoverOptions
 from .mp3_encoder import EncodeError, ProcessRegistry, has_soxr
 from .profiles import FlacLiteConfig, OpusConfig
-from .publication import publish
+from .publication import ensure_export_parent, publish
 
 RATE_CAP = 48000
 DEPTH_CAP = 16
@@ -157,7 +157,7 @@ def write_flac_lite(
                    unregister_tmp=unregister_tmp, check_cancel=check_cancel,
                    fill_md5=cfg.fill_md5, registry=registry, on_filled=on_filled)
         return d
-    dest.parent.mkdir(parents=True, exist_ok=True)
+    ensure_export_parent(dest, check_cancel)
     tmp = tmp_path_for(dest)
     if register_tmp:
         register_tmp(tmp)

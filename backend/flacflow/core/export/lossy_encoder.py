@@ -39,7 +39,7 @@ from .flac_writer import Cancelled, tmp_path_for
 from .images import PreparedImage, mp4_cover
 from .mp3_encoder import ProcessRegistry, has_soxr, target_sample_rate
 from .profiles import OPUS_SAMPLE_RATE, OpusConfig
-from .publication import publish
+from .publication import ensure_export_parent, publish
 
 ITUNES = "com.apple.iTunes"
 
@@ -373,7 +373,7 @@ def write_lossy(
     check_cancel: Callable[[], None] | None = None,
     bit_depth: int = 0,
 ) -> None:
-    dest.parent.mkdir(parents=True, exist_ok=True)
+    ensure_export_parent(dest, check_cancel)
     tmp = tmp_path_for(dest)
     if register_tmp:
         register_tmp(tmp)
