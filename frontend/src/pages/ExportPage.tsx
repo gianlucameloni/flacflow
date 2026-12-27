@@ -927,6 +927,15 @@ function Setup({ workspaceId, search, onStarted, onShowReport, savedAlbums }: { 
     setTagsOf({ item, side, token: plan.token, profileId: plan.profile_id });
   };
 
+  // Setup owns the absolute scroll position. Browser anchoring would subtract
+  // the temporary jobs bar height when it disappears during navigation.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const previous = root.style.overflowAnchor;
+    root.style.overflowAnchor = "none";
+    return () => { root.style.overflowAnchor = previous; };
+  }, []);
+
   // Capture before the album route replaces the page, including links inside
   // the status popover. The preview and its token are always computed anew.
   useLayoutEffect(() => router.subscribe("onBeforeNavigate", ({ fromLocation, toLocation }) => {
@@ -949,11 +958,20 @@ function Setup({ workspaceId, search, onStarted, onShowReport, savedAlbums }: { 
   useLayoutEffect(() => {
     if (!restored || pageRestored.current || !albums.isSuccess || !profile || !dests) return;
     if (request && !fresh && currentPreview?.status !== "failed") return;
-    const frame = window.requestAnimationFrame(() => {
-      window.scrollTo({ top: restored.pageScroll, behavior: "instant" });
+    const header = document.querySelector(".ff-header");
+    let height = header?.getBoundingClientRect().height;
+    let frame = requestAnimationFrame(restore);
+    function restore() {
+      const current = header?.getBoundingClientRect().height;
+      if (current !== height) {
+        height = current;
+        frame = requestAnimationFrame(restore);
+        return;
+      }
+      window.scrollTo({ top: restored!.pageScroll, behavior: "instant" });
       pageRestored.current = true;
-    });
-    return () => window.cancelAnimationFrame(frame);
+    }
+    return () => cancelAnimationFrame(frame);
   }, [restored, albums.isSuccess, profile, dests, request, fresh, currentPreview?.status]);
   const fix = useMutation({
     mutationFn: (albumId: number) => api.fixAlbumArtist(albumId),
