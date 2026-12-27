@@ -87,7 +87,7 @@ function StateBadge({ state }: { state: PurchaseState }) {
   if (state === "inbox") return null;
   const tone = state === "attention" ? "warn" : "neutral";
   const key =
-    state === "attention" ? "purchases.attention" : state === "deferred" ? "purchases.deferred" : "purchases.ignored";
+    state === "processed" ? "purchases.processed" : state === "attention" ? "purchases.attention" : state === "deferred" ? "purchases.deferred" : "purchases.ignored";
   return <Badge tone={tone}>{t(key)}</Badge>;
 }
 

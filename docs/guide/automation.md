@@ -4,9 +4,21 @@ New purchase detection, automatic mode, notifications, media servers and the com
 
 ## New purchases
 
-A periodic check looks at the first two levels of `/source` (only the file listing and dates: no extraction and no
-writing) and reports folders containing supported audio and ZIPs containing FLACs still to process that are not the open workspace. It does not look at the history:
-whatever is in `/source` has to be processed, and the cleanup (*Archive originals* or *Delete sources and remove*) takes it off the list. If you remove albums from the workspace or copy them to the archive by hand, the originals stay in `/source` and show up again.
+FlacFlow checks the first two levels of `/source` for folders containing supported audio and ZIPs containing FLACs. It leaves the files in place and hides purchases that are open in the workspace.
+
+After export, choose *Keep originals* in Cleanup to leave your downloads where they are. A purchase moves to *Processed* when every source is covered by a successful export and the files still match. The same applies when you remove exported albums from the workspace or automatic cleanup keeps the originals. Closing the workspace alone leaves the purchase in the Inbox.
+
+If a folder contains several albums, exporting one leaves the others in *New purchases*. Adding a new album to a processed folder brings the folder back. Open it to review the whole folder. The regular check compares paths, sizes and modification times. It can miss replacements that preserve all three. It does not check exported copies on each scan.
+
+### Review earlier exports
+
+In *New purchases*, choose *Find previous exports* to compare the listed purchases with the local export history. This can take a while on network storage because FlacFlow reads the exported files to verify them. It preselects only complete matches. Each source FLAC must match a recorded path, size and audio MD5, and the verified output must still match its recorded SHA-256. A changed, missing or unverifiable copy can prevent a match. ZIPs, split CUE tracks and sources without a recorded audio MD5 need manual review.
+
+Select the purchases you have finished and choose *Mark as processed*. Review the paths before confirming. You can also do this without a history check. The decision covers every album in each selected purchase. Everyone managing this installation sees the same list. Clearing export history leaves these decisions intact.
+
+In *Processed*, choose *Open* to work on a purchase again or *Restore to inbox* to put it back on the list. Neither action moves the originals.
+
+### Check and organise purchases
 
 Open the tray icon in the header to see the **Inbox**. The counter shows new purchases, including those that need attention. Use *Check now* to scan immediately, even when automatic checking is off. Close the current workspace before opening another purchase.
 
@@ -206,6 +218,6 @@ there, so keep the folder writable only by you. Do not set `PUID=0`: with root F
 
 ### Manual purchase queue
 
-Select purchases in the inbox and add them to the queue. They appear in selection order and remain queued across restarts. *Open next purchase* opens one workspace. After cleanup closes that workspace, the report offers the next purchase. You can also return to the inbox or remove any queued purchase. If the first item disappears or is deferred or ignored, restore it or remove it to continue.
+Select purchases in the inbox and add them to the queue. They appear in selection order and remain queued across restarts. *Open next purchase* opens one workspace. After cleanup closes that workspace, the report offers the next purchase. You can also return to the inbox or remove any queued purchase. If the first item disappears or is deferred, processed or ignored, restore it or remove it to continue.
 
 Deferring or ignoring a purchase while it waits for automatic processing removes it at the next automatic claim. An automatic job already processing that purchase continues.

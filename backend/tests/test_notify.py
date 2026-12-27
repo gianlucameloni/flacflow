@@ -777,3 +777,126 @@ def test_disabled_checks_remember_last_saved_values(client):
         assert data[key] == 0 and data[f"last_{key}"] == value
         exported = client.get("/api/settings/file").json()["general"]
         assert exported[key] == 0 and f"last_{key}" not in exported
+
+
+def _export_purchase(client, path):
+    assert client.post("/api/workspace/open", json={"path": path}).status_code == 202
+    wait_loaded(client)
+    run = run_export(client, plan(client, ("flac",), None, profile=std_profile(client)))
+    assert not run["totals"]["error"]
+    return run
+
+
+@pytest.mark.parametrize("via", ["cleanup", "workspace", "history"])
+def test_processed_purchase_survives_history_and_restart(client, watcher, settings, library, make_flac, via):
+    path = "Acquisti/OTOTOY"
+    watcher.scan()
+    run = _export_purchase(client, path)
+    if via == "cleanup":
+        assert cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup", json={"mode": "keep"}).status_code == 200
+    elif via == "workspace":
+        url = "/api/workspace/remove-albums"
+        body = {"workspace_id": client.get("/api/workspace").json()["id"],
+                "album_ids": [a["id"] for a in client.get("/api/albums").json()]}
+        preview = client.post(url, json=body).json()
+        assert preview["processed_sources"] == 4
+        assert client.post(url, json={**body, "token": preview["token"]}).json()["closed"]
+    else:
+        assert client.delete("/api/workspace").status_code == 204
+        review = client.post("/api/purchases/review").json()
+        assert review["matches"][path] == "full"
+        assert path in names(client)
+        sig = next(i["signature"] for i in review["items"] if i["path"] == path)
+        body = {"paths": [path], "state": "processed", "signatures": {path: sig}, "matched": [path]}
+        assert client.post("/api/purchases/state", json=body).status_code == 200
+    assert path not in names(client)
+    client.delete("/api/export-history")
+    restarted = PurchaseWatcher(settings=settings, engine=watcher.engine, bus=watcher.bus, settle_seconds=0)
+    client.app.state.purchases = restarted
+    assert path not in restarted.scan().found
+    held = client.get("/api/purchases").json()["held"]
+    assert any(i["path"] == path and i["state"] == "processed" and i["processed_at"] for i in held)
+    assert next((settings.source / path).rglob("*.flac")).is_file()
+    restore = {"paths": [path], "state": "inbox", "undoable": True}
+    token = client.post("/api/purchases/state", json=restore).json()["undo_token"]
+    assert path in names(client)
+    assert client.post("/api/purchases/undo", json={"token": token}).status_code == 200
+    assert path not in names(client)
+    if via == "cleanup":
+        # After ignoring a restored purchase, a second restore must still win.
+        client.post("/api/purchases/state", json=restore)
+        client.post("/api/purchases/state", json={**restore, "state": "ignored"})
+        client.post("/api/purchases/state", json=restore)
+        assert path in names(client)
+    mk_folder(make_flac, settings.source, path + "/New")
+    assert path in restarted.scan().found
+    assert path in names(client)
+    assert next(i for i in client.get("/api/purchases").json()["items"] if i["path"] == path)["updated"]
+
+
+def test_history_rechecks_outputs_and_rejects_stale_manual_selection(client, watcher, settings, library, make_flac):
+    path = "Acquisti/OTOTOY"
+    watcher.scan()
+    _export_purchase(client, path)
+    client.delete("/api/workspace")
+    review = client.post("/api/purchases/review").json()
+    sig = next(i["signature"] for i in review["items"] if i["path"] == path)
+    output = next(settings.export_flac.rglob("*.flac"))
+    output.write_bytes(bytes(output.stat().st_size))
+    body = {"paths": [path], "state": "processed", "signatures": {path: sig}, "undoable": True}
+    assert client.post("/api/purchases/state", json={**body, "matched": [path]}).json()["updated"] == 0
+    assert client.post("/api/purchases/review").json()["matches"][path] == "partial"
+    mk_folder(make_flac, settings.source, path + "/Additional")
+    assert client.post("/api/purchases/state", json=body).json()["updated"] == 0
+    assert path in names(client)
+
+
+def test_processed_zip_reappears_after_replacement(client, watcher, settings, make_flac, tmp_path):
+    path = "Done.zip"
+    mk_zip(make_flac, tmp_path, settings.source / path)
+    watcher.scan()
+    run = _export_purchase(client, path)
+    assert cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup", json={"mode": "keep"}).status_code == 200
+    assert path not in names(client)
+    mk_zip(make_flac, tmp_path, settings.source / path, "Replacement")
+    watcher.scan()
+    assert path in names(client)
+
+
+def test_processed_cue_needs_both_originals(client, watcher, settings, make_flac):
+    from test_cue_import import SHEET
+
+    make_flac(settings.source / "Image" / "image.flac")
+    sheet = settings.source / "Image" / "test.cue"
+    sheet.write_text(SHEET)
+    watcher.scan()
+    run = _export_purchase(client, "Image/test.cue")
+    assert cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup", json={"mode": "keep"}).status_code == 200
+    assert "Image" not in names(client)
+    sheet.write_text(SHEET.replace("First", "Updated"))
+    watcher.scan()
+    assert "Image" in names(client)
+
+
+def test_incomplete_inventory_never_marks_purchase(client, watcher, settings, make_flac, monkeypatch):
+    mk_folder(make_flac, settings.source, "Example")
+    watcher.scan()
+    item = client.get("/api/purchases").json()["items"][0]
+    monkeypatch.setattr("flacflow.core.purchases.WALK_LIMIT", 1)
+    body = {"paths": ["Example"], "state": "processed", "signatures": {"Example": item["signature"]}, "undoable": True}
+    assert client.post("/api/purchases/state", json=body).json()["updated"] == 0
+    assert names(client) == ["Example"]
+
+
+def test_partial_purchase_and_missing_export_stay_visible(client, watcher, settings, library, make_flac):
+    path = "Acquisti/OTOTOY"
+    mk_folder(make_flac, settings.source, path + "/Bonus", "Bonus")
+    watcher.scan()
+    run = _export_purchase(client, path + "/Night")
+    assert cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup", json={"mode": "keep"}).status_code == 200
+    assert path in names(client)
+    run = _export_purchase(client, path + "/Bonus")
+    for output in settings.export_flac.rglob("*.flac"):
+        output.unlink()
+    assert cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup", json={"mode": "keep"}).status_code == 200
+    assert path in names(client)

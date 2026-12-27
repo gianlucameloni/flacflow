@@ -51,6 +51,7 @@ export function RemoveAlbums({ workspaceId, selected, tracks, onDone }: {
       title={t("workspace.removeTitle", { n: dialog.albums.length })}
       message={<div className="space-y-3">
         <p>{t("workspace.removeHelp", { n: dialog.plan.track_count })}</p>
+        {dialog.plan.processed_sources > 0 && <p>{t("purchases.removeHint")}</p>}
         <ul className="max-h-40 list-disc overflow-auto pl-5">
           {dialog.albums.map((album) => <li className="wrap-anywhere" key={album.id}>{albumTitle(album)} · {album.folder_rel}</li>)}
         </ul>

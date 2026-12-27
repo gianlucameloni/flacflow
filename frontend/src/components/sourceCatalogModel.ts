@@ -39,7 +39,7 @@ export function matchesStatus(state: string, filter: CatalogStatusFilter): boole
   if (filter === "all") return true;
   if (filter === "active") return state === "inbox" || state === "attention";
   if (filter === "attention") return state === "attention";
-  return state === "deferred" || state === "ignored";
+  return state === "deferred" || state === "ignored" || state === "processed";
 }
 
 type CatalogItem = SourceAlbum | SourceStandaloneItem;

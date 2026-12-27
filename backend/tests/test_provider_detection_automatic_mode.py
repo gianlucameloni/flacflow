@@ -348,6 +348,11 @@ def test_happy_path_keep(aclient, aset, make_flac):
     # history: informational entry flagged as automatic
     runs = aclient.get("/api/export-history").json()["runs"]
     assert runs[0]["automatic"] is True and "Bandcamp" in runs[0]["auto_outcome"]
+    watcher = aclient.app.state.purchases
+    watcher.settle_seconds = 0
+    assert watcher.scan(force=True).found == []
+    held = aclient.get("/api/purchases").json()["held"]
+    assert any(i["path"] == "Acquisti/Glass - Tidal" and i["state"] == "processed" for i in held)
     # (the user's own notifications of export/cleanup were not sent for the internal run)
 
 

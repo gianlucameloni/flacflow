@@ -79,10 +79,20 @@ def edit_purchase_queue(
         return watcher.view(session)
 
 
+@router.post("/purchases/review")
+def review_purchases(
+    session: Session = Depends(get_session), watcher: PurchaseWatcher = Depends(watcher_dep),
+) -> dict[str, Any]:
+    # Reviewing existing arrivals must not announce new items or start automation.
+    return {**watcher.view(session), "matches": watcher.review(session)}
+
+
 class InboxRequest(BaseModel):
     undoable: bool = False
     paths: list[str]
-    state: Literal["ignored", "deferred", "attention", "inbox"]
+    signatures: dict[str, str] | None = None
+    matched: set[str] | None = None
+    state: Literal["processed", "ignored", "deferred", "attention", "inbox"]
 
 
 @router.post("/purchases/state")
@@ -91,8 +101,16 @@ def purchase_state(
     session: Session = Depends(get_session),
     watcher: PurchaseWatcher = Depends(watcher_dep),
 ) -> dict[str, Any]:
+    paths = list(dict.fromkeys(body.paths))
+    if body.state == "processed" and body.matched:
+        # Hash only the selected outputs, outside the process-wide job startup lock.
+        matches = watcher.review(session, body.matched.intersection(paths))
+        paths = [p for p in paths if p not in body.matched or matches.get(p) == "full"]
+        session.expire_all()
     with JOB_SLOT:
-        count, token = watcher.change_state(session, body.paths, body.state, undoable=body.undoable)
+        count, token = watcher.change_state(
+            session, paths, body.state, undoable=body.undoable, signatures=body.signatures, matched=body.matched,
+        )
     result = watcher.view(session)
     if body.undoable:
         result.update(updated=count, undo_token=token)

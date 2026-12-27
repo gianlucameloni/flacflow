@@ -16,7 +16,7 @@ test("cleanup only discards post-export edits after confirmation and offers re-e
     track_ids: [tracks[0]!.id], ops: [{ op: "set", key: "TITLE", values: ["Edited after export"] }],
   });
   await page.goto("/#/cleanup");
-  await page.getByRole("radio", { name: /Rimuovi dal workspace/ }).check();
+  await page.getByRole("radio", { name: /Conserva originali/ }).check();
   await expect(page.getByTestId("cleanup-albums")).toContainText("Modifiche non esportate");
   await expect(page.getByTestId("cleanup-blocked")).toHaveCount(0);
   await expect(page.getByTestId("cleanup-back")).toHaveText("Riesporta");
@@ -42,7 +42,7 @@ test("missing output disables delete and identifies the path while keep remains 
   fs.unlinkSync(path.join(state.exportFlac, lost));
   await page.getByTestId("cleanup-open").click();
   await expect(page.getByRole("radio", { name: /Elimina sorgenti/ })).toBeDisabled();
-  await page.getByRole("radio", { name: /Rimuovi dal workspace/ }).check();
+  await page.getByRole("radio", { name: /Conserva originali/ }).check();
   await expect(page.getByTestId("cleanup-albums")).toContainText(path.basename(lost));
   await expect(page.getByTestId("cleanup-run")).toBeEnabled();
 });
@@ -316,7 +316,7 @@ test("returning from settings reuses the checks until a manual refresh", async (
   await page.goto("/#/export");
   await page.getByTestId("start-export").click();
   await page.getByTestId("cleanup-open").click({ timeout: 60_000 });
-  const keep = page.getByRole("radio", { name: /Rimuovi dal workspace/ });
+  const keep = page.getByRole("radio", { name: /Conserva originali/ });
   await keep.check();
   expect(requests).toBe(1);
   await page.goto("/#/settings?tab=albums&section=tags");
@@ -370,7 +370,7 @@ test("cleanup groups reused FLAC warnings and keeps long paths behind Details af
   const previous = checks;
   await page.getByTestId("cleanup-recheck").click();
   await expect.poll(() => checks).toBeGreaterThan(previous);
-  await page.getByRole("radio", { name: /Remove from workspace/ }).check();
+  await page.getByRole("radio", { name: /Keep originals/ }).check();
   const table = page.getByTestId("cleanup-albums");
   const header = table.getByRole("columnheader", { name: "Files" });
   expect(await header.evaluate(el => {
@@ -418,7 +418,7 @@ test("cleanup leaves only set-aside albums and offers to show them or close the 
     await page.goto("/#/export");
     await page.getByTestId("start-export").click();
     await page.getByTestId("cleanup-open").click();
-    await page.getByRole("radio", { name: /Remove from workspace/ }).check();
+    await page.getByRole("radio", { name: /Keep originals/ }).check();
     await page.getByTestId("cleanup-run").click();
     await page.getByTestId("cleanup-continue").click();
 

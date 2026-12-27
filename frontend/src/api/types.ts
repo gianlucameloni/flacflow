@@ -2271,10 +2271,13 @@ export interface RegexTest {
 }
 
 // --- new purchases and notifications (DESIGN 13.6)
-export type PurchaseState = "inbox" | "attention" | "deferred" | "ignored";
+export type PurchaseState = "inbox" | "attention" | "deferred" | "ignored" | "processed";
 export interface PurchaseItem {
   id: string;
   state?: PurchaseState;
+  processed_at?: string | null;
+  signature?: string | null;
+  updated?: boolean;
   reason?: MsgText;
   path: string;
   name: string;

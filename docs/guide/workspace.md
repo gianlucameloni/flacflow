@@ -128,10 +128,10 @@ In the history and in the headers the source is
 `/source`).
 
 The extracted copies are always deleted: when the workspace is closed and, in the three modes,
-as soon as no track is left in the workspace (if *Remove from workspace* leaves albums that have not been
+as soon as no track is left in the workspace (if *Keep originals* leaves albums that have not been
 exported yet, the staging folder stays as long as they are needed). *Archive originals* and *Delete sources and remove* act on the ZIP,
 which is indivisible: they are possible only if all the albums inside are exported and verified (and the
-ZIP is still the one that was opened); otherwise only *Remove from workspace* remains, with the explanation in the dialog.
+ZIP is still the one that was opened); otherwise only *Keep originals* remains, with the explanation in the dialog.
 *Delete* asks you to type the number of files (1 ZIP + the files inside it, shown in the summary).
 *Archive originals* moves or copies the ZIP as a single file. By default, `Bandcamp/Album.zip`
 goes to `<archive folder>/Bandcamp/Album.zip`. [Archive rules](cleanup.md#archive-rules) can change
@@ -166,7 +166,7 @@ stops with an error if the staging area does not have enough free space. The ori
 - Names: a converted track keeps the path of the original (`Album/01.wav`) as its identity in the grid, in the history and in the
   cleanup. The album list shows the source format (FLAC, ALAC, WAV, AIFF, DSD64, DSD128…) as badges.
 - Integrity: both the converted FLAC (`flac -t`) and the original (`ffmpeg -v error -i file -f null -`) must decode completely.
-- Cleanup: *Remove from workspace*, *Archive originals* and *Delete sources and remove* act on the original files and
+- Cleanup: *Keep originals*, *Archive originals* and *Delete sources and remove* act on the original files and
   folders, and the converted copies in staging are always deleted. A folder that still holds an audio file that was not exported
   (any of these formats) is not removed as a whole.
 - Export and manifest: export, analysis and Compare work on the converted files. With the manifest option, `flacflow.json`
@@ -206,14 +206,14 @@ In *Browse source*, go to the folder containing the `.cue` sheet and its FLAC im
 
 The sheet must name one FLAC image in the same folder and list consecutive audio tracks, each with an `INDEX 01`. The first track starts at `00:00:00` with either `INDEX 00` or `INDEX 01`. A declared leading pregap stays with track one. FlacFlow accepts UTF-8 and BOM-marked UTF-16 sheets. For legacy CP932 and Windows-1252 sheets, check the encoding warning and review the imported names. The album date, genre, barcode and track ISRC are carried over when available. Sheets that generate gaps with `PREGAP` or `POSTGAP` need to be prepared separately. Open the CUE entry to split the album. Opening the folder reads the image as one file.
 
-Review and export the split tracks as usual. Cleanup offers *Remove from workspace*. The CUE and image remain in the source folder. The temporary tracks are removed when the workspace closes.
+Review and export the split tracks as usual. Cleanup offers *Keep originals*. The CUE and image remain in the source folder. The temporary tracks are removed when the workspace closes.
 
 ## Remove albums from the workspace
 
 In *By album*, tick the albums you want to set aside and choose *Remove from workspace*.
 Review the folders and track count before confirming. The source files and previous exports
 stay on disk. Any unexported edits to those albums are lost. Reopen the purchase to load
-the originals again.
+the originals again. If every track has been exported and is unchanged, the purchase appears in [Processed](automation.md#new-purchases).
 
 FlacFlow tells you if removing the albums will reset undo and redo. Edits to the remaining
 albums stay in place. Removing every album closes the workspace.

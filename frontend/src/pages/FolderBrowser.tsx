@@ -152,7 +152,7 @@ export function FolderBrowser() {
     return {
       active: items.filter((i) => matchesStatus(i.state, "active")).length,
       attention: items.filter((i) => i.state === "attention").length,
-      held: items.filter((i) => i.state === "deferred" || i.state === "ignored").length,
+      held: items.filter((i) => i.state === "deferred" || i.state === "ignored" || i.state === "processed").length,
       total: items.length,
     };
   }, [allAlbums, allStandalone]);

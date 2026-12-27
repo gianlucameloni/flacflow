@@ -2,9 +2,8 @@
 
 The poller lists ``/source`` and its first-level folders (never deeper than two levels). A
 candidate is a folder or a ``.zip``; it is a purchase when it holds FLAC files and has not been
-touched for a few seconds (a copy in progress is announced when it is over). What is in ``/source``
-is to be processed: nothing is looked up in the history, and a cleanup that archives or deletes the
-source takes the purchase away. The source is only ever read.
+touched for a few seconds (a copy in progress is announced when it is over). Regular scans compare source
+identities with local decisions. Export history is checked only on explicit request.
 
 The list of candidates is rebuilt on restart. Explicit inbox decisions are saved with source
 fingerprints. The first pass sends one summary notification for previously unmarked candidates.
@@ -37,7 +36,7 @@ from sqlmodel import Session, col, select
 from ..db.models import Suspended, Workspace
 from ..i18n import LocalizedValueError, Msg
 from ..settings import Settings
-from . import general, zipimport
+from . import general, processed, zipimport
 from .events import EventBus
 from .export import profiles as prof
 from .paths import UnsafePathError, resolve_inside, to_rel
@@ -57,7 +56,7 @@ WALK_LIMIT = 5000  # entries looked at per candidate
 PENDING, CONTAINER = "pending", "container"
 
 
-HELD = ("ignored", "deferred")
+HELD = ("ignored", "deferred", "processed")
 
 
 def inbox_entry(states: dict[str, Any], path: str) -> dict[str, Any]:
@@ -100,6 +99,8 @@ class Candidate:
     mtime_ns: int = 0
     flac_count: int = 0
     signature: str = ""
+    files: processed.Files = field(default_factory=dict)
+    complete: bool = True
     settled: bool = True
     has_direct: bool = False  # the folder itself is an album (holds FLACs / disc folders)
 
@@ -126,18 +127,29 @@ def _walk(root: Path, source: Path, disc_re: re.Pattern[str]) -> Candidate:
     seen = 0
     with contextlib.suppress(OSError):
         newest = root.stat().st_mtime_ns
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+
+    def incomplete(_: OSError) -> None:
+        cand.complete = False
+
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False, onerror=incomplete):
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
         here = 0
         for name in filenames:
             seen += 1
             if name.startswith("."):
                 continue
-            if counts_as_source(dirpath, name):  # FLAC and the other lossless/DSD sources (17.2)
-                here += 1
+            audio = counts_as_source(dirpath, name)
+            if audio or name.lower().endswith(".cue"):
+                here += int(audio)
                 try:
-                    st = os.stat(os.path.join(dirpath, name))
+                    path = Path(dirpath, name)
+                    if path.is_symlink():
+                        cand.complete = False
+                        continue
+                    st = path.stat()
+                    cand.files[path.relative_to(source).as_posix()] = (st.st_size, st.st_mtime_ns)
                 except OSError:
+                    cand.complete = False
                     continue
                 files.append((str(Path(dirpath, name).relative_to(root)), st.st_size, st.st_mtime_ns))
                 cand.size += st.st_size
@@ -152,6 +164,7 @@ def _walk(root: Path, source: Path, disc_re: re.Pattern[str]) -> Candidate:
             if d == root:
                 cand.has_direct = True
         if seen >= WALK_LIMIT:
+            cand.complete = False
             break
     cand.signature = hashlib.sha256(repr(sorted(files)).encode()).hexdigest()
     cand.mtime_ns = newest
@@ -166,6 +179,8 @@ def _zip_candidate(p: Path, source: Path, disc_re: re.Pattern[str]) -> Candidate
         info = zipimport.browse_info(p, disc_re)
     except zipimport.ZipImportError:
         return cand  # unreadable (or still being written): no FLACs yet
+    cand.files[rel] = (st.st_size, st.st_mtime_ns)
+    cand.complete = not info.get("capped")
     cand.signature = f"{st.st_size}:{st.st_mtime_ns}"
     cand.flac_count = int(info["flac_count"])  # type: ignore[call-overload]
     cand.size = max(cand.size, int(info["size"]))  # type: ignore[call-overload]
@@ -182,6 +197,9 @@ class Item:
     flac_count: int
     found_at: datetime
     signature: str
+    files: processed.Files = field(default_factory=dict)
+    complete: bool = True
+    updated: bool = False
 
 
 @dataclass
@@ -264,7 +282,13 @@ class PurchaseWatcher:
         with Session(self.engine) as s:
             states = dict(prof.get_setting(s, INBOX, {}))
             original = states.copy()
+            records = processed.records(s, self.settings)
             disc_re = re.compile(general.get_disc_regex(s, self.settings), re.IGNORECASE)
+        # Revisit completed trees for additions, without rescanning unrelated purchases.
+        watched = set()
+        for path in records:
+            parts = path.split("/", 2)
+            watched.update((parts[0], "/".join(parts[:2])))
         alive: set[str] = set()
 
         def entries(p: Path) -> list[os.DirEntry[str]]:
@@ -300,7 +324,7 @@ class PurchaseWatcher:
             except OSError:
                 return
             previous = self._items.get(rel)
-            if previous and not force and rel not in states:
+            if previous and not force and rel not in states and rel not in watched:
                 return
             memo = self._memo.get(rel)
             if memo is not None and not force and memo[1] == mt:
@@ -324,10 +348,14 @@ class PurchaseWatcher:
                 self._items.pop(rel, None)
                 return  # being copied: look again at the next pass
             self._memo.pop(rel, None)
-            if previous and previous.signature == cand.signature:
+            if previous and previous.signature == cand.signature and previous.complete == cand.complete:
                 return
-            self._items[rel] = Item(rel, cand.kind, cand.size, cand.flac_count, datetime.now(UTC), cand.signature)
             saved = states.get(rel)
+            was_processed = bool(saved and saved.get("state") == "processed")
+            self._items[rel] = Item(rel, cand.kind, cand.size, cand.flac_count, datetime.now(UTC),
+                                    cand.signature, cand.files, cand.complete, was_processed)
+            if saved and was_processed and (not cand.complete or saved.get("root") != str(src)):
+                saved = None
             if saved:
                 signature = saved.get("signature")
                 if signature == cand.signature:
@@ -337,6 +365,8 @@ class PurchaseWatcher:
                     states[rel] = {**saved, "signature": cand.signature}
                     return
             states.pop(rel, None)
+            if cand.complete and processed.coverage(cand.files, records)[0]:
+                return
             res.found.append(rel)
 
         for e in entries(src):
@@ -375,6 +405,35 @@ class PurchaseWatcher:
 
     # -------------------------------------------------------------- queries / actions
 
+    def decisions(self, session: Session) -> dict[str, Any]:
+        states = dict(prof.get_setting(session, INBOX, {}))
+        records = processed.records(session, self.settings)
+        if records:
+            for item in list(self._items.values()):
+                if not item.complete:
+                    continue
+                at, changed = processed.coverage(item.files, records)
+                prior = inbox_entry(states, item.path)
+                if at and (not prior or (prior.get("restored_at") and at > prior["restored_at"])):
+                    states[item.path] = {"state": "processed", "at": at, "signature": item.signature}
+                elif changed and not prior:
+                    states[item.path] = {"state": "inbox", "updated": True}
+        return states
+
+    def review(self, session: Session, paths: set[str] | None = None) -> dict[str, str]:
+        visible = {i["path"] for i in self.items(session) if i["state"] == "inbox"}
+        if paths is not None:
+            visible.intersection_update(paths)
+        candidates = [i for i in list(self._items.values()) if i.path in visible]
+        files = {path: stamp for item in candidates for path, stamp in item.files.items()}
+        matches = processed.matches(session, self.settings, files)
+        result = {}
+        for item in candidates:
+            matched = matches.intersection(item.files)
+            full = item.complete and matched and len(matched) == len(item.files)
+            result[item.path] = "full" if full else "partial" if matched else "none"
+        return result
+
     def items(self, session: Session, *, include_held: bool = False) -> list[dict[str, Any]]:
         """Purchases to process, newest first: not ignored, not the open workspace, still present."""
         # (the internal workspace of an automatic job does not hide its purchase: it shows its state)
@@ -386,7 +445,7 @@ class PurchaseWatcher:
             if ws is not None and ws.source_roots
             else ([ws.root_rel] if ws is not None else [])
         )
-        states = prof.get_setting(session, INBOX, {})
+        states = self.decisions(session)
         ws_roots = [*ws_roots, *(p for i in session.exec(select(Suspended.info)) for p in i["roots"])]
         out: list[tuple[datetime, dict[str, Any]]] = []
         for r in list(self._items.values()):
@@ -396,12 +455,15 @@ class PurchaseWatcher:
                 root == "" or r.path == root or r.path.startswith(root + "/")
                 for root in ws_roots
             )
-            if (not include_held and state in ("ignored", "deferred")) or ws_open:
+            if (not include_held and state in HELD) or ws_open:
                 continue
             if not (self.settings.source / r.path).exists():
                 continue
             out.append((r.found_at, {
                 "state": state,
+                "signature": r.signature if r.complete else None,
+                "processed_at": saved.get("at"),
+                "updated": r.updated or saved.get("updated", False),
                 "reason": saved.get("reason"),
                 "id": r.path,
                 "path": r.path,
@@ -423,10 +485,13 @@ class PurchaseWatcher:
 
     def change_state(
         self, session: Session, paths: list[str] | None, state: str, reason=None, *, undoable: bool = False,
+        signatures: dict[str, str] | None = None, matched: set[str] | None = None,
     ) -> tuple[int, str | None]:
         with self._scan_lock:
             before = prof.get_setting(session, INBOX, {})
             states = dict(before)
+            records = processed.records(session, self.settings) if state == "inbox" else {}
+            available = {i["path"] for i in self.items(session)} if state == "processed" else set()
             selected = paths if paths is not None else [i["path"] for i in self.items(session)]
             disc_re = re.compile(general.get_disc_regex(session, self.settings), re.IGNORECASE)
             source = self.settings.source
@@ -436,7 +501,10 @@ class PurchaseWatcher:
                     resolved = resolve_inside(source, path)
                     path = to_rel(source, resolved)
                     if resolved.is_dir():
-                        sig = _walk(resolved, source, disc_re).signature
+                        candidate = _walk(resolved, source, disc_re)
+                        if state == "processed" and not candidate.complete:
+                            continue
+                        sig = candidate.signature
                     elif resolved.is_file() and resolved.suffix.lower() == ".zip":
                         st = resolved.stat()
                         sig = f"{st.st_size}:{st.st_mtime_ns}"
@@ -444,6 +512,11 @@ class PurchaseWatcher:
                         continue
                 except (UnsafePathError, OSError):
                     continue
+                if state == "processed":
+                    item = self._items.get(path)
+                    if (path not in available or not item or not item.complete or not item.files
+                            or item.signature != sig or (signatures or {}).get(path) != sig):
+                        continue
                 if state in (*HELD, "inbox"):
                     # Folder actions also cover previously triaged children. Preserve
                     # independent attention reports from automatic processing.
@@ -452,10 +525,17 @@ class PurchaseWatcher:
                             del states[child]
                 if state == "inbox":
                     states.pop(path, None)
-                    if inbox_entry(states, path).get("state") in HELD:
+                    # Restore must override earlier exports, even after an intervening ignore.
+                    item = self._items.get(path)
+                    if item and processed.coverage(item.files, records)[0]:
+                        states[path] = {"state": "inbox", "signature": sig, "restored_at": datetime.now(UTC).isoformat()}
+                    elif inbox_entry(states, path).get("state") in HELD:
                         states[path] = {"state": "inbox", "signature": sig, "reason": None}
                 else:
                     states[path] = {"state": state, "signature": sig, "reason": reason}
+                    if state == "processed":
+                        origin = "history" if matched and path in matched else "manual"
+                        states[path].update(at=datetime.now(UTC).isoformat(), origin=origin, root=str(source.resolve()))
                 updated += 1
             token = None
             if updated and states != before:
@@ -502,7 +582,7 @@ class PurchaseWatcher:
         return {
             "items": items,
             "queue": self.queue(session),
-            "held": [i for i in all_items if i["state"] in ("ignored", "deferred")],
+            "held": [i for i in all_items if i["state"] in HELD],
             "count": len(items),
             "interval_min": get_interval(session),
             "last_check": datetime.fromtimestamp(self.last_check, UTC).isoformat() if self.last_check else None,

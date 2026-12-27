@@ -5,6 +5,7 @@ import { Archive, Folder, RefreshCw, Search, Undo2, X } from "lucide-react";
 import { api } from "../api/client";
 import type { PurchaseItem, PurchaseState, PurchasesView } from "../api/types";
 import { fmtDateTime, fmtSize } from "../lib";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { Dialog } from "./ui/Dialog";
 import { Tabs, TabPanel } from "./ui/Tabs";
 import { Badge } from "./ui/Badge";
@@ -31,7 +32,7 @@ function AutoLine({ auto }: { auto: NonNullable<PurchaseItem["auto"]> }) {
   );
 }
 
-type InboxTab = "inbox" | "deferred" | "ignored";
+type InboxTab = "inbox" | "deferred" | "processed" | "ignored";
 interface Notice {
   text: string;
   token?: string | null;
@@ -50,6 +51,8 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
   const [tab, setTab] = useState<InboxTab>("inbox");
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState(new Set<string>());
+  const [review, setReview] = useState<Awaited<ReturnType<typeof api.reviewPurchases>>>();
+  const [confirm, setConfirm] = useState<PurchaseItem[]>();
   const [notice, setNotice] = useState<Notice>();
   const clear = () => setSelection(new Set());
   const update = (view: PurchasesView) => {
@@ -65,18 +68,33 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
     },
     onError,
   });
+  const find = useMutation({
+    mutationFn: api.reviewPurchases,
+    onSuccess: result => {
+      update(result);
+      setReview(result);
+      setQuery("");
+      setSelection(new Set(result.items.filter(i => result.matches[i.path] === "full").map(i => i.path)));
+      setNotice(undefined);
+    },
+    onError,
+  });
   const change = useMutation({
-    mutationFn: ({ paths, state }: { paths: string[]; state: PurchaseState }) => api.changePurchases(paths, state),
+    mutationFn: ({ paths, state, rows }: { paths: string[]; state: PurchaseState; rows?: PurchaseItem[] }) =>
+      api.changePurchases(paths, state, rows && Object.fromEntries(rows.map(i => [i.path, i.signature!])),
+        rows?.filter(i => review?.matches[i.path] === "full").map(i => i.path)),
     onSuccess: ({ updated, undo_token, ...view }, { paths }) => {
       update(view);
       clear();
+      setReview(undefined);
+      setConfirm(undefined);
       const partial = updated !== paths.length;
       setNotice({
         text: partial ? t("purchases.partial", { n: updated, total: paths.length }) : t("purchases.changed", { n: updated }),
         token: undo_token, error: partial,
       });
     },
-    onError,
+    onError: error => { setConfirm(undefined); onError(error); },
   });
   const undo = useMutation({
     mutationFn: api.undoPurchases,
@@ -96,9 +114,10 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
     },
     onError,
   });
-  const busy = check.isPending || change.isPending || undo.isPending || open.isPending;
+  const busy = find.isPending || check.isPending || change.isPending || undo.isPending || open.isPending;
   const groups = {
-    inbox: data?.items ?? [],
+    inbox: review?.items ?? data?.items ?? [],
+    processed: data?.held?.filter(it => it.state === "processed") ?? [],
     deferred: data?.held?.filter(it => it.state === "deferred") ?? [],
     ignored: data?.held?.filter(it => it.state === "ignored") ?? [],
   };
@@ -115,10 +134,10 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
   };
   const restore = (paths: string[]) => change.mutate({ paths, state: "inbox" });
   const ignore = (paths: string[]) => change.mutate({ paths, state: "ignored" });
-  const tabs = (["inbox", "deferred", "ignored"] as const).map(value => ({
+  const tabs = (["inbox", "deferred", "processed", "ignored"] as const).map(value => ({
     value,
     label: <>
-      {value === "inbox" ? t("common.newPurchases") : t(value === "deferred" ? "purchases.deferredTab" : "purchases.ignoredTab")}
+      {value === "inbox" ? t("common.newPurchases") : value === "processed" ? t("purchases.processed") : t(value === "deferred" ? "purchases.deferredTab" : "purchases.ignoredTab")}
       <Badge tone={value === tab ? "accent" : "neutral"}>{groups[value].length}</Badge>
     </>,
   }));
@@ -128,7 +147,7 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
       title={
         <span className="flex items-center gap-2">
           <span className="mr-auto">{t("purchases.title")}</span>
-          <Button size="sm" icon={RefreshCw} disabled={busy} onClick={() => check.mutate()} data-testid="purchases-check">
+          <Button size="sm" icon={RefreshCw} disabled={busy || !!review} onClick={() => check.mutate()} data-testid="purchases-check">
             {check.isPending ? t("common.checking") : t("common.checkNow")}
           </Button>
           <Button variant="ghost" icon={X} iconOnly label={t("common.close")} disabled={busy} onClick={onClose} />
@@ -156,7 +175,7 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
       }>
       <Tabs idPrefix="purchases" value={tab} items={tabs} label={t("purchases.title")}
         className="shrink-0 max-sm:[&>button]:flex-1 max-sm:[&>button]:flex-col max-sm:[&>button]:justify-between max-sm:[&>button]:px-1 max-sm:[&>button]:text-xs"
-        onChange={value => { setTab(value); setQuery(""); clear(); }} />
+        onChange={value => { setTab(value); setQuery(""); setReview(undefined); clear(); }} />
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         <label className="relative min-w-44 flex-1">
           <Search size={16} aria-hidden className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400" />
@@ -164,17 +183,37 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
             aria-label={t("purchases.search")} placeholder={t("purchases.search")} value={query}
             onChange={e => { setQuery(e.target.value); clear(); }} />
         </label>
+        {tab === "inbox" && !review && <Button size="sm" disabled={busy || !rows.length}
+          data-testid="purchases-find" onClick={() => find.mutate()}>
+          {find.isPending ? t("common.checking") : t("purchases.find")}
+        </Button>}
         {picked.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="purchases-selection">
             <span className="font-medium tabular-nums">{t("purchases.selected", { n: picked.length })}</span>
             <Button icon={X} iconOnly label={t("library.clearSelection")} size="sm" variant="ghost" onClick={clear} />
-            {tab === "inbox" && <Button size="sm" disabled={busy} onClick={() => change.mutate({ paths: picked, state: "deferred" })}>{t("purchases.defer")}</Button>}
-            {tab !== "ignored" && <Button size="sm" disabled={busy} onClick={() => ignore(picked)}>{t("common.ignore")}</Button>}
+            {tab === "inbox" && <Button size="sm" data-testid="purchases-mark"
+              disabled={busy || visible.some(i => selection.has(i.path) && !i.signature)}
+              onClick={() => setConfirm(visible.filter(i => selection.has(i.path)))}>{t("purchases.mark")}</Button>}
+            {tab === "inbox" && !review && <Button size="sm" disabled={busy} onClick={() => change.mutate({ paths: picked, state: "deferred" })}>{t("purchases.defer")}</Button>}
+            {tab !== "ignored" && tab !== "processed" && !review && <Button size="sm" disabled={busy} onClick={() => ignore(picked)}>{t("common.ignore")}</Button>}
             {tab !== "inbox" && <Button size="sm" variant="primary" data-testid="purchases-restore" disabled={busy} onClick={() => restore(picked)}>{t("purchases.restoreN", { n: picked.length })}</Button>}
           </div>
         )}
       </div>
-      {workspaceOpen && tab === "inbox" && rows.length > 0 && (
+      {review && <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
+        <span>{t("purchases.summary", {
+          full: Object.values(review.matches).filter(m => m === "full").length,
+          partial: Object.values(review.matches).filter(m => m === "partial").length,
+          none: Object.values(review.matches).filter(m => m === "none").length,
+        })}</span>
+        <Button size="sm" onClick={() => { setReview(undefined); clear(); }} disabled={busy}>{t("common.cancel")}</Button>
+      </div>}
+      {confirm && <ConfirmDialog open busy={busy} title={t("purchases.confirm", { n: confirm.length })}
+        message={<><p>{t("purchases.confirmHelp")}</p>
+          <ul className="mt-2 max-h-52 overflow-auto">{confirm.map(i => <li className="wrap-anywhere" key={i.path}>{i.path}</li>)}</ul></>}
+        confirmLabel={t("purchases.mark")} onCancel={() => setConfirm(undefined)}
+        onConfirm={() => change.mutate({ paths: confirm.map(i => i.path), state: "processed", rows: confirm })} />}
+      {workspaceOpen && (tab === "inbox" || tab === "processed") && rows.length > 0 && (
         <p className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="purchases-ws-open">{t("purchases.closeWorkspaceFirst")}</p>
       )}
       {(data?.error || q.error) && <p role="alert" className="text-sm text-red-600 dark:text-red-300">{data?.error ? t.msg(data.error) : errMsg(q.error)}</p>}
@@ -191,7 +230,7 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
         {!visible.length && <p className="p-6 text-center text-sm text-zinc-500 dark:text-zinc-400">
           {q.isLoading ? t("common.loading") : needle ? t("compare.noResults") : tab === "inbox"
             ? t("common.noNewPurchases") + "." + (data?.interval_min === 0 ? t("common.automaticCheckingIs") : "")
-            : t(tab === "deferred" ? "purchases.noDeferred" : "purchases.noIgnored")}
+            : tab === "processed" ? t("purchases.noProcessed") : t(tab === "deferred" ? "purchases.noDeferred" : "purchases.noIgnored")}
         </p>}
         <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
           {visible.map(it => (
@@ -201,15 +240,21 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
                 <input type="checkbox" aria-label={it.path} checked={selection.has(it.path)} disabled={busy} onChange={() => toggle(it.path)} />
                 {it.kind === "zip" ? <Archive size={16} aria-hidden className="shrink-0 text-zinc-500 dark:text-zinc-400" /> : <Folder size={16} aria-hidden className="shrink-0 text-zinc-500 dark:text-zinc-400" />}
                 <span className="min-w-0">
-                  <span className="block truncate text-sm font-medium" title={it.path}>{it.name}</span>
+                  <span className="block truncate text-sm font-medium" title={it.path}>{it.name}
+                    {it.updated && tab === "inbox" && <> · {t("purchases.updated")}</>}
+                  </span>
                   <span className="block truncate text-xs text-zinc-500 dark:text-zinc-400" title={it.path}>
                     {it.path !== it.name && <>{it.path.slice(0, it.path.lastIndexOf("/"))} · </>}
-                    {t("tools.audioFilesN", { n: it.flac_count })} · {fmtSize(it.size)} · {t("common.foundAt", { when: fmtDateTime(it.found_at) })}
+                    {t("tools.audioFilesN", { n: it.flac_count })} · {fmtSize(it.size)} · {it.processed_at
+                      ? t("purchases.processedAt", { when: fmtDateTime(it.processed_at) })
+                      : t("common.foundAt", { when: fmtDateTime(it.found_at) })}
                   </span>
                 </span>
               </label>
               <div className="flex items-center justify-center md:w-36">
-                {tab === "inbox" ? (
+                {review ? <Badge>{t(review.matches[it.path] === "full" ? "purchases.full"
+                  : review.matches[it.path] === "partial" ? "purchases.some" : "purchases.none")}</Badge>
+                : tab === "processed" ? <Badge tone="ok">{t("purchases.processed")}</Badge> : tab === "inbox" ? (
                   <select className="select max-w-36 py-1 text-xs" value={it.state ?? "inbox"} disabled={busy} aria-label={t("purchases.status") + " · " + it.name}
                     onChange={e => change.mutate({ paths: [it.path], state: e.target.value as PurchaseState })}>
                     <option value="inbox">{t("purchases.inbox")}</option>
@@ -219,11 +264,10 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
                 ) : <Badge>{t(tab === "ignored" ? "purchases.ignored" : "purchases.deferred")}</Badge>}
               </div>
               <div className="ml-auto flex flex-wrap items-center justify-end gap-1 md:w-48 md:justify-center">
-                {tab !== "ignored" && <Button size="sm" variant="ghost" disabled={busy} onClick={() => ignore([it.path])}>{t("common.ignore")}</Button>}
-                {tab === "inbox"
-                  ? <Button size="sm" variant="primary" disabled={busy || workspaceOpen} title={workspaceOpen ? t("purchases.closeWorkspaceFirst") : undefined}
-                      onClick={() => open.mutate(it.path)} data-testid="purchase-open">{t("purchases.open")}</Button>
-                  : <Button size="sm" disabled={busy} onClick={() => restore([it.path])}>{t("purchases.restore")}</Button>}
+                {tab !== "ignored" && tab !== "processed" && !review && <Button size="sm" variant="ghost" disabled={busy} onClick={() => ignore([it.path])}>{t("common.ignore")}</Button>}
+                {(tab === "inbox" || tab === "processed") && !review && <Button size="sm" variant="primary" disabled={busy || workspaceOpen} title={workspaceOpen ? t("purchases.closeWorkspaceFirst") : undefined}
+                      onClick={() => open.mutate(it.path)} data-testid="purchase-open">{t("purchases.open")}</Button>}
+                {tab !== "inbox" && <Button size="sm" disabled={busy} onClick={() => restore([it.path])}>{t("purchases.restore")}</Button>}
               </div>
               {it.reason && !it.auto && <span className="basis-full pl-6 text-xs">{t.msg(it.reason)}</span>}
               {it.auto && <AutoLine auto={it.auto} />}

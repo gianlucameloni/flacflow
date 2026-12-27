@@ -39,6 +39,7 @@ from . import (
     intl_import,
     lossy,
     overlay,
+    processed,
     sources,
     suspended,
     zipimport,
@@ -385,7 +386,7 @@ class WorkspaceManager:
 
     # -------------------------------------------------------------- close
 
-    def close(self) -> None:
+    def close(self, *, completed: processed.Records | None = None) -> None:
         self._cancel.set()
         self.registry.kill_all()  # a conversion in progress stops now
         t = self._thread
@@ -408,6 +409,8 @@ class WorkspaceManager:
                     s.delete(row)
                 s.flush()
             clear_assisted(s)
+            if completed:
+                processed.remember(s, self.settings, completed, "workspace")
             s.commit()
         self._clear_blobs()
         for item in mounts.values():

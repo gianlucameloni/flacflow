@@ -148,7 +148,7 @@ The server works with the filesystem permissions of its process. For container d
 | Lifetime | Examples |
 | --- | --- |
 | Installation | Providers, rules, export and encoder profiles, tag schema, backup schedule |
-| Purchase inbox | Ignored, deferred and needs-attention entries tied to the purchase on disk |
+| Purchase inbox | Processed, ignored, deferred and needs-attention entries tied to the purchase on disk |
 | Open workspace | Original and effective tags, changesets, integrity and analysis results, finding dismissals, selected release |
 | Export run | Requested destinations, per-file outcomes and recovery data |
 | Browser | Interface language, column layouts and view preferences |
@@ -273,7 +273,7 @@ This read-only job can inspect an export or reference folder. It decodes support
 
 ### 14.6 Purchase inbox
 
-The watcher recognizes purchase folders and ZIPs under the source, including individual purchases inside a top-level store folder. It bases discovery on what exists on disk. Ignored, deferred and needs-attention states survive restarts. Changed purchase contents can return to the inbox after settling. The startup scan sends a summary. Unattended jobs consider subsequent arrivals. See [Automation](guide/automation.md#new-purchases).
+The watcher recognizes purchase folders and ZIPs under the source, including individual purchases inside a top-level store folder. It bases discovery on what exists on disk. Processed, ignored, deferred and needs-attention states survive restarts. Keep and album removal record source identities in the installation database. The watcher requires a complete inventory and compares paths, sizes and modification times. Manual and historical confirmations cover a whole purchase signature. The on-demand review checks verified output hashes. Expiring history leaves Inbox decisions intact. Changed purchase contents can return to the inbox after settling. The startup scan sends a summary. Unattended jobs consider subsequent arrivals. See [Automation](guide/automation.md#new-purchases).
 
 ### 14.7 Apply structure
 
