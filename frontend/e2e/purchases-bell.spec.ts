@@ -68,3 +68,31 @@ test("restore only filtered purchases in one request, toggle all and undo", asyn
     await api.json("post", stateUrl, { paths, state: "inbox" });
   }
 });
+
+test("review previous exports, mark a purchase manually and restore it", async ({ api, page }) => {
+  const view = await api.json<{ items: { path: string }[] }>("post", "/api/purchases/check");
+  const path = view.items[0]!.path;
+  try {
+    await page.goto("/#/settings");
+    await page.getByTestId("purchases-bell").click();
+    const modal = page.getByTestId("purchases-panel");
+    await modal.getByTestId("purchases-find").click();
+    await expect(modal.getByText(/Corrispondenze complete/)).toBeVisible();
+    const item = modal.getByRole("checkbox", { name: path, exact: true });
+    await item.check();
+    await modal.getByTestId("purchases-mark").click();
+    const confirm = page.getByRole("dialog", { name: /Segnare come elaborati/ });
+    await expect(confirm.getByText(path)).toBeVisible();
+    await confirm.getByRole("button", { name: "Segna come elaborati" }).click();
+    await expect(item).toHaveCount(0);
+    await modal.locator("#purchases-tab-processed").click();
+    await expect(item).toBeVisible();
+    await item.check();
+    await modal.getByTestId("purchases-restore").click();
+    await expect(item).toHaveCount(0);
+    await modal.locator("#purchases-tab-inbox").click();
+    await expect(item).toBeVisible();
+  } finally {
+    await api.json("post", "/api/purchases/state", { paths: [path], state: "inbox" });
+  }
+});

@@ -1,8 +1,8 @@
 """Export history (DESIGN 12.5, 14.5): informational only.
 
 Every file FlacFlow wrote (and, when verification is on, verified) is recorded with its size,
-mtime and sha256, together with the cleanup's archive moves. Nothing reads it to decide what to do
-(plans, conflicts, cleanup, badges, purchases): the UI can also show earlier paths alongside a preview. Entries
+mtime and sha256, together with the cleanup's archive moves. Previews and the Inbox can show earlier matches for
+review. History alone never changes a purchase or authorises a write. Entries
 older than the retention setting are deleted at startup and once a day. Forgetting history only
 deletes database rows: it never touches a file.
 """

@@ -32,7 +32,7 @@ test("a CUE sheet opens as two tracks and exports without moving the originals",
     expect(listFiles(state.exportFlac).filter((file) => file.endsWith(".flac"))).toHaveLength(2);
     await page.getByTestId("cleanup-open").click();
     await expect(page.getByTestId("cleanup-cue")).toBeVisible();
-    await expect(page.getByRole("radio", { name: /Rimuovi dal workspace/ })).toBeChecked();
+    await expect(page.getByRole("radio", { name: /Conserva originali/ })).toBeChecked();
     await expect(page.getByRole("radio")).toHaveCount(1);
     const [run] = await api.json<{ id: number }[]>("get", "/api/export/runs");
     const response = await api.req.post(`/api/export/runs/${run!.id}/cleanup`, { data: { mode: "delete" } });

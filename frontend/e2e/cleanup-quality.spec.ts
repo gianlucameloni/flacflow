@@ -14,7 +14,7 @@ test("lossy-only export of a FLAC purchase explains the Delete block without an 
   await expect(warning).toContainText("Eliminazione bloccata");
   await expect(warning).toContainText(".flac");
   await expect(page.getByTestId("cleanup-noflac")).toHaveCount(0);
-  await page.getByRole("radio", { name: /Rimuovi dal workspace/ }).check();
+  await page.getByRole("radio", { name: /Conserva originali/ }).check();
   await expect(page.getByTestId("cleanup-run")).toBeEnabled();
 });
 

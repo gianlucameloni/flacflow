@@ -31,10 +31,9 @@ from ..settings import Settings
 from . import cueimport, general, lossy, zipimport
 from . import tags as T
 from .convert import _id3_to_tags
-from .export import profiles as prof
 from .export.lossy_encoder import atoms_to_tags
 from .paths import UnsafePathError, resolve_inside, to_rel
-from .purchases import INBOX, PurchaseWatcher, get_interval, inbox_entry
+from .purchases import PurchaseWatcher, get_interval, inbox_entry
 from .scan import COVER_EXTS, LOSSY_EXTS, ScannedAlbum, _listdir, is_alac, scan_tree
 
 _YEAR_RE = re.compile(r"\b(1\d{3}|2\d{3})\b")
@@ -648,7 +647,7 @@ def build_catalog(
         catalog.snapshot(settings) if preview and not refresh
         else catalog.inventory(session, settings, refresh, incremental)
     )
-    states = prof.get_setting(session, INBOX, {})
+    states = watcher.decisions(session)
     ws = session.exec(
         select(Workspace).where(col(Workspace.automatic).is_(False)).order_by(col(Workspace.id))
     ).first()

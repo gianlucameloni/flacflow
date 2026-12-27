@@ -60,7 +60,7 @@ The cleanup runs as a background job: pressing the button checks everything that
 
 ## Choosing a mode
 
-On the page you choose between *Remove from workspace* (the source files stay), *Archive originals* (moves or copies them, unmodified, to the archive folder) or *Delete sources and remove* (double confirmation with the number of files). The last choice other than *Delete* is preselected next time. For a clean run of a recognised provider whose automatic mode is off, the page offers to enable it ("This purchase could have run automatically"). After the cleanup you see the report and, with *Continue*, land on the Workspace, whose empty state lists the next purchases.
+On the page you choose between *Keep originals* (the source files stay), *Archive originals* (moves or copies them, unmodified, to the archive folder) or *Delete sources and remove* (double confirmation with the number of files). The last choice other than *Delete* is preselected next time. For a clean run of a recognised provider whose automatic mode is off, the page offers to enable it ("This purchase could have run automatically"). After the cleanup you see the report and, with *Continue*, land on the Workspace, whose empty state lists the next purchases.
 
 ## What the confirmation covers
 
@@ -78,7 +78,7 @@ There are three modes:
 
 | Mode | Effect |
 |---|---|
-| *Remove from workspace* | The source files stay where they are; exported albums are removed from the workspace |
+| *Keep originals* | The originals stay in place. Fully exported, unchanged purchases appear in [Processed](automation.md#new-purchases). |
 | *Archive originals* | Move or copy the originals to the [archive](#archiving-originals). Both options remove successfully archived albums from the workspace. |
 | *Delete sources and remove* | Permanent deletion, with a second confirmation by typing the number of files |
 
@@ -93,7 +93,7 @@ Safety rules:
   and the page explains why.
 - A file counts as exported only if it was written and verified by that export (*written* is enough
   only if verification was off for that destination in that run; *verification failed* never
-  counts, and blocks the album even for *Remove from workspace*). Files *skipped* because they were already
+  counts, and blocks the album even for *Keep originals*). Files *skipped* because they were already
   present at the destination count only for FLAC, and only if the existing FLAC has the same audio MD5
   (STREAMINFO, non-null) as the source.
   After a retry, Cleanup checks reused copies against their recorded SHA-256 fingerprints. This applies across multiple retries.
@@ -102,7 +102,7 @@ Safety rules:
   If a copy is missing, has changed or lacks a fingerprint, check the destination. You can select *Archive originals* and explicitly include albums with unverified skipped files, even when this applies to every album.
   They can also be removed from the workspace. They cannot be deleted.
 - If tags, covers, album grouping or the source file were modified after the export,
-  the album is blocked for *Delete sources and remove* (“modified after the export: export again”); *Remove from workspace*
+  the album is blocked for *Delete sources and remove* (“modified after the export: export again”); *Keep originals*
   remains available. When it would discard unexported edits to tags, covers or album grouping, the preview lists the affected albums. Export the edits first, or confirm that those albums’ edits may be discarded. Cleanup checks the list again before it forgets the tracks.
 - Before permanent deletion, FlacFlow checks every requested audio copy against its recorded SHA-256.
   A skipped FLAC must match the original audio, including a decoded PCM comparison.
@@ -124,7 +124,7 @@ Safety rules:
   Before deletion, FlacFlow highlights files without a byte-for-byte copy in this export. The confirmation shows
   their total, including files beyond the preview limit. Archive the folder or keep it in place to preserve them.
 - A ZIP can only be deleted as a unit. Cleanup checks audio members ignored during import and rechecks the
-  exported copies of members removed from the workspace by an earlier *Remove from workspace* in this session.
+  exported copies of members removed from the workspace by an earlier *Keep originals* in this session.
   If an audio member lacks a qualifying export, keep the ZIP or archive it intact.
 - Only tracks whose files were actually deleted are forgotten by the workspace:
   if an operation fails, those tracks stay.
@@ -236,12 +236,12 @@ In *Cleanup › Archive originals*, choose how to archive the files for this run
 - **Move** (selected on first use) transfers the originals to the archive and removes them from the source.
 - **Copy** keeps the originals in the source and writes a separate copy to the archive. FlacFlow checks the size and SHA-256 hash of each copy. The next scan can find the same purchase again. For a ZIP purchase, you keep the original ZIP and get a second ZIP in the archive.
 
-Both options remove successfully archived tracks from the workspace. If you only want to clear the workspace, choose *Remove from workspace* instead.
+Both options remove successfully archived tracks from the workspace. If you only want to clear the workspace, choose *Keep originals* instead.
 
 Check the preview before you start.
 
 - The albums are grouped by the rule that matches them (or the default). For each group: the albums table (where each album comes from and its full destination), the destination (preselected from the rule, editable for this run with the archive folder browser) and the starting point of the path, with its example.
-- With several groups, you can leave a group out of the archive and just remove its albums from the workspace. With one group, use *Remove from workspace* for the same result.
+- With several groups, you can leave a group out of the archive and just remove its albums from the workspace. With one group, use *Keep originals* for the same result.
 - Files that already exist at their destination path are listed as conflicts, with one policy for the whole run (see below).
 
 If the files or the settings change between the preview and the run (a new file in the destination, a changed rule), the run is refused and the preview is refreshed.

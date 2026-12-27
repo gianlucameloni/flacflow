@@ -103,6 +103,10 @@ export const test = base.extend<{ api: Api; state: E2EState; cleanSlate: void }>
       await use();
       await api.closeWorkspace();
       await api.req.delete("/api/compare/session");
+      // The next test reuses the same sample purchases, including originals kept after export.
+      const inbox = await api.json<{ held: { path: string; state: string }[] }>("get", "/api/purchases");
+      const paths = inbox.held.filter(i => i.state === "processed").map(i => i.path);
+      if (paths.length) await api.json("post", "/api/purchases/state", { paths, state: "inbox" });
       for (const d of [state.exportFlac, state.exportMp3, state.exportPhone]) emptyDir(d);
     },
     { auto: true },

@@ -25,6 +25,7 @@ from ..core import (
     general,
     intl_import,
     overlay,
+    processed,
     purchase_compare,
     source_catalog,
     sources,
@@ -630,7 +631,7 @@ def remove_albums(
     state = request.app.state
     selected = set(body.album_ids)
 
-    def validate() -> tuple[Workspace, list[int], dict[str, Any]]:
+    def validate() -> tuple[Workspace, list[int], processed.Records, dict[str, Any]]:
         if (state.exporter.is_running() or state.cleanup.is_running() or state.automatic.is_active()
                 or state.online_fill_job.is_running() or state.lyrics.is_running()):
             raise fail(409, "workspace.remove_busy")
@@ -650,20 +651,25 @@ def remove_albums(
             close or any(cs.kind == "album" for cs in history)
             or session.exec(select(Change.id).where(col(Change.track_id).in_(ids)).limit(1)).first() is not None
         )
-        snapshot = [ws.id, ws.undo_cursor, overlay.revision(history[-1]) if history else None,
+        entries = cleanup.removal_records(session, manager.settings, ws, ids)
+        snapshot = [ws.id, ws.undo_cursor, entries, overlay.revision(history[-1]) if history else None,
                     close, sorted(pending), [(t.id, overlay.track_digest(t)) for t in tracks]]
         token = hashlib.sha256(json.dumps(snapshot).encode()).hexdigest()
         if body.token is not None and token != body.token:
             raise fail(409, "workspace.remove_changed")
-        return ws, ids, {"token": token, "track_count": len(ids), "unexported": len(pending),
-                         "reset_history": reset_history, "close": close}
+
+        return ws, ids, entries, {
+            "token": token, "processed_sources": len(entries), "track_count": len(ids),
+            "unexported": len(pending), "reset_history": reset_history, "close": close,
+        }
 
     with JOB_SLOT:
         with overlay.mutation(session):
-            ws, ids, preview = validate()
+            ws, ids, entries, preview = validate()
             if body.token is None:
                 return preview
             if not preview["close"]:
+                processed.remember(session, manager.settings, entries, "workspace")
                 cleanup._forget(session, ws, ids, reset_history=preview["reset_history"])
                 state.dest_check.reset()
                 bus.publish("workspace.changed", {"status": "loaded"})
@@ -675,8 +681,8 @@ def remove_albums(
         state.integrity.cancel()
         state.analysis.cancel()
         with overlay.mutation(session):
-            validate()
-            manager.close()
+            _, _, entries, _ = validate()
+            manager.close(completed=entries)
         return {"removed": len(selected), "closed": True}
 
 

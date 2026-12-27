@@ -55,7 +55,7 @@ from ..db.models import (
 )
 from ..i18n import LocalizedError, Msg, code_of, error_msg, join
 from ..settings import Settings
-from . import archive_rules, general, overlay, preview_results, sources, zipimport
+from . import archive_rules, general, overlay, preview_results, processed, sources, zipimport
 from . import cleanup_preview as preview
 from .export import destinations as dst
 from .export.publication import rename_exclusive
@@ -2028,6 +2028,38 @@ def _delete_target(
 
 
 @overlay.locked
+def removal_records(session: Session, settings: Settings, ws: Workspace, ids: list[int],
+                    plan: CleanupPlan | None = None, run: ExportRun | None = None) -> processed.Records:
+    """Only credit complete, unchanged albums from their most recent export attempt."""
+    tracks = list(session.exec(select(Track).where(Track.workspace_id == ws.id, col(Track.id).in_(ids))))
+    remaining = {t.album_id for t in tracks}
+    runs = [run] if run else session.exec(select(ExportRun).where(
+        ExportRun.workspace_id == ws.id).order_by(col(ExportRun.id).desc())).all()
+    eligible: dict[int, int | None] = {}
+    for attempt in runs:
+        if not remaining:
+            break
+        touched = set(session.exec(select(ExportItem.album_id).where(
+            ExportItem.run_id == attempt.id, col(ExportItem.album_id).in_(remaining))))
+        if not touched:
+            continue
+        remaining.difference_update(touched)
+        if attempt.status != "done":
+            continue
+        review = plan or plan_cleanup(session, settings, ws, attempt, mode="keep")
+        complete = touched.intersection(review.album_ids).difference(review.unexported_album_ids)
+        outputs = session.exec(select(ExportItem).where(
+            ExportItem.run_id == attempt.id, ExportItem.kind == "track", col(ExportItem.album_id).in_(complete)))
+        for output in outputs:
+            if output.album_id in complete and _output_issue(settings, output, deleting=False):
+                complete.discard(output.album_id)
+        covered = set(review.keep_track_ids)
+        for t in tracks:
+            if t.album_id in complete and t.id in covered and t.id is not None:
+                eligible[t.id] = attempt.hist_run_id
+    return processed.exported_sources(settings, ws, tracks, eligible)
+
+
 def execute_cleanup(
     session: Session,
     settings: Settings,
@@ -2076,6 +2108,8 @@ def execute_cleanup(
         if check_only:
             return report
         say(phase="moving", albums_total=len(plan.keep_album_ids), albums_done=0, files_total=len(plan.keep_track_ids), files_done=0)
+        records = removal_records(session, settings, ws, plan.keep_track_ids, plan, run)
+        processed.remember(session, settings, records, "automatic" if ws.automatic else "cleanup")
         _forget(session, ws, plan.keep_track_ids)
         report["albums"] = len(plan.keep_album_ids)
         report["tracks"] = len(plan.keep_track_ids)

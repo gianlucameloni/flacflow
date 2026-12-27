@@ -55,8 +55,8 @@ export function SourceSelectionBar({
     : selectedFolders.filter((p) => p !== "");
   const allHeld =
     selectedStandalone !== null
-      ? selectedStandalone.state === "deferred" || selectedStandalone.state === "ignored"
-      : coveredAlbums.length > 0 && coveredAlbums.every((a) => a.state === "deferred" || a.state === "ignored");
+      ? selectedStandalone.state === "deferred" || selectedStandalone.state === "ignored" || selectedStandalone.state === "processed"
+      : coveredAlbums.length > 0 && coveredAlbums.every((a) => a.state === "deferred" || a.state === "ignored" || a.state === "processed");
 
   const albumByPath = new Map(allAlbums.map((a) => [a.path, a]));
 

@@ -50,7 +50,7 @@ test("main path: purchase -> pipeline -> export -> clean up (Italian UI)", async
   await page.getByTestId("cleanup-open").click();
   await expect(page).toHaveURL(/#\/cleanup$/);
   const cleanup = page.getByTestId("cleanup-page");
-  await cleanup.getByRole("radio", { name: /Rimuovi dal workspace/ }).check();
+  await cleanup.getByRole("radio", { name: /Conserva originali/ }).check();
   // the job's final state arrives late on purpose: the "workspace closed" event comes first, and the page must
   // still wait for the report instead of leaving (race seen on CI)
   await page.route("**/api/export/cleanup-job", async (route) => {
@@ -68,5 +68,9 @@ test("main path: purchase -> pipeline -> export -> clean up (Italian UI)", async
   await expect(page.getByTestId("catalog-view")).toBeVisible();
   const ws = await (await page.request.get("/api/workspace")).json();
   expect(ws.status).toBe("empty");
+  await page.getByTestId("purchases-bell").click();
+  const panel = page.getByTestId("purchases-panel");
+  await panel.locator("#purchases-tab-processed").click();
+  await expect(panel.getByRole("checkbox", { name: "Acquisti/HDtracks", exact: true })).toBeVisible();
   expect(fs.existsSync(path.join(state.source, "Acquisti", "HDtracks", "Aria Nova - Spectrum"))).toBe(true);
 });

@@ -40,7 +40,7 @@ review and recovery path wherever possible.
 
 | Collector's question | Home | Effect |
 | --- | --- | --- |
-| What arrived? | Inbox | Defer or ignore a purchase without moving files. |
+| What arrived? | Inbox | Defer, ignore or mark a purchase as processed without moving files. |
 | Is this the edition I want? | Workspace | Review tracks, artwork, quality and proposed edits. Applied edits stay in the local database. |
 | What will I get on each device? | Export | Preview names, formats and destinations, then write and verify copies. |
 | What happens to the purchase? | Cleanup | Keep, archive or explicitly delete eligible originals. |
@@ -52,6 +52,12 @@ Library can be the starting point for an existing collection. Listening,
 playlists and rediscovery belong there when they help people use their
 own music. A shortcut from another screen should keep the selected album
 and lead to the same decision.
+
+Keep the Inbox useful for collectors who store original purchases alongside new downloads.
+Remember completed sources when the collector keeps the originals after export.
+Leave partially processed folders visible. A collector can review earlier exports
+or mark a purchase as processed and restore it later. These shared decisions
+never grant permission to move, replace or delete files.
 
 ## Boundaries and exceptions
 
