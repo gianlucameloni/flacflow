@@ -4,16 +4,14 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from sqlmodel import Session
 
 from ..db.models import Track, Workspace
 from ..settings import Settings
-from . import cueimport, history, sources, zipimport
+from . import cueimport, sources, zipimport
 from .export import profiles
-from .export.destinations import inside_allowed_root
 from .paths import resolve_inside, split_staged_rel, to_rel
 from .scan import SOURCE_EXTS
 
@@ -99,30 +97,3 @@ def exported_sources(settings: Settings, ws: Workspace, tracks: list[Track],
         except (OSError, ValueError, zipimport.ZipImportError, cueimport.CueError):
             continue
     return result
-
-
-def matches(session: Session, settings: Settings, files: Files) -> set[str]:
-    """On demand only. A path or file size alone cannot identify a previous export."""
-    found: set[str] = set()
-    for old in history.previous_exports(session, list(files)):
-        rel = old.src_rel
-        if rel in found or old.status != "verified" or not old.sha256 or not old.src_md5:
-            continue
-        if not rel.lower().endswith(".flac") or old.src_size != files[rel][0]:
-            continue
-        try:
-            src = resolve_inside(settings.source, rel)
-            base = Path(old.base_path)
-            dest = resolve_inside(base, Path(old.dest_path).relative_to(base).as_posix())
-            if (not inside_allowed_root(settings, dest) or dest.is_relative_to(settings.source.resolve())
-                    or not dest.is_file() or not src.is_file()):
-                continue
-            stat = src.stat()
-            if (stat.st_size, stat.st_mtime_ns) != files[rel] or stat.st_mtime_ns > old.mtime_ns:
-                continue
-            if (dest.stat().st_size == old.size and history.streaminfo_md5(src) == old.src_md5
-                    and history.file_sha256(dest) == old.sha256):
-                found.add(rel)
-        except (OSError, ValueError, RuntimeError):
-            continue
-    return found

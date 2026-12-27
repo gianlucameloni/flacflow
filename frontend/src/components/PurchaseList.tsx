@@ -2,7 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Archive, Folder, RefreshCw, Search, Undo2, X } from "lucide-react";
-import { api } from "../api/client";
+import { newRequestId } from "../api/preview";
+import { PurchaseReviewProgress } from "./PurchaseReviewProgress";
+import { api, ApiError } from "../api/client";
 import type { PurchaseItem, PurchaseState, PurchasesView } from "../api/types";
 import { fmtDateTime, fmtSize } from "../lib";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -37,6 +39,7 @@ interface Notice {
   text: string;
   token?: string | null;
   error?: boolean;
+  retry?: boolean;
 }
 
 export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
@@ -60,6 +63,10 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
     void qc.invalidateQueries({ queryKey: ["source-catalog"] });
   };
   const onError = (error: Error) => setNotice({ text: errMsg(error), error: true });
+  const reviewError = (error: Error, retry = false) => {
+    const stopped = error instanceof ApiError && error.code === "purchases.stopped";
+    setNotice({ text: errMsg(error), error: !stopped, retry: retry && !stopped });
+  };
   const check = useMutation({
     mutationFn: api.checkPurchases,
     onSuccess: (v) => {
@@ -77,12 +84,12 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
       setSelection(new Set(result.items.filter(i => result.matches[i.path] === "full").map(i => i.path)));
       setNotice(undefined);
     },
-    onError,
+    onError: error => reviewError(error, true),
   });
   const change = useMutation({
-    mutationFn: ({ paths, state, rows }: { paths: string[]; state: PurchaseState; rows?: PurchaseItem[] }) =>
+    mutationFn: ({ paths, state, rows, id }: { paths: string[]; state: PurchaseState; rows?: PurchaseItem[]; id?: string }) =>
       api.changePurchases(paths, state, rows && Object.fromEntries(rows.map(i => [i.path, i.signature!])),
-        rows?.filter(i => review?.matches[i.path] === "full").map(i => i.path)),
+        rows?.filter(i => review?.matches[i.path] === "full").map(i => i.path), id),
     onSuccess: ({ updated, undo_token, ...view }, { paths }) => {
       update(view);
       clear();
@@ -94,7 +101,7 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
         token: undo_token, error: partial,
       });
     },
-    onError: error => { setConfirm(undefined); onError(error); },
+    onError: error => { setConfirm(undefined); reviewError(error); },
   });
   const undo = useMutation({
     mutationFn: api.undoPurchases,
@@ -115,6 +122,7 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
     onError,
   });
   const busy = find.isPending || check.isPending || change.isPending || undo.isPending || open.isPending;
+  const progressId = find.isPending ? find.variables : change.isPending ? change.variables.id : undefined;
   const groups = {
     inbox: review?.items ?? data?.items ?? [],
     processed: data?.held?.filter(it => it.state === "processed") ?? [],
@@ -158,6 +166,8 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
           {notice ? (
             <div role={notice.error ? "alert" : "status"} className="flex flex-wrap items-center gap-2">
               <span className={notice.error ? "text-red-600 dark:text-red-300" : "text-zinc-800 dark:text-zinc-100"}>{notice.text}</span>
+              {notice.retry && tab === "inbox" && <Button size="sm" disabled={busy}
+                onClick={() => find.mutate(newRequestId())}>{t("common.retry")}</Button>}
               {notice.token && <Button size="sm" icon={Undo2} disabled={busy} data-testid="purchases-undo"
                 onClick={() => undo.mutate(notice.token!)}>{t("workspace.undo")}</Button>}
             </div>
@@ -184,7 +194,7 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
             onChange={e => { setQuery(e.target.value); clear(); }} />
         </label>
         {tab === "inbox" && !review && <Button size="sm" disabled={busy || !rows.length}
-          data-testid="purchases-find" onClick={() => find.mutate()}>
+          data-testid="purchases-find" onClick={() => find.mutate(newRequestId())}>
           {find.isPending ? t("common.checking") : t("purchases.find")}
         </Button>}
         {picked.length > 0 && (
@@ -208,11 +218,12 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
         })}</span>
         <Button size="sm" onClick={() => { setReview(undefined); clear(); }} disabled={busy}>{t("common.cancel")}</Button>
       </div>}
-      {confirm && <ConfirmDialog open busy={busy} title={t("purchases.confirm", { n: confirm.length })}
+      {progressId && <PurchaseReviewProgress key={progressId} id={progressId} confirming={change.isPending} />}
+      {confirm && !progressId && <ConfirmDialog open busy={busy} title={t("purchases.confirm", { n: confirm.length })}
         message={<><p>{t("purchases.confirmHelp")}</p>
           <ul className="mt-2 max-h-52 overflow-auto">{confirm.map(i => <li className="wrap-anywhere" key={i.path}>{i.path}</li>)}</ul></>}
         confirmLabel={t("purchases.mark")} onCancel={() => setConfirm(undefined)}
-        onConfirm={() => change.mutate({ paths: confirm.map(i => i.path), state: "processed", rows: confirm })} />}
+        onConfirm={() => change.mutate({ paths: confirm.map(i => i.path), state: "processed", rows: confirm, id: newRequestId() })} />}
       {workspaceOpen && (tab === "inbox" || tab === "processed") && rows.length > 0 && (
         <p className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="purchases-ws-open">{t("purchases.closeWorkspaceFirst")}</p>
       )}

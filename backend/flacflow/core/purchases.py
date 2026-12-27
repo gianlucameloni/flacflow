@@ -36,10 +36,11 @@ from sqlmodel import Session, col, select
 from ..db.models import Suspended, Workspace
 from ..i18n import LocalizedValueError, Msg
 from ..settings import Settings
-from . import general, processed, zipimport
+from . import general, history, processed, zipimport
 from .events import EventBus
 from .export import profiles as prof
 from .paths import UnsafePathError, resolve_inside, to_rel
+from .purchase_review import Review, Reviews
 from .scan import counts_as_source, disc_number, natural_key
 from .suspended import reserved
 
@@ -119,7 +120,7 @@ def _is_dir(e: os.DirEntry[str]) -> bool:
         return False
 
 
-def _walk(root: Path, source: Path, disc_re: re.Pattern[str]) -> Candidate:
+def _walk(root: Path, source: Path, disc_re: re.Pattern[str], *, review: Review | None = None) -> Candidate:
     """Bounded look at a folder: FLAC count, size and album folders (relative to the source)."""
     cand = Candidate("folder", to_rel(source, root))
     files = []
@@ -135,6 +136,8 @@ def _walk(root: Path, source: Path, disc_re: re.Pattern[str]) -> Candidate:
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
         here = 0
         for name in filenames:
+            if review:
+                review.check()
             seen += 1
             if name.startswith("."):
                 continue
@@ -213,6 +216,7 @@ class PurchaseWatcher:
     # outcome of the automatic mode for a purchase (memory only), shown next to it
     auto_state: Callable[[str], dict[str, Any] | None] | None = None
     settle_seconds: float = SETTLE_SECONDS
+    reviews: Reviews = field(default_factory=Reviews)
     _thread: threading.Thread | None = None
     _stop: threading.Event = field(default_factory=threading.Event)
     _wake: threading.Event = field(default_factory=threading.Event)
@@ -420,18 +424,24 @@ class PurchaseWatcher:
                     states[item.path] = {"state": "inbox", "updated": True}
         return states
 
-    def review(self, session: Session, paths: set[str] | None = None) -> dict[str, str]:
+    def review(self, session: Session, task: Review, paths: set[str] | None = None) -> dict[str, str]:
         visible = {i["path"] for i in self.items(session) if i["state"] == "inbox"}
         if paths is not None:
             visible.intersection_update(paths)
         candidates = [i for i in list(self._items.values()) if i.path in visible]
-        files = {path: stamp for item in candidates for path, stamp in item.files.items()}
-        matches = processed.matches(session, self.settings, files)
+        task.update(total=sum(len(i.files) for i in candidates), purchases=len(candidates), done=0, completed=0)
         result = {}
-        for item in candidates:
-            matched = matches.intersection(item.files)
+        done = 0
+        for index, item in enumerate(candidates):
+            task.update(purchase=item.path, completed=index)
+            matched = history.matching_previous_sources(
+                session, self.settings, item.files, task.check,
+                lambda index, rel, offset=done: task.update(done=offset + index, path=rel),
+            )
             full = item.complete and matched and len(matched) == len(item.files)
             result[item.path] = "full" if full else "partial" if matched else "none"
+            done += len(item.files)
+            task.update(done=done, completed=index + 1, path="")
         return result
 
     def items(self, session: Session, *, include_held: bool = False) -> list[dict[str, Any]]:
@@ -486,6 +496,7 @@ class PurchaseWatcher:
     def change_state(
         self, session: Session, paths: list[str] | None, state: str, reason=None, *, undoable: bool = False,
         signatures: dict[str, str] | None = None, matched: set[str] | None = None,
+        review: Review | None = None,
     ) -> tuple[int, str | None]:
         with self._scan_lock:
             before = prof.get_setting(session, INBOX, {})
@@ -496,12 +507,14 @@ class PurchaseWatcher:
             disc_re = re.compile(general.get_disc_regex(session, self.settings), re.IGNORECASE)
             source = self.settings.source
             updated = 0
-            for path in selected:
+            for index, path in enumerate(selected):
+                if review:
+                    review.update(phase="sources", completed=index, purchases=len(selected), purchase=path, path="")
                 try:
                     resolved = resolve_inside(source, path)
                     path = to_rel(source, resolved)
                     if resolved.is_dir():
-                        candidate = _walk(resolved, source, disc_re)
+                        candidate = _walk(resolved, source, disc_re, review=review)
                         if state == "processed" and not candidate.complete:
                             continue
                         sig = candidate.signature
@@ -537,6 +550,8 @@ class PurchaseWatcher:
                         origin = "history" if matched and path in matched else "manual"
                         states[path].update(at=datetime.now(UTC).isoformat(), origin=origin, root=str(source.resolve()))
                 updated += 1
+            if review:
+                review.finish()
             token = None
             if updated and states != before:
                 prof.set_setting(session, INBOX, states)

@@ -22,6 +22,8 @@ test("Back and Forward restore Library visits without adding steps for typing or
     await selection.check();
     const nav = (name: string) => page.locator(".library-rail").getByRole("button", { name, exact: true });
     await nav("Artists").click();
+    await expect(page.getByText(/No album artists found/)).toBeVisible();
+    await page.getByRole("button", { name: "Main artists", exact: true }).click();
     const values = page.getByLabel("Search these values");
     await values.fill("Yuki");
     const artist = page.getByRole("button", { name: /^Yuki Tanaka/ });
@@ -29,6 +31,7 @@ test("Back and Forward restore Library visits without adding steps for typing or
     await expect(page.locator(".library-artist")).toHaveText("Yuki Tanaka");
     await page.goBack();
     await expect(values).toHaveValue("Yuki");
+    await expect(page.getByRole("button", { name: "Main artists", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(artist).toBeVisible();
     await page.goBack();
     await expect(selection).toBeChecked();

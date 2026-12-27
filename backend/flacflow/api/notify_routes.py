@@ -13,6 +13,7 @@ from ..core import notifications as nt
 from ..core.export import profiles as prof
 from ..core.jobslot import JOB_SLOT
 from ..core.notifications import Notifier
+from ..core.purchase_review import ReviewStopped
 from ..core.purchases import PurchaseWatcher
 from ..db.models import NotificationTarget
 from ..i18n import Msg, detail, fail  # noqa: F401
@@ -79,12 +80,27 @@ def edit_purchase_queue(
         return watcher.view(session)
 
 
+@router.get("/purchases/review/{key}")
+async def review_progress(key: str, request: Request) -> dict[str, int | str] | None:
+    return watcher_dep(request).reviews.status(key)
+
+
+@router.post("/purchases/review/{key}/stop")
+async def stop_review(key: str, request: Request) -> dict[str, bool]:
+    return {"cancelled": watcher_dep(request).reviews.cancel(key)}
+
+
 @router.post("/purchases/review")
 def review_purchases(
+    request: Request,
     session: Session = Depends(get_session), watcher: PurchaseWatcher = Depends(watcher_dep),
 ) -> dict[str, Any]:
     # Reviewing existing arrivals must not announce new items or start automation.
-    return {**watcher.view(session), "matches": watcher.review(session)}
+    try:
+        with watcher.reviews.track(request.headers.get("X-Preview-Id", "")) as task:
+            return {**watcher.view(session), "matches": watcher.review(session, task)}
+    except ReviewStopped as exc:
+        raise fail(409, "purchases.stopped") from exc
 
 
 class InboxRequest(BaseModel):
@@ -97,20 +113,27 @@ class InboxRequest(BaseModel):
 
 @router.post("/purchases/state")
 def purchase_state(
+    request: Request,
     body: InboxRequest,
     session: Session = Depends(get_session),
     watcher: PurchaseWatcher = Depends(watcher_dep),
 ) -> dict[str, Any]:
     paths = list(dict.fromkeys(body.paths))
-    if body.state == "processed" and body.matched:
-        # Hash only the selected outputs, outside the process-wide job startup lock.
-        matches = watcher.review(session, body.matched.intersection(paths))
-        paths = [p for p in paths if p not in body.matched or matches.get(p) == "full"]
-        session.expire_all()
-    with JOB_SLOT:
-        count, token = watcher.change_state(
-            session, paths, body.state, undoable=body.undoable, signatures=body.signatures, matched=body.matched,
-        )
+    key = request.headers.get("X-Preview-Id", "") if body.state == "processed" else ""
+    try:
+        with watcher.reviews.track(key) as task:
+            if body.state == "processed" and body.matched:
+                # Read only selected outputs outside the process-wide job startup lock.
+                matches = watcher.review(session, task, body.matched.intersection(paths))
+                paths = [p for p in paths if p not in body.matched or matches.get(p) == "full"]
+                session.expire_all()
+            with JOB_SLOT:
+                count, token = watcher.change_state(
+                    session, paths, body.state, undoable=body.undoable, signatures=body.signatures,
+                    matched=body.matched, review=task if key else None,
+                )
+    except ReviewStopped as exc:
+        raise fail(409, "purchases.stopped") from exc
     result = watcher.view(session)
     if body.undoable:
         result.update(updated=count, undo_token=token)

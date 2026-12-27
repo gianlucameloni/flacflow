@@ -9,7 +9,7 @@ import { ChartNoAxesCombined, House, Disc3, Folder, Headphones, Music2, Tags, Us
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type {
-  CreditRole, LibraryAlbum, LibraryArtistRole, LibraryFilters as FilterValues, LibraryFolder,
+  CreditRole, LibraryAlbum, LibraryFilters as FilterValues, LibraryFolder,
   LibraryQuery, LibraryQueueQuery, LibraryTagField,
 } from "../api/types";
 import { ExportFolderPicker } from "../components/ExportFolderPicker";
@@ -22,7 +22,7 @@ import { LibraryStats, type Metric } from "../components/LibraryStats";
 import { creditLabels } from "../components/LibraryNavigation";
 import { LibraryFilters } from "../components/LibraryFilters";
 import {
-  LibraryArtists, LibraryDirectories, LibraryTags, releasePath, type BrowseDirectory, type DrillValue,
+  LibraryArtists, LibraryDirectories, LibraryTags, releasePath, type ArtistView, type BrowseDirectory, type DrillValue,
 } from "../components/LibraryNavigation";
 import { LibraryAlbumResults, LibraryTrackResults, trackColumns, type TrackColumn } from "../components/LibraryResults";
 import { libraryParams, libraryPlayTrack, useLibraryFormat } from "../components/libraryBrowse";
@@ -56,8 +56,8 @@ type BrowseView = {
   folder: string;
   filters: FilterValues;
   columns: TrackColumn[];
-  artist?: DrillValue<LibraryArtistRole | CreditRole>;
-  artistRole?: LibraryArtistRole;
+  artist?: DrillValue<ArtistView | CreditRole>;
+  artistRole?: ArtistView;
   tagPath?: LibraryTagField[];
   tagTrail?: DrillValue<LibraryTagField>[];
   directories?: BrowseDirectory[];
@@ -499,7 +499,7 @@ function LibraryBrowser() {
           <span className="max-w-56 truncate">{name}</span>
         </Button>)}
       </div>}
-      {mode === "artists" && <LibraryArtists role={view.artistRole ?? "main_artist"} query={{ ...query, drill: tagDrill }}
+      {mode === "artists" && <LibraryArtists role={view.artistRole ?? "albumartist"} query={{ ...query, drill: tagDrill }}
         changeRole={(artistRole) => update({ artistRole }, true)} choose={(artist) => browse({ artist, mode: "albums" })} />}
       {mode === "tags" && <LibraryTags path={view.tagPath ?? releasePath} trail={trail} query={query}
         changePath={(tagPath) => update({ tagPath, tagTrail: [] }, true)} changeTrail={(tagTrail) => browse({ tagTrail })}

@@ -900,3 +900,71 @@ def test_partial_purchase_and_missing_export_stay_visible(client, watcher, setti
         output.unlink()
     assert cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup", json={"mode": "keep"}).status_code == 200
     assert path in names(client)
+
+
+@pytest.mark.parametrize("confirming", [False, True])
+def test_stop_previous_export_check_during_output_read(client, watcher, library, monkeypatch, confirming):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from flacflow.core import history
+
+    purchase = "Acquisti/OTOTOY"
+    watcher.scan()
+    _export_purchase(client, purchase)
+    client.delete("/api/workspace")
+    before = client.get("/api/purchases").json()
+    item = next(i for i in before["items"] if i["path"] == purchase)
+    url = "/api/purchases/review"
+    body = {"paths": [purchase], "matched": [purchase], "state": "processed",
+            "signatures": {purchase: item["signature"]}}
+    entered, resume = threading.Event(), threading.Event()
+    real = history.file_sha256
+
+    def slow(path, *, check):
+        def pause():
+            entered.set()
+            assert resume.wait(10)
+            check()
+        return real(path, check=pause)
+
+    monkeypatch.setattr(history, "file_sha256", slow)
+    with ThreadPoolExecutor() as pool:
+        future = pool.submit(client.post, "/api/purchases/state" if confirming else url,
+                             headers={"X-Preview-Id": "active"}, json=body)
+        try:
+            assert entered.wait(10)
+            progress = client.get(url + "/active").json()
+            assert progress["purchase"] == purchase and progress["path"].endswith(".flac")
+            assert progress["total"] >= 4 and 0 <= progress["done"] < progress["total"]
+            assert progress["completed"] < progress["purchases"]
+            assert not client.post(url + "/other/stop").json()["cancelled"]
+            assert client.post(url + "/active/stop").json()["cancelled"]
+        finally:
+            resume.set()
+        response = future.result()
+    assert response.status_code == 409 and response.json(raw=True)["detail"]["code"] == "purchases.stopped"
+    assert client.get(url + "/active").json() is None
+    assert client.get("/api/purchases").json()["items"] == before["items"]
+    assert client.post(url, headers={"X-Preview-Id": "retry"}).json()["matches"][purchase] == "full"
+
+
+def test_stop_confirmation_before_saving_any_purchase(client, watcher, settings, make_flac, monkeypatch):
+    from flacflow.core import purchases
+
+    for folder in ("A", "B"):
+        mk_folder(make_flac, settings.source, folder)
+    watcher.scan()
+    signatures = {i["path"]: i["signature"] for i in client.get("/api/purchases").json()["items"]}
+    walk = purchases._walk
+
+    def stop_on_last(root, *args, **kwargs):
+        if root.name == "B":
+            assert watcher.reviews.cancel("confirmation")
+        return walk(root, *args, **kwargs)
+
+    monkeypatch.setattr(purchases, "_walk", stop_on_last)
+    response = client.post("/api/purchases/state", headers={"X-Preview-Id": "confirmation"},
+                           json={"state": "processed", "paths": ["A", "B"], "signatures": signatures})
+    assert response.status_code == 409
+    assert names(client) == ["A", "B"]
+    assert not watcher.reviews.cancel("confirmation")

@@ -165,6 +165,7 @@ test("browse guest artists, real tag values, and folders with the current filter
     "from mutagen.flac import FLAC",
     "track = FLAC(sys.argv[1])",
     "track['ARTISTS'] = ['Yuki Tanaka', 'Guest, Inc.']",
+    "track['ALBUMARTIST'] = ['Night Ensemble']",
     "track['GENRE'] = ['Jazz, Rock', 'Classical']",
     "track['COMPOSER'] = ['Bach, J. S.']",
     "track['WORK'] = ['Partita: I']",
@@ -180,6 +181,15 @@ test("browse guest artists, real tag values, and folders with the current filter
     await filters.getByRole("checkbox", { name: /Jazz, Rock/ }).check();
 
     await page.getByRole("button", { name: "Artists", exact: true }).click();
+    const albumArtist = page.getByRole("button", { name: "Album artist", exact: true });
+    await expect(albumArtist).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: /^Night Ensemble/ }).click();
+    await expect(page.getByTestId("library-album")).toContainText("1 of 6 tracks match");
+    await expect(page.getByRole("button", { name: /Album artist: Night Ensemble/ })).toBeVisible();
+    await page.goBack();
+    await expect(albumArtist).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: /^Yuki Tanaka/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "Main artists", exact: true }).click();
     await page.getByRole("button", { name: /^Yuki Tanaka/ }).waitFor();
     await expect(page.getByRole("button", { name: /^Guest, Inc\./ })).toHaveCount(0);
     await page.getByRole("button", { name: "Guest artists" }).click();
