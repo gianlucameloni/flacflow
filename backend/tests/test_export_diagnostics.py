@@ -1,7 +1,9 @@
 import errno
+import os
 from pathlib import Path
 
 import pytest
+from conftest import hash_tree
 from test_export import open_ws, plan, run_export
 
 from flacflow.core.export import diagnostics, flac_writer, mp3_encoder, publication, verify
@@ -79,3 +81,93 @@ def test_wrapped_error_counts_overlapping_writes_without_proc(monkeypatch, caplo
     assert len(caplog.records) == 1
     assert "phase=copy filesystem=unknown active_writes=2 pid1_age_s=unknown" in caplog.text
     assert "private" not in caplog.text
+
+
+@pytest.mark.parametrize(("destination", "failures"), [("flac", 1), ("mp3", 1), ("flac", 3), ("flac", 4)])
+def test_export_retries_artist_mkdir(client, library, settings, monkeypatch, caplog, destination, failures):
+    before = hash_tree(settings.source)
+    open_ws(client)
+    preview = plan(client, (destination,))
+    album = next(i["album_id"] for i in preview["items"] if i["path"].startswith("Rina/"))
+    preview = plan(client, (destination,), album_ids=[album])
+    base = settings.default_base(destination)
+    mkdir = os.mkdir
+    attempts = []
+
+    def fail_artist(path, *args, **kwargs):
+        if Path(path) == base / "Rina":
+            attempts.append(path)
+            if len(attempts) <= failures:
+                raise OSError(errno.EINVAL, "Invalid argument", str(path))
+        return mkdir(path, *args, **kwargs)
+
+    delays = []
+    monkeypatch.setattr(publication, "sleep", delays.append)
+    monkeypatch.setattr(os, "mkdir", fail_artist)
+    result = run_export(client, preview)
+    recovered = failures < 4
+    assert result["totals"]["verified"] == int(recovered)
+    assert result["totals"]["error"] == int(not recovered)
+    assert delays == [0.1, 0.25, 0.5][:failures]
+    assert len(attempts) == len(delays) + 1
+    assert (base / preview["items"][0]["path"]).is_file() is recovered
+    assert hash_tree(settings.source) == before
+    logs = [r.getMessage() for r in caplog.records if "Export EINVAL" in r.getMessage()]
+    assert len(logs) == 2
+    assert "outcome=retrying" in logs[0] and "traceback=" in logs[0]
+    if recovered:
+        assert f"outcome=recovered retries={failures}" in logs[1]
+    else:
+        assert "outcome=failed" in logs[1]
+        assert "Invalid argument" in result["errors"][0]["message"]
+        assert result["can_retry_failed"]
+    for line in logs:
+        assert f"run={result['id']} item=" in line
+        assert f"destination={destination} phase=mkdir" in line
+        assert "Rina" not in line and str(base) not in line
+
+
+@pytest.mark.parametrize("scenario", ["concurrent", "cancel", "permission", "redirect"])
+def test_mkdir_retry_boundaries(tmp_path, monkeypatch, caplog, scenario):
+    dest = tmp_path.resolve() / "album" / "cover.jpg"
+    op = diagnostics.Operation(1, 2, "flac", dest, diagnostics.Writers(), phase="cover")
+    original = os.mkdir
+    calls = []
+
+    def mkdir(path, *args, **kwargs):
+        calls.append(path)
+        if scenario == "permission":
+            raise PermissionError(errno.EACCES, "denied")
+        if len(calls) == 1:
+            raise OSError(errno.EINVAL, "Invalid argument")
+        return original(path, *args, **kwargs)
+
+    def wait(delay):
+        assert delay == 0.1
+        if scenario == "concurrent":
+            original(dest.parent)
+        elif scenario == "redirect":
+            dest.parent.symlink_to(tmp_path, target_is_directory=True)
+
+    def check_cancel():
+        if scenario == "cancel":
+            raise flac_writer.Cancelled
+
+    monkeypatch.setattr(os, "mkdir", mkdir)
+    monkeypatch.setattr(publication, "sleep", wait)
+    token = diagnostics.current.set(op)
+    try:
+        if scenario == "concurrent":
+            publication.ensure_export_parent(dest, check_cancel)
+            assert dest.parent.is_dir() and op.phase == "cover"
+            assert "outcome=recovered" in caplog.text
+        else:
+            errors = {"cancel": flac_writer.Cancelled, "permission": PermissionError, "redirect": OSError}
+            with pytest.raises(errors[scenario]):
+                publication.ensure_export_parent(dest, check_cancel)
+            assert len(calls) == 1
+            assert "outcome=recovered" not in caplog.text
+            if scenario == "permission":
+                assert "Export EINVAL" not in caplog.text
+    finally:
+        diagnostics.current.reset(token)

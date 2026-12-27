@@ -23,7 +23,7 @@ from ...i18n import LocalizedError, Msg
 from .. import tags as T
 from . import diagnostics
 from .images import CoverOptions, PreparedImage, prepare
-from .publication import publish
+from .publication import ensure_export_parent, publish
 
 if TYPE_CHECKING:
     from .mp3_encoder import ProcessRegistry
@@ -209,8 +209,7 @@ def write_flac(
     """Write ``dest``. With ``fill_md5`` and a source whose STREAMINFO MD5 is all zero the audio is
     re-encoded losslessly (``flac -8``) so the file gets a real MD5, after a bit-identical PCM
     check; ``on_filled`` receives that MD5. Otherwise the frames are copied untouched."""
-    diagnostics.phase("mkdir")
-    dest.parent.mkdir(parents=True, exist_ok=True)
+    ensure_export_parent(dest, check_cancel)
     tmp = tmp_path_for(dest)
     if register_tmp:
         register_tmp(tmp)

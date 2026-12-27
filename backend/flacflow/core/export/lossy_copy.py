@@ -19,7 +19,7 @@ from .flac_writer import tmp_path_for
 from .id3 import build_id3, write_id3
 from .images import PreparedImage
 from .lossy_encoder import write_mp4_tags, write_opus_tags
-from .publication import publish
+from .publication import ensure_export_parent, publish
 
 CHUNK = 1 << 20
 
@@ -53,7 +53,7 @@ def write_lossy_copy(
     check_cancel: Callable[[], None] | None = None,
 ) -> None:
     """Copy ``src`` to ``dest`` (through a temp file) with ``tags`` and ``cover`` written by the writer of ``codec``."""
-    dest.parent.mkdir(parents=True, exist_ok=True)
+    ensure_export_parent(dest, check_cancel)
     tmp = tmp_path_for(dest)
     if register_tmp:
         register_tmp(tmp)

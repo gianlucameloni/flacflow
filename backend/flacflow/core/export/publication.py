@@ -3,12 +3,49 @@ import ctypes
 import errno
 import os
 import sys
+from collections.abc import Callable
 from contextvars import ContextVar
 from pathlib import Path
+from time import sleep
 
 from . import diagnostics
 
 recovery_write: ContextVar[bool] = ContextVar("recovery_write", default=False)
+
+
+_MKDIR_DELAYS = (0.1, 0.25, 0.5)
+
+
+def ensure_export_parent(dest: Path, check_cancel: Callable[[], None] | None) -> None:
+    """Retry only directory creation, before opening a temporary file or starting an encoder."""
+    parent = dest.parent
+    op = diagnostics.current.get()
+    if op is None:  # Imports and comparisons also use the audio writers.
+        parent.mkdir(parents=True, exist_ok=True)
+        return
+
+    previous = op.phase
+    op.phase = "mkdir"
+    retries = 0
+    while True:
+        try:
+            parent.mkdir(parents=True, exist_ok=True)
+            break
+        except OSError as exc:
+            if exc.errno != errno.EINVAL or retries == len(_MKDIR_DELAYS):
+                raise
+            if retries == 0:
+                diagnostics.report(exc, retrying=True)
+        sleep(_MKDIR_DELAYS[retries])
+        retries += 1
+        if check_cancel:
+            check_cancel()
+        # The plan resolved the destination. Do not follow a link introduced during the wait.
+        if parent.resolve() != parent:
+            raise OSError(errno.ELOOP, "Export directory changed during retry")
+    if retries:
+        diagnostics.mkdir_recovered(op, retries)
+    op.phase = previous
 
 
 def publish(tmp: Path, dest: Path) -> None:

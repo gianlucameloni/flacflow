@@ -20,7 +20,7 @@ from .flac_writer import Cancelled, tmp_path_for
 from .id3 import build_id3, write_id3
 from .images import PreparedImage
 from .profiles import lame_args
-from .publication import publish
+from .publication import ensure_export_parent, publish
 
 LAME_RATES = (8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000)
 
@@ -193,8 +193,7 @@ def write_mp3(
     unregister_tmp: Callable[[Path], None] | None = None,
     check_cancel: Callable[[], None] | None = None,
 ) -> None:
-    diagnostics.phase("mkdir")
-    dest.parent.mkdir(parents=True, exist_ok=True)
+    ensure_export_parent(dest, check_cancel)
     tmp = tmp_path_for(dest)
     if register_tmp:
         register_tmp(tmp)

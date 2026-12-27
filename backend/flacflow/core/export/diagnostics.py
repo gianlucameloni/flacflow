@@ -8,7 +8,7 @@ import os
 import threading
 import traceback
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -85,7 +85,15 @@ def phase(name: str) -> None:
         op.phase = name
 
 
-def report(exc: Exception) -> None:
+def mkdir_recovered(op: Operation, retries: int) -> None:
+    with suppress(Exception):  # A log handler failure must not stop a recovered export.
+        logging.getLogger("flacflow").warning(
+            "Export EINVAL errno=22 run=%d item=%d destination=%s phase=mkdir outcome=recovered retries=%d",
+            op.run_id, op.item_id, op.destination, retries,
+        )
+
+
+def report(exc: Exception, *, retrying: bool = False) -> None:
     op = current.get()
     if op is None:
         return
@@ -111,8 +119,9 @@ def report(exc: Exception) -> None:
         )
         logging.getLogger("flacflow").warning(
             "Export EINVAL errno=22 run=%d item=%d destination=%s phase=%s filesystem=%s "
-            "active_writes=%d pid1_age_s=%s traceback=%s",
-            op.run_id, op.item_id, op.destination, op.phase, _filesystem(op.path), count, _pid1_age(), frames,
+            "active_writes=%d pid1_age_s=%s outcome=%s traceback=%s",
+            op.run_id, op.item_id, op.destination, op.phase, _filesystem(op.path), count, _pid1_age(),
+            "retrying" if retrying else "failed", frames,
         )
     except Exception:  # noqa: BLE001 - diagnostics must never replace the original failure
         return

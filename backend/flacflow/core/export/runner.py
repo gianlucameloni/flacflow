@@ -75,7 +75,7 @@ from .profiles import (
     get_intl_format,
     load_configs,
 )
-from .publication import publish, recovery_write
+from .publication import ensure_export_parent, publish, recovery_write
 from .recovery import Recovery
 from .targets import read_image
 from .verify import (
@@ -1499,7 +1499,7 @@ class ExportManager:
         out = prepare_cover_jpg(data, mime or "image/jpeg", opts)
         if job.projected and (not job.expected_artwork or job.expected_artwork["sha256"] != hashlib.sha256(out).hexdigest()):
             return "verify_failed", Msg("export.cover_reread_differs")
-        job.dest.parent.mkdir(parents=True, exist_ok=True)
+        ensure_export_parent(job.dest, self._check_cancel)
         tmp = tmp_path_for(job.dest)
         self._reg(tmp)
         try:
@@ -1531,7 +1531,7 @@ class ExportManager:
                 return "error", Msg("plan.source_missing")
             if st.st_size != job.src_size or st.st_mtime_ns != job.src_mtime_ns:
                 return "error", Msg("export.src_changed_preview")
-        job.dest.parent.mkdir(parents=True, exist_ok=True)
+        ensure_export_parent(job.dest, self._check_cancel)
         tmp = tmp_path_for(job.dest)
         self._reg(tmp)
         digest = hashlib.sha256()
@@ -1571,7 +1571,7 @@ class ExportManager:
             if not (there or _counts_as_exported(m.status, cfg.cfgs[m.destination].verify)):
                 return "skipped", Msg("export.playlist_not_written")
         data = _playlist_bytes(job)
-        job.dest.parent.mkdir(parents=True, exist_ok=True)
+        ensure_export_parent(job.dest, self._check_cancel)
         tmp = tmp_path_for(job.dest)
         self._reg(tmp)
         try:
@@ -1602,7 +1602,7 @@ class ExportManager:
         if not (there or _counts_as_exported(m.status, cfg.cfgs[m.destination].verify)):
             return "skipped", Msg("export.lrc_not_written")
         data = job.data
-        job.dest.parent.mkdir(parents=True, exist_ok=True)
+        ensure_export_parent(job.dest, self._check_cancel)
         tmp = tmp_path_for(job.dest)
         self._reg(tmp)
         try:
@@ -1645,7 +1645,7 @@ class ExportManager:
                 md5 = cks.file_md5(m.dest, self._check_cancel)
             entries.append((m.path[len(prefix):], md5))
         data = cks.build_ffp(entries) if job.fmt == "ffp" else cks.build_md5(entries)
-        job.dest.parent.mkdir(parents=True, exist_ok=True)
+        ensure_export_parent(job.dest, self._check_cancel)
         tmp = tmp_path_for(job.dest)
         self._reg(tmp)
         try:
@@ -1700,7 +1700,7 @@ class ExportManager:
             files=files,
             rules=meta["rules"],
         )
-        job.dest.parent.mkdir(parents=True, exist_ok=True)
+        ensure_export_parent(job.dest, self._check_cancel)
         tmp = tmp_path_for(job.dest)
         self._reg(tmp)
         try:

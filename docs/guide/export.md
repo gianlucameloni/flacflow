@@ -543,9 +543,19 @@ Choose *Review recovery* on a cancelled, interrupted or failed report. FlacFlow 
 
 On a finished report with file errors, *Retry failed files* starts a run for the failed outputs and any dependent sidecars that can now be completed. If a failed output still occupies its destination, such as a file that failed verification, review it before retrying. The retry leaves all existing files in place.
 
-If Docker reports `[Errno 22] Invalid argument` during export, search the container log for
-`Export EINVAL`. On Unraid, open the container menu and choose **Logs**. The line identifies
-the run, item, destination and operation. It includes a traceback with code locations and
+If creating an export folder returns `[Errno 22] Invalid argument`, FlacFlow retries that
+step up to three times, waiting 100, 250 and 500 ms. This applies to tracks and extra files.
+The encoder and file copy start only after the folder is ready. If the error persists,
+the export report lists the affected file.
+
+To check what happened in Docker, search the container log for
+`Export EINVAL`. On Unraid, open the container menu and choose **Logs**. Match lines by
+`run` and `item`. The first error shows `outcome=retrying` when a retry is scheduled.
+`outcome=recovered` confirms the folder is ready and `retries` gives the number of retries.
+`outcome=failed` means the operation ended with the error.
+
+The error line identifies the run, item, destination and operation. It includes a traceback
+with code locations and
 the number of export tasks writing at the time, including the failed task if it was writing.
 `filesystem` is the destination mount type visible inside the container. A FUSE mount can
 hide the underlying storage. `pid1_age_s` is the age in seconds of the container’s first
