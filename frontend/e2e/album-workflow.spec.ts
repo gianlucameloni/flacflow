@@ -85,3 +85,27 @@ test("returning from an album restores the visible row in the workspace", async 
   await page.getByTestId("album-header").locator("nav").first().getByRole("link").click();
   await expect.poll(() => row.evaluate((el, expected) => Math.abs(el.getBoundingClientRect().top - expected), top)).toBeLessThan(2);
 });
+
+test("Next album skips an earlier normalization even when the guide starts out of order", async ({ api, page }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti");
+  const [first, second, third] = await api.albums();
+  const url = `/api/albums/${second!.id}`;
+  const base = await api.json<{ version: string; review_revision: string }>("get", url + "/normalization");
+  const { tracks } = await api.json<{ tracks: { id: number }[] }>("get", url + "/tracks");
+  await api.json("post", url + "/metadata-review/apply", {
+    revision: base.review_revision, draft_version: base.version,
+    local_edits: [{ tag: "DATE", value: "2023", source: "manual", track_ids: tracks.map(t => t.id) }],
+  });
+
+  await page.goto(`/#/album/${first!.id}?review=normalize`);
+  const next = page.getByTestId("norm-next");
+  await expect(page.getByTestId("norm-include-rules")).toBeChecked();
+  for (let step = 0; step < 4; step++) await next.click();
+  await expect(page.getByTestId("norm-matrix")).toBeVisible();
+  await next.click();
+  await page.getByTestId("norm-confirm-ok").click();
+  await page.getByRole("button", { name: /Next album/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/album/${third!.id}\\?.*review=normalize`));
+  await expect(page.getByTestId("normalization")).toBeVisible();
+});

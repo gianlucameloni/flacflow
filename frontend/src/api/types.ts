@@ -286,6 +286,7 @@ export interface AlbumSummary {
   purchase_choice?: PurchaseChoice | null;
   rules_fill?: string[];
   rules_use_common?: boolean;
+  normalization_applied?: boolean;
   normalization_status?: { include_rules?: boolean; step: number; visited?: number[]; stale: boolean; changed_tracks: number[] } | null;
   rule_conflicts?: number;
   rule_conflict_fields?: string[];

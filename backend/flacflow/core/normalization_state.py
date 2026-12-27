@@ -112,6 +112,22 @@ def statuses(
     return out
 
 
+def applied_albums(session: Session, ws: Workspace) -> set[int]:
+    """Only confirmations still on the applied side of the workspace history count."""
+    if not ws.undo_cursor:
+        return set()
+    review = col(Changeset.review)
+    aid = review["album_id"].as_integer()
+    # Before the explicit flag, only the guide could include rules or local field edits.
+    guided = func.coalesce(
+        review["normalization"].as_boolean(),
+        review["include_rules"].as_boolean().is_(True) | (func.json_array_length(review, "$.local_edits") > 0),
+    )
+    return set(session.exec(select(aid).distinct().where(
+        Changeset.workspace_id == ws.id, Changeset.seq <= ws.undo_cursor, aid.is_not(None), guided,
+    )))
+
+
 def latest_edits(session: Session, ws: Workspace, albums: list[Album]) -> dict[int, dict[str, list[str]]]:
     """Last applied metadata review per album, ignoring the redo tail and cover-only changes."""
     if not albums or not ws.undo_cursor:

@@ -210,6 +210,7 @@ def apply(
                 pic = covers.ingest_image(session, settings.pictures_dir, data, commit=False)
                 _merge_cover(changes, base, pic.hash)
             decision = {
+                "normalization": body.draft_version is not None,
                 **({"include_rules": True, "rules_provider": base.provider, "rule_types": base.plan.rule_types}
                    if base.plan else {}),
                 "local_edits": [e.model_dump() for e in body.local_edits],
