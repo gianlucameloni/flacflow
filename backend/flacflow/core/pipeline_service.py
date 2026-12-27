@@ -380,6 +380,7 @@ def album_extras(
     protect_originals = ws is not None and ws.intl_import_status != "done"
     out: dict[int, dict[str, Any]] = {}
     simulations = {}
+    applied = normalization_state.applied_albums(session, ws) if ws else set()
     normalized = normalization_state.latest_edits(session, ws, albums) if ws else {}
     dismissed = dismissed_keys(session, [a.id for a in albums])  # type: ignore[misc]
     for a in albums:
@@ -446,6 +447,7 @@ def album_extras(
     statuses = normalization_state.statuses(session, albums, by_album, simulations, protect_originals)
     for aid, extra in out.items():
         extra["normalization_status"] = statuses.get(aid)
+        extra["normalization_applied"] = aid in applied
     return out
 
 

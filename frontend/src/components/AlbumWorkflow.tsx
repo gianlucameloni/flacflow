@@ -32,6 +32,28 @@ export function albumFlow(scope: AlbumSummary[], workspaceId: number | undefined
 
 type Flow = ReturnType<typeof albumFlow>;
 
+/** Walk the original selection once, wrapping around when work started in the middle. */
+export function nextNormalizationAlbum(albums: AlbumSummary[], current: number, order?: number[]) {
+  const eligible = new Map(albums.filter(a => !a.version_status).map(a => [a.id, a]));
+  if (!eligible.has(current)) return;
+  const ids = order?.includes(current) ? order : [...eligible.keys()];
+  const start = ids.indexOf(current);
+  for (let offset = 1; offset < ids.length; offset++) {
+    const id = ids[(start + offset) % ids.length]!;
+    const album = eligible.get(id);
+    if (album && id !== current && (album.normalization_status || !album.normalization_applied)) return id;
+  }
+}
+
+export function nextInWorkspace(albums: AlbumSummary[], current: number, workspaceId?: number) {
+  let order: number[] | undefined;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem("ff-normalize-order") ?? "null");
+    if (saved?.workspaceId === workspaceId && Array.isArray(saved?.ids)) order = saved.ids;
+  } catch { /* use workspace order when private storage is unavailable */ }
+  return nextNormalizationAlbum(albums, current, order);
+}
+
 function remember(workspaceId: number | undefined, albums: AlbumSummary[]) {
   try {
     sessionStorage.setItem("ff-normalize-order", JSON.stringify({ workspaceId, ids: albums.map(a => a.id) }));

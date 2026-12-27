@@ -95,6 +95,43 @@ def test_explicit_title_spelling_from_guided_preview_to_file(client, draft, nigh
     assert file["TITLE"] == [spelling] and file["TITLE_ORIGINAL"] == [original]
 
 
+@pytest.mark.parametrize("guided", [False, True])
+def test_normalization_completion_follows_history_even_for_identity_only(client, draft, night_album, guided):
+    url, body, ids = draft
+    body.update(edits=[], intl_edits=[])
+    if guided:
+        base = client.get(f"/api/albums/{night_album}/normalization").json(raw=True)
+        body["draft_version"] = base["version"]
+
+    def completed():
+        return {a["id"] for a in client.get("/api/albums").json() if a["normalization_applied"]}
+
+    expected = {night_album} if guided else set()
+    assert not completed()
+    assert client.post(url + "/apply", json=body).is_success
+    assert completed() == expected
+    assert client.post("/api/workspace/undo").is_success
+    assert not completed()
+    assert client.post("/api/workspace/redo").is_success
+    assert completed() == expected
+    assert client.post("/api/workspace/undo").is_success
+    edit(client, ids[0], [{"op": "set", "key": "GENRE", "values": ["Rock"]}])
+    assert not completed()
+
+
+def test_old_reviews_need_evidence_of_a_guided_confirmation(client, draft, night_album):
+    url, body, _ = draft
+    assert client.post(url + "/apply", json=body).is_success
+    with Session(client.app.state.engine) as session:
+        change = session.exec(select(Changeset).order_by(Changeset.seq.desc())).first()
+        review = dict(change.review)
+        review.pop("normalization")
+        for extra, expected in [({}, False), ({"include_rules": True}, True), ({"local_edits": [{"tag": "DATE"}]}, True)]:
+            change.review = {**review, **extra}
+            session.commit()
+            assert client.get(f"/api/albums/{night_album}").json()["normalization_applied"] is expected
+
+
 def test_identity_without_track_edits_replays_and_branches(client, draft):
     url, body, ids = draft
     body.update(edits=[], intl_edits=[])

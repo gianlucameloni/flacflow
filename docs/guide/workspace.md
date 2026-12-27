@@ -341,6 +341,13 @@ FlacFlow skips ambiguous track matches, conflicting recording IDs and track orde
 
 **Apply to workspace** confirms the edition and selected changes together. One Undo restores the previous state. Run **Export** separately when you are ready to create files. The individual review tools and bulk operations remain available.
 
+After applying, **Next album** skips albums you already normalized in this workspace.
+It follows the order of the list or selection you started from and wraps around once.
+Albums with a saved draft stay in the list. When none remain, the button takes you back
+to the workspace. You can still open any album manually. Undoing the only confirmation
+puts the album back in the list. Older reviews may appear again if their history does
+not say whether you used the guide.
+
 When preparation is included, the summary compares the original workspace with the combined result. Explicit edits take precedence over the simulated rules. Confirmation applies both in a single undoable operation. When rules are excluded, you can inspect their possible effects separately and preview them after confirmation.
 
 In a rules preview, compare before and after values. Expand grouped changes to see the affected files. Filters only change what you see. **Apply** covers the full preview, including hidden rows. Cancel and change the selection to change the scope.
