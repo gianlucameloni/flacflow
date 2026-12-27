@@ -17,6 +17,23 @@ function order(config: Config, source: ReleaseSource) {
   return (config[source] ?? config.global ?? []).filter(code => supported(code, source));
 }
 
+function priorityLabel(code: string, index: number) {
+  return `${index + 1}. ${code}`;
+}
+
+function MarketOrder({ codes, countries }: { codes: string[]; countries?: GeneralSettings["edition_countries"] }) {
+  const t = useT();
+  if (!codes.length) return <span>{t("markets.default")}</span>;
+  return <ol className={countries ? "flex flex-wrap gap-1" : "flex flex-wrap gap-x-3 gap-y-1"}>
+    {codes.map((code, index) => <li key={code} title={countries?.[code]}
+      className={countries
+        ? "whitespace-nowrap rounded-control border border-current/15 bg-(--surface-raised) px-2 py-0.5 font-mono text-xs"
+        : "whitespace-nowrap tabular-nums"}>
+      {priorityLabel(code, index)}
+    </li>)}
+  </ol>;
+}
+
 export function MarketEditor({ settings, value, change }: {
   settings: GeneralSettings; value: Config; change: (next: Config) => void;
 }) {
@@ -50,7 +67,7 @@ export function MarketEditor({ settings, value, change }: {
             }
           }}/>{t("markets.inherit")}
         </label>}
-        {inherited && <span>{order(value, key).join(" → ") || t("markets.default")}</span>}
+        {inherited && <MarketOrder codes={order(value, key)} />}
       </div>
       {!inherited && <div className="flex flex-wrap items-center gap-2">
         {!codes.length && <span>{t("markets.default")}</span>}
@@ -59,7 +76,7 @@ export function MarketEditor({ settings, value, change }: {
           onDragEnd={() => setDrag(undefined)}
           onDragOver={event => { if (drag?.key === key) event.preventDefault(); }}
           onDrop={event => { event.preventDefault(); if (drag?.key === key) move(drag.index, index); setDrag(undefined); }}>
-          <span className="cursor-grab" title={label(code)}>{code}</span>
+          <span className="cursor-grab whitespace-nowrap tabular-nums" title={label(code)}>{priorityLabel(code, index)}</span>
           <button type="button" disabled={!index} aria-label={t("markets.up") + " " + code} onClick={() => move(index, index - 1)}><ArrowUp size={16}/></button>
           <button type="button" disabled={index === codes.length - 1} aria-label={t("markets.down") + " " + code} onClick={() => move(index, index + 1)}><ArrowDown size={16}/></button>
           <button type="button" aria-label={t("markets.remove") + " " + code} onClick={() => update(codes.filter(c => c !== code))}><X size={16}/></button>
@@ -162,13 +179,7 @@ export function useEditionMarkets(items: IntlRelease[] = [], selected?: string |
       <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 max-sm:grid-cols-1">
         {summary.map(({ name, codes }) => <div key={name} className="contents">
           <dt>{name}</dt>
-          <dd className="flex flex-wrap gap-1">
-            {codes.map((code, index) => <span key={code} className="inline-flex items-center gap-1">
-              {index > 0 && <span aria-hidden className="opacity-60">→</span>}
-              <span className="rounded-control border border-current/15 bg-(--surface-raised) px-2 py-0.5 font-mono text-xs"
-                title={data.edition_countries[code]}>{code}</span>
-            </span>)}
-          </dd>
+          <dd><MarketOrder codes={codes} countries={data.edition_countries} /></dd>
         </div>)}
       </dl>
     </div>}
@@ -184,7 +195,10 @@ export function useEditionMarkets(items: IntlRelease[] = [], selected?: string |
     <div className="flex flex-wrap items-center gap-2">
       {!!summary.length && <div className="space-y-1" data-testid="edition-market-summary">
         <strong>{t(config.strict ? "markets.strict" : "markets.title")}</strong>
-        {summary.map(({ name, codes }) => <div key={name}>{name} · {codes.join(" → ")}</div>)}
+        {summary.map(({ name, codes }) => <div key={name} className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <span>{name}</span>
+          <MarketOrder codes={codes} />
+        </div>)}
       </div>}
       {toggleResults}
       {!draft && <Button size="sm" disabled={busy} variant="ghost" onClick={edit}>{t("markets.edit")}</Button>}

@@ -18,7 +18,7 @@ Check the label beside the heading before changing a preference. *This device* c
 - *Checks and analysis* lets you turn the small cover warning on or off, set the minimum side (500 px by default) and choose *Analyse automatically after loading* (see [Quality checks](quality.md)).
 - In *Online metadata*, choose how to rank international suggestions. For 春の歌, an official edition might say “Spring Song” while a romanized edition might say “Haru no Uta”. Automatic uses the default ranking. A preference changes which available candidate comes first. You can still pick another name or enter your own. You can add a Discogs personal token for [metadata](workspace.md#international-titles) and a [personal fanart.tv key](https://fanart.tv/get-an-api-key/) for [album covers](quality.md#find-a-better-cover). Both are optional.
 
-  Under **Edition priority**, add up to six markets. Drag them or use the arrows to set the order. For example, with US → JP → IT each provider can show a different first compatible market. A saved choice or an exact identifier still takes precedence. Leave the global list empty to keep the existing search behaviour.
+  Under **Edition priority**, add up to six markets. Drag them or use the arrows to set the order. The numbers show priority. For example, with **1. US**, **2. JP**, **3. IT**, each provider favours the first market in that list with a compatible edition. A saved choice or an exact identifier still takes precedence. Leave the global list empty to keep the existing search behaviour.
 
   In **Provider overrides**, clear **Use global order** to set a different order for one provider. An empty override leaves that provider on its default. These settings apply to everyone on the installation and travel with a settings export.
 
