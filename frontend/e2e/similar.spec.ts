@@ -1,3 +1,4 @@
+import { checkMobileThemes } from "./mobileThemes";
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "./fixtures";
@@ -71,9 +72,66 @@ test("similar artists separate local copies, wait for consent and support cancel
     await s.getByRole("button", { name: "Cancel" }).click();
     finish();
     await expect(find).toBeFocused();
+    await expect(page.getByTestId("toast")).toHaveCount(0);
   } finally {
     for (const root of await api.json<{ id: number; path: string }[]>("get", "/api/library/folders")) {
       if (root.path === state.exportFlac) await api.json("delete", `/api/library/folders/${root.id}`);
+    }
+  }
+});
+
+test("album suggestions survive a failed retry and stop quietly on navigation", async ({ api, page, state }) => {
+  const root = path.join(state.exportFlac, "Similar albums");
+  fs.cpSync(path.join(state.source, "Acquisti/2026-12 OTOTOY/Night Signals"), root, { recursive: true });
+  await api.json("post", "/api/library/folders", { path: root });
+  try {
+    await expect.poll(async () => (await api.json<{ status: string }>("get", "/api/library/scan")).status).toBe("done");
+    await page.route("**/api/lastfm", r => r.fulfill({ json: { api_key: "setting", suggestions: true } }));
+    await page.route("**/api/library/similar/**", r => r.fulfill({ json: {} }));
+    let count = 0;
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    await page.route("**/api/library/albums/*/similar?*", async r => {
+      expect(r.request().url()).toContain("use_lastfm=true");
+      if (++count === 1) return r.fulfill({ json: {
+        matched: true, partial: true, listenbrainz: "timeout", lastfm: null,
+        items: [{ id: null, artist: "Example", album: "Another", sources: ["lastfm"], basis: "popular", local: [], detail: "" }],
+      } });
+      if (count === 2) return r.fulfill({ json: {
+        matched: true, partial: true, musicbrainz: "unavailable", lastfm: "rate_limit", items: [],
+      } });
+      await pending;
+      await r.abort().catch(() => {});
+    });
+    await page.goto("/#/library");
+    await page.getByTestId("library-album").first().click();
+    const s = page.getByTestId("similar-albums");
+    await s.getByRole("button", { name: "Find similar albums" }).tap();
+    await expect(s).toContainText("ListenBrainz took too long");
+    const retry = s.getByRole("button", { name: "Retry" });
+    await retry.press("Enter");
+    await expect(s).toContainText("Could not reach MusicBrainz");
+    await expect(s).toContainText("Last.fm is limiting requests");
+    await expect(s).toContainText("Showing the previous results");
+    await expect(s).toContainText("Another");
+    await checkMobileThemes(page, async () => {
+      expect(await s.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    });
+    for (const leave of [false, true]) {
+      const request = page.waitForRequest(/albums\/\d+\/similar/);
+      await retry.click();
+      await request;
+      await expect(s).toContainText("Another");
+      if (leave) await page.getByRole("link", { name: "Library", exact: true }).click();
+      else await s.getByRole("button", { name: "Cancel" }).click();
+      if (leave) await expect(page.getByTestId("library-album").first()).toBeVisible();
+      else await expect(retry).toBeVisible();
+      await expect(page.getByTestId("toast")).toHaveCount(0);
+    }
+    finish();
+  } finally {
+    for (const folder of await api.json<{ id: number; path: string }[]>("get", "/api/library/folders")) {
+      if (folder.path === root) await api.json("delete", "/api/library/folders/" + folder.id);
     }
   }
 });

@@ -33,7 +33,9 @@ test("export selected keeps the chosen albums through preview and start", async 
   const [run] = await api.json<{ albums: { album_id: number }[] }[]>("get", "/api/export/runs");
   expect(run!.albums.map((album) => album.album_id).sort((a, b) => a - b)).toEqual(ids);
 
-  await page.getByTestId("flow-step-albums").getByRole("link").click();
+  await page.getByRole("link", { name: "Libreria", exact: true }).click();
+  await page.getByRole("link", { name: /^Workspace/ }).first().click();
+  await expect(page).toHaveURL(/#\/$/);
   await page.locator(`tr[data-album-id="${other!.id}"]`).getByRole("checkbox").check();
   await exportSelected.click();
   await expect(choices).toHaveCount(1);

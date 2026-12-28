@@ -23,14 +23,28 @@ export function SimilarMusic({ kind, artist, album, load }: {
   const trigger = useRef<HTMLButtonElement>(null);
   const [preferred, remember] = usePersistentState("flacflow.similar.provider", "qobuz");
   const provider = providers.find(p => p.id === preferred) ?? providers[0]!;
+  const [results, setResults] = useState<SimilarResult>();
   const search = useMutation({
+    meta: { inline: true },
     mutationFn: ({ signal, lastfm }: { signal: AbortSignal; lastfm: boolean }) => load(signal, lastfm),
+    onSuccess: (data, { signal }) => {
+      if (!signal.aborted && data.items.length) setResults(data);
+    },
     retry: false,
   });
   useEffect(() => () => active.current?.abort(), []);
   const [links, setLinks] = useState<Record<string, SimilarLinks>>({});
   const [checked, setChecked] = useState(0);
-  const items = search.data?.items;
+  // A retry can fail or be cancelled while the previous list is still useful.
+  const items = results?.items;
+  const response = search.data ?? results;
+  const issues = [
+    ["MusicBrainz", response?.musicbrainz],
+    ["ListenBrainz", response?.listenbrainz],
+    ["Last.fm", response?.lastfm],
+  ] as const;
+  const failed = !!(response?.partial || response?.lastfm);
+  const retrying = search.isPending && !!items;
   const settings = useQuery({ queryKey: ["lastfm"], queryFn: api.lastfm, staleTime: 60_000, retry: false });
   const ready = !!settings.data && !settings.error;
   const usesLastfm = !!settings.data?.suggestions && settings.data.api_key !== "none";
@@ -41,24 +55,27 @@ export function SimilarMusic({ kind, artist, album, load }: {
   function start() {
     if (!ready || search.isPending) return;
     active.current = new AbortController();
-    setLinks({});
-    setChecked(0);
     search.mutate({ signal: active.current.signal, lastfm: usesLastfm });
   }
 
-  function close() {
+  function cancel() {
     active.current?.abort();
-    restoreFocus.current = true;
     search.reset();
+  }
+
+  function close() {
+    restoreFocus.current = true;
+    setResults(undefined);
+    cancel();
   }
 
   useEffect(() => {
     if (search.isIdle && restoreFocus.current && ready) {
       restoreFocus.current = false;
       trigger.current?.focus();
-    } else if (items?.length) title.current?.focus();
-    else if (items || search.error) trigger.current?.focus();
-  }, [items, search.error, search.isIdle, ready]);
+    } else if (items?.length && !search.isPending) title.current?.focus();
+    else if (search.data || search.error) trigger.current?.focus();
+  }, [items, search.data, search.error, search.isIdle, search.isPending, ready]);
 
   // MusicBrainz takes one request per second, so the pages arrive one item at a time.
   useEffect(() => {
@@ -133,7 +150,11 @@ export function SimilarMusic({ kind, artist, album, load }: {
 
   return <section className="my-3 min-w-0 space-y-3 [overflow-wrap:anywhere]" data-testid={`similar-${kind}s`}
     aria-label={t(`similar.${kind}`)} onKeyDown={e => {
-      if (e.key === "Escape" && (search.isPending || items?.length)) { e.stopPropagation(); close(); }
+      if (e.key === "Escape" && (search.isPending || items?.length)) {
+        e.stopPropagation();
+        if (retrying) cancel();
+        else close();
+      }
     }}>
     {!items?.length && <>
       {!ready ? <QueryState of={[settings]} /> : <div className="flex flex-wrap items-center gap-3">
@@ -143,14 +164,18 @@ export function SimilarMusic({ kind, artist, album, load }: {
         </p>
       </div>}
       {settings.data?.suggestions_review && <p className="text-xs">{t("similar.review")}</p>}
-      <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
-        {search.isPending && <>{t(usesLastfm ? "similar.comparing" : "similar.loading")}
-          <Button size="sm" onClick={close}>{t("common.cancel")}</Button></>}
-        {items && t(search.data?.matched ? "similar.none" : "similar.unknown")}
-      </div>
     </>}
+    <div role="status" className="flex flex-wrap items-center gap-2 text-sm empty:hidden">
+      {search.isPending && <>{t(usesLastfm ? "similar.comparing" : "similar.loading")}
+        <Button size="sm" onClick={retrying ? cancel : close}>{t("common.cancel")}</Button></>}
+      {search.data && !search.data.items.length && (items || !failed) &&
+        t(items ? "similar.previous" : search.data.matched ? "similar.none" : "similar.unknown")}
+    </div>
     {search.error && <Alert tone="error">{search.error.message}</Alert>}
-    {search.data?.lastfm && <Alert tone="warn">{t(`be.lastfm.${search.data.lastfm}`)}</Alert>}
+    {!search.isPending && issues.map(([provider, problem]) => problem &&
+      <Alert key={provider} tone="warn">{problem === "suggestion_key" || problem === "pro_required"
+        ? t(`be.lastfm.${problem}`) : t(`similar.${problem}`, { provider })}</Alert>)}
+    {response?.partial && !response.musicbrainz && !response.listenbrainz && <Alert tone="warn">{t("similar.partial")}</Alert>}
     {!!items?.length && <div className="card space-y-4 p-4">
       <div className="flex flex-wrap items-center gap-2">
         <h2 tabIndex={-1} ref={title} className="mr-auto min-w-0 text-base font-semibold">
@@ -159,8 +184,7 @@ export function SimilarMusic({ kind, artist, album, load }: {
         <Button size="sm" icon={Download} onClick={download}>{t("similar.csv")}</Button>
         <Button iconOnly size="sm" icon={X} label={t("common.close")} onClick={close} />
       </div>
-      {search.data?.partial && <Alert tone="warn">{t("similar.partial")}</Alert>}
-      {(search.data?.partial || search.data?.lastfm) && (ready
+      {!search.isPending && (failed || search.error || !search.data?.items.length) && (ready
         ? <div className="flex flex-wrap items-center gap-2 text-xs">
           <Button size="sm" onClick={start}>{t("common.retry")}</Button>
           {t("similar.privacy")} {usesLastfm && t("similar.privacyLastfm")}

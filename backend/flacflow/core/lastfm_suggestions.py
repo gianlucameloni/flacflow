@@ -25,7 +25,7 @@ PRO_REQUIRED = 33
 TIMEOUT = 10.0
 MAX_BYTES = 2 * 1024 * 1024
 _GATE = http._Window(4, 1.0)
-Problem = Literal["pro_required", "suggestion_key", "unavailable"]
+Problem = Literal["pro_required", "suggestion_key", "unavailable", "timeout", "rate_limit", "invalid"]
 
 
 class LastfmProblem(Exception):
@@ -84,13 +84,19 @@ class Source:
         _GATE.wait()
         try:
             answer = json.loads(_get(f"{API_URL}?{query}", headers))
-        except (OSError, ValueError):
-            raise LastfmProblem("unavailable") from None  # the URL holds the key: keep it out of any traceback
+        except OSError as exc:
+            # The URL holds the key. Keep it out of any traceback.
+            reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+            raise LastfmProblem("timeout" if isinstance(reason, TimeoutError) else "unavailable") from None
+        except ValueError:
+            raise LastfmProblem("invalid") from None
         if not isinstance(answer, dict):
-            raise LastfmProblem("unavailable")
+            raise LastfmProblem("invalid")
         code = answer.get("error")
         if code == 6:  # unknown artist
             return {}
+        if code == 29:
+            raise LastfmProblem("rate_limit")
         if code is not None:
             raise LastfmProblem("pro_required" if code == PRO_REQUIRED else
                                 "suggestion_key" if code in CREDENTIALS else "unavailable")

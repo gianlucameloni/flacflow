@@ -2754,9 +2754,13 @@ export interface SimilarItem {
   detail: string;
   basis: "artist" | "tracks" | "popular";
 }
+type SuggestionProblem = "unavailable" | "timeout" | "rate_limit" | "invalid";
+
 export interface SimilarResult {
   matched: boolean;
   partial: boolean;
-  lastfm: "pro_required" | "suggestion_key" | "unavailable" | null;
+  musicbrainz?: SuggestionProblem | null;
+  listenbrainz?: SuggestionProblem | null;
+  lastfm: "pro_required" | "suggestion_key" | SuggestionProblem | null;
   items: SimilarItem[];
 }

@@ -1241,7 +1241,7 @@ IT: dict[str, Any] = {
     "lastfm.credentials_missing": "Salva prima una chiave API e uno shared secret.",
     "lastfm.invalid": "La chiave API e lo shared secret contengono solo lettere e cifre.",
     "lastfm.not_connected": "Collega prima un account Last.fm.",
-    "lastfm.pro_required": "Last.fm richiede un abbonamento Pro per l’account a cui appartiene questa chiave API. I suggerimenti usano solo ListenBrainz.",
+    "lastfm.pro_required": "Last.fm richiede un abbonamento Pro per l’account a cui appartiene questa chiave API.",
     "lastfm.suggestion_key": "Last.fm ha rifiutato la chiave API. Controllala in Impostazioni › Libreria › Last.fm.",
     "lastfm.reconnect": "Last.fm non accetta più questo collegamento. Collega di nuovo l'account.",
     "lastfm.refused": "Last.fm ha rifiutato la richiesta (errore {code}).",
