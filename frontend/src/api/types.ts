@@ -2516,6 +2516,7 @@ export interface LibraryQuality {
   bitrate_mode: string | null;
 }
 export interface LibraryAlbumTrack extends LibraryTrack {
+  issue?: "offline" | "rootChanged" | "changed" | "missing" | "unreadable" | null;
   playback?: LibraryTrackResult;
   matched: boolean;
   tags: Tags;

@@ -104,6 +104,17 @@ class Access:
         except (OSError, RuntimeError):
             return False
 
+    def root_problem(self, folder: LibraryFolder) -> str:
+        # Only called after indexed_root refused this folder. Never reveal a hidden path.
+        if self.folder_ids is None or folder.id in self.folder_ids:
+            try:
+                path, _ = self.select(folder.path)
+                if str(path) == folder.path and folder.identity and _dir_identity(path.stat()) != folder.identity:
+                    return "rootChanged"
+            except (LibraryError, OSError):
+                pass
+        return "offline"
+
     def file(self, root: Path | None, raw: str, signature: str | None = None) -> Path | None:
         path = Path(raw)
         if not self.directory(root, path.parent):
@@ -111,7 +122,7 @@ class Access:
         try:
             info = path.lstat()
             if (stat.S_ISREG(info.st_mode) and not dst.is_link_stat(info)
-                    and (signature is None or file_signature(info) == signature)):
+                    and (signature is None or file_signature(info) == signature) and os.access(path, os.R_OK)):
                 return path
         except OSError:
             pass
@@ -262,6 +273,26 @@ def _album(
             "cover_audio": next((t["path"] for t in tracks if t["embedded_cover"]), None)}
 
 
+def _content_digest(path: Path, signature: str, cancel: threading.Event) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        if file_signature(os.fstat(stream.fileno())) != signature:
+            raise OSError("audio changed before hashing")
+        while chunk := stream.read(1024 * 1024):
+            _alive(cancel)
+            digest.update(chunk)
+        if file_signature(os.fstat(stream.fileno())) != signature:
+            raise OSError("audio changed during hashing")
+    return digest.hexdigest()
+
+
+def _same_file(track: LibraryTrack, row: dict[str, Any]) -> bool:
+    # A legacy row has no baseline until its first unchanged refresh.
+    return track.signature == row["signature"] or (
+        bool(track.content_sha256) and track.content_sha256 == row["content_sha256"]
+    )
+
+
 def _scan(
     root: Path, access: Access, previous: dict[str, dict[str, Any]], disc_regex: str, cover_names: list[str],
     cancel: threading.Event, progress: Callable[..., None],
@@ -302,11 +333,21 @@ def _scan(
                     track = {**old, "disc": tag_number(T.get_first(old["album_tags"], "DISCNUMBER"))}
                 else:
                     track = read_track(path, signature)
+                if old and old["signature"] == signature and old.get("content_sha256"):
+                    track["content_sha256"] = old["content_sha256"]
+                else:
+                    track["content_sha256"] = _content_digest(path, signature, cancel)
                 if file_signature(path.lstat()) != signature:
                     raise OSError("audio changed during scan")
                 track["size"] = info.st_size
                 tracks.append(track)
-            except (OSError, ValueError, OverflowError, mutagen.MutagenError):
+            except InterruptedError:
+                raise
+            except OSError as exc:
+                if str(path) in previous:
+                    raise LibraryError(Msg("library.scan_io", path=str(path))) from exc
+                skipped += 1
+            except (ValueError, OverflowError, mutagen.MutagenError):
                 skipped += 1
             files += 1
             if files % 32 == 0:
@@ -358,7 +399,7 @@ def _scan(
     return catalog
 
 
-def _absent(access: Access, folder: LibraryFolder, raw: str) -> bool:
+def confirmed_missing(access: Access, folder: LibraryFolder, raw: str) -> bool:
     """Only a missing component under a readable, unchanged root proves absence."""
     root = access.indexed_root(folder)
     path = Path(raw)
@@ -485,7 +526,7 @@ class LibraryIndex:
                 .join(LibraryFolder, LibraryAlbum.folder_id == LibraryFolder.id)
                 .where(col(field).in_(selected_ids(ids))).order_by(col(LibraryTrack.id))
             ).all()
-            missing = [(t, a, f) for t, a, f in rows if _absent(access, f, t.path)]
+            missing = [(t, a, f) for t, a, f in rows if confirmed_missing(access, f, t.path)]
             snapshot = [(t.id, t.path, t.signature, a.id, f.id, f.identity) for t, a, f in missing]
             digest = hashlib.sha256(json.dumps(snapshot).encode()).hexdigest()
             if token is None:
@@ -546,8 +587,12 @@ class LibraryIndex:
             with Session(self.engine) as session:
                 cover_names = get_cover_names(session)
                 disc_regex = get_disc_regex(session, self.settings)
-                old = session.exec(select(LibraryTrack).join(LibraryAlbum).where(LibraryAlbum.folder_id == folder_id))
-                previous = {t.path: t.model_dump(exclude={"id", "album_id"}) for t in old}
+                folder = session.get(LibraryFolder, folder_id)
+                assert folder is not None
+                previous = {}
+                if folder.identity == identity:
+                    old = session.exec(select(LibraryTrack).join(LibraryAlbum).where(LibraryAlbum.folder_id == folder_id))
+                    previous = {t.path: t.model_dump(exclude={"id", "album_id"}) for t in old}
             catalog = _scan(root, access, previous, disc_regex, cover_names, cancel, self._emit)
             _alive(cancel)
             current_access = Access(self.settings)
@@ -576,16 +621,21 @@ class LibraryIndex:
         with Session(self.engine) as session:
             folder = session.get(LibraryFolder, folder_id)
             assert folder is not None
-            if not catalog and folder.album_count and folder.identity != identity:
-                raise LibraryError(Msg("library.folder_unavailable"), 404)
             albums = {a.key: a for a in session.exec(select(LibraryAlbum).where(LibraryAlbum.folder_id == folder_id))}
             tracks = {t.path: t for t in session.exec(
                 select(LibraryTrack).join(LibraryAlbum).where(LibraryAlbum.folder_id == folder_id)
             )}
             track_data = {t["path"]: t for _, rows in catalog for t in rows}
+            # A different mount must not silently replace the indexed collection.
+            if folder.identity and folder.identity != identity and any(
+                path not in track_data or not track.content_sha256
+                or track.content_sha256 != track_data[path]["content_sha256"]
+                for path, track in tracks.items()
+            ):
+                raise LibraryError(Msg("library.mount_changed"), 409)
             for path, track in list(tracks.items()):
                 _alive(cancel)
-                if path not in track_data or track_data[path]["signature"] != track.signature:
+                if path not in track_data or not _same_file(track, track_data[path]):
                     session.delete(track)
                     del tracks[path]
             session.flush()

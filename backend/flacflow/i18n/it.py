@@ -488,6 +488,7 @@ IT: dict[str, Any] = {
     # ---- fcheck
     "fcheck.outside_roots": "La cartella è fuori dalle radici di export e di riferimento",
     "library.outside_roots": "Scegli una cartella all’interno di una radice di export o di riferimento.",
+    "library.mount_changed": "L’identità della cartella è cambiata e alcune tracce non sono verificabili. Controlla il punto di montaggio. FlacFlow ha conservato l’indice precedente.",
     "library.folder_unavailable": "La cartella indicizzata non è disponibile. Controlla che l’unità sia collegata e leggibile.",
     "library.missing_changed": "L’elenco dei file mancanti è cambiato. Ripeti il controllo prima di rimuovere le voci.",
     "library.scan_busy": "È in corso una scansione della libreria. Attendi che finisca oppure interrompila.",

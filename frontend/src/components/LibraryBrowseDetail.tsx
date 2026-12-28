@@ -199,7 +199,7 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
                       <Credits names={tr.tags.ARTIST ?? [tr.artist]} />
                     </span>}
                     {filtered && tr.matched && <Badge tone="info">{t("library.match")}</Badge>}
-                    {!playable && <Badge tone="warn">{t("library.offline")}</Badge>}
+                    {!playable && <Badge tone="warn" className="whitespace-normal">{tr.issue ? t(`library.issue.${tr.issue}`) : t("library.offline")}</Badge>}
                   </div>
                   <span className="record-format record-muted">{trackQuality(tr.playback ?? tr, true)}</span>
                   <span className="tabular-nums">{formatDuration(tr.duration)}</span>

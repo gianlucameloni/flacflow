@@ -488,6 +488,7 @@ EN: dict[str, Any] = {
     # ---- fcheck
     "fcheck.outside_roots": "The folder is outside the export and reference roots",
     "library.outside_roots": "Choose a folder inside an export or reference root.",
+    "library.mount_changed": "The folder identity changed and some tracks could not be verified. Check the mount. FlacFlow kept the previous index.",
     "library.folder_unavailable": "The indexed folder is unavailable. Check that the drive is connected and readable.",
     "library.missing_changed": "The list of missing files changed. Check again before removing entries.",
     "library.scan_busy": "A library scan is running. Wait for it to finish or cancel it first.",

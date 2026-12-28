@@ -16,7 +16,7 @@ from sqlmodel import Session, col, select
 from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack, LibraryTrackValue
 from ..i18n import LocalizedValueError, Msg
 from . import library_media, library_stats, tag_schema
-from .library import Access, album_view, track_view
+from .library import Access, album_view, confirmed_missing, track_view
 from .library_credits import ROLE_FIELDS
 from .library_formats import Variant, grouped, selected_ids, track_choices
 from .scan import natural_key
@@ -369,12 +369,25 @@ def detail(session: Session, access: Access, album: LibraryAlbum, folder: Librar
             choices = track_choices({album.id: groups[album.id]}, query.preferred_format)
         variants = [{"id": v.id, "codec": v.codec, "tracks": v.track_count} for group in groups.values()
                     if any(item.id == album.id for item in group) for v in group]
-    values = [
-        {**track_view(track, access.file(root, track.path, track.signature) is not None), "matched": track.id in matches,
-         "tags": {**track.album_tags, **(track.browse_tags or {})}, "bitrate": track.bitrate,
-         "bitrate_mode": track.bitrate_mode, "embedded_cover": track.embedded_cover}
-        for track in rows
-    ]
+    root_issue = access.root_problem(folder) if root is None else None
+
+    def issue(track: LibraryTrack) -> str | None:
+        if root_issue:
+            return root_issue
+        if access.file(root, track.path, track.signature) is not None:
+            return None
+        if access.file(root, track.path) is not None:
+            return "changed"
+        return "missing" if confirmed_missing(access, folder, track.path) else "unreadable"
+
+    values = []
+    for track in rows:
+        reason = issue(track)
+        values.append({
+            **track_view(track, reason is None), "issue": reason, "matched": track.id in matches,
+            "tags": {**track.album_tags, **(track.browse_tags or {})}, "bitrate": track.bitrate,
+            "bitrate_mode": track.bitrate_mode, "embedded_cover": track.embedded_cover,
+        })
     # Keep file inspection tied to the opened copy even when playback can use a partial export.
     if choices:
         roots = {}

@@ -191,6 +191,7 @@ def dispatch(request: Request, method: str, values: MultiDict[str, str]) -> Resp
                 return result
             if method == "scrobble":
                 if request.method == "HEAD" or params.get("submission", "true").lower() == "false":
+                    logging.getLogger(__name__).debug("Subsonic scrobble ignored: no play submitted")
                     return reply(params, {})
                 if params.get("submission", "true").lower() != "true":
                     raise ValueError("submission")
@@ -230,6 +231,8 @@ def dispatch(request: Request, method: str, values: MultiDict[str, str]) -> Resp
     except (KeyError, FileNotFoundError):
         return error(params, 70, "Resource unavailable.")
     except (ValueError, OverflowError):
+        if method == "scrobble":
+            logging.getLogger(__name__).warning("Subsonic scrobble rejected: invalid parameters (10)")
         return error(params, 10, "Invalid or missing parameter.")
 
 
