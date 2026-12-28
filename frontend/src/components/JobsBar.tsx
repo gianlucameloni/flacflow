@@ -1,5 +1,5 @@
 import { useReviews, reviewLabels } from "../api/reviews";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CircleStop } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -123,6 +123,18 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
   });
 
   const jobs: Job[] = [];
+  const checking = useIsMutating({ mutationKey: ["purchase-check"] }) > 0;
+  const purchase = useQuery({
+    queryKey: ["purchase-check"], queryFn: api.purchaseCheck,
+    refetchInterval: q => checking || q.state.data ? 750 : false,
+  });
+  if (checking || purchase.data) {
+    const { phase, done, total } = purchase.data ?? { phase: "sources", done: 0, total: 0 };
+    jobs.push({
+      key: "purchase-check", label: t(`purchases.phase.${phase}`), done, total,
+      detail: total ? `${done}/${total}` : done ? String(done) : "",
+    });
+  }
   const scan = useQuery({queryKey: ["library", "scan"], queryFn: api.libraryScan,
     refetchInterval: q => q.state.data?.status === "running" ? 3000 : false});
   const stopScan = useMutation({mutationFn: api.libraryCancel, onSuccess: () => qc.invalidateQueries({queryKey: ["library", "scan"]})});

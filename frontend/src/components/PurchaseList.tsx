@@ -70,6 +70,7 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
     setNotice({ text: errMsg(error), error: !stopped, retry: retry && !stopped });
   };
   const check = useMutation({
+    mutationKey: ["purchase-check"],
     mutationFn: api.checkPurchases,
     onSuccess: (v) => {
       update(v);

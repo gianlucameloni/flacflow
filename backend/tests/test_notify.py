@@ -1014,3 +1014,96 @@ def test_stop_confirmation_before_saving_any_purchase(client, watcher, settings,
     assert response.status_code == 409
     assert names(client) == ["A", "B"]
     assert not watcher.reviews.cancel("confirmation")
+
+
+def test_processed_picker_without_periodic_checks(client, watcher, settings, library, make_flac):
+    from flacflow.core.export import profiles
+    from flacflow.core.purchases import SETTING_INTERVAL
+    from flacflow.core.source_catalog import SourceCatalog
+
+    path = "Acquisti/OTOTOY"
+    with Session(watcher.engine) as s:
+        profiles.set_setting(s, SETTING_INTERVAL, 0)
+    watcher.scan()
+    run = _export_purchase(client, path)
+    assert cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup", json={"mode": "keep"}).status_code == 200
+    url = "/api/source/catalog?"
+    notices = []
+
+    def restart():
+        client.app.state.source_catalog = SourceCatalog()
+        client.app.state.purchases = PurchaseWatcher(
+            settings=settings, engine=watcher.engine, bus=watcher.bus, settle_seconds=0,
+            notify=lambda *args: notices.append(args), on_new=notices.append,
+        )
+
+    def states(query):
+        data = client.get(url + query).json()
+        assert data["interval_min"] == 0
+        return [a["state"] for a in data["albums"] if a["path"].startswith(path + "/")]
+
+    restart()
+    assert states("incremental=true") == ["processed"]
+    assert client.app.state.purchases.last_check is None
+    restart()
+    assert states("preview=true") == ["processed"]
+    track = next((settings.source / path).rglob("*.flac"))
+    os.utime(track, ns=(track.stat().st_atime_ns, track.stat().st_mtime_ns - 60000000000))
+    assert states("incremental=true") == ["processed"]
+    assert not notices and client.app.state.purchases.last_check is None
+    mk_folder(make_flac, settings.source, path + "/Bonus", "Bonus")
+    restart()
+    assert states("incremental=true") == ["inbox", "inbox"]
+    assert not notices
+
+
+def test_manual_processed_timestamp_and_incomplete_scan(client, watcher, settings, make_flac, monkeypatch):
+    from flacflow.core import purchases
+
+    mk_folder(make_flac, settings.source, "Example")
+    watcher.scan()
+    item = client.get("/api/purchases").json()["items"][0]
+    body = {"paths": ["Example"], "state": "processed", "signatures": {"Example": item["signature"]}}
+    assert client.post("/api/purchases/state", json=body).is_success
+    track = next((settings.source / "Example").rglob("*.flac"))
+    os.utime(track, ns=(track.stat().st_atime_ns, track.stat().st_mtime_ns - 60000000000))
+    watcher.scan(force=True)
+    assert names(client) == []
+    with monkeypatch.context() as patch:
+        patch.setattr(purchases, "WALK_LIMIT", 1)
+        watcher.scan(force=True)
+    watcher.scan(force=True)
+    assert names(client) == []
+    track.write_bytes(b"x" * track.stat().st_size)
+    watcher.scan(force=True)
+    assert names(client) == ["Example"]
+
+
+def test_purchase_check_progress_and_teardown(client, watcher, settings, make_flac, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from flacflow.core import purchases
+
+    mk_folder(make_flac, settings.source, "Example")
+    entered, finish = threading.Event(), threading.Event()
+    walk = purchases._walk
+
+    def pause(*args, **kwargs):
+        entered.set()
+        assert finish.wait(10)
+        return walk(*args, **kwargs)
+
+    monkeypatch.setattr(purchases, "_walk", pause)
+    url = "/api/purchases/check"
+    with ThreadPoolExecutor() as pool:
+        future = pool.submit(client.get, "/api/source/catalog?refresh=true")
+        try:
+            assert entered.wait(5)
+            assert client.get(url).json() == {"phase": "sources", "done": 0, "total": 0}
+        finally:
+            finish.set()
+        assert future.result().is_success
+    assert client.get(url).json() is None
+    with pytest.raises(RuntimeError), watcher.checking():
+        raise RuntimeError
+    assert client.get(url).json() is None

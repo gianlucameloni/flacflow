@@ -24,7 +24,7 @@ import re
 import secrets
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -34,6 +34,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
 from ..db.models import Suspended, Workspace
+from ..db.session import begin_write
 from ..i18n import LocalizedValueError, Msg
 from ..settings import Settings
 from . import cueimport, general, history, processed, zipimport
@@ -103,6 +104,7 @@ class Candidate:
     files: processed.Files = field(default_factory=dict)
     complete: bool = True
     settled: bool = True
+    sidecars: processed.Files = field(default_factory=dict)
     has_direct: bool = False  # the folder itself is an album (holds FLACs / disc folders)
 
 
@@ -169,7 +171,8 @@ def _walk(root: Path, source: Path, disc_re: re.Pattern[str], *, review: Review 
             if review:
                 review.check()
             if cueimport.is_track_sidecar(sheet, audio_names):
-                del cand.files[sheet.relative_to(source).as_posix()]
+                rel = sheet.relative_to(source).as_posix()
+                cand.sidecars[rel] = cand.files.pop(rel)
         cand.flac_count += here
         with contextlib.suppress(OSError):
             newest = max(newest, os.stat(dirpath).st_mtime_ns)
@@ -216,6 +219,18 @@ class Item:
     files: processed.Files = field(default_factory=dict)
     complete: bool = True
     updated: bool = False
+    sidecars: processed.Files = field(default_factory=dict)
+
+
+def _purchase_digest(root: Path, item: Candidate | Item, review: Review | None = None) -> str:
+    """Bind a manual decision to every original path and byte, including CUE sidecars."""
+    digest = hashlib.sha256()
+    for rel, stamp in sorted((item.files | item.sidecars).items()):
+        if review:
+            review.update(path=rel)
+        sha = processed.digest(root, rel, stamp, review.check if review else None)
+        digest.update(rel.encode("utf-8") + b"\0" + sha.encode("ascii"))
+    return digest.hexdigest()
 
 
 @dataclass
@@ -240,6 +255,9 @@ class PurchaseWatcher:
     _items: dict[str, Item] = field(default_factory=dict)
     _memo: dict[str, tuple[str, int]] = field(default_factory=dict)  # path -> (pending|container, mtime)
     _first_pass: bool = True
+    _restored: bool = False
+    _check_lock: threading.Lock = field(default_factory=threading.Lock)
+    _check: Review | None = None
     _undo: tuple[str, dict[str, Any], dict[str, Any]] | None = None
 
     # -------------------------------------------------------------- lifecycle
@@ -282,15 +300,56 @@ class PurchaseWatcher:
 
     # -------------------------------------------------------------- scan
 
-    def scan(self, force: bool = False) -> ScanResult:
+    @contextlib.contextmanager
+    def checking(self) -> Iterator[Review]:
+        """Keep the job visible through both the purchase pass and catalog rebuild."""
+        with self._check_lock:
+            task = Review()
+            task.update(phase="sources", done=0, total=0)
+            self._check = task
+            self.bus.publish("purchases.check", {"running": True})
+            try:
+                yield task
+            finally:
+                self._check = None
+                self.bus.publish("purchases.check", {"running": False})
+
+    def confirmation_digests(
+        self, paths: list[str], signatures: dict[str, str], review: Review,
+    ) -> dict[str, str]:
+        # Read large originals before acquiring JOB_SLOT. change_state checks the inventory again.
+        result = {}
+        root = self.settings.source.resolve()
+        for index, path in enumerate(paths):
+            item = self._items.get(path)
+            if item and item.complete and item.files and item.signature == signatures.get(path):
+                review.update(phase="sources", completed=index, purchases=len(paths), purchase=path)
+                with contextlib.suppress(OSError, ValueError):
+                    result[path] = _purchase_digest(root, item, review)
+        return result
+
+    def check_progress(self) -> dict[str, int | str] | None:
+        task = self._check
+        return task.progress if task else None
+
+    def restore(self, session: Session) -> None:
+        """Rebuild only recorded purchases for the picker. Never announce arrivals."""
+        if self._restored or not processed.records(session, self.settings):
+            return
+        with self._scan_lock:
+            if not self._restored:
+                self._scan(False, restore=True)
+
+    def scan(self, force: bool = False, *, task: Review | None = None) -> ScanResult:
         """One pass over the source; ``force`` re-examines empty candidates and containers."""
         with self._scan_lock:
-            return self._scan(force)
+            return self._scan(force, task=task)
 
-    def _scan(self, force: bool) -> ScanResult:
+    def _scan(self, force: bool, *, restore: bool = False, task: Review | None = None) -> ScanResult:
         source = self.settings.source
         res = ScanResult(at=time.time())
         if not source.is_dir():
+            self._restored = False
             self.last_error = Msg("purchases.no_source")
             return res
         self.last_error = None
@@ -299,6 +358,8 @@ class PurchaseWatcher:
         with Session(self.engine) as s:
             states = dict(prof.get_setting(s, INBOX, {}))
             original = states.copy()
+            cached = prof.get_setting(s, processed.preview_key(self.settings), {})
+            preview = dict(cached)
             records = processed.records(s, self.settings)
             disc_re = re.compile(general.get_disc_regex(s, self.settings), re.IGNORECASE)
         # Revisit completed trees for additions, without rescanning unrelated purchases.
@@ -307,8 +368,11 @@ class PurchaseWatcher:
             parts = path.split("/", 2)
             watched.update((parts[0], "/".join(parts[:2])))
         alive: set[str] = set()
+        updates: processed.Records = {}
+        incomplete = False
 
         def entries(p: Path) -> list[os.DirEntry[str]]:
+            nonlocal incomplete
             try:
                 out = [
                     e for e in os.scandir(p)
@@ -317,6 +381,7 @@ class PurchaseWatcher:
                     )
                 ]
             except OSError:
+                incomplete = True
                 return []
             return sorted(out, key=lambda e: natural_key(e.name))
 
@@ -330,15 +395,19 @@ class PurchaseWatcher:
             return (time.time_ns() - c.mtime_ns) / 1e9 >= self.settle_seconds
 
         def evaluate(e: os.DirEntry[str], level: int) -> None:
+            nonlocal incomplete
             p = Path(e.path)
             if not inside_source(p):
                 return
             rel = to_rel(src, p)
+            if restore and (rel not in watched or (rel in self._items and self._items[rel].complete)):
+                return
             alive.add(rel)
             is_zip = not _is_dir(e)
             try:
                 mt = p.stat().st_mtime_ns
             except OSError:
+                incomplete = True
                 return
             previous = self._items.get(rel)
             if previous and not force and rel not in states and rel not in watched:
@@ -349,29 +418,68 @@ class PurchaseWatcher:
                     for c in entries(p):
                         evaluate(c, 2)
                 return
+            if task:
+                task.update(done=res.checked)
             res.checked += 1
             cand = _zip_candidate(p, src, disc_re) if is_zip else _walk(p, src, disc_re)
             if level == 1 and not is_zip and not cand.has_direct:
                 self._items.pop(rel, None)
-                self._memo[rel] = (CONTAINER, mt)  # holds albums, is not one
+                if not restore:
+                    self._memo[rel] = (CONTAINER, mt)  # holds albums, is not one
                 for c in entries(p):
                     evaluate(c, 2)
+                return
+            if not cand.complete:
+                incomplete = True
+            if cand.complete and cand.files and records:
+                try:
+                    matched = processed.reconcile(src, cand.files, records, baseline=force)
+                except (OSError, ValueError):
+                    incomplete = True
+                    cand.complete = False
+                else:
+                    updates.update(matched)
+                    records.update(matched)
+            covered = None
+            if cand.complete and cand.files:
+                covered, _ = processed.coverage(cand.files, records)
+                if covered:
+                    preview[rel] = covered
+                else:
+                    preview.pop(rel, None)
+            if restore:
+                if covered:
+                    self._items[rel] = Item(rel, cand.kind, cand.size, cand.flac_count, datetime.now(UTC),
+                                            cand.signature, cand.files, sidecars=cand.sidecars)
                 return
             if not cand.flac_count:
                 self._items.pop(rel, None)
                 self._memo[rel] = (PENDING, mt)
                 return
-            if not settled(cand):
+            if not settled(cand) and not covered:
                 self._items.pop(rel, None)
                 return  # being copied: look again at the next pass
             self._memo.pop(rel, None)
-            if previous and previous.signature == cand.signature and previous.complete == cand.complete:
-                return
             saved = states.get(rel)
             was_processed = bool(saved and saved.get("state") == "processed")
+            if saved and was_processed and cand.complete and saved.get("root") == str(src):
+                same = saved.get("signature") == cand.signature
+                expected = saved.get("sha256")
+                if (same and force and not expected) or (not same and expected):
+                    try:
+                        actual = _purchase_digest(src, cand)
+                    except (OSError, ValueError):
+                        incomplete = True
+                        return
+                    if same or actual == expected:
+                        saved = states[rel] = dict(saved, signature=cand.signature, sha256=actual)
+            if previous and previous.signature == cand.signature and previous.complete == cand.complete:
+                return
             self._items[rel] = Item(rel, cand.kind, cand.size, cand.flac_count, datetime.now(UTC),
-                                    cand.signature, cand.files, cand.complete, was_processed)
-            if saved and was_processed and (not cand.complete or saved.get("root") != str(src)):
+                                    cand.signature, cand.files, cand.complete, was_processed, cand.sidecars)
+            if saved and was_processed and not cand.complete:
+                return
+            if saved and was_processed and saved.get("root") != str(src):
                 saved = None
             if saved:
                 signature = saved.get("signature")
@@ -382,12 +490,30 @@ class PurchaseWatcher:
                     states[rel] = {**saved, "signature": cand.signature}
                     return
             states.pop(rel, None)
-            if cand.complete and processed.coverage(cand.files, records)[0]:
+            if covered:
                 return
             res.found.append(rel)
 
         for e in entries(src):
             evaluate(e, 1)
+        if task:
+            task.update(done=res.checked)
+        if not incomplete and not restore:
+            preview = {path: at for path, at in preview.items() if path in alive}
+        if updates or preview != cached:
+            with Session(self.engine) as s:
+                begin_write(s)
+                latest = processed.records(s, self.settings)
+                # A concurrent cleanup may have replaced a record while we were reading files.
+                fresh = {p: row for p, row in updates.items() if latest.get(p, {}).get("at") == row["at"]}
+                if fresh:
+                    prof.store_setting(s, processed.key(self.settings), {**latest, **fresh})
+                if preview != cached:
+                    prof.store_setting(s, processed.preview_key(self.settings), preview)
+                s.commit()
+        self._restored = not incomplete
+        if restore:
+            return res
         for rel in list(self._items):  # gone from the source (archived, deleted, moved): forget it
             if rel not in alive:
                 del self._items[rel]
@@ -397,7 +523,7 @@ class PurchaseWatcher:
         states = {
             p: v
             for p, v in states.items()
-            if p in alive or (not (p.startswith("/") or ".." in p.split("/")) and (src / p).exists())
+            if incomplete or v.get("state") == "processed" or p in alive or (not (p.startswith("/") or ".." in p.split("/")) and (src / p).exists())
         }
         if states != original:
             with Session(self.engine) as s:
@@ -421,6 +547,20 @@ class PurchaseWatcher:
         return res
 
     # -------------------------------------------------------------- queries / actions
+
+    def preview_decisions(self, session: Session) -> tuple[dict[str, Any], set[str]]:
+        """Display only. Cached decisions never authorize jobs or file changes."""
+        states = self.decisions(session)
+        pending = set()
+        if not self._restored:
+            for path, at in prof.get_setting(session, processed.preview_key(self.settings), {}).items():
+                if not inbox_entry(states, path):
+                    states[path] = {"state": "processed", "at": at}
+            # Pre-upgrade records lack a purchase snapshot. Wait for the first full inventory.
+            for path in processed.records(session, self.settings):
+                pending.update(parent.as_posix() for parent in Path(path).parents)
+                pending.add(path)
+        return states, pending
 
     def decisions(self, session: Session) -> dict[str, Any]:
         states = dict(prof.get_setting(session, INBOX, {}))
@@ -532,7 +672,7 @@ class PurchaseWatcher:
     def change_state(
         self, session: Session, paths: list[str] | None, state: str, reason=None, *, undoable: bool = False,
         signatures: dict[str, str] | None = None, matched: set[str] | None = None,
-        review: Review | None = None,
+        review: Review | None = None, digests: dict[str, str] | None = None,
     ) -> tuple[int, str | None]:
         with self._scan_lock:
             before = prof.get_setting(session, INBOX, {})
@@ -585,6 +725,8 @@ class PurchaseWatcher:
                     if state == "processed":
                         origin = "history" if matched and path in matched else "manual"
                         states[path].update(at=datetime.now(UTC).isoformat(), origin=origin, root=str(source.resolve()))
+                        if digests and path in digests:
+                            states[path]["sha256"] = digests[path]
                 updated += 1
             if review:
                 review.finish()

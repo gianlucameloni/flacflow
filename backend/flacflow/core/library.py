@@ -85,14 +85,24 @@ class Access:
         except (OSError, RuntimeError) as exc:
             raise LibraryError(Msg("library.folder_unavailable"), 404) from exc
 
-    def indexed_root(self, folder: LibraryFolder) -> Path | None:
+    def track_root(self, folder: LibraryFolder) -> Path | None:
+        """For signed track reads only. All other reads still require the indexed directory."""
         if self.folder_ids is not None and folder.id not in self.folder_ids:
             return None
         try:
-            path, _ = self.select(folder.path)
-            if str(path) == folder.path and (folder.identity is None or _dir_identity(path.stat()) == folder.identity):
+            path, kind = self.select(folder.path)
+            if str(path) == folder.path and kind == folder.kind:
                 return path
         except (LibraryError, OSError):
+            pass
+        return None
+
+    def indexed_root(self, folder: LibraryFolder) -> Path | None:
+        path = self.track_root(folder)
+        try:
+            if path and (folder.identity is None or _dir_identity(path.stat()) == folder.identity):
+                return path
+        except OSError:
             pass
         return None
 
@@ -287,10 +297,10 @@ def _content_digest(path: Path, signature: str, cancel: threading.Event) -> str:
 
 
 def _same_file(track: LibraryTrack, row: dict[str, Any]) -> bool:
-    # A legacy row has no baseline until its first unchanged refresh.
-    return track.signature == row["signature"] or (
-        bool(track.content_sha256) and track.content_sha256 == row["content_sha256"]
-    )
+    if track.content_sha256:
+        return track.content_sha256 == row["content_sha256"]
+    # A legacy row can establish its first checksum only with the full original file signature.
+    return track.signature == row["signature"]
 
 
 def _scan(
@@ -590,6 +600,9 @@ class LibraryIndex:
                 folder = session.get(LibraryFolder, folder_id)
                 assert folder is not None
                 previous = {}
+                if folder.identity and folder.identity != identity:
+                    log.warning("Library folder %s identity changed: indexed device:inode %s, current %s",
+                                folder_id, folder.identity, identity)
                 if folder.identity == identity:
                     old = session.exec(select(LibraryTrack).join(LibraryAlbum).where(LibraryAlbum.folder_id == folder_id))
                     previous = {t.path: t.model_dump(exclude={"id", "album_id"}) for t in old}
@@ -628,8 +641,7 @@ class LibraryIndex:
             track_data = {t["path"]: t for _, rows in catalog for t in rows}
             # A different mount must not silently replace the indexed collection.
             if folder.identity and folder.identity != identity and any(
-                path not in track_data or not track.content_sha256
-                or track.content_sha256 != track_data[path]["content_sha256"]
+                path not in track_data or not _same_file(track, track_data[path])
                 for path, track in tracks.items()
             ):
                 raise LibraryError(Msg("library.mount_changed"), 409)

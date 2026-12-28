@@ -33,6 +33,7 @@ from . import tags as T
 from .convert import _id3_to_tags
 from .export.lossy_encoder import atoms_to_tags
 from .paths import UnsafePathError, resolve_inside, to_rel
+from .purchase_review import Review
 from .purchases import PurchaseWatcher, get_interval, inbox_entry
 from .scan import COVER_EXTS, LOSSY_EXTS, ScannedAlbum, _listdir, is_alac, scan_tree
 
@@ -284,7 +285,7 @@ class SourceCatalog:
             logging.getLogger(__name__).warning("Could not save the source catalog preview", exc_info=True)
 
     def inventory(
-        self, session: Session, settings: Settings, refresh: bool, incremental: bool = False,
+        self, session: Session, settings: Settings, refresh: bool, incremental: bool = False, task: Review | None = None,
     ) -> Inventory:
         while True:
             with self._lock:
@@ -300,7 +301,7 @@ class SourceCatalog:
                 return result
             # A manual refresh must bypass listings reused by a periodic scan.
         try:
-            result = self._scan(session, settings, refresh, incremental)
+            result = self._scan(session, settings, refresh, incremental, task)
             if result != self._last:
                 self._save(settings, result)
         except BaseException as exc:
@@ -316,7 +317,8 @@ class SourceCatalog:
             current.set_result(result)
         return result
 
-    def _scan(self, session: Session, settings: Settings, refresh: bool, incremental: bool) -> Inventory:
+    def _scan(self, session: Session, settings: Settings, refresh: bool, incremental: bool,
+              task: Review | None) -> Inventory:
         root = settings.source.resolve()
         disc_regex = general.get_disc_regex(session, settings)
         cover_names = general.get_cover_names(session)
@@ -336,6 +338,8 @@ class SourceCatalog:
         todo = [root]
         visited: set[Path] = set()
         while todo:
+            if task:
+                task.update(phase="folders", done=len(visited))
             folder = todo.pop()
             try:
                 real = folder.resolve()
@@ -361,6 +365,8 @@ class SourceCatalog:
         if quick and self._last is not None and unchanged == previous.keys() == listings.keys():
             return self._last
 
+        if task:
+            task.update(phase="catalog", done=0)
         scanned = scan_tree(
             root, disc_regex, cover_names=cover_names, listdir=lambda p: listings.get(p, ([], []))
         )
@@ -374,7 +380,9 @@ class SourceCatalog:
                 self._partial = (rows.copy(), items)
 
         reusable = {a["path"]: a for a in self._last[0]} if quick and self._last else {}
-        albums = _albums(session, root, scanned, images, publish, reusable, unchanged)
+        albums = _albums(session, root, scanned, images, publish, reusable, unchanged, task)
+        if task:
+            task.update(phase="albums", done=len(scanned), total=len(scanned))
         if not quick:
             self._verified = time.monotonic()
         self._rules = rules
@@ -497,7 +505,7 @@ def _album_stats(sa: ScannedAlbum, root: Path) -> tuple[int, int, int, int, str]
 def _albums(
     session: Session, root: Path, scanned: list[ScannedAlbum], cue_images: set[tuple[str, str]],
     publish: Callable[[list[dict[str, Any]]], None],
-    reusable: dict[str, dict[str, Any]], unchanged: set[Path],
+    reusable: dict[str, dict[str, Any]], unchanged: set[Path], task: Review | None = None,
 ) -> list[dict[str, Any]]:
     # Load existing cache in one query
     cached_rows = {row.folder_rel: row for row in session.exec(select(SourceAlbumCache)).all()}
@@ -507,7 +515,9 @@ def _albums(
     albums_out: list[dict[str, Any]] = []
 
     next_publish = time.monotonic()
-    for sa in scanned:
+    for index, sa in enumerate(scanned):
+        if task:
+            task.update(phase="albums", done=index, total=len(scanned))
         if albums_out and time.monotonic() >= next_publish:
             publish(albums_out)
             next_publish = time.monotonic() + 0.4
@@ -624,6 +634,7 @@ def build_catalog(
     refresh: bool = False,
     preview: bool = False,
     incremental: bool = False,
+    task: Review | None = None,
 ) -> dict[str, Any]:
     """Build the complete lightweight source catalog for the workspace picker."""
     source = settings.source
@@ -643,11 +654,14 @@ def build_catalog(
             "error": Msg("purchases.no_source"),
         }
 
+    # Never present a speculative Inbox state while the first inventory is still loading.
+    if not preview:
+        watcher.restore(session)
     albums, standalone = (
         catalog.snapshot(settings) if preview and not refresh
-        else catalog.inventory(session, settings, refresh, incremental)
+        else catalog.inventory(session, settings, refresh, incremental, task)
     )
-    states = watcher.decisions(session)
+    states, pending = watcher.preview_decisions(session) if preview else (watcher.decisions(session), set())
     ws = session.exec(
         select(Workspace).where(col(Workspace.automatic).is_(False)).order_by(col(Workspace.id))
     ).first()
@@ -656,7 +670,7 @@ def build_catalog(
         out = []
         for item in items:
             rel = item["path"]
-            if _covered_by_workspace(ws, rel):
+            if _covered_by_workspace(ws, rel) or (rel in pending and not inbox_entry(states, rel)):
                 continue
             state, reason, auto = _resolve_state(rel, states, watcher)
             out.append({**item, "state": state, "reason": reason, "auto": auto})

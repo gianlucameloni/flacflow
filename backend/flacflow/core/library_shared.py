@@ -55,7 +55,7 @@ def exports(session: Session, access: Access, ids: Iterable[int]) -> dict[int, E
     result = {}
     for track, album, folder in session.exec(rows).yield_per(256):
         if folder.id not in roots:
-            roots[folder.id] = subsonic_catalog.export_root(access, folder)
+            roots[folder.id] = subsonic_catalog.export_root(access, folder, track_only=True)
         path = access.file(roots[folder.id], track.path, track.signature)
         if path is not None and path.suffix.lower() in AUDIO_MIME and os.access(path, os.R_OK):
             result[track.id] = Export(track, album)

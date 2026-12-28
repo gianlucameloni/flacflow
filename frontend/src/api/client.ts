@@ -667,6 +667,7 @@ export const api = {
   undoPurchases: (token: string) => request<PurchasesView>("api/purchases/undo", { method: "POST", ...json({ token }) }),
   purchaseState: (paths: string[], state: PurchaseState) => request<PurchasesView>("api/purchases/state", { method: "POST", ...json({ paths, state }) }),
   purchases: () => request<PurchasesView>("api/purchases"),
+  purchaseCheck: () => request<{ phase: "sources" | "folders" | "catalog" | "albums"; done: number; total: number } | null>("api/purchases/check"),
   checkPurchases: () => request<PurchasesView>("api/purchases/check", { method: "POST" }),
   ignorePurchases: (paths: string[] | null) =>
     request<PurchasesView>("api/purchases/ignore", { method: "POST", ...json({ paths }) }),

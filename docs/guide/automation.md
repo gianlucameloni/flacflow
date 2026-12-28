@@ -8,7 +8,11 @@ FlacFlow checks the first two levels of `/source` for folders containing support
 
 After export, choose *Keep originals* in Cleanup to leave your downloads where they are. A purchase moves to *Processed* when every source is covered by a successful export and the files still match. The same applies when you remove exported albums from the workspace or automatic cleanup keeps the originals. Closing the workspace alone leaves the purchase in the Inbox.
 
-If a folder contains several albums, exporting one leaves the others in *New purchases*. Adding a new album to a processed folder brings the folder back. Open it to review the whole folder. The regular check compares paths, sizes and modification times. It can miss replacements that preserve all three. It does not check exported copies on each scan.
+If a folder contains several albums, exporting one leaves the others in *New purchases*. Adding a new album to a processed folder brings the folder back. Open it to review the whole folder. When you open Workspace after a restart, FlacFlow restores completed purchases even if periodic checks are off. The preview uses the last verified decisions. The first inventory checks recorded purchases against the originals without starting automatic jobs or announcing arrivals.
+
+*Check now* shows its progress in the jobs bar at the top. You can change pages while it runs. The counter shows purchases and folders checked. When Workspace knows how many albums it needs to read, the bar shows completed albums against the total.
+
+FlacFlow compares source paths, sizes and modification times. When only a timestamp changes, a matching SHA-256 checksum keeps the purchase in *Processed*. Exports supply checksums when available. Marking a purchase manually reads the selected originals. The first manual check can take longer because it reads older sources whose saved paths, sizes and timestamps still match to establish checksums. A changed timestamp without a previous checksum needs review. A replacement that preserves all three attributes can still escape detection. Regular checks do not read the exported copies.
 
 A CUE sheet that lists separate audio files in the same folder can accompany the tracks without counting as another source. If you split a single FLAC image with a CUE sheet, FlacFlow checks both the image and the sheet. Sheets with unclear or missing file references still need review.
 

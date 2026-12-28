@@ -145,7 +145,7 @@ def _available(
     access: Access, roots: dict[int | None, Path | None], folder: LibraryFolder, track: LibraryTrack,
 ) -> bool:
     if folder.id not in roots:
-        roots[folder.id] = access.indexed_root(folder)
+        roots[folder.id] = access.track_root(folder)
     return access.file(roots[folder.id], track.path, track.signature) is not None
 
 
@@ -370,12 +370,13 @@ def detail(session: Session, access: Access, album: LibraryAlbum, folder: Librar
         variants = [{"id": v.id, "codec": v.codec, "tracks": v.track_count} for group in groups.values()
                     if any(item.id == album.id for item in group) for v in group]
     root_issue = access.root_problem(folder) if root is None else None
+    track_root = root or access.track_root(folder)
 
     def issue(track: LibraryTrack) -> str | None:
+        if access.file(track_root, track.path, track.signature) is not None:
+            return None
         if root_issue:
             return root_issue
-        if access.file(root, track.path, track.signature) is not None:
-            return None
         if access.file(root, track.path) is not None:
             return "changed"
         return "missing" if confirmed_missing(access, folder, track.path) else "unreadable"
@@ -447,17 +448,18 @@ def artist_seed(session: Session, artist: str) -> dict[str, Any] | None:
 def album_metadata(session: Session, access: Access, album: LibraryAlbum, folder: LibraryFolder) -> dict[str, Any]:
     """Only indexed, unchanged audio files may supply live tags. Missing reads are explicit."""
     root = access.indexed_root(folder)
+    track_root = root or access.track_root(folder)
     directories = {Path(album.folder)}
     tracks = {}
     for track in session.exec(select(LibraryTrack).where(LibraryTrack.album_id == album.id)):
         tracks[track.id] = None
-        path = access.file(root, track.path, track.signature)
+        path = access.file(track_root, track.path, track.signature)
         if path is None:
             continue
         directories.add(path.parent)
         try:
             tags = library_media.file_tags(path)
-            if access.file(root, track.path, track.signature) is not None:
+            if access.file(track_root, track.path, track.signature) is not None:
                 tracks[track.id] = tags
         except (OSError, ValueError, mutagen.MutagenError):
             continue
@@ -536,7 +538,7 @@ def inspect_all(engine, access: Access, job) -> None:
             if job.stop.is_set():
                 return
             if folder.id not in roots:
-                roots[folder.id] = access.indexed_root(folder)
+                roots[folder.id] = access.track_root(folder)
             available = access.file(roots[folder.id], path, signature) is not None
             duplicate = key if key and key in repeated else None
             if not available or duplicate:

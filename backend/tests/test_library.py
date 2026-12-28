@@ -8,6 +8,7 @@ from conftest import hash_tree, jpeg_bytes, wait_until
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC
 from test_cleanup import open_ws
+from test_subsonic import ADMIN, credentials
 
 from flacflow.core import library
 from flacflow.core.export.extras import build_manifest
@@ -554,6 +555,10 @@ def test_refresh_checks_remounted_content_and_preserves_index(client, settings, 
     root.mkdir()
     assert tracks(client, album)[0]["issue"] == "rootChanged"
     tagged(make_flac, path, title="Replacement")
+    _, auth = credentials(client, fmt="FLAC")
+    client.put(ADMIN, json={"enabled": True})
+    response = client.get("/rest/stream.view", params=auth | {"id": track["id"]})
+    assert response.json()["subsonic-response"]["status"] == "failed"
     assert refresh(client, folder)["status"] == "error"
     assert tracks(client, album)[0]["id"] == track["id"]
     shutil.copy2(old / path.name, path)
@@ -590,3 +595,47 @@ def test_digest_backfill_and_read_failure(client, settings, make_flac, monkeypat
         assert tracks(client, album)[0]["id"] == track["id"]
     assert refresh(client, folder)["status"] == "done"
     assert tracks(client, album) == [track]
+
+
+def test_changed_parent_keeps_verifiable_legacy_tracks_during_export(client, settings, make_flac, monkeypatch):
+    from sqlmodel import Session
+
+    from flacflow.db.models import LibraryTrack
+
+    root = settings.export_flac
+    path = tagged(make_flac, root / "Album" / "01.flac")
+    folder = add(client, root)
+    album = index(client)["items"][0]["id"]
+    [track] = tracks(client, album)
+    with Session(client.app.state.engine) as session:
+        session.get(LibraryTrack, track["id"]).content_sha256 = None
+        session.commit()
+    _, auth = credentials(client, fmt="FLAC")
+    client.put(ADMIN, json={"enabled": True})
+    old = root.rename(root.with_name("Original"))
+    root.mkdir()
+    (old / "Album").rename(root / "Album")
+    tagged(make_flac, root / "Other" / "02.flac", album="Other")
+    entered, finish = threading.Event(), threading.Event()
+    scan = library._scan
+
+    def pause(*args):
+        entered.set()
+        assert finish.wait(10)
+        return scan(*args)
+
+    monkeypatch.setattr(library, "_scan", pause)
+    client.app.state.library.after_export({"flac": [str(root / "Other")]})
+    try:
+        assert entered.wait(5)
+        assert tracks(client, album) == [track]
+        assert client.get(f"/api/library/tracks/{track['id']}/audio").content == path.read_bytes()
+        sync = client.get("/rest/search3.view", params=auth | {"query": '""'}).json()
+        [song] = sync["subsonic-response"]["searchResult3"]["song"]
+        assert client.get("/rest/stream.view", params=auth | {"id": song["id"]}).content == path.read_bytes()
+    finally:
+        finish.set()
+    assert done(client)["status"] == "done"
+    assert tracks(client, album) == [track]
+    assert index(client)["total"] == 2
+    assert client.get("/api/library/folders").json()[0]["id"] == folder
