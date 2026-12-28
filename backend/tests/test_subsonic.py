@@ -133,11 +133,25 @@ def test_submariner_startup_and_playback(client, settings, make_flac):
         assert stream.status_code == 206 and stream.content == b"fLaC"
 
 
-def test_public_extension_list_is_empty_and_only_available_when_enabled(client):
+def test_symfonium_identifies_server(client, settings):
+    _, auth = credentials(client)
+    auth.update(c="Symfonium", v="1.13.0")
+    client.put(ADMIN, json={"enabled": True})
+    expected = {"status": "ok", "version": "1.16.1", "type": "FlacFlow",
+                "serverVersion": settings.version, "openSubsonic": True}
+    url = "/rest/ping.view"
+    assert client.get(url, params=auth).json()["subsonic-response"] == expected
+    del auth["f"]
+    xml = ET.fromstring(client.get(url, params=auth).content)
+    assert xml.attrib == {**expected, "openSubsonic": "true"}
+
+
+def test_public_extension_list_is_empty_and_only_available_when_enabled(client, settings):
     url = "/rest/getOpenSubsonicExtensions"
     assert client.get(url).status_code == 404
     client.put(ADMIN, json={"enabled": True})
-    expected = {"status": "ok", "version": "1.16.1", "openSubsonicExtensions": []}
+    expected = {"status": "ok", "version": "1.16.1", "type": "FlacFlow",
+                "serverVersion": settings.version, "openSubsonic": True, "openSubsonicExtensions": []}
     for path in (url, url + ".view"):
         result = client.get(path, params={"f": "json"})
         assert result.json() == {"subsonic-response": expected}
