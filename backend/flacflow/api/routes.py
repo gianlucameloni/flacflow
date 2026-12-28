@@ -142,16 +142,14 @@ def get_source_catalog(
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     watcher = request.app.state.purchases
-    found = 0
-    if refresh:
-        res = watcher.scan(force=True)
-        found = len(res.found)
-    data = source_catalog.build_catalog(
-        session, settings, watcher, request.app.state.source_catalog, refresh, preview, incremental,
-    )
-    if refresh:
-        data["found"] = found
-    return data
+    catalog = request.app.state.source_catalog
+    if not refresh:
+        return source_catalog.build_catalog(session, settings, watcher, catalog, preview=preview, incremental=incremental)
+    with watcher.checking() as task:
+        res = watcher.scan(force=True, task=task)
+        task.update(phase="catalog", done=0, total=0)
+        data = source_catalog.build_catalog(session, settings, watcher, catalog, refresh=True, task=task)
+        return {**data, "found": len(res.found)}
 
 
 @router.get("/source/cover")

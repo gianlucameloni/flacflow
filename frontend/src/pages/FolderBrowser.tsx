@@ -94,6 +94,7 @@ export function FolderBrowser() {
   };
 
   const refresh = useMutation({
+    mutationKey: ["purchase-check"],
     mutationFn: () => api.sourceCatalog(true),
     onSuccess: (v) => {
       // Ignore an older incremental scan even if its response arrives after this refresh.

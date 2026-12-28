@@ -47,13 +47,19 @@ def purchase_diagnosis(
     return watcher.diagnosis(session, path)
 
 
+@router.get("/purchases/check")
+async def check_status(request: Request) -> dict[str, int | str] | None:
+    return watcher_dep(request).check_progress()
+
+
 @router.post("/purchases/check")
 def check_purchases(
     session: Session = Depends(get_session), watcher: PurchaseWatcher = Depends(watcher_dep)
 ) -> dict[str, Any]:
     """Look at the source now (also when the periodic check is off)."""
-    res = watcher.scan(force=True)
-    return {**watcher.view(session), "found": len(res.found)}
+    with watcher.checking() as task:
+        res = watcher.scan(force=True, task=task)
+        return {**watcher.view(session), "found": len(res.found)}
 
 
 class IgnoreRequest(BaseModel):
@@ -135,10 +141,12 @@ def purchase_state(
                 matches = watcher.review(session, task, body.matched.intersection(paths))
                 paths = [p for p in paths if p not in body.matched or matches.get(p) == "full"]
                 session.expire_all()
+            digests = (watcher.confirmation_digests(paths, body.signatures or {}, task)
+                       if body.state == "processed" else {})
             with JOB_SLOT:
                 count, token = watcher.change_state(
                     session, paths, body.state, undoable=body.undoable, signatures=body.signatures,
-                    matched=body.matched, review=task if key else None,
+                    matched=body.matched, review=task if key else None, digests=digests,
                 )
     except ReviewStopped as exc:
         raise fail(409, "purchases.stopped") from exc

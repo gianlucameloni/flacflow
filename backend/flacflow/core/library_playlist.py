@@ -51,7 +51,7 @@ def resolve(session: Session, access: Access, ids: list[int]) -> dict[int, Entry
         for track, folder in rows:
             assert track.id is not None
             if folder.id not in roots:
-                roots[folder.id] = access.indexed_root(folder)
+                roots[folder.id] = access.track_root(folder)
             root = roots[folder.id]
             if root is None:
                 found[track.id] = Entry("offline")

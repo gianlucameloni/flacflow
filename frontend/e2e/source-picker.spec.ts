@@ -310,3 +310,34 @@ test("an older incremental response cannot replace a manual refresh or hide its 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("Check now stays visible in the jobs bar until the catalog returns", async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let checking = false;
+  await page.route("**/api/source/catalog?refresh=true", async route => {
+    checking = true;
+    await gate;
+    checking = false;
+    await route.continue();
+  });
+  await page.route("**/api/purchases/check", route => route.fulfill({
+    json: checking ? { phase: "albums", done: 3, total: 4 } : null,
+  }));
+  await page.goto("/#/");
+  const button = page.getByTestId("purchases-check");
+  const job = page.getByTestId("job-purchase-check");
+  try {
+    await button.press("Enter");
+    await expect(button).toBeDisabled();
+    await expect(job.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "75");
+    await expect(job).toContainText("3/4");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(job).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  } finally {
+    release();
+  }
+  await expect(button).toBeEnabled();
+  await expect(job).toBeHidden();
+});

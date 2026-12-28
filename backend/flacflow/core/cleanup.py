@@ -2054,6 +2054,7 @@ def removal_records(session: Session, settings: Settings, ws: Workspace, ids: li
     runs = [run] if run else session.exec(select(ExportRun).where(
         ExportRun.workspace_id == ws.id).order_by(col(ExportRun.id).desc())).all()
     eligible: dict[int, int | None] = {}
+    digests: dict[int, str] = {}
     for attempt in runs:
         if not remaining:
             break
@@ -2069,13 +2070,15 @@ def removal_records(session: Session, settings: Settings, ws: Workspace, ids: li
         outputs = session.exec(select(ExportItem).where(
             ExportItem.run_id == attempt.id, ExportItem.kind == "track", col(ExportItem.album_id).in_(complete)))
         for output in outputs:
+            if output.track_id is not None and output.source_sha256:
+                digests[output.track_id] = output.source_sha256
             if output.album_id in complete and _output_issue(settings, output, deleting=False):
                 complete.discard(output.album_id)
         covered = set(review.keep_track_ids)
         for t in tracks:
             if t.album_id in complete and t.id in covered and t.id is not None:
                 eligible[t.id] = attempt.hist_run_id
-    return processed.exported_sources(settings, ws, tracks, eligible)
+    return processed.exported_sources(settings, ws, tracks, eligible, digests)
 
 
 def execute_cleanup(

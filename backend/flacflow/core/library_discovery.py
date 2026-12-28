@@ -18,7 +18,7 @@ def cards(session: Session, access: library.Access, ids: list[int]) -> list[dict
     rows = session.exec(select(LibraryAlbum, LibraryFolder).join(LibraryFolder).where(col(LibraryAlbum.id).in_(ids)))
     found = {}
     for album, folder in rows:
-        available = access.file(access.indexed_root(folder), album.sample_path, album.sample_signature) is not None
+        available = access.file(access.track_root(folder), album.sample_path, album.sample_signature) is not None
         found[album.id] = library.album_view(album, folder, available)
     return [found[i] for i in ids if i in found]
 

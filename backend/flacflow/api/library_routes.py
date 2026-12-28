@@ -192,7 +192,7 @@ def _album_rows(session: Session, album_id: int) -> tuple[LibraryAlbum, LibraryF
     return rows[0], rows[1]
 
 
-def _track_source(session: Session, access: library.Access, track_id: int) -> tuple[LibraryTrack, Path, Path]:
+def _track_source(session: Session, access: library.Access, track_id: int) -> tuple[LibraryTrack, Path, Path | None]:
     rows = session.exec(
         select(LibraryTrack, LibraryFolder).join(LibraryAlbum, col(LibraryAlbum.id) == col(LibraryTrack.album_id))
         .join(LibraryFolder, col(LibraryFolder.id) == col(LibraryAlbum.folder_id)).where(LibraryTrack.id == track_id)
@@ -201,8 +201,8 @@ def _track_source(session: Session, access: library.Access, track_id: int) -> tu
         raise fail(404, "library.not_found")
     track, folder = rows
     root = access.indexed_root(folder)
-    src = access.file(root, track.path, track.signature)
-    if src is None or root is None:
+    src = access.file(root or access.track_root(folder), track.path, track.signature)
+    if src is None:
         raise fail(404, "library.track_unavailable")
     return track, src, root
 

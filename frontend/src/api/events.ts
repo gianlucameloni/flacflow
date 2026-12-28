@@ -249,6 +249,9 @@ export function useServerEvents() {
       void qc.invalidateQueries({ queryKey: ["compare-session"] });
       void qc.invalidateQueries({ queryKey: ["compare-report"] });
     });
+    es.addEventListener("purchases.check", () => {
+      void qc.invalidateQueries({ queryKey: ["purchase-check"] });
+    });
     es.addEventListener("purchases.changed", () => {
       void qc.invalidateQueries({ queryKey: ["purchases"] });
       void qc.invalidateQueries({ queryKey: ["source-catalog"] });

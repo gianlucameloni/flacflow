@@ -83,7 +83,7 @@ def _candidate(session: Session, access: library.Access, track_id: int) -> _Cand
     if row is None:
         return None
     track, folder = row
-    root = subsonic_catalog.export_root(access, folder)
+    root = subsonic_catalog.export_root(access, folder, track_only=True)
     if (root is not None and (path := access.file(root, track.path, track.signature)) is not None
             and path.suffix.lower() in library_media.AUDIO_MIME):
         return _Candidate(track, path, root)

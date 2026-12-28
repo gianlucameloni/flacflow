@@ -114,11 +114,14 @@ against the saved checksum. Playlists, favorites and listening history keep
 their links. Editing tags changes the file and gives it a new ID. Refreshing
 cannot recover links to IDs that a previous scan already replaced.
 
-If the folder identity changes, FlacFlow checks every previously indexed
-track against its saved checksum at the same path. If a checksum is missing
-or a track fails verification, the scan stops and keeps the previous index.
-Reconnect the original folder before trying again. Removing a folder and
-adding it again assigns new IDs.
+If the folder identity changes, the scan logs the previous and current device
+and inode numbers. A track can still play if its path, device, inode, size
+and timestamps all match the index. Folder artwork and external lyrics
+wait for folder verification. A refresh checks every previous file against
+its saved checksum at the same path. For older entries without a checksum,
+all file attributes above must match. If verification fails, the previous
+index stays in place. Check the mount before trying again. Removing a
+folder and adding it again assigns new IDs.
 
 After a scan ends, you can close its message. It stays closed in this browser
 after you reload the page. A new scan can show its own message.
