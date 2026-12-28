@@ -175,3 +175,43 @@ def test_migrate_shared_collections(tmp_path):
     with engine.connect() as conn:
         assert conn.exec_driver_sql("SELECT id,track_ids,revision,scope FROM librarysharedplaylist").one() == (12, "[1,2,1]", 3, 0)
         assert conn.exec_driver_sql("SELECT track_id,created_at,scope FROM librarysharedfavorite").one() == (1, 10, 0)
+
+
+def test_verified_copy_keeps_collections_and_listens(client, settings, make_flac, caplog):
+    import logging
+    import shutil
+
+    from test_library import add, index, refresh, tracks
+    from test_library_listening import HISTORY, enable
+
+    root = settings.export_flac / "Music"
+    path = tagged(make_flac, root / "01.flac")
+    folder = add(client, root)
+    album = index(client)["items"][0]["id"]
+    [track] = tracks(client, album)
+    tid = str(track["id"])
+    _, auth = credentials(client)
+    client.put(ADMIN, json={"enabled": True})
+    enable(client)
+
+    def wire(method, **params):
+        return client.get(f"/rest/{method}.view", params=auth | params).json()["subsonic-response"]
+
+    pid = wire("createPlaylist", name="Drive", songId=tid)["playlist"]["id"]
+    assert wire("star", id=tid)["status"] == "ok"
+    assert wire("scrobble", id=tid)["status"] == "ok"
+    shutil.copy2(path, path.with_suffix(".tmp")).replace(path)
+    assert tracks(client, album)[0]["issue"] == "changed"
+    with caplog.at_level(logging.INFO):
+        assert wire("scrobble", id=tid)["error"]["code"] == 70
+        assert wire("scrobble", id=tid, time=1)["status"] == "ok"
+        assert wire("scrobble", id=tid, submission="invalid")["error"]["code"] == 10
+    messages = [r.getMessage() for r in caplog.records if "Subsonic scrobble" in r.getMessage()]
+    assert len(messages) == 3 and "unavailable" in messages[0] and "before" in messages[1]
+    assert all(value not in str(messages) for value in (auth["u"], auth["t"], str(path), track["title"]))
+    assert refresh(client, folder)["status"] == "done"
+    assert wire("scrobble", id=tid)["status"] == "ok"
+    assert [s["id"] for s in wire("getStarred2")["starred2"]["song"]] == [tid]
+    assert [s["id"] for s in wire("getPlaylist", id=pid)["playlist"]["entry"]] == [tid]
+    history = client.get(HISTORY).json()["history"]
+    assert len(history) == 2 and all(r["available"] and str(r["track_id"]) == tid for r in history)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import time
 from collections import defaultdict
@@ -32,6 +33,8 @@ from . import (
     subsonic_catalog,
 )
 from .versions import normalized
+
+log = logging.getLogger(__name__)
 
 # Browser reports use UUIDs. Subsonic submissions have always had this prefix.
 SUBSONIC_PREFIX = "client-"
@@ -178,19 +181,34 @@ def scrobble(
 ) -> None:
     begin_write(session)
     config = options(session, profile_id)
-    if not config.enabled or username in config.excluded_devices:
+    # Report reasons only. Device names, track IDs, paths and play times stay private.
+    if not config.enabled:
+        log.info("Subsonic scrobble ignored: listening history disabled")
+        return
+    if username in config.excluded_devices:
+        log.info("Subsonic scrobble ignored: device excluded")
         return
     now = now_ms()
     for track_id, played_at in reports:
         when = now if played_at is None else played_at
-        if when < max(config.accept_since, _cutoff(config, now)) or when > now + 30_000:
+        if when < max(config.accept_since, _cutoff(config, now)):
+            log.warning("Subsonic scrobble ignored: timestamp before listening window")
             continue
-        track, album = _indexed_song(session, access, track_id, exports_only=True)
+        if when > now + 30_000:
+            log.warning("Subsonic scrobble ignored: timestamp in the future")
+            continue
+        try:
+            track, album = _indexed_song(session, access, track_id, exports_only=True)
+        except FileNotFoundError:
+            log.warning("Subsonic scrobble rejected: track unavailable or outside device access (70)")
+            raise
         event_id = SUBSONIC_PREFIX + (
             uuid4().hex if played_at is None else hashlib.sha256(f"{username}:{track_id}:{when}".encode()).hexdigest()
         )
         if session.get(LibraryListen, event_id) is None:
             session.add(_entry(event_id, min(when, now), track, album, profile_id))
+        else:
+            log.info("Subsonic scrobble ignored: duplicate submission")
     session.commit()
 
 

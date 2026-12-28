@@ -102,6 +102,24 @@ Expand *Indexed folders* to choose a folder and see its counts alongside the
 library totals. Each main artist counts once in the total, even if they appear
 in several folders. Albums and tracks count each indexed copy.
 
+The first refresh after upgrading reads every indexed audio file to save a
+SHA-256 checksum in the local database. Allow time for this on a NAS. Later
+scans reuse checksums for unchanged files. Refresh while the original files
+are still available, before moving storage.
+
+If a file changes on disk, open the album to see why it cannot play. Check
+the mount and folder permissions before refreshing. A byte-for-byte copy at
+the same path keeps its track ID after refresh if FlacFlow can verify it
+against the saved checksum. Playlists, favorites and listening history keep
+their links. Editing tags changes the file and gives it a new ID. Refreshing
+cannot recover links to IDs that a previous scan already replaced.
+
+If the folder identity changes, FlacFlow checks every previously indexed
+track against its saved checksum at the same path. If a checksum is missing
+or a track fails verification, the scan stops and keeps the previous index.
+Reconnect the original folder before trying again. Removing a folder and
+adding it again assigns new IDs.
+
 After a scan ends, you can close its message. It stays closed in this browser
 after you reload the page. A new scan can show its own message.
 
@@ -358,6 +376,15 @@ In *Recent plays*, the **FlacFlow** badge marks web and desktop playback.
 The **Subsonic** badge marks plays reported by a client. These count as plays,
 but the report omits listening time and completion, so the row shows neither.
 A now-playing notice, stream request or download alone does not count.
+
+If a Subsonic play is missing, check the device's listener and *Listening
+privacy*. Refresh the provider in the player after a Library scan. Search
+the server logs for `Subsonic scrobble`. Error 70 means the track is no
+longer available to that device. Error 10 means the request was invalid.
+Check the phone clock if a timestamp falls outside the listening window.
+At INFO level the server also reports disabled history, excluded devices
+and duplicate submissions. DEBUG includes now-playing notices. These
+diagnostics omit track names, paths, device identifiers and credentials.
 
 ### Scrobble to Last.fm
 

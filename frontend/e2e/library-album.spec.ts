@@ -78,6 +78,12 @@ test("album page inspects actual tags, keeps the selected track address and retu
     fs.unlinkSync(first);
     await page.getByTestId("library-track").getByRole("button", { name: "Open album" }).click();
     await expect(panel).toContainText("Only indexed tags");
+    await page.reload();
+    await panel.getByRole("button", { name: "Close" }).press("Enter");
+    await expect(detail.getByText("File missing", { exact: true })).toBeVisible();
+    await checkMobileThemes(page, async () => {
+      await expect(detail.getByText("File missing", { exact: true })).toBeVisible();
+    });
   } finally {
     await api.json("delete", `/api/library/folders/${scan.folder_id}`);
   }

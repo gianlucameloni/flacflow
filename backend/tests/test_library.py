@@ -541,3 +541,52 @@ def test_discography_orders_by_year_before_pagination(client, settings, make_fla
     assert [a["title"] for a in index(client)["items"]] == ["Alpha", "Bravo", "Charlie"]
     items = [index(client, drill=["main_artist:künstler"], limit=1, offset=i)["items"][0] for i in range(3)]
     assert [(a["title"], a["year"]) for a in items] == [("Bravo", "2007"), ("Alpha", "2018"), ("Charlie", None)]
+
+
+def test_refresh_checks_remounted_content_and_preserves_index(client, settings, make_flac):
+    root = settings.export_flac / "Music"
+    path = tagged(make_flac, root / "01.flac")
+    folder = add(client, root)
+    album = index(client)["items"][0]["id"]
+    [track] = tracks(client, album)
+    old = root.rename(root.with_name("Original"))
+    assert tracks(client, album)[0]["issue"] == "offline"
+    root.mkdir()
+    assert tracks(client, album)[0]["issue"] == "rootChanged"
+    tagged(make_flac, path, title="Replacement")
+    assert refresh(client, folder)["status"] == "error"
+    assert tracks(client, album)[0]["id"] == track["id"]
+    shutil.copy2(old / path.name, path)
+    assert refresh(client, folder)["status"] == "done"
+    assert tracks(client, album) == [track]
+    path.unlink()
+    assert tracks(client, album)[0]["issue"] == "missing"
+
+
+def test_digest_backfill_and_read_failure(client, settings, make_flac, monkeypatch):
+    from sqlmodel import Session
+
+    from flacflow.db.models import LibraryTrack
+
+    root = settings.export_flac / "Music"
+    path = tagged(make_flac, root / "01.flac")
+    folder = add(client, root)
+    album = index(client)["items"][0]["id"]
+    [track] = tracks(client, album)
+    with Session(client.app.state.engine) as session:
+        session.get(LibraryTrack, track["id"]).content_sha256 = None
+        session.commit()
+    assert refresh(client, folder)["status"] == "done"
+    assert tracks(client, album) == [track]
+
+    def unreadable(*args):
+        raise OSError("read error")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(library, "_content_digest", unreadable)
+        assert refresh(client, folder)["status"] == "done"
+        shutil.copy2(path, path.with_suffix(".tmp")).replace(path)
+        assert refresh(client, folder)["status"] == "error"
+        assert tracks(client, album)[0]["id"] == track["id"]
+    assert refresh(client, folder)["status"] == "done"
+    assert tracks(client, album) == [track]

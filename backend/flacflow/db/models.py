@@ -498,6 +498,7 @@ class LibraryTrack(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     album_id: int = Field(foreign_key="libraryalbum.id", ondelete="CASCADE", index=True)
     path: str = Field(unique=True)
+    content_sha256: str | None = None
     signature: str  # device, inode, size, and change times of the indexed file
     title: str
     artist: str = ""
