@@ -36,7 +36,7 @@ from sqlmodel import Session, col, select
 from ..db.models import Suspended, Workspace
 from ..i18n import LocalizedValueError, Msg
 from ..settings import Settings
-from . import general, history, processed, zipimport
+from . import cueimport, general, history, processed, zipimport
 from .events import EventBus
 from .export import profiles as prof
 from .paths import UnsafePathError, resolve_inside, to_rel
@@ -135,6 +135,8 @@ def _walk(root: Path, source: Path, disc_re: re.Pattern[str], *, review: Review 
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False, onerror=incomplete):
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
         here = 0
+        audio_names: set[str] = set()
+        sheets: list[Path] = []
         for name in filenames:
             if review:
                 review.check()
@@ -150,6 +152,10 @@ def _walk(root: Path, source: Path, disc_re: re.Pattern[str], *, review: Review 
                         cand.complete = False
                         continue
                     st = path.stat()
+                    if audio:
+                        audio_names.add(name)
+                    else:
+                        sheets.append(path)
                     cand.files[path.relative_to(source).as_posix()] = (st.st_size, st.st_mtime_ns)
                 except OSError:
                     cand.complete = False
@@ -157,6 +163,13 @@ def _walk(root: Path, source: Path, disc_re: re.Pattern[str], *, review: Review 
                 files.append((str(Path(dirpath, name).relative_to(root)), st.st_size, st.st_mtime_ns))
                 cand.size += st.st_size
                 newest = max(newest, st.st_mtime_ns)
+        # Keep the original signature for manual decisions. Only the coverage check
+        # and export review should ignore sheets that describe separate audio files.
+        for sheet in sheets:
+            if review:
+                review.check()
+            if cueimport.is_track_sidecar(sheet, audio_names):
+                del cand.files[sheet.relative_to(source).as_posix()]
         cand.flac_count += here
         with contextlib.suppress(OSError):
             newest = max(newest, os.stat(dirpath).st_mtime_ns)
@@ -424,7 +437,29 @@ class PurchaseWatcher:
                     states[item.path] = {"state": "inbox", "updated": True}
         return states
 
-    def review(self, session: Session, task: Review, paths: set[str] | None = None) -> dict[str, str]:
+    def diagnosis(self, session: Session, path: str) -> dict[str, Any] | None:
+        """Explain the last scan without walking a client-supplied path or starting a new scan."""
+        item = self._items.get(path)
+        if not item or not any(row["path"] == path for row in self.items(session)):
+            return None
+        saved = processed.records(session, self.settings)
+        prior = inbox_entry(prof.get_setting(session, INBOX, {}), path)
+        problems: dict[str, list[str]] = {}
+        covered = 0
+        for rel in sorted(item.files):
+            problem = processed.issue(rel, item.files, saved)
+            if problem is None:
+                covered += 1
+            else:
+                reason, source = problem
+                problems.setdefault(reason, []).append(source)
+        return {
+            "complete": item.complete, "total": len(item.files), "covered": covered, "problems": problems,
+            "restored": prior.get("state") == "inbox", "attention": prior.get("state") == "attention",
+        }
+
+    def review(self, session: Session, task: Review, paths: set[str] | None = None, *,
+               issues: dict[str, dict[str, list[str]]] | None = None) -> dict[str, str]:
         visible = {i["path"] for i in self.items(session) if i["state"] == "inbox"}
         if paths is not None:
             visible.intersection_update(paths)
@@ -437,6 +472,7 @@ class PurchaseWatcher:
             matched = history.matching_previous_sources(
                 session, self.settings, item.files, task.check,
                 lambda index, rel, offset=done: task.update(done=offset + index, path=rel),
+                issues=issues.setdefault(item.path, {}) if issues is not None else None,
             )
             full = item.complete and matched and len(matched) == len(item.files)
             result[item.path] = "full" if full else "partial" if matched else "none"

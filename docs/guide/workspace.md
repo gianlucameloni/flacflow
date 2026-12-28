@@ -655,8 +655,10 @@ With EQ on, choose *Compare spectrograms* in the player bar. The browser remembe
 
 Move the pointer or press the arrow keys on a plot to inspect all signals together. The readout
 shows actual levels, the net change and the contribution of the filters. Click or tap to seek.
-*Time zoom* enlarges the same columns across all plots. Use the adjacent slider to move the visible
-interval. Zoom does not recalculate the FFT.
+During playback, changing *Time zoom* starts the view at the current playback position.
+Near the end of the track or analysis window, the view shifts back just enough to fill the plots.
+When paused, zoom centres on the point you inspected or the middle of the visible interval.
+Use the adjacent slider to move all plots together. Zoom leaves playback and the FFT unchanged.
 
 The listening buttons switch signals at the current position. *Residual* plays the equalized samples
 minus the aligned original samples at a reduced level for headroom. It includes phase changes.

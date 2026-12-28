@@ -110,6 +110,8 @@ html[data-theme=console] .library-group > h2 {font-family:var(--font-mono);color
   display:grid;grid-auto-flow:column;grid-auto-columns:clamp(146px,14vw,208px);
   overflow-x:auto;gap:16px;padding:6px;scroll-snap-type:x proximity;
 }
+/* Use part of the gap between shelves for overlay scrollbars below Play. */
+.discovery-row:has(> .discovery-tile) {padding-bottom:20px;margin-bottom:-14px}
 .discovery-tile {min-width:0;scroll-snap-align:start;scroll-margin:6px;font-size:0.875rem}
 .discovery-tile .btn {margin-top:8px}
 .discovery-genres {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr));gap:10px}
