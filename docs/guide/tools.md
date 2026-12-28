@@ -470,7 +470,8 @@ blocks new requests. A stream already in progress may finish.
 
 Choose *Find similar albums* under the album heading, or go to Library › *Artists* › *Main artists*, pick a main
 artist and choose *Find similar artists* under their name. You can cancel while waiting. A request
-already sent to a service may finish. Press Escape within the panel to close it.
+already sent to a service may finish. Leaving the page also cancels the search. Press Escape within
+the panel to close it or cancel a retry.
 
 FlacFlow checks up to ten suggestions against the local index. Each section keeps the original ranking.
 
@@ -488,8 +489,10 @@ you own the record. Check your editions before buying another copy.
 [ListenBrainz](https://listenbrainz.org/) ranks artists by how often people play them in the same listening
 session. It has no ranking for albums, so FlacFlow looks up music played alongside the album's tracks and groups
 it by album. Lesser-known albums may have few matches. FlacFlow then adds popular albums by similar
-artists, labeled as such. ListenBrainz sometimes limits these requests. When that leaves the list short, a
-notice says so and you can try again later.
+artists, labeled as such.
+
+If a service times out or limits requests, the panel names it and keeps any suggestions that arrived.
+Choose *Retry* to search again. The previous list stays visible until a new list arrives.
 
 *Export CSV* saves the original ranking, sources, MusicBrainz IDs, library matches, copy counts
 and links for all four services. Each link has a column that says whether it opens a search or a page.
@@ -508,7 +511,8 @@ scrobbling. Each search then also sends artist names to Last.fm, and every resul
   single service can still appear, usually lower.
 - Last.fm has no similar albums. An album suggested by ListenBrainz moves up if Last.fm considers its artist
   similar. When ListenBrainz finds fewer than ten albums from the tracks, popular albums by the artists Last.fm
-  suggests join the list with less weight.
+  suggests join the list with less weight. If MusicBrainz or ListenBrainz is unavailable, FlacFlow can still
+  ask Last.fm for suggestions using the artist name.
 
 Last.fm answers these requests only if the owner of the key has
 [Pro](https://support.last.fm/t/api-update-pro-will-not-be-required-to-use-scrobbling-methods/121188). Without it,

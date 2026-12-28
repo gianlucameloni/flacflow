@@ -30,7 +30,7 @@ export function FlowSteps() {
   const current: StepId = path === "/cleanup" ? "cleanup" : path === "/export" ? "export" : "albums";
   const doneAlbums = flow.exported > 0 || flow.toClean;
   const items: { id: StepId; label: string; to: "/" | "/export" | "/cleanup"; available: boolean; done: boolean; attention: boolean; why?: string }[] = [
-    { id: "albums", label: t("flow.albums"), to: "/", available: true, done: doneAlbums, attention: false },
+    { id: "albums", label: t(flow.workspacePath === "/cleanup" && current !== "albums" ? "flow.editAlbums" : "flow.albums"), to: "/", available: true, done: doneAlbums, attention: false },
     { id: "export", label: t("common.export"), to: "/export", available: true, done: flow.toClean && !flow.stale && flow.todo === 0, attention: flow.stale, why: flow.stale ? t("flow.exportRedo") : undefined },
     { id: "cleanup", label: t("common.cleanup"), to: "/cleanup", available: flow.toClean, done: false, attention: false, why: flow.toClean ? undefined : t("flow.cleanupUnavailable") },
   ];

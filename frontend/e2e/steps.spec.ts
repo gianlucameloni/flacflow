@@ -1,3 +1,4 @@
+import { checkMobileThemes } from "./mobileThemes";
 import { expect, test } from "./fixtures";
 
 // DESIGN 18.4: one "Workspace" nav item, with the steps (albums and tags -> export -> cleanup) inside the pages.
@@ -40,11 +41,29 @@ test("steps: one Workspace nav item, in-page steps, export history under Tools",
   await expect(step("cleanup").getByRole("link")).toBeVisible();
   await expect(page.getByTestId("nav-badge-workspace")).toContainText("Pulizia da fare");
 
+  const library = nav.getByRole("link", { name: "Libreria" });
+  await library.click();
+  await expect(workspaceLink).toHaveAttribute("href", /#\/cleanup$/);
+  await workspaceLink.click();
+  await expect(page.getByTestId("cleanup-page")).toBeVisible();
+  const edit = step("albums").getByRole("link", { name: /Modifica album e tag/ });
+  await checkMobileThemes(page, async () => {
+    await expect(edit).toBeVisible();
+    await expect(workspaceLink).toHaveAttribute("href", /#\/cleanup$/);
+  });
+  await edit.click();
+  await expect(page).toHaveURL(/#\/$/);
+  await library.click();
+  await page.keyboard.press("Control+k");
+  await page.getByTestId("command-menu").getByRole("combobox").press("Enter");
+  await expect(page.getByTestId("cleanup-page")).toBeVisible();
+
   // a tag edited after the export: step 2 asks for attention, and Export opens on the setup, not on the old report
   const { tracks } = await api.json<{ tracks: { id: number }[] }>("get", "/api/tracks");
   await api.json("post", "/api/tracks/edit", { items: [{ track_id: tracks[0]!.id, ops: [{ op: "set", key: "COMMENT", values: ["edited after the export"] }] }] });
   await page.goto("/#/");
   await expect(step("export")).toHaveAttribute("data-state", "attention");
+  await expect(workspaceLink).toHaveAttribute("href", /#\/$/);
   await expect(page.getByTestId("flow-attention-export")).toBeVisible();
   await step("export").getByRole("link").click();
   await expect(page.getByTestId("export-changed-note")).toBeVisible();

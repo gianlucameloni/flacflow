@@ -14,6 +14,7 @@ export interface FlowStatus {
   exported: number;
   /** a finished run waits for cleanup */
   toClean: boolean;
+  workspacePath: "/" | "/cleanup";
   /** albums of the latest finished run changed again after it: the export has to be redone */
   stale: boolean;
 }
@@ -41,6 +42,7 @@ export function useFlowStatus(): FlowStatus {
     todo,
     exported: list.length - todo,
     toClean,
+    workspacePath: loaded && toClean && albums.data && todo === 0 ? "/cleanup" : "/",
     stale,
   };
 }

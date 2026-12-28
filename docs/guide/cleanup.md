@@ -4,6 +4,11 @@ The cleanup modes after an export and the archiving of original purchases.
 
 ## The Cleanup page
 
+When the badge says *Cleanup pending*, choose *Workspace* in the navigation
+bar or command menu to return to Cleanup. To correct a tag, choose
+*Edit albums and tags*. If you changed an album after export or still have
+albums to export, *Workspace* opens *Albums and tags*.
+
 While the tab stays open, you can leave Cleanup and return to the same export
 without repeating completed checks. FlacFlow remembers your choices and
 asks for fresh confirmation before deletion or overwriting. After an external

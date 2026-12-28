@@ -119,8 +119,8 @@ def test_partial_albums_survive_a_failed_fallback(client, online):
     assert [i["album"] for i in found["items"]] == ["One"] and found["partial"]
     answers["similar-recordings"] = []
     http.clear_cache()
-    with pytest.raises(OSError):
-        similar.albums("Études", "Künstler", GROUP, [TRACK], SEED, "test")
+    empty = similar.albums("Études", "Künstler", GROUP, [TRACK], SEED, "test")
+    assert not empty["items"] and empty["listenbrainz"] == "unavailable"
 
 
 def test_a_browser_check_is_asked_once_more_and_never_retried_further(online):
@@ -255,7 +255,8 @@ def test_lastfm_list_survives_a_listenbrainz_failure(online, lastfm):
 
 
 @pytest.mark.parametrize(("answer", "problem"), [
-    ({"error": 33}, "pro_required"), ({"error": 10}, "suggestion_key"), ({"error": 29}, "unavailable"),
+    ({"error": 33}, "pro_required"), ({"error": 10}, "suggestion_key"), ({"error": 29}, "rate_limit"),
+    (TimeoutError(), "timeout"), (ValueError(), "invalid"),
     (urllib.error.URLError("down"), "unavailable"),
 ])
 def test_lastfm_problems_keep_the_listenbrainz_results(online, lastfm, answer, problem):
@@ -266,7 +267,7 @@ def test_lastfm_problems_keep_the_listenbrainz_results(online, lastfm, answer, p
     assert len(found["items"]) == 2 and found["lastfm"] == problem and not found["partial"]
     with pytest.raises(lastfm_suggestions.LastfmProblem) as caught:
         lastfm_suggestions.Source("secret-key", "1").similar_artists("Künstler")
-    assert "secret-key" not in repr(caught.value) and caught.value.__suppress_context__ is (problem == "unavailable" and answer != {"error": 29})
+    assert "secret-key" not in repr(caught.value) and caught.value.__suppress_context__ is isinstance(answer, Exception)
 
 
 def test_lastfm_links_need_a_confirmed_name(client, online):
@@ -337,3 +338,47 @@ def test_local_match_without_ids_needs_unique_name_and_title(client, settings, m
         assert first["local"][0]["title"] == "Études"
         library_browse.attach_local_albums(session, [first, second])
         assert not first["local"] and not second["local"]
+
+@pytest.mark.parametrize("stage", ["match", "recordings", "tracks", "both"])
+def test_album_suggestions_when_a_service_fails(client, settings, make_flac, online, lastfm, stage):
+    answers, _ = online
+    extra, asked = lastfm
+    root = settings.export_flac / "Test"
+    tags = {"MUSICBRAINZ_ARTISTID": SEED, "MUSICBRAINZ_RELEASEGROUPID": GROUP}
+    if stage != "recordings":
+        tags["MUSICBRAINZ_TRACKID"] = TRACK
+    tagged(make_flac, root / "Song.flac", **({} if stage == "match" else tags))
+    add(client, root)
+    album = index(client)["items"][0]["id"]
+    assert client.put("/api/lastfm/credentials", json={"api_key": "k" * 32}).is_success
+    assert client.put("/api/lastfm/suggestions", json={"enabled": True}).json()["suggestions"]
+    answers.update({"musicbrainz.org": TimeoutError(), "similar-recordings": TimeoutError(), "similar-artists": []})
+    extra["artist.getSimilar"] = {"error": 33} if stage == "both" else lastfm_artists("Another")
+    extra["artist.getTopAlbums"] = {"topalbums": {"album": [{"name": "Example"}]}}
+
+    url = f"/api/library/albums/{album}/similar"
+    assert not client.post(url).json()["items"] and not asked
+    result = client.post(url, params={"use_lastfm": True}).json()
+    provider = "musicbrainz" if stage in ("match", "recordings") else "listenbrainz"
+    assert result[provider] == "timeout" and result["partial"]
+    assert asked[0]["method"] == "artist.getSimilar"
+    if stage == "both":
+        assert not result["items"] and result["lastfm"] == "pro_required"
+    else:
+        assert [(i["album"], i["sources"]) for i in result["items"]] == [("Example", ["lastfm"])]
+
+
+def test_artist_lookup_can_use_lastfm_when_musicbrainz_is_rate_limited(online, lastfm):
+    online[0]["musicbrainz.org"] = urllib.error.HTTPError("url", 429, "slow down", {}, None)
+    lastfm[0]["artist.getSimilar"] = lastfm_artists("Another")
+    result = similar.artists("Band", None, [("Title", None)], "test", lastfm_suggestions.Source("k", "1"))
+    assert result["musicbrainz"] == "rate_limit" and result["items"][0]["artist"] == "Another"
+
+
+def test_album_retains_tagged_recordings_when_musicbrainz_is_down(online):
+    answers, _ = online
+    answers["musicbrainz.org"] = TimeoutError()
+    answers["similar-recordings"] = [{"recording_mbid": uid(11), "score": 5, "reference_mbid": TRACK}]
+    answers["metadata/recording"] = {uid(11): recording(21, "One", "A", uid(31))}
+    result = similar.albums("Title", "Band", None, [TRACK], None, "test")
+    assert result["musicbrainz"] == "timeout" and result["items"][0]["album"] == "One"

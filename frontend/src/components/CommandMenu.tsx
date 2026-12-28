@@ -9,8 +9,9 @@ import { TOOLS } from "./toolsList";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 
-export function CommandMenu({ path, toClean, onShortcuts, workbenchCommands, workspaceCommands }: {
+export function CommandMenu({ path, workspacePath, toClean, onShortcuts, workbenchCommands, workspaceCommands }: {
   path: string;
+  workspacePath: "/" | "/cleanup";
   toClean: boolean;
   onShortcuts: () => void;
   workbenchCommands: CommandAction[];
@@ -52,7 +53,7 @@ export function CommandMenu({ path, toClean, onShortcuts, workbenchCommands, wor
 
   const matches = settingsMatcher(t, query);
   const commands: (CommandAction & { groupLabel?: MessageKey })[] = [
-    { label: "nav.workspace", run: () => void navigate({ to: "/" }) },
+    { label: "nav.workspace", run: () => void navigate({ to: workspacePath }) },
     { label: "nav.library", run: () => void navigate({ to: "/library" }) },
     { label: "nav.settings", run: () => void navigate({ to: "/settings" }) },
     ...TOOLS.map(({ title, to, search }) => ({

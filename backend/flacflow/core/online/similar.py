@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import urllib.error
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
@@ -177,14 +178,22 @@ def _merge_artists(items: list[dict[str, Any]], others: list[tuple[str, str | No
     return [items[j] for j in sorted(range(len(items)), key=lambda j: -scores[j])]
 
 
-def _result(items: list[dict[str, Any]], failures: list[Exception], *, ranked: bool = False) -> dict[str, Any]:
-    """The list with what went wrong on the way. Fails only when there is nothing to show.
-    ``ranked`` means that a failure affects even a full list."""
+def _problem(exc: Exception) -> str:
+    """Only return public failure categories. URLs can contain search terms."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return "rate_limit" if exc.code == 429 else "unavailable"
+    if isinstance(exc, urllib.error.URLError):
+        exc = exc.reason
+    if isinstance(exc, TimeoutError):
+        return "timeout"
+    return "invalid" if isinstance(exc, ValueError) else "unavailable"
+
+
+def _result(items: list[dict[str, Any]], failures: list[Exception], musicbrainz: str | None) -> dict[str, Any]:
     lastfm = next((exc.problem for exc in failures if isinstance(exc, LastfmProblem)), None)
-    others = [exc for exc in failures if not isinstance(exc, LastfmProblem)]
-    if others and not items:
-        raise others[0]
-    return {"matched": True, "items": items, "partial": bool(others) and (ranked or len(items) < LIMIT), "lastfm": lastfm}
+    listenbrainz = next((_problem(exc) for exc in failures if not isinstance(exc, LastfmProblem)), None)
+    return {"matched": True, "items": items, "partial": bool(musicbrainz or listenbrainz),
+            "musicbrainz": musicbrainz, "listenbrainz": listenbrainz, "lastfm": lastfm}
 
 
 def _unmatched() -> dict[str, Any]:
@@ -194,26 +203,32 @@ def _unmatched() -> dict[str, Any]:
 def artists(
     name: str, artist_id: str | None, albums: Iterable[tuple[str, str | None]], ua: str, lastfm: Source | None = None,
 ) -> dict[str, Any]:
+    musicbrainz = None
     if not artist_id:
         for title, group in albums:
-            _, artist_id = _match(title, name, group, ua)
+            try:
+                _, artist_id = _match(title, name, group, ua)
+            except (OSError, ValueError) as exc:
+                musicbrainz = _problem(exc)
+                break
             if artist_id:
                 break
-    if not artist_id or artist_id == VARIOUS:
+    if (not artist_id and not musicbrainz) or artist_id == VARIOUS or normalized(name) in ("", "various artists"):
         return _unmatched()
     failures: list[Exception] = []
     items: list[dict[str, Any]] = []
-    try:
-        items = _similar_artists(artist_id, ua, POOL if lastfm else LIMIT)
-    except (OSError, ValueError) as exc:
-        failures.append(exc)
+    if artist_id:
+        try:
+            items = _similar_artists(artist_id, ua, POOL if lastfm else LIMIT)
+        except (OSError, ValueError) as exc:
+            failures.append(exc)
     if lastfm:
         try:
             _check.get()()
             items = _merge_artists(items, lastfm.similar_artists(name), name)
         except LastfmProblem as exc:
             failures.append(exc)
-    return _result(items[:LIMIT], failures, ranked=True)
+    return _result(items[:LIMIT], failures, musicbrainz)
 
 
 def _recordings(group: str, ua: str) -> list[str]:
@@ -271,17 +286,27 @@ def _top_album(artist: dict[str, Any], ua: str) -> dict[str, Any] | None:
 def albums(title: str, artist: str, group: str | None, recordings: list[str], artist_id: str | None, ua: str,
            lastfm: Source | None = None) -> dict[str, Any]:
     """Albums played with this one, then the best known albums of similar artists if there are fewer than ten."""
-    if not (group and artist_id):
-        group, found = _match(title, artist, group, ua)
-        artist_id = artist_id or found
-    if not recordings and group:
-        recordings = _recordings(group, ua)
+    # Keep any IDs already on the files. Last.fm only needs the artist name.
+    musicbrainz = None
+    try:
+        if not (group and artist_id):
+            group, found = _match(title, artist, group, ua)
+            artist_id = artist_id or found
+        if not recordings and group:
+            recordings = _recordings(group, ua)
+    except (OSError, ValueError) as exc:
+        musicbrainz = _problem(exc)
     seeds = list(dict.fromkeys(recordings))[:MAX_SEEDS]
-    if not seeds and not artist_id:
+    if not seeds and not artist_id and not musicbrainz:
         return _unmatched()
     failures: list[Exception] = []
     limit = POOL if lastfm else LIMIT
-    items = _from_tracks(seeds, group, normalized(artist), artist_id, ua, failures, limit) if seeds else []
+    items: list[dict[str, Any]] = []
+    if seeds:
+        try:
+            items = _from_tracks(seeds, group, normalized(artist), artist_id, ua, failures, limit)
+        except (OSError, ValueError) as exc:
+            failures.append(exc)
     if len(items) < LIMIT and artist_id and artist_id != VARIOUS:
         _add_popular(items, artist_id, ua, failures)
     if lastfm and artist_id != VARIOUS and normalized(artist) not in ("", "various artists"):
@@ -292,7 +317,7 @@ def albums(title: str, artist: str, group: str | None, recordings: list[str], ar
             failures.append(exc)
         else:
             items = _merge_albums(items, title, artist, others, lastfm, failures)
-    return _result(items[:LIMIT], failures)
+    return _result(items[:LIMIT], failures, musicbrainz)
 
 
 def _merge_albums(

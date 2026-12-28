@@ -82,7 +82,7 @@ export function Layout() {
   const workspaceActive = path === "/" || path.startsWith("/album/") || path === "/export" || path === "/cleanup";
   const workspaceTitle = !flow.loaded
     ? t("common.prepareTheTags")
-    : flow.toClean && flow.todo === 0
+    : flow.workspacePath === "/cleanup"
       ? `${t("nav.cleanupPending")}. ${t("common.removeTheExported")}`
       : flow.toClean
         ? `${t("common.toExportN", { n: flow.todo })}. ${t("common.writeTheAlbums")}`
@@ -166,14 +166,14 @@ export function Layout() {
           </div>
           <nav aria-label={t("common.main")} className="ff-nav flex gap-0.5 max-lg:order-last max-lg:w-full max-lg:overflow-x-auto xl:gap-1">
             <Link
-              to="/"
+              to={flow.workspacePath}
               className={`${NAV_LINK} ${workspaceActive ? NAV_ACTIVE : ""}`}
               aria-current={workspaceActive ? "page" : undefined}
               title={workspaceTitle}
             >
               {t("nav.workspace")}
               {flow.loaded &&
-                (flow.toClean && flow.todo === 0 ? (
+                (flow.workspacePath === "/cleanup" ? (
                   <NavBadge short="●" long={t("nav.cleanupPending")} tone="warn" testId="nav-badge-workspace" />
                 ) : flow.toClean ? (
                   <NavBadge short={String(flow.todo)} long={t("common.toExportN", { n: flow.todo })} testId="nav-badge-workspace" />
@@ -191,7 +191,7 @@ export function Layout() {
           </nav>
           <div className="ff-header-actions ml-auto flex min-w-0 items-center gap-1 xl:gap-3">
             <PurchasesBell />
-            <CommandMenu path={path} toClean={flow.toClean} onShortcuts={() => setSheet(true)} workbenchCommands={workbenchCommands} workspaceCommands={workspaceCommands} />
+            <CommandMenu path={path} workspacePath={flow.workspacePath} toClean={flow.toClean} onShortcuts={() => setSheet(true)} workbenchCommands={workbenchCommands} workspaceCommands={workspaceCommands} />
             <ShortcutButton onClick={() => setSheet(true)} />
           </div>
         </div>
