@@ -30,6 +30,10 @@ Use one primary action per area. A danger-ghost button opens a confirmation.
 Reserve danger for the final destructive action. Keep labels visible during
 loading, prevent duplicate actions and expose progress or errors.
 
+In the jobs bar, keep each task's name, count and actions together. Show
+tasks side by side when they fit and wrap each group as a unit. A spinner
+marks an active task. Add a progress bar only when the total is known.
+
 Enabled actions show a pointer. A row can highlight for reading while only
 its title, cover and checkbox respond to clicks. Keep text, drag and resize
 cursors on their respective targets. Disabled controls show an unavailable
