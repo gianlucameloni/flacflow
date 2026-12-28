@@ -70,6 +70,35 @@ def decode_sheet(raw: bytes) -> tuple[str, str | None]:
     return data, encoding_guess
 
 
+def is_track_sidecar(path: Path, audio_names: set[str]) -> bool:
+    """Identify sheets accompanying separate tracks. Keep ambiguous sheets in the inventory."""
+    if len(audio_names) < 2:
+        return False
+    try:
+        if not path.is_file() or path.is_symlink():
+            return False
+        with path.open("rb") as f:
+            raw = f.read(MAX_SHEET_BYTES + 1)
+        if len(raw) > MAX_SHEET_BYTES:
+            return False
+        data, _ = decode_sheet(raw)
+    except (OSError, CueError):
+        return False
+    names = set()
+    comments_only = True
+    for line in data.splitlines():
+        parts = line.split(maxsplit=1)
+        if not parts or parts[0].upper() == "REM":
+            continue
+        comments_only = False
+        if parts[0].upper() == "FILE":
+            match = _FILE.fullmatch(parts[1].strip()) if len(parts) == 2 else None
+            if not match:
+                return False
+            names.add(match[1] or match[3])
+    return comments_only or (len(names) > 1 and names <= audio_names)
+
+
 def inspect_sheet(path: Path) -> CueSheet:
     """Read a bounded sheet and validate every meaningful boundary."""
     try:

@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { Archive, Folder, RefreshCw, Search, Undo2, X } from "lucide-react";
+import { Archive, Folder, Info, RefreshCw, Search, Undo2, X } from "lucide-react";
 import { newRequestId } from "../api/preview";
+import { PurchaseDetails } from "./PurchaseDetails";
 import { PurchaseReviewProgress } from "./PurchaseReviewProgress";
 import { api, ApiError } from "../api/client";
 import type { PurchaseItem, PurchaseState, PurchasesView } from "../api/types";
@@ -55,6 +56,7 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState(new Set<string>());
   const [review, setReview] = useState<Awaited<ReturnType<typeof api.reviewPurchases>>>();
+  const [details, setDetails] = useState<string>();
   const [confirm, setConfirm] = useState<PurchaseItem[]>();
   const [notice, setNotice] = useState<Notice>();
   const clear = () => setSelection(new Set());
@@ -218,6 +220,8 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
         })}</span>
         <Button size="sm" onClick={() => { setReview(undefined); clear(); }} disabled={busy}>{t("common.cancel")}</Button>
       </div>}
+      {details && <PurchaseDetails path={details} issues={review?.issues?.[details]} match={review?.matches[details]}
+        onClose={() => setDetails(undefined)} />}
       {progressId && <PurchaseReviewProgress key={progressId} id={progressId} confirming={change.isPending} />}
       {confirm && !progressId && <ConfirmDialog open busy={busy} title={t("purchases.confirm", { n: confirm.length })}
         message={<><p>{t("purchases.confirmHelp")}</p>
@@ -275,6 +279,8 @@ export function PurchaseList({ onClose, onOpened, workspaceOpen }: {
                 ) : <Badge>{t(tab === "ignored" ? "purchases.ignored" : "purchases.deferred")}</Badge>}
               </div>
               <div className="ml-auto flex flex-wrap items-center justify-end gap-1 md:w-48 md:justify-center">
+                {tab === "inbox" && <Button icon={Info} iconOnly size="sm" variant="ghost" disabled={busy}
+                  label={t("purchases.why") + " · " + it.name} onClick={() => setDetails(it.path)} />}
                 {tab !== "ignored" && tab !== "processed" && !review && <Button size="sm" variant="ghost" disabled={busy} onClick={() => ignore([it.path])}>{t("common.ignore")}</Button>}
                 {(tab === "inbox" || tab === "processed") && !review && <Button size="sm" variant="primary" disabled={busy || workspaceOpen} title={workspaceOpen ? t("purchases.closeWorkspaceFirst") : undefined}
                       onClick={() => open.mutate(it.path)} data-testid="purchase-open">{t("purchases.open")}</Button>}

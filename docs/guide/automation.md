@@ -10,6 +10,14 @@ After export, choose *Keep originals* in Cleanup to leave your downloads where t
 
 If a folder contains several albums, exporting one leaves the others in *New purchases*. Adding a new album to a processed folder brings the folder back. Open it to review the whole folder. The regular check compares paths, sizes and modification times. It can miss replacements that preserve all three. It does not check exported copies on each scan.
 
+A CUE sheet that lists separate audio files in the same folder can accompany the tracks without counting as another source. If you split a single FLAC image with a CUE sheet, FlacFlow checks both the image and the sheet. Sheets with unclear or missing file references still need review.
+
+### Why a purchase is still in the Inbox
+
+Select the information button next to a purchase in *New purchases*. The details compare the last scan with the source records saved when albums left the workspace. They list files with a different size or modification time, paths with no record and missing CUE sheets for split albums. An incomplete scan or a purchase you restored can also keep it here. Choose *Check now* to refresh the list.
+
+If you already exported the music, choose *Find previous exports* and reopen the details. The history check shows up to five source paths per issue, including copies that changed or are unavailable. A missing record alone cannot tell you whether the music was exported. Opening the details leaves the files and the Inbox unchanged.
+
 ### Review earlier exports
 
 In *New purchases*, choose *Find previous exports* to compare the listed purchases with the local export history. This can take a while on network storage because FlacFlow reads the exported files to verify them. It preselects only complete matches. Each source FLAC must match a recorded path, size and audio MD5, and the verified output must still match its recorded SHA-256. A changed, missing or unverifiable copy can prevent a match. ZIPs, split CUE tracks and sources without a recorded audio MD5 need manual review.

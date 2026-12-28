@@ -88,6 +88,8 @@ import type {
   NotificationInput,
   NotificationTarget,
   NotificationsView,
+  PurchaseDiagnosis,
+  PurchaseReviewIssues,
   PurchasesView,
   PurchaseState,
   SourceCatalog,
@@ -651,7 +653,12 @@ export const api = {
     done?: number; total?: number; completed: number; purchases: number; path?: string; purchase?: string; phase?: string;
   } | null>("api/purchases/review/" + id),
   stopPurchaseReview: (id: string) => request<{ cancelled: boolean }>("api/purchases/review/" + id + "/stop", { method: "POST" }),
-  reviewPurchases: (id: string) => request<PurchasesView & { matches: Record<string, "full" | "partial" | "none"> }>(
+  purchaseDiagnosis: (path: string) =>
+    request<PurchaseDiagnosis | null>("api/purchases/diagnosis?" + new URLSearchParams({ path })),
+  reviewPurchases: (id: string) => request<PurchasesView & {
+    matches: Record<string, "full" | "partial" | "none">;
+    issues?: Record<string, PurchaseReviewIssues>;
+  }>(
     "api/purchases/review", { method: "POST", headers: { "X-Preview-Id": id } }),
   changePurchases: (paths: string[], state: PurchaseState, signatures?: Record<string, string>, matched?: string[], id?: string) =>
     request<PurchasesView & { updated: number; undo_token: string | null }>("api/purchases/state", {

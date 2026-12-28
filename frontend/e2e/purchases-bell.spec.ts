@@ -1,3 +1,4 @@
+import { checkMobileThemes } from "./mobileThemes";
 import { expect, test } from "./fixtures";
 
 test("header bell opens the new purchases and opens one from there", async ({ page, api }) => {
@@ -99,6 +100,40 @@ test("review previous exports, mark a purchase manually and restore it", async (
 
 test.describe("previous export progress", () => {
   test.use({ hasTouch: true, locale: "en-US" });
+
+  test("Inbox explains local coverage separately from previous export checks", async ({ api, page }) => {
+    const view = await api.json<{ items: { path: string }[] }>("post", "/api/purchases/check");
+    const path = view.items[0]!.path;
+    const source = path + "/" + "LongTitle".repeat(22) + ".flac";
+    await page.goto("/#/settings");
+    await page.getByTestId("purchases-bell").click();
+    const row = page.getByTestId("purchase-item").filter({ has: page.getByRole("checkbox", { name: path, exact: true }) });
+    const details = page.getByTestId("purchase-details");
+    const why = row.getByRole("button", { name: /Why is this in the Inbox/ });
+    await why.press("Enter");
+    await expect(details).toContainText("At the last check");
+    await page.keyboard.press("Escape");
+    await expect(details).toBeHidden();
+    await expect(why).toBeFocused();
+    await page.route("**/api/purchases/diagnosis?*", route => route.fulfill({ json: {
+      complete: true, covered: 1, total: 3, problems: { changed: [source], unrecorded: [path + "/new.flac"] },
+    } }));
+    await page.route("**/api/purchases/review", route => route.fulfill({ json: {
+      ...view, matches: { [path]: "partial" }, issues: { [path]: { unavailableOutput: [source] } },
+    } }));
+    await page.getByTestId("purchases-find").click();
+    await expect(row).toContainText("Partial match");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await why.tap();
+    await expect(details).toContainText("1 of 3");
+    await expect(details).toContainText("new.flac");
+    await expect(details).toContainText("Exported copy missing");
+    await checkMobileThemes(page, async () => {
+      expect(await details.locator("[data-dialog-body]").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    });
+    await details.getByRole("button", { name: "Close" }).tap();
+    await expect(row.getByRole("checkbox")).not.toBeChecked();
+  });
 
   test("a slow check can be stopped, retried and cancelled again during confirmation", async ({ api, page }) => {
     const view = await api.json<{ items: { path: string }[] }>("post", "/api/purchases/check");

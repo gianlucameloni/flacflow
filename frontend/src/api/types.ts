@@ -2288,6 +2288,15 @@ export interface PurchaseItem {
   /** outcome of the automatic mode, kept in memory (DESIGN 14.11) */
   auto: PurchaseAuto | null;
 }
+export interface PurchaseDiagnosis {
+  complete: boolean;
+  total: number;
+  covered: number;
+  restored: boolean;
+  attention: boolean;
+  problems: Partial<Record<"changed" | "unrecorded" | "missing", string[]>>;
+}
+export type PurchaseReviewIssues = Partial<Record<"unavailableOutput" | "changedOutput" | "unmatched", string[]>>;
 export interface PurchasesView {
   held?: PurchaseItem[];
   queue?: string[];

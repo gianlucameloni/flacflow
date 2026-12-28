@@ -436,7 +436,7 @@ def matching_output_path(
 
 def matching_previous_sources(
     session: Session, settings: Settings, files: dict[str, tuple[int, int]],
-    check: Callable[[], None], on_file: Callable[[int, str], None],
+    check: Callable[[], None], on_file: Callable[[int, str], None], *, issues: dict[str, list[str]] | None = None,
 ) -> set[str]:
     """Count each source once, even with multiple historical destinations or none."""
     found: set[str] = set()
@@ -449,16 +449,23 @@ def matching_previous_sources(
             outputs[old.src_rel].append(old)
         for index, rel in enumerate(batch, start):
             on_file(index, rel)
-            if _matches_previous_source(settings, rel, files[rel], outputs[rel], check):
+            issue = _previous_source_issue(settings, rel, files[rel], outputs[rel], check)
+            if issue is None:
                 found.add(rel)
+            elif issues is not None:
+                # The review covers the entire Inbox. Bound the examples returned per purchase.
+                examples = issues.setdefault(issue, [])
+                if len(examples) < 5:
+                    examples.append(rel)
     return found
 
 
-def _matches_previous_source(
+def _previous_source_issue(
     settings: Settings, rel: str, stamp: tuple[int, int], outputs: list[HistoryFile],
     check: Callable[[], None],
-) -> bool:
-    """A path or file size alone cannot identify a previous export."""
+) -> str | None:
+    """Report one failed check only if no verified destination still matches."""
+    issue = "unmatched"
     for old in outputs:
         check()
         if old.status != "verified" or not old.sha256 or not old.src_md5:
@@ -469,15 +476,19 @@ def _matches_previous_source(
             src = resolve_inside(settings.source, rel)
             base = Path(old.base_path)
             dest = resolve_inside(base, Path(old.dest_path).relative_to(base).as_posix())
-            if (not inside_allowed_root(settings, dest) or dest.is_relative_to(settings.source.resolve())
-                    or not dest.is_file() or not src.is_file()):
+            if not inside_allowed_root(settings, dest) or dest.is_relative_to(settings.source.resolve()) or not src.is_file():
                 continue
             stat = src.stat()
             if (stat.st_size, stat.st_mtime_ns) != stamp or stat.st_mtime_ns > old.mtime_ns:
                 continue
-            if (dest.stat().st_size == old.size and streaminfo_md5(src) == old.src_md5
-                    and file_sha256(dest, check=check) == old.sha256):
-                return True
+            if streaminfo_md5(src) != old.src_md5:
+                continue
+            if not dest.is_file():
+                issue = "unavailableOutput"
+                continue
+            if dest.stat().st_size == old.size and file_sha256(dest, check=check) == old.sha256:
+                return None
+            issue = "changedOutput"
         except (OSError, ValueError, RuntimeError):
             continue
-    return False
+    return issue

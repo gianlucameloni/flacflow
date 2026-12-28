@@ -34,15 +34,21 @@ def remember(session: Session, settings: Settings, entries: Records, origin: str
         profiles.store_setting(session, key(settings), {**records(session, settings), **updated})
 
 
+def issue(path: str, files: Files, saved: Records) -> tuple[str, str] | None:
+    row = saved.get(path)
+    if not row:
+        return "unrecorded", path
+    if tuple(row["stamp"]) != files[path]:
+        return "changed", path
+    if row.get("cue") and row["cue"] not in files:
+        return "missing", row["cue"]
+    return None
+
+
 def coverage(files: Files, saved: Records) -> tuple[str | None, bool]:
     """Only a complete inventory can be processed. An older subset means new work."""
-    dates = []
-    for path, stamp in files.items():
-        row = saved.get(path)
-        if row and tuple(row["stamp"]) == stamp:
-            dates.append(row["at"])
-    if dates and len(dates) == len(files):
-        return max(dates), False
+    if files and all(issue(path, files, saved) is None for path in files):
+        return max(saved[path]["at"] for path in files), False
     return None, any(path in saved for path in files)
 
 
@@ -93,7 +99,7 @@ def exported_sources(settings: Settings, ws: Workspace, tracks: list[Track],
                     continue
                 run = runs[members[0].id]
                 result[rel] = dict(stamp=[st.st_size, st.st_mtime_ns], run=run)
-                result[to_rel(settings.source, sheet.image)] = dict(stamp=[image.st_size, image.st_mtime_ns], run=run)
+                result[to_rel(settings.source, sheet.image)] = dict(stamp=[image.st_size, image.st_mtime_ns], run=run, cue=rel)
         except (OSError, ValueError, zipimport.ZipImportError, cueimport.CueError):
             continue
     return result

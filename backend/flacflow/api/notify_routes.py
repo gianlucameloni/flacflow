@@ -40,6 +40,13 @@ def get_purchases(
     return watcher.view(session)
 
 
+@router.get("/purchases/diagnosis")
+def purchase_diagnosis(
+    path: str, session: Session = Depends(get_session), watcher: PurchaseWatcher = Depends(watcher_dep),
+) -> dict[str, Any] | None:
+    return watcher.diagnosis(session, path)
+
+
 @router.post("/purchases/check")
 def check_purchases(
     session: Session = Depends(get_session), watcher: PurchaseWatcher = Depends(watcher_dep)
@@ -98,7 +105,8 @@ def review_purchases(
     # Reviewing existing arrivals must not announce new items or start automation.
     try:
         with watcher.reviews.track(request.headers.get("X-Preview-Id", "")) as task:
-            return {**watcher.view(session), "matches": watcher.review(session, task)}
+            issues: dict[str, dict[str, list[str]]] = {}
+            return {**watcher.view(session), "matches": watcher.review(session, task, issues=issues), "issues": issues}
     except ReviewStopped as exc:
         raise fail(409, "purchases.stopped") from exc
 

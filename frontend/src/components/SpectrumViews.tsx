@@ -46,10 +46,11 @@ interface Props {
   enabled: boolean;
   preamp: number;
   plot: Ref<HTMLDivElement>;
+  playbackTime?: () => number;
   seek: (time: number) => void;
 }
 
-export function SpectrumViews({ spectra, enabled, preamp, plot, seek }: Props) {
+export function SpectrumViews({ spectra, enabled, preamp, plot, seek, playbackTime }: Props) {
   const t = useT();
   const [choice, choose] = useState(savedView);
   const [compensate, setCompensate] = useState(true);
@@ -100,8 +101,12 @@ export function SpectrumViews({ spectra, enabled, preamp, plot, seek }: Props) {
             value={zoom}
             onChange={(e) => {
               const next = Number(e.target.value);
+              // Sample once so playback never overrides a manual pan.
+              const target = playbackTime && end > start
+                ? Math.floor(((playbackTime() - start) / (end - start)) * width)
+                : Math.round((cursor?.column ?? first + count / 2) - width / next / 2);
               setZoom(next);
-              setOffset(Math.max(0, Math.round((cursor?.column ?? first + count / 2) - width / next / 2)));
+              setOffset(Math.max(0, Math.min(target, width - Math.ceil(width / next))));
             }}
           >
             {[1, 2, 4, 8].map((n) => (

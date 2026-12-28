@@ -352,3 +352,39 @@ test("EQ display preserves silence, sign and levels beyond the color range", () 
   expect(color(2,3)[2]).toBeGreaterThan(color(2,3)[0]!);
   expect(meanPath(dry,1,0,2,0)).toBe("M0 15.01");
 });
+
+test("time zoom starts at playback and leaves manual panning and paused inspection alone", async ({ api, page }) => {
+  await openPlayer(page, api, { playbackRate: 0.25 });
+  await page.getByTestId("player-spectrum-open").click();
+  const dialog = page.getByTestId("player-spectrum-dialog");
+  const zoom = dialog.getByRole("combobox", { name: "Time zoom" });
+  const pan = dialog.getByRole("slider", { name: "Start of visible section" });
+  const seek = dialog.getByTestId("spectrum-seek");
+  const plot = dialog.getByTestId("spectrum-plot").first();
+  await plot.press("ArrowRight");
+  await seek.fill("0.4");
+  const position = () => dialog.getByTestId("spectrum-plots").evaluate(el =>
+    parseFloat(el.style.getPropertyValue("--spectrum-position")) / 100);
+  await expect.poll(position).toBeGreaterThan(0.1);
+  const before = await position();
+  await zoom.selectOption("8");
+  const after = await position();
+  const first = Number(await pan.inputValue()) / Number(await pan.getAttribute("max")) * 7 / 8;
+  expect(first).toBeGreaterThanOrEqual(before - 0.02);
+  expect(first).toBeLessThanOrEqual(after + 0.02);
+  await pan.press("Home");
+  await expect.poll(position).toBeGreaterThan(after);
+  await expect(pan).toHaveValue("0");
+  await dialog.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  await zoom.selectOption("4");
+  await expect(pan).toHaveValue("0");
+  await seek.fill(String(0.6 * Number(await seek.getAttribute("max"))));
+  await dialog.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  await expect.poll(position).toBeGreaterThan(0.5);
+  await zoom.selectOption("2");
+  await expect(pan).toHaveValue((await pan.getAttribute("max"))!);
+  await zoom.selectOption("1");
+  await expect(pan).toBeHidden();
+});

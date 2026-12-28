@@ -182,7 +182,7 @@ export function PlayerSpectrum({ item, url, playback, time, duration, openEq, se
             { value: "spectrogram", label: t("workspace.spectrogram") }, { value: "dynamics", label: t("dynamics.title") },
           ]} />
           {dynamics ? source && !pending && <PlayerDynamics wet={wet} setWet={setWet} source={source} settings={eqSettings} time={time} seek={seekTo} /> : <>
-          <SpectrumViews spectra={result} enabled={eqSettings.enabled} preamp={rendered?.settings.preampDb ?? 0} plot={plot} seek={seekTo} />
+          <SpectrumViews spectra={result} playbackTime={playing ? now : undefined} enabled={eqSettings.enabled} preamp={rendered?.settings.preampDb ?? 0} plot={plot} seek={seekTo} />
           <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("player.seekHint")}</p>
           </>}
         </>

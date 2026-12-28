@@ -845,7 +845,12 @@ def test_history_rechecks_outputs_and_rejects_stale_manual_selection(client, wat
     output.write_bytes(bytes(output.stat().st_size))
     body = {"paths": [path], "state": "processed", "signatures": {path: sig}, "undoable": True}
     assert client.post("/api/purchases/state", json={**body, "matched": [path]}).json()["updated"] == 0
-    assert client.post("/api/purchases/review").json()["matches"][path] == "partial"
+    review = client.post("/api/purchases/review").json()
+    assert review["matches"][path] == "partial"
+    changes = review["issues"][path]["changedOutput"]
+    assert len(changes) == 1 and changes[0].startswith(path + "/")
+    output.unlink()
+    assert client.post("/api/purchases/review").json()["issues"][path] == {"unavailableOutput": changes}
     mk_folder(make_flac, settings.source, path + "/Additional")
     assert client.post("/api/purchases/state", json=body).json()["updated"] == 0
     assert path in names(client)
@@ -876,6 +881,45 @@ def test_processed_cue_needs_both_originals(client, watcher, settings, make_flac
     sheet.write_text(SHEET.replace("First", "Updated"))
     watcher.scan()
     assert "Image" in names(client)
+    sheet.unlink()
+    watcher.scan(force=True)
+    assert "Image" in names(client)
+    info = client.get("/api/purchases/diagnosis", params={"path": "Image"}).json()
+    assert info["problems"] == {"missing": ["Image/test.cue"]}
+
+
+def test_sidecar_cue_and_diagnosis_after_keep(client, watcher, settings, library):
+    path = "Acquisti/OTOTOY"
+    folder = settings.source / path / "Night"
+    first, second, *_ = sorted(folder.glob("*.flac"))
+    sheet = folder / "album.cue"
+    sheet.write_text(f'FILE "{first.name}" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n'
+                     f'FILE "{second.name}" WAVE\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n')
+    watcher.scan()
+    run = _export_purchase(client, path)
+    assert cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup", json={"mode": "keep"}).status_code == 200
+    view = client.post("/api/purchases/check").json()
+    assert any(i["path"] == path and i["state"] == "processed" for i in view["held"])
+    original = sheet.read_text()
+    sheet.write_text(original.replace(second.name, "absent.flac"))
+    watcher.scan(force=True)
+    assert path in names(client)
+    sheet.write_text(original)
+    watcher.scan(force=True)
+    assert path not in names(client)
+    url = "/api/purchases/diagnosis"
+    assert client.get(url, params={"path": path}).json() is None
+    assert client.get(url, params={"path": "../config"}).json() is None
+    client.post("/api/purchases/state", json={"paths": [path], "state": "inbox"})
+    assert client.get(url, params={"path": path}).json()["restored"]
+    assert client.post("/api/purchases/review").json()["matches"][path] == "full"
+    first.write_bytes(b"changed")
+    (folder / "new.flac").write_bytes(second.read_bytes())
+    client.post("/api/purchases/check")
+    info = client.get(url, params={"path": path}).json()
+    assert info["complete"] and info["total"] == 5 and info["covered"] == 3
+    assert info["problems"] == {"changed": [f"{path}/Night/{first.name}"], "unrecorded": [f"{path}/Night/new.flac"]}
+    assert path in names(client)
 
 
 def test_incomplete_inventory_never_marks_purchase(client, watcher, settings, make_flac, monkeypatch):
@@ -886,6 +930,8 @@ def test_incomplete_inventory_never_marks_purchase(client, watcher, settings, ma
     body = {"paths": ["Example"], "state": "processed", "signatures": {"Example": item["signature"]}, "undoable": True}
     assert client.post("/api/purchases/state", json=body).json()["updated"] == 0
     assert names(client) == ["Example"]
+    watcher.scan(force=True)
+    assert not client.get("/api/purchases/diagnosis", params={"path": "Example"}).json()["complete"]
 
 
 def test_partial_purchase_and_missing_export_stay_visible(client, watcher, settings, library, make_flac):
