@@ -221,3 +221,52 @@ def test_scan_visible_exports_only(client, settings, make_flac, monkeypatch):
     assert client.get(start, params=auth).json()["subsonic-response"]["scanStatus"]["scanning"]
     assert done(client)["status"] == "done"
     assert sorted(calls[1:]) == [visible, hidden]
+
+
+def test_symfonium_sync_pages(client, settings, make_flac):
+    from sqlmodel import Session, select
+    from test_library import add, tagged
+
+    from flacflow.db.models import LibraryTrack
+
+    path = tagged(make_flac, settings.export_flac / "Music" / "01.flac")
+    add(client, settings.export_flac)
+    # Search reads the index. Populate a second page without encoding 1,004 more files.
+    with Session(client.app.state.engine) as session:
+        row = session.exec(select(LibraryTrack)).one().model_dump(exclude={"id"})
+        session.add_all([
+            LibraryTrack(**(row | {"path": str(path.with_name(f"extra{i}.flac")), "track": i}))
+            for i in range(2, 1006)
+        ])
+        session.commit()
+
+    _, auth = credentials(client)
+    client.put(ADMIN, json={"enabled": True})
+    auth.update(c="Symfonium", v="1.13.0")
+
+    def page(offset, count=1000):
+        params = dict(auth, query='""', songCount=count, songOffset=offset,
+                      albumCount=0, artistCount=0, albumOffset=0, artistOffset=0)
+        response = client.get("/rest/search3.view", params=params).json()["subsonic-response"]
+        result = response["searchResult3"]
+        assert result["artist"] == result["album"] == []
+        return [song["id"] for song in result["song"]]
+
+    first = page(0)
+    assert len(first) == 1000
+    assert page(0, 10000) == first
+    last = page(1000)
+    assert len(last) == 5 and len(set(first + last)) == 1005
+    assert page(1005) == []
+
+
+def test_bookmarks_discovery(client):
+    _, auth = credentials(client)
+    client.put(ADMIN, json={"enabled": True})
+    url = "/rest/getBookmarks.view"
+    assert client.get(url, params={"f": "json"}).json()["subsonic-response"]["error"]["code"] == 40
+    response = client.get(url, params=auth)
+    assert response.status_code == 200
+    assert response.json()["subsonic-response"]["bookmarks"] == {"bookmark": []}
+    xml = ET.fromstring(client.get(url, params=auth | {"f": "xml"}).content)
+    assert xml[0].tag == "{http://subsonic.org/restapi}bookmarks" and not list(xml[0])

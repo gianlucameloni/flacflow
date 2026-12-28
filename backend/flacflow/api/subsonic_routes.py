@@ -158,6 +158,9 @@ def dispatch(request: Request, method: str, values: MultiDict[str, str]) -> Resp
         return error(params, 40, "Use a valid device username and token.")
     if method == "ping":
         return reply(params, {})
+    if method == "getBookmarks":
+        # Clients request bookmarks at login even when the server stores none.
+        return reply(params, {"bookmarks": {"bookmark": []}})
     if method == "getLicense":
         return reply(params, {"license": {"valid": True}})
     try:
