@@ -12,6 +12,15 @@ test("Library home uses local albums and preserves navigation and privacy", asyn
   const scan = await api.json<LibraryScan>("post", "/api/library/folders", { path: root });
   try {
     await expect.poll(async () => (await api.json<LibraryScan>("get", "/api/library/scan")).status).toBe("done");
+    // Fill the shelf so it scrolls even on a wide desktop. Keep the first album playable.
+    await page.route("**/api/library/discovery?*", async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      const extra = Array.from({ length: 11 }, (_, i) => ({ ...data.albums[0], id: 10000 + i, cover: false }));
+      data.albums.push(...extra);
+      data.recent.push(...extra.map(a => a.id));
+      await route.fulfill({ response, json: data });
+    });
     const requests: string[] = [];
     page.on("request", r => { if (r.url().includes("/listening?")) requests.push(r.url()); });
     await page.goto("/#/library");
@@ -28,6 +37,16 @@ test("Library home uses local albums and preserves navigation and privacy", asyn
       await expect(home.locator(".discovery-hero")).toBeVisible();
       for (const width of [390, 1280]) {
         await page.setViewportSize({ width, height: 740 });
+        const shelf = home.locator('[data-shelf="recent"]');
+        await expect(shelf.locator(".discovery-tile")).toHaveCount(12);
+        const gap = await shelf.evaluate(row => {
+          row.scrollLeft = row.scrollWidth;
+          const play = row.querySelector(".discovery-tile:last-child .btn")!;
+          return row.getBoundingClientRect().bottom - play.getBoundingClientRect().bottom;
+        });
+        expect(await shelf.evaluate(row => row.scrollLeft)).toBeGreaterThan(0);
+        expect(gap).toBeGreaterThanOrEqual(20);
+        await shelf.evaluate(row => { row.scrollLeft = 0; });
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       }
     }
