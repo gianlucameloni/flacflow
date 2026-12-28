@@ -148,10 +148,10 @@ export function Layout() {
       <header ref={headerRef} className="ff-header sticky top-0 z-30 border-b border-zinc-200 bg-white/90 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/90">
         <div className="ff-header-inner mx-auto flex min-h-14 max-w-[1600px] flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 lg:px-4 xl:gap-6">
           <div className="ff-brand flex shrink-0 items-center gap-2 whitespace-nowrap text-lg font-semibold tracking-tight">
-            {/* the same mark as the favicon (index.html): a waveform on the indigo square */}
+            {/* Keep the waveform in sync with index.html and docs/assets/flacflow.svg. */}
             <svg viewBox="0 0 32 32" className="h-6 w-6 shrink-0" aria-hidden data-testid="app-logo">
               <rect width="32" height="32" rx="7" className="fill-indigo-600" />
-              <path d="M7 20c3-8 6 4 9-4s6 4 9-4" stroke="var(--on-accent)" strokeWidth="2.5" fill="none" strokeLinecap="round" />
+              <path d="M7 15v2M11 11v10M15 7v18M19 12v8M23 9v14M27 14v4" stroke="var(--on-accent)" strokeWidth="2.5" fill="none" strokeLinecap="round" />
             </svg>
             FlacFlow
             {version.data && (
