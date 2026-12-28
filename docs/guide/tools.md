@@ -444,8 +444,9 @@ in your player. Use the base URL without `/rest` and select token authentication
 The password appears once. If you lose it, remove that device and create another.
 
 Submariner for macOS checks for OpenSubsonic extensions when it connects.
-While the server is on, anyone who can reach it can request this empty list
-without signing in. Browsing and playback still require device credentials.
+While the server is on, anyone who can reach it can see the FlacFlow name,
+version and empty extension list. Browsing and playback still require device
+credentials.
 Requests for unsupported features return HTTP 501.
 
 Choose a listening profile for each new device. Stars and playlists follow
@@ -462,7 +463,8 @@ The selection applies to every file in that folder, including other formats.
 If you remove a selected folder from Library, select it again after adding it
 back. A device cannot replace or delete a playlist with hidden entries.
 
-In Symfonium, leave *Compatibility mode* off for fast sync. FlacFlow returns
+In Symfonium, select *Subsonic / OpenSubsonic* and leave *Compatibility mode*
+off for fast sync. FlacFlow returns
 up to 1,000 songs per page. If the player finds no songs, check that the
 device has access to the right export folders and that you can play a track
 in Library. If a folder shows as unavailable after a storage change, check

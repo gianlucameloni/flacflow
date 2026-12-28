@@ -125,18 +125,21 @@ def _xml(node: ET.Element, obj: dict) -> None:
             node.set(key, str(value).lower() if isinstance(value, bool) else str(value))
 
 
-def reply(params: dict, payload: dict) -> Response:
-    body = {"status": "failed" if "error" in payload else "ok", "version": "1.16.1", **payload}
+def _reply(params: dict, version: str, payload: dict) -> Response:
+    body = {
+        "status": "failed" if "error" in payload else "ok",
+        "version": "1.16.1",
+        "type": "FlacFlow",
+        "serverVersion": version,
+        "openSubsonic": True,
+        **payload,
+    }
     if params.get("f") == "json":
         return JSONResponse({"subsonic-response": body}, headers=PRIVATE)
     node = ET.Element("subsonic-response", xmlns="http://subsonic.org/restapi")
     _xml(node, body)
     raw = ET.tostring(node, encoding="utf-8", xml_declaration=True)
     return Response(re.sub(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]", b"", raw), media_type="application/xml", headers=PRIVATE)
-
-
-def error(params: dict, code: int, message: str) -> Response:
-    return reply(params, {"error": {"code": code, "message": message}})
 
 
 def dispatch(request: Request, method: str, values: MultiDict[str, str]) -> Response:
@@ -148,51 +151,58 @@ def dispatch(request: Request, method: str, values: MultiDict[str, str]) -> Resp
         return Response(status_code=503)
     if not state.enabled:
         return Response(status_code=404, headers=PRIVATE)
-    # OpenSubsonic discovery is public. Do not expose server or library details.
+
+    def reply(payload: dict) -> Response:
+        return _reply(params, app.settings.version, payload)
+
+    def error(code: int, message: str) -> Response:
+        return reply({"error": {"code": code, "message": message}})
+
+    # Discovery is public. Keep device and library data behind authentication.
     if method == "getOpenSubsonicExtensions":
         # An empty list normally emits no XML elements. Clients expect a container here.
         extensions = [] if params.get("f") == "json" else {}
-        return reply(params, {"openSubsonicExtensions": extensions})
+        return reply({"openSubsonicExtensions": extensions})
     device = state.find(params.get("u", ""))
     if not device or not device.accepts(params):
-        return error(params, 40, "Use a valid device username and token.")
+        return error(40, "Use a valid device username and token.")
     if method == "ping":
-        return reply(params, {})
+        return reply({})
     if method == "getBookmarks":
         # Clients request bookmarks at login even when the server stores none.
-        return reply(params, {"bookmarks": {"bookmark": []}})
+        return reply({"bookmarks": {"bookmark": []}})
     if method == "getLicense":
-        return reply(params, {"license": {"valid": True}})
+        return reply({"license": {"valid": True}})
     try:
         with Session(app.engine) as session:
             scope = device.profile_id or 0
             if method in subsonic_collections.MUTATIONS or method == "scrobble":
                 begin_write(session)
                 if app.subsonic.read().find(device.username) != device:
-                    return error(params, 40, "Device access changed.")
+                    return error(40, "Device access changed.")
             if scope:
                 listening_profiles.require(session, scope)
             access = library.Access(app.settings, folder_ids=device.folder_ids)
             if method in {"startScan", "getScanStatus"}:
                 start = method == "startScan"
                 if start and request.method == "HEAD":
-                    return error(params, 10, "Use GET or POST to start a scan.")
+                    return error(10, "Use GET or POST to start a scan.")
                 if start and app.subsonic.read().find(device.username) != device:
-                    return error(params, 40, "Device access changed.")
+                    return error(40, "Device access changed.")
                 folders = catalog(session, app.settings, "getMusicFolders", {}, device.format, access=access)
                 ids = {f["id"] for f in folders["musicFolders"]["musicFolder"]}
-                return reply(params, {"scanStatus": app.library.export_scan(ids, start=start)})
+                return reply({"scanStatus": app.library.export_scan(ids, start=start)})
             if method in {"stream", "download", "getCoverArt"}:
                 result = media(
                     session, app.settings, method, params, device.format, gate=app.gate, access=access,
-                    error=lambda code, message: error(params, code, message),
+                    error=error,
                 )
                 result.headers.update(PRIVATE)
                 return result
             if method == "scrobble":
                 if request.method == "HEAD" or params.get("submission", "true").lower() == "false":
                     logging.getLogger(__name__).debug("Subsonic scrobble ignored: no play submitted")
-                    return reply(params, {})
+                    return reply({})
                 if params.get("submission", "true").lower() != "true":
                     raise ValueError("submission")
                 ids, times = values.getlist("id"), values.getlist("time")
@@ -202,38 +212,38 @@ def dispatch(request: Request, method: str, values: MultiDict[str, str]) -> Resp
                             _integer({"time": times[i]}, "time", minimum=1) if times else None)
                            for i, track_id in enumerate(ids)]
                 library_listening.scrobble(session, access, device.username, reports, scope or 1)
-                return reply(params, {})
+                return reply({})
             if method in subsonic_collections.METHODS:
                 if request.method == "HEAD" and method in subsonic_collections.MUTATIONS:
-                    return error(params, 10, "Use GET or POST to edit collections.")
+                    return error(10, "Use GET or POST to edit collections.")
                 payload = subsonic_collections.dispatch(session, access, method, device.username, values, scope)
                 if method in {"getPlaylist", "createPlaylist"}:
                     subsonic_collections.decorate_favorites(session, access, payload, scope)
-                return reply(params, payload)
+                return reply(payload)
             if method == "getUser":
                 if params.get("username", device.username) != device.username:
-                    return error(params, 50, "Access denied.")
+                    return error(50, "Access denied.")
                 folders = catalog(session, app.settings, "getMusicFolders", {}, device.format, access=access)
-                return reply(params, {"user": {
+                return reply({"user": {
                     "username": device.username, "streamRole": True, "downloadRole": True,
                     "adminRole": False, "playlistRole": True, "folder": [f["id"] for f in folders["musicFolders"]["musicFolder"]],
                 }})
 
             payload = catalog(session, app.settings, method, params, device.format, access=access)
-            return reply(params, subsonic_collections.decorate_favorites(session, access, payload, scope))
+            return reply(subsonic_collections.decorate_favorites(session, access, payload, scope))
     except NotImplementedError:
         # Submariner treats HTTP 200 with a generic error as a connection failure.
-        response = error(params, 0, "Unsupported method.")
+        response = error(0, "Unsupported method.")
         response.status_code = 501
         return response
     except PermissionError:
-        return error(params, 50, "Access denied.")
+        return error(50, "Access denied.")
     except (KeyError, FileNotFoundError):
-        return error(params, 70, "Resource unavailable.")
+        return error(70, "Resource unavailable.")
     except (ValueError, OverflowError):
         if method == "scrobble":
             logging.getLogger(__name__).warning("Subsonic scrobble rejected: invalid parameters (10)")
-        return error(params, 10, "Invalid or missing parameter.")
+        return error(10, "Invalid or missing parameter.")
 
 
 @router.api_route("/rest/{method}", methods=["GET", "POST", "HEAD"], include_in_schema=False)
