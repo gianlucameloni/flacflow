@@ -18,6 +18,7 @@ export function Progress({
   done,
   total,
   tone,
+  ariaLabel,
   label,
   detail,
   className = "",
@@ -27,6 +28,7 @@ export function Progress({
   done: number;
   total?: number;
   tone?: ProgressTone;
+  ariaLabel?: string;
   label?: ReactNode;
   detail?: ReactNode;
   className?: string;
@@ -48,7 +50,7 @@ export function Progress({
       <div
         className={`overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800 ${size === "sm" ? "h-1.5" : "h-2"}`}
         role="progressbar"
-        aria-label={typeof label === "string" ? label : t("common.progress")}
+        aria-label={ariaLabel ?? (typeof label === "string" ? label : t("common.progress"))}
         aria-valuenow={known ? pct : undefined}
         aria-valuemin={0}
         aria-valuemax={100}

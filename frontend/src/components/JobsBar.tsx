@@ -11,7 +11,6 @@ import { useIntegrityState } from "../hooks/useIntegrity";
 import { BULK_FILL_REVIEW_HASH, useBulkFillState } from "../hooks/useBulkFill";
 import { useLyricsState } from "../hooks/useLyrics";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Progress } from "./ui/Progress";
 import { Spinner } from "./ui/Spinner";
@@ -33,10 +32,9 @@ interface Job {
   done: number;
   total: number;
   eta?: string;
+  current?: string;
   /** replaces the default "done/total" text (e.g. sizes) */
   detail?: string;
-  /** a job with no progress figures: only a label and a status text (the automatic mode) */
-  plain?: boolean;
   onStop?: () => void;
   stopping?: boolean;
   stopLabel?: string;
@@ -132,15 +130,17 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
     const { phase, done, total } = purchase.data ?? { phase: "sources", done: 0, total: 0 };
     jobs.push({
       key: "purchase-check", label: t(`purchases.phase.${phase}`), done, total,
-      detail: total ? `${done}/${total}` : done ? String(done) : "",
+      detail: phase === "folders" ? t("purchases.foldersRead", { n: done })
+        : phase === "albums" && total ? t("purchases.albumProgress", { count: `${done}/${total}` })
+        : undefined,
     });
   }
   const scan = useQuery({queryKey: ["library", "scan"], queryFn: api.libraryScan,
     refetchInterval: q => q.state.data?.status === "running" ? 3000 : false});
   const stopScan = useMutation({mutationFn: api.libraryCancel, onSuccess: () => qc.invalidateQueries({queryKey: ["library", "scan"]})});
   if (scan.data?.status === "running") jobs.push({
-    key: "library-scan", label: t("nav.library"), done: scan.data.files, total: 0, plain: true,
-    detail: t("common.filesRead", {count: String(scan.data.files)}),
+    key: "library-scan", label: t("nav.library"), done: scan.data.files, total: 0,
+    detail: t("common.scanFilesRead", { n: scan.data.files }),
     onStop: () => stopScan.mutate(), stopping: stopScan.isPending,
     link: <Link to="/library" className="link text-xs">{t("common.open")}</Link>,
   });
@@ -151,7 +151,7 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
     if (review.status !== "running") continue;
     jobs.push({
       key: "review-" + review.id, label: t(reviewLabels[review.kind]),
-      done: review.done, total: review.total, plain: !review.total,
+      done: review.done, total: review.total,
       link: <Link to="/tools" className="link text-xs">{t("reviews.title")}</Link>,
       onStop: review.kind === "cleanup"
         ? () => stopCleanupPreview.mutate({ run: review.run!, key: review.key! })
@@ -166,7 +166,6 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
       label: t("common.automaticModeName", { name: automatic.data.active.name }),
       done: 0,
       total: 0,
-      plain: true,
       detail: `${AUTO_STAGES[automatic.data.active.stage] ?? automatic.data.active.stage}${automatic.data.queued ? ` · ${t("common.queuedN", { n: automatic.data.queued })}` : ""}`,
     });
   // ZIP extraction into the staging area (the workspace is "loading"); stopping closes it and removes the partial copy
@@ -176,7 +175,7 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
       label: t("common.zipExtraction"),
       done: ws.data.progress.done,
       total: ws.data.progress.total,
-      detail: `${fmtSize(ws.data.progress.done)} / ${fmtSize(ws.data.progress.total)}`,
+      detail: ws.data.progress.total ? `${fmtSize(ws.data.progress.done)} / ${fmtSize(ws.data.progress.total)}` : fmtSize(ws.data.progress.done),
       onStop: () => closeWs.mutate(),
       stopping: closeWs.isPending,
     });
@@ -205,7 +204,7 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
       label: t("lyrics.job"),
       done: lyrics.data.done,
       total: lyrics.data.total,
-      detail: `${lyrics.data.done}/${lyrics.data.total}${lyrics.data.current ? ` · ${lyrics.data.current}` : ""}`,
+      current: lyrics.data.current ?? undefined,
       onStop: () => stopLyrics.mutate(),
       stopping: stopLyrics.isPending,
     });
@@ -215,7 +214,7 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
       label: t("bulkFill.job"),
       done: bulkFill.data.done,
       total: bulkFill.data.total,
-      detail: `${bulkFill.data.done}/${bulkFill.data.total}${bulkFill.data.current ? ` · ${bulkFill.data.current}` : ""}`,
+      current: bulkFill.data.current ?? undefined,
       onStop: () => stopBulkFill.mutate(),
       stopping: stopBulkFill.isPending,
       link: (
@@ -260,7 +259,6 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
     jobs.push({
       key: "folder-check",
       label: t(folderCheck.data.consistency ? "cons.title" : "common.folderCheck"),
-      plain: !folderCheck.data.total,
       detail: !folderCheck.data.total ? t("ui.inventory", { n: folderCheck.data.counts.found ?? 0 }) : undefined,
       done: folderCheck.data.done,
       total: folderCheck.data.total,
@@ -342,35 +340,35 @@ export function JobsBar() {
           aria-label={t("common.jobsInProgress")}
           className="relative z-10 max-h-[30vh] overflow-auto border-b border-sky-200 bg-sky-50/95 shadow-sm backdrop-blur dark:border-sky-900 dark:bg-sky-950/90"
         >
-          <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-6 gap-y-1 px-4 py-1">
-            <Badge tone="info" className="!bg-transparent !px-0">
-              <Spinner size={12} /> {t("common.inProgress")}
-            </Badge>
-            {jobs.map((j) => (
-              <div key={j.key} className="flex min-w-0 items-center gap-2 text-xs" data-testid={`job-${j.key}`}>
-                {j.plain ? (
-                  <span>
-                    <span className="font-medium">{j.label}</span>
-                    {j.detail && <span className="text-zinc-600 dark:text-zinc-400"> · {j.detail}</span>}
-                  </span>
-                ) : (
-                  <Progress
-                    className="w-56"
-                    size="sm"
-                    done={j.done}
-                    total={j.total}
-                    label={j.label}
-                    detail={j.detail ?? `${j.done}/${j.total}${j.eta ? ` · ${j.eta}` : ""}`}
-                  />
-                )}
-                {j.link}
-                {j.onStop && (
-                  <Button size="sm" icon={CircleStop} onClick={j.onStop} disabled={j.stopping} title={t("common.stopsTheCurrent")}>
-                    {j.stopLabel ?? t("common.stop")}
-                  </Button>
-                )}
-              </div>
-            ))}
+          <div className="mx-auto flex max-w-[1600px] flex-wrap gap-x-8 gap-y-1 px-4 py-1">
+            {jobs.map(j => {
+              const known = j.total > 0;
+              const count = j.detail ?? (known
+                ? `${j.done}/${j.total}${j.eta ? ` · ${j.eta}` : ""}`
+                : j.done ? t("common.jobItems", { n: j.done }) : t("common.inProgress"));
+              const detail = j.current ? `${count} · ${j.current}` : count;
+              return (
+                <div key={j.key} role="group" aria-label={j.label} data-testid={`job-${j.key}`}
+                  className="flex min-h-8 min-w-0 max-w-md flex-[1_1_24rem] items-center gap-3 text-xs">
+                  <Spinner size={14} className="shrink-0 text-sky-700 motion-reduce:animate-none dark:text-sky-300" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-baseline gap-x-2">
+                      <span className="min-w-0 truncate font-medium" title={j.label}>{j.label}</span>
+                      <span className="min-w-0 truncate text-zinc-600 tabular-nums dark:text-zinc-400" title={detail}>
+                        {detail}
+                      </span>
+                    </div>
+                    {known && <Progress className="mt-1" size="sm" done={j.done} total={j.total} ariaLabel={j.label} />}
+                  </div>
+                  {j.link}
+                  {j.onStop && (
+                    <Button size="sm" icon={CircleStop} onClick={j.onStop} disabled={j.stopping} title={t("common.stopsTheCurrent")}>
+                      {j.stopLabel ?? t("common.stop")}
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
