@@ -53,8 +53,8 @@ def _integer(params: dict[str, str], key: str, default: int | None = None, *, mi
     return value
 
 
-def _count(params: dict[str, str], key: str, default: int) -> int:
-    return min(_integer(params, key, default), 500)
+def _count(params: dict[str, str], key: str, default: int, *, limit: int = 500) -> int:
+    return min(_integer(params, key, default), limit)
 
 
 def _required(params: dict[str, str], key: str) -> str:
@@ -272,8 +272,10 @@ class _Catalog:
         if len(query) > 500:
             raise ValueError("query")
         terms = list(dict.fromkeys(normalized(query).split()))
+        # Symfonium requests 1,000 entries at a time for a full search3 sync.
+        limit = 1000 if not legacy and not query else 500
         pages = {
-            item: (_integer(params, f"{item}Offset", 0), _count(params, f"{item}Count", 20))
+            item: (_integer(params, f"{item}Offset", 0), _count(params, f"{item}Count", 20, limit=limit))
             for item in ("artist", "album", "song")
         }
         artists = self.artist_rows().where(*(

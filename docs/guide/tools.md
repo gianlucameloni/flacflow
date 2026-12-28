@@ -432,7 +432,15 @@ The selection applies to every file in that folder, including other formats.
 If you remove a selected folder from Library, select it again after adding it
 back. A device cannot replace or delete a playlist with hidden entries.
 
-For offline listening in Symfonium, refresh the provider after saving, choose
+In Symfonium, leave *Compatibility mode* off for fast sync. FlacFlow returns
+up to 1,000 songs per page. If the player finds no songs, check that the
+device has access to the right export folders and that you can play a track
+in Library. If a folder shows as unavailable after a storage change, check
+the mount and its contents before rescanning the folder. Then refresh the
+provider in Symfonium. FlacFlow returns an empty list when the player asks
+for bookmarks. It doesn't save playback positions.
+
+For offline listening in Symfonium, choose
 original quality for downloads and enable automatic offline caching for that
 provider. Sync again on your home Wi-Fi after adding music. The player manages
 downloads and keeps its own copies. Changing folder access cannot erase files
