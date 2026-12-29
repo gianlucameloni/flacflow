@@ -88,21 +88,113 @@ export interface PreviewSelection {
   action: Action;
 }
 
-export function previewAction(row: PreviewRow, t: TFn) {
+/** What a row shows. A blocked plan promises no writes, so it only tells which files already exist. */
+export type RowState = Action | "exists" | "pending";
+export const chipStates = ["blocked", "unavailable", "replace", "skip", "exists", "create", "shared"] as const;
+
+export function rowState(row: Pick<PreviewRow, "action" | "exists">, planOk: boolean): RowState {
+  if (planOk || row.action === "blocked" || row.action === "unavailable") return row.action;
+  return row.exists ? "exists" : "pending";
+}
+
+export function previewAction(row: PreviewRow, planOk: boolean, t: TFn) {
   const keys = {
-    create: "preview.newFile", replace: "preview.replaceFile", skip: "preview.skipFile",
-    shared: "export.shared", blocked: "preview.blockedFile", unavailable: "preview.unavailable",
+    create: "preview.newFile", replace: "preview.replaceFile", skip: "preview.skipFile", exists: "export.exists",
+    shared: "export.shared", blocked: "preview.blockedFile", unavailable: "preview.unavailable", pending: "preview.pendingFile",
   } as const;
-  const label = t(keys[row.action]);
-  return row.category === "extras" && (row.action === "create" || row.action === "replace")
+  const state = rowState(row, planOk);
+  const label = t(keys[state]);
+  return row.category === "extras" && (state === "create" || state === "replace")
     ? `${label} · ${t("preview.pendingExtra")}` : label;
 }
 
-export function matchesPreview(row: PreviewRow, destination: Destination | "all", category: Category | "all",
-  action: Action | "all", filter: "all" | "errors" | "existing", needle: string) {
-  return (destination === "all" || row.destination === destination) &&
-    (category === "all" || row.category === category) &&
-    (action === "all" || row.action === action) &&
-    (filter === "all" || (filter === "errors" ? row.errors.length > 0 : row.exists && !row.shared)) &&
-    (!needle || row.path.toLowerCase().includes(needle) || row.src_rel.toLowerCase().includes(needle));
+export interface PreviewQuery {
+  destination: Destination | "all";
+  category: Category | "all";
+  state: RowState | "all";
+  needle: string;
+}
+
+export function matchesPreview(row: PreviewRow, query: PreviewQuery, planOk: boolean, albumName = "") {
+  const needle = query.needle.trim().toLowerCase();
+  return (query.destination === "all" || row.destination === query.destination) &&
+    (query.category === "all" || row.category === query.category) &&
+    (query.state === "all" || rowState(row, planOk) === query.state) &&
+    (!needle || [row.path, row.src_rel, albumName].some(text => text.toLowerCase().includes(needle)));
+}
+
+/** One track or accessory file with its output for each destination. */
+export interface PreviewLine {
+  key: string;
+  kind: PreviewRow["kind"];
+  /** folder below the album folder, "" when the file sits in it */
+  section: string;
+  cells: Partial<Record<Destination, PreviewRow>>;
+}
+
+export interface PreviewAlbum {
+  id: number;
+  blocked: boolean;
+  /** the folder shared by all files of the album in each destination, with a final slash */
+  folders: Partial<Record<Destination, string>>;
+  lines: PreviewLine[];
+}
+
+const dirOf = (path: string) => path.slice(0, path.lastIndexOf("/") + 1);
+export const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+export const stemOf = (path: string) => path.replace(/\.[^./]+$/, "");
+
+function commonDir(a: string, b: string) {
+  const left = a.split("/");
+  const right = b.split("/");
+  let i = 0;
+  while (i < left.length - 1 && i < right.length - 1 && left[i] === right[i]) i++;
+  return left.slice(0, i).map(part => part + "/").join("");
+}
+
+/** Group the whole plan by album, before filtering, so folders stay the same while filters change. */
+export function groupAlbums(rows: PreviewRow[]): PreviewAlbum[] {
+  const byAlbum = new Map<number, PreviewRow[]>();
+  for (const row of rows) {
+    const list = byAlbum.get(row.album_id);
+    if (list) list.push(row);
+    else byAlbum.set(row.album_id, [row]);
+  }
+  const albums = [...byAlbum].map(([id, list]) => {
+    const folders: PreviewAlbum["folders"] = {};
+    for (const row of list) {
+      if (!row.path) continue;
+      const dir = dirOf(row.path);
+      const known = folders[row.destination];
+      folders[row.destination] = known === undefined ? dir : commonDir(known, dir);
+    }
+    const lines = new Map<string, PreviewLine>();
+    for (const row of list) {
+      const relative = row.path.slice(folders[row.destination]?.length ?? 0);
+      const base = row.kind === "track" ? `track:${row.track_id}` : `${row.kind}:${relative || row.src_rel}`;
+      let key = base;
+      for (let i = 2; lines.get(key)?.cells[row.destination]; i++) key = `${base}:${i}`;
+      const line = lines.get(key) ?? { key, kind: row.kind, section: dirOf(relative), cells: {} };
+      line.cells[row.destination] = row;
+      lines.set(key, line);
+    }
+    const all = [...lines.values()];
+    return {
+      id, folders, blocked: list.some(row => row.errors.length > 0),
+      lines: [...all.filter(line => line.kind === "track"), ...all.filter(line => line.kind !== "track")],
+    };
+  });
+  return [...albums.filter(album => album.blocked), ...albums.filter(album => !album.blocked)];
+}
+
+/** Keep the first lines up to the limit, cutting the last album when it goes over. */
+export function limitLines(albums: PreviewAlbum[], limit: number) {
+  const shown: PreviewAlbum[] = [];
+  let left = limit;
+  for (const album of albums) {
+    if (left <= 0) break;
+    shown.push(album.lines.length > left ? { ...album, lines: album.lines.slice(0, left) } : album);
+    left -= album.lines.length;
+  }
+  return shown;
 }

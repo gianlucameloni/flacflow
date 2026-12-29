@@ -22,12 +22,11 @@ test("compose work and movement on the DAP only and preview both destinations", 
   await expect(page.getByTestId("unsaved-bar")).toHaveCount(0);
   await page.goto(`/#/export?only=${album!.id}`);
   await expect(page.getByTestId("start-export")).toBeEnabled();
-  await page.getByTestId("plan-rows").locator("summary").click();
-  const rows = page.getByTestId("plan-table").getByTestId("plan-destination-tags");
+  const rows = page.getByTestId("plan-destination-tags");
   const drawer = page.getByTestId("track-tags-drawer");
   for (const [file, title] of [["Cue.flac", "Cue"], ["Cue.mp3", "Suite: II. Adagio"]] as const) {
-    await rows.filter({ hasText: file }).click();
-    await expect(drawer.locator('[data-tag="TITLE" i] dd')).toHaveText(title);
+    await rows.and(page.getByRole("button", { name: file })).click();
+    await expect(drawer.locator('[data-tag="TITLE" i] dd:not([data-before])')).toHaveText(title);
     await expect(drawer.locator('[data-tag="WORK" i] dd')).toHaveText("Suite");
     await expect(drawer.locator('[data-tag="GROUPING" i] dd')).toHaveText("Score");
     await expect(drawer.locator('[data-tag="MOVEMENTTOTAL" i]')).toHaveCount(0);

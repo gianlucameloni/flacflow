@@ -151,7 +151,6 @@ test("export compares a bounded encoder preview and cancels an in-flight passage
   await api.applyPipeline();
   await page.goto("/#/export");
   await expect(page.getByTestId("start-export")).toBeEnabled();
-  await page.getByTestId("plan-rows").locator("summary").click();
   const action = page.getByTestId("compare-export-audio").and(page.getByRole("button", { name: /\.mp3$/i })).first();
   await action.click();
   const compare = page.getByTestId("audio-comparison");

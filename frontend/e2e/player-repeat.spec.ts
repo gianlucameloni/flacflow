@@ -94,7 +94,6 @@ test("prepared export audio uses repeat and clears the markers when changing des
   await api.applyPipeline();
   await page.goto("/#/export");
   await expect(page.getByTestId("start-export")).toBeEnabled();
-  await page.getByTestId("plan-rows").locator("summary").click();
   const listen = page.getByTestId("listen-export");
   await listen.and(page.getByRole("button", { name: /\.mp3$/i })).first().click();
   const play = page.getByTestId("player-toggle");

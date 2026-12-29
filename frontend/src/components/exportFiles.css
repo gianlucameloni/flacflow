@@ -1,0 +1,26 @@
+/* The start button stays reachable while the open file list scrolls. Short screens keep it in the flow. */
+@media (min-height: 40rem) and (min-width: 40rem), (min-height: 50rem) {
+  .export-summary { position: sticky; top: var(--header-h, 3.5rem); z-index: 10; }
+}
+/* Leave room for the tag panel, so it never covers the format columns. */
+@media (min-width: 80rem) {
+  body:has(#export-track-tags) .ff-main { padding-inline-end: 27rem; }
+}
+.export-files { container-type: inline-size; }
+.export-line {
+  display: grid; align-items: center; gap: 0.1rem 0.75rem;
+  grid-template-columns: minmax(0, 1fr) repeat(var(--formats), 12rem);
+  scroll-margin-block: calc(var(--header-h, 3.5rem) + 7rem) calc(var(--player-h, 0px) + 1rem);
+}
+.export-line > .export-messages { grid-column: 1 / -1; }
+@container (max-width: 45rem) {
+  .export-line { grid-template-columns: repeat(var(--formats), minmax(0, 12rem)); }
+  .export-line > .export-name { grid-column: 1 / -1; }
+}
+@container (max-width: 64rem) {
+  .export-many .export-line { grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); }
+  .export-many .export-line > .export-name { grid-column: 1 / -1; }
+}
+@container (max-width: 26rem) {
+  .export-line, .export-many .export-line { grid-template-columns: minmax(0, 1fr); }
+}

@@ -13,7 +13,6 @@ test("listen to MP3 and the lossless plan before committing any output", async (
   await expect(page.getByTestId("player-toggle")).toHaveAttribute("aria-label", "Pausa");
   await page.goto("/#/export");
   await expect(page.getByTestId("start-export")).toBeEnabled();
-  await page.getByTestId("plan-rows").locator("summary").click();
   const buttons = page.getByTestId("listen-export");
   const mp3 = buttons.and(page.getByRole("button", { name: /\.mp3$/i })).first();
   const flac = buttons.and(page.getByRole("button", { name: /\.flac$/i })).first();

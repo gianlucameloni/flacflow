@@ -27,9 +27,9 @@ test("main path: purchase -> pipeline -> export -> clean up (Italian UI)", async
   await page.getByTestId("go-export").click();
   await expect(page.getByRole("heading", { name: "Anteprima e avvio" })).toBeVisible();
   await expect(page.getByTestId("plan-header")).toContainText("6 file da scrivere");
-  await page.getByText("Dettaglio dei file (6)").click();
-  await expect(page.getByTestId("plan-path").filter({ hasText: "Aria Nova/[2024] Spectrum/01. Prism.flac" })).toBeVisible();
-  await expect(page.getByTestId("plan-path").filter({ hasText: "Aria Nova/[2024] Spectrum/01. Prism.mp3" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Dettaglio dei file (6)" })).toBeVisible();
+  await expect(page.locator('[data-path="Aria Nova/[2024] Spectrum/01. Prism.flac"]')).toBeVisible();
+  await expect(page.locator('[data-path="Aria Nova/[2024] Spectrum/01. Prism.mp3"]')).toBeVisible();
 
   await page.getByTestId("start-export").click();
   await expect(page.getByText("Completato", { exact: false }).first()).toBeVisible({ timeout: 60_000 });
