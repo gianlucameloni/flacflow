@@ -12,20 +12,21 @@ import { Spinner } from "./components/ui/Spinner";
 import { tNow } from "./i18n";
 import { WorkspacePage } from "./pages/WorkspacePage";
 import type { ExportAlbumSearch } from "./pages/exportReturn";
+import { loadPage } from "./staleApp";
 
 // route-level code splitting: the album page (tag grid) and settings load on demand
-const AlbumPage = lazy(() => import("./pages/AlbumPage").then((m) => ({ default: m.AlbumPage })));
-const ExportPage = lazy(() => import("./pages/ExportPage").then((m) => ({ default: m.ExportPage })));
-const CleanupPage = lazy(() => import("./pages/CleanupPage").then((m) => ({ default: m.CleanupPage })));
-const ComparePage = lazy(() => import("./pages/ComparePage").then((m) => ({ default: m.ComparePage })));
-const FolderCheckPage = lazy(() => import("./pages/ToolPages").then((m) => ({ default: m.FolderCheckPage })));
-const PlayerCopyPage = lazy(() => import("./pages/ToolPages").then((m) => ({ default: m.PlayerCopyPage })));
-const HistoryPage = lazy(() => import("./pages/ToolPages").then((m) => ({ default: m.HistoryPage })));
-const ApplyStructurePage = lazy(() => import("./pages/ToolPages").then((m) => ({ default: m.ApplyStructurePage })));
-const LibraryBrowseDetail = lazy(() => import("./components/LibraryBrowseDetail").then(m => ({ default: m.LibraryBrowseDetail })));
-const LibraryPage = lazy(() => import("./pages/LibraryPage").then((m) => ({ default: m.LibraryPage })));
-const ToolsPage = lazy(() => import("./pages/ToolsPage").then((m) => ({ default: m.ToolsPage })));
-const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
+const AlbumPage = lazy(() => loadPage(() => import("./pages/AlbumPage")).then((m) => ({ default: m.AlbumPage })));
+const ExportPage = lazy(() => loadPage(() => import("./pages/ExportPage")).then((m) => ({ default: m.ExportPage })));
+const CleanupPage = lazy(() => loadPage(() => import("./pages/CleanupPage")).then((m) => ({ default: m.CleanupPage })));
+const ComparePage = lazy(() => loadPage(() => import("./pages/ComparePage")).then((m) => ({ default: m.ComparePage })));
+const FolderCheckPage = lazy(() => loadPage(() => import("./pages/ToolPages")).then((m) => ({ default: m.FolderCheckPage })));
+const PlayerCopyPage = lazy(() => loadPage(() => import("./pages/ToolPages")).then((m) => ({ default: m.PlayerCopyPage })));
+const HistoryPage = lazy(() => loadPage(() => import("./pages/ToolPages")).then((m) => ({ default: m.HistoryPage })));
+const ApplyStructurePage = lazy(() => loadPage(() => import("./pages/ToolPages")).then((m) => ({ default: m.ApplyStructurePage })));
+const LibraryBrowseDetail = lazy(() => loadPage(() => import("./components/LibraryBrowseDetail")).then(m => ({ default: m.LibraryBrowseDetail })));
+const LibraryPage = lazy(() => loadPage(() => import("./pages/LibraryPage")).then((m) => ({ default: m.LibraryPage })));
+const ToolsPage = lazy(() => loadPage(() => import("./pages/ToolsPage")).then((m) => ({ default: m.ToolsPage })));
+const SettingsPage = lazy(() => loadPage(() => import("./pages/SettingsPage")).then((m) => ({ default: m.SettingsPage })));
 const lazyPage = (node: ReactNode) => (
   <Suspense
     fallback={

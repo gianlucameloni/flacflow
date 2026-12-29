@@ -520,6 +520,7 @@ export const en: Record<MessageKey, Message> = {
   "usb.unverified": "Verification disabled",
   "usb.helpPreview": "Projected output. An existing file kept with Skip stays unchanged.",
   "ui.pageError": "The page could not be displayed.",
+  "ui.appUpdated": "FlacFlow has been updated. Reload to open this page.",
   "ui.reloadPage": "Reload",
   "ui.reconnecting": "Reconnecting…",
   "settingsSearch.rules": "provider store",

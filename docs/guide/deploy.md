@@ -103,6 +103,9 @@ ghcr.io/gianlucameloni/flacflow:latest
 ```
 
 Pin an exact version and check the [release notes](https://github.com/gianlucameloni/flacflow/releases) before upgrading.
+
+A browser tab left open during an update reloads once when you open a page whose files have changed. If music is playing, FlacFlow asks you to reload instead.
+
 On wide screens the header shows the running version next to the logo.
 On an edge build, select **DEV** to see the full version, build time and GitHub commit.
 For troubleshooting, `/api/version` reports the version, channel, base version,
