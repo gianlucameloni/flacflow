@@ -289,6 +289,21 @@ function DestinationEditor<T extends DestinationConfig>({
       </Field>
       <NamingPresets ext={ext} value={value.template} onChange={(template) => set({ template })} />
       <TemplatePreviewList template={value.template} ext={ext === "flac_lite" ? "flac" : ext} prefix={base} intlTitles={intlTitles} intlFormat={intlFormat} />
+      <Field label={t("exportSettings.editions")}>
+        <select className="input" data-testid={`edition-mode-${ext}`} value={value.edition_folders ?? "off"}
+          onChange={(e) => set({ edition_folders: e.target.value as DestinationConfig["edition_folders"] })}>
+          <option value="off">{t("exportSettings.templateOnly")}</option>
+          <option value="compact">{t("exportSettings.sourceEdition", { example: "[24bit-96kHz]" })}</option>
+          <option value="raw">{t("exportSettings.sourceEditionRaw")}</option>
+        </select>
+      </Field>
+      {value.edition_folders && value.edition_folders !== "off" && (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={!!value.edition_provider}
+            onChange={(e) => set({ edition_provider: e.target.checked })} />
+          {t("exportSettings.addProvider")}
+        </label>
+      )}
       <TargetSettings value={value} onChange={set} ext={ext} />
       {!value.usb && <>
       <div className="grid gap-3 sm:grid-cols-3">

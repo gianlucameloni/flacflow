@@ -316,3 +316,19 @@ test("a missing path stays visible in the tree and does not clear a block", asyn
   await details.getByRole("textbox").fill("no-such-file");
   await expect(page.getByTestId("start-export")).toBeDisabled();
 });
+
+test("source resolution labels persist per destination", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti/HDtracks");
+  await api.applyPipeline();
+  await page.goto("/#/settings?tab=export&section=profiles");
+  const mode = page.getByTestId("edition-mode-flac");
+  await expect(mode).toHaveValue("off");
+  await mode.selectOption("compact");
+  await page.getByTestId("unsaved-save").click();
+  await expect(page.getByTestId("unsaved-bar")).toHaveCount(0);
+  await page.reload();
+  await expect(mode).toHaveValue("compact");
+  await expect(page.getByTestId("edition-mode-mp3")).toHaveValue("off");
+  await page.goto("/#/export");
+  await expect(page.getByTestId("edition-folders")).toContainText("kHz]");
+});

@@ -25,6 +25,10 @@ The recorded runs are in Tools › *Export history* (see [Export history](#expor
 
 ### Keeping editions in separate folders
 
+In the export profile, choose *Edition and source resolution* under *Album folder* for each destination that needs separate folders. The default is *Template only*. For example, two purchases can land in `Spectrum [16bit-44.1kHz]` and `Spectrum [24bit-96kHz]` even when you export them months apart. You can also include the provider. The label describes the source, including for MP3 exports. Mixed resolutions use `[Mixed]`. Existing folders stay where they are.
+
+A manual suffix replaces the profile label. When you choose *Keep both*, pick a folder without any existing audio.
+
 Open *Folder name* next to a selected album to add a suffix for this export. Choose *Provider* to use the assigned provider, for example `[Qobuz]`, or *Source resolution* for one such as `[24 bit 96000 Hz]`. You can edit either preset or enter your own text, such as `[2011 remaster]`. Suffixes can use [export template variables](templates.md) and must produce the same label for every track on a destination. For a release with mixed resolutions, use a custom suffix.
 
 After applying the suffix, check *Album folders with suffixes* in the preview for the full paths and review any remaining collisions. The suffix applies to the album folder, including its disc subfolders and accessory files. If the profile has no album folder, FlacFlow adds one above the original layout. This changes where the selected album is exported. Its tags and the profile template stay as they were. Your choices are remembered in the current tab while the workspace is open. To clear a suffix, choose *Profile default*.
