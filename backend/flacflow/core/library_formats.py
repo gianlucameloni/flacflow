@@ -25,11 +25,14 @@ class Variant:
     source: str | None
     provider: str | None
     release_group: str | None
+    edition_tag: str | None
     tracks: dict[tuple[int, int], int] = field(default_factory=dict, compare=False, repr=False)
 
 
 def _compatible(group: list[Variant]) -> bool:
     if len(group) < 2 or len({a.codec for a in group}) != len(group):
+        return False
+    if len({normalized(a.edition_tag) for a in group}) != 1:
         return False
     return all(len({normalized(value) for value in field if value}) <= 1 for field in (
         [a.edition for a in group], [a.release for a in group], [a.source for a in group],
@@ -44,16 +47,16 @@ def grouped(session: Session, conditions: list, preferred: str, *, partial: bool
     album_ids = select(LibraryTrack.album_id).join(LibraryAlbum).where(*conditions)
     rows = session.exec(select(
         LibraryAlbum.id, LibraryAlbum.metadata_key, LibraryAlbum.formats, LibraryAlbum.track_count,
-        LibraryAlbum.edition, LibraryAlbum.release_id, LibraryAlbum.source, LibraryAlbum.provider, LibraryAlbum.release_group_id,
+        LibraryAlbum.edition, LibraryAlbum.release_id, LibraryAlbum.source, LibraryAlbum.provider, LibraryAlbum.release_group_id, LibraryAlbum.edition_tag,
     ).join(LibraryFolder).where(
         LibraryFolder.kind == "export", col(LibraryAlbum.metadata_key).is_not(None),
         col(LibraryAlbum.id).in_(album_ids) if conditions else True,
     ))
     candidates: dict[tuple[str, int], list[Variant]] = defaultdict(list)
-    for aid, key, formats, count, edition, release, source, provider, release_group in rows:
+    for aid, key, formats, count, edition, release, source, provider, release_group, edition_tag in rows:
         codecs = {f.split(" ")[0] for f in formats}
         if len(codecs) == 1 and codecs.issubset(PREFERENCE):
-            variant = Variant(aid, codecs.pop(), count, edition, release, source, provider, release_group)
+            variant = Variant(aid, codecs.pop(), count, edition, release, source, provider, release_group, edition_tag)
             candidates[key, 0 if partial else count].append(variant)
     groups = [g for g in candidates.values() if _compatible(g)]
     if not groups:

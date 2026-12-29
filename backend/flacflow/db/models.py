@@ -477,6 +477,8 @@ class LibraryAlbum(SQLModel, table=True):
     artist_key: str = ""
     title_key: str
     metadata_key: str | None = Field(default=None, index=True)
+    family_key: str | None = Field(default=None, index=True)
+    edition_tag: str | None = None
     release_id: str | None = Field(default=None, index=True)
     release_group_id: str | None = Field(default=None, index=True)
     edition: str | None = None
@@ -513,6 +515,7 @@ class LibraryTrack(SQLModel, table=True):
     embedded_cover: bool = False
     album_tags: dict[str, list[str]] = Field(sa_column=Column(JSON, nullable=False))
 
+    bit_depth: int | None = None
     header_revision: int = 0
     bitrate: int | None = None  # kb/s. Zero if not reported, null until the first header refresh.
     bitrate_mode: str | None = None
