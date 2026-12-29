@@ -13,9 +13,9 @@ from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import Integer, cast, func, or_
 from sqlmodel import Session, col, select
 
-from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack, LibraryTrackValue
+from ..db.models import EditionCopy, LibraryAlbum, LibraryFolder, LibraryTrack, LibraryTrackValue
 from ..i18n import LocalizedValueError, Msg
-from . import library_media, library_stats, tag_schema
+from . import library_editions, library_media, library_stats, tag_schema
 from .library import Access, album_view, confirmed_missing, track_view
 from .library_credits import ROLE_FIELDS
 from .library_formats import Variant, grouped, selected_ids, track_choices
@@ -59,6 +59,7 @@ class Browse(BaseModel):
 
 
 class Page(Browse):
+    edition_profile: int | None = Field(None, ge=1, le=2**53 - 1)
     offset: int = Field(0, ge=0)
     limit: int = Field(50, ge=1, le=100)
 
@@ -68,6 +69,7 @@ class GroupPage(Page):
 
 
 class Queue(Browse):
+    edition_profile: int | None = Field(None, ge=1, le=2**53 - 1)
     album_ids: list[int] | None = None
     track_ids: list[int] | None = None
     scope: Literal["matches", "albums"] = "matches"
@@ -152,7 +154,12 @@ def _available(
 def _format_groups(session: Session, conditions: list, query: Browse) -> dict[int, list[Variant]]:
     if query.metric.partition(":")[0] in library_stats.FILES:
         return {}
-    groups = grouped(session, conditions, query.preferred_format)
+    # Do not let implicit codec matching hide an explicitly selected edition.
+    format_conditions = conditions
+    if getattr(query, "edition_profile", None):
+        linked = select(EditionCopy.album_id).where(col(EditionCopy.album_id).is_not(None))
+        format_conditions = [*conditions, col(LibraryAlbum.id).not_in(linked)]
+    groups = grouped(session, format_conditions, query.preferred_format)
     hidden = [variant.id for variants in groups.values() for variant in variants[1:]]
     if hidden:
         conditions.append(col(LibraryAlbum.id).not_in(selected_ids(hidden)))
@@ -161,6 +168,11 @@ def _format_groups(session: Session, conditions: list, query: Browse) -> dict[in
 
 def albums(session: Session, access: Access, query: Page) -> dict[str, Any]:
     conditions = _conditions(session, query)
+    cards = {}
+    if query.edition_profile and not query.metric:
+        cards, hidden = library_editions.representatives(session, conditions, query.edition_profile)
+        if hidden:
+            conditions.append(col(LibraryAlbum.id).not_in(selected_ids(hidden)))
     groups = _format_groups(session, conditions, query)
     matches = (
         select(LibraryTrack.album_id, func.count().label("matched_tracks")).join(LibraryAlbum).where(*conditions)
@@ -187,7 +199,7 @@ def albums(session: Session, access: Access, query: Page) -> dict[str, Any]:
         if album.id not in available and _available(access, roots, folder, track):
             available.add(album.id)
     return {"items": [
-        {**album_view(album, folder, album.id in available), "matched_tracks": count, "year": album_year,
+        {**cards.get(album.id, {}), **album_view(album, folder, album.id in available), "matched_tracks": count, "year": album_year,
          "variants": [{"id": v.id, "codec": v.codec, "tracks": v.track_count} for v in groups.get(album.id, [])]}
         for album, folder, count, _, album_year in rows
     ], "total": total}
@@ -481,6 +493,13 @@ def album_metadata(session: Session, access: Access, album: LibraryAlbum, folder
 
 def queue(session: Session, access: Access, query: Queue) -> dict[str, Any]:
     conditions = _conditions(session, query)
+    blocked = []
+    if query.edition_profile and not query.metric and query.track_ids is None:
+        cards, hidden = library_editions.representatives(session, conditions, query.edition_profile)
+        blocked = [aid for aid, info in cards.items() if info["favorite_missing"]
+                   and (query.album_ids is None or aid in query.album_ids)]
+        if hidden or blocked:
+            conditions.append(col(LibraryAlbum.id).not_in(selected_ids(hidden + blocked)))
     groups = _format_groups(session, conditions, query)
     if query.album_ids is not None:
         representatives = {v.id: aid for aid, group in groups.items() for v in group}
@@ -501,7 +520,7 @@ def queue(session: Session, access: Access, query: Queue) -> dict[str, Any]:
     roots: dict[int | None, Path | None] = {}
     rows = session.exec(_track_rows().where(*conditions).order_by(*_TRACK_ORDER)).yield_per(256)
     items = []
-    skipped = 0
+    skipped = len(blocked)
     for track, album, folder, copies in _playback_rows(session, rows, choices):
         if _available(access, roots, folder, track):
             item = _track_item(track, album, folder, True)

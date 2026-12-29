@@ -35,10 +35,13 @@ const muted = "text-xs text-zinc-500 dark:text-zinc-400";
 const cell = "px-3 py-2";
 
 function AlbumFormats({ album }: { album: LibraryAlbumResult }) {
+  const t = useT();
   const formats = album.variants?.length ? album.variants.map(v =>
     v.tracks && v.tracks < album.track_count ? `${v.codec} ${v.tracks}/${album.track_count}` : v.codec
   ) : album.formats;
   return <span className="inline-flex max-w-full flex-wrap items-center gap-1">
+    {album.copy_count && <Badge tone="info">{t("editions.count", { n: album.edition_count ?? 1, total: album.copy_count })}</Badge>}
+    {album.favorite_missing && <Badge tone="warn">{t("editions.offline")}</Badge>}
     {formats.map((format, i) => <span key={format}>{i > 0 && " / "}<Badge className="whitespace-normal wrap-anywhere">{format}</Badge></span>)}
   </span>;
 }
@@ -76,7 +79,7 @@ export function LibraryAlbumResults({ albums, grid, open, selected, toggle, size
         <div className="absolute right-2 top-2 z-10 rounded-control bg-white/95 p-1.5 leading-none shadow-2xs dark:bg-zinc-900/95 [@media(hover:hover)]:opacity-0 group-hover/album:opacity-100 group-focus-within/album:opacity-100 has-checked:opacity-100">
           <SelectRow id={a.id} title={a.title} selected={selected} toggle={toggle} />
         </div>
-        {a.available && <button type="button" className="library-play" onClick={() => play(a)}
+        {a.available && !a.favorite_missing && <button type="button" className="library-play" onClick={() => play(a)}
           aria-label={t("library.playTrack", { title: a.title })} title={t("library.play")}>
           <Play size={16} fill="currentColor" aria-hidden />
         </button>}

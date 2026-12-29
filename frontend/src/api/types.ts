@@ -2531,7 +2531,24 @@ export interface LibraryMetadata {
   album_fields: string[];
   extras: { path: string; size: number }[];
 }
+export interface EditionOption {
+  id: number | null;
+  title: string;
+  state: "member" | "suggestion" | "rejected";
+  edition: string | null;
+  label?: string;
+  formats?: string[];
+  quality?: string[];
+  folder?: string;
+  tracks?: number;
+  preferred: boolean;
+  available: boolean;
+}
+
 export interface LibraryAlbumResult extends LibraryAlbum {
+  edition_count?: number;
+  copy_count?: number;
+  favorite_missing?: boolean;
   year: string | null;
   matched_tracks: number;
 }
@@ -2554,7 +2571,7 @@ export const libraryTagFields = ["genre", "albumartist", "year", "composer", "wo
 export type LibraryTagField = (typeof libraryTagFields)[number];
 export type LibraryArtistRole = "main_artist" | "guest_artist" | "credit";
 export type CreditRole = "credit_main" | "credit_guest" | "credit_composer" | "credit_producer" | "credit_performer" | "credit_conductor" | "credit_remixer";
-export type LibraryQuery = LibraryFilters & { metric?: string; preferred_format?: string; q?: string; folder_id?: number; drill?: string[]; directory?: string };
+export type LibraryQuery = LibraryFilters & { edition_profile?: number; metric?: string; preferred_format?: string; q?: string; folder_id?: number; drill?: string[]; directory?: string };
 export interface LibraryGroup extends LibraryFacetValue {
   roles?: Partial<Record<CreditRole, number>>;
   albums: number;

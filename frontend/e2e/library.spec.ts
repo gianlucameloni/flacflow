@@ -332,3 +332,46 @@ test("album cards show the year once and retain edition details and formats", as
     await api.json("delete", `/api/library/folders/${scan.folder_id}`);
   }
 });
+
+test("switch editions without mixing bonus tracks", async ({ api, page, state }) => {
+  const root = path.join(state.exportFlac, "Editions");
+  const source = path.join(state.source, "Acquisti/2026-12 OTOTOY/Night Signals/1_01_Opening.flac");
+  execFileSync("uv", ["run", "--project", "backend", "python", "-c", [
+    "import sys, shutil, pathlib",
+    "from mutagen.flac import FLAC",
+    "for album in ('Spectrum', 'Spectrum (Expanded Edition)'):",
+    "    folder = pathlib.Path(sys.argv[2]) / album",
+    "    folder.mkdir(parents=True)",
+    "    for number, title in enumerate(['Opening', 'Encore'] if '(' in album else ['Opening'], 1):",
+    "        track = FLAC(shutil.copyfile(sys.argv[1], folder / (title + '.flac')))",
+    "        track['ALBUM'] = album",
+    "        track['TITLE'] = title",
+    "        track['TRACKNUMBER'] = str(number)",
+    "        track.save()",
+  ].join("\n"), source, root], { cwd: path.resolve(import.meta.dirname, "../..") });
+  const result = await api.json<{ folder_id: number }>("post", "/api/library/folders", { path: root });
+  try {
+    await expect.poll(async () => (await api.json<{ status: string }>("get", "/api/library/scan")).status).toBe("done");
+    await page.goto("/#/library");
+    const cards = page.getByTestId("library-album");
+    await expect(cards).toHaveCount(2);
+    await cards.filter({ hasText: "Expanded Edition" }).click();
+    const editions = page.getByTestId("library-editions");
+    await editions.locator("summary").click();
+    await editions.getByRole("button", { name: "Add as another edition" }).click();
+    await editions.getByRole("button", { name: "Prefer for my profile" }).click();
+    await expect(editions.getByRole("button", { name: "Clear preference" })).toBeVisible();
+    await expect(page.getByTestId("library-detail")).toContainText("Encore");
+    const selector = editions.getByRole("combobox");
+    const other = await selector.locator("option:not(:checked)").getAttribute("value");
+    await selector.selectOption(other!);
+    await expect(page.getByRole("heading", { name: "Spectrum", exact: true })).toBeVisible();
+    await expect(page.getByTestId("library-detail")).not.toContainText("Encore");
+    await page.getByTestId("library-back").click();
+    await page.getByRole("checkbox", { name: "Group editions" }).check();
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText("Expanded Edition");
+  } finally {
+    await api.json("delete", `/api/library/folders/${result.folder_id}`);
+  }
+});

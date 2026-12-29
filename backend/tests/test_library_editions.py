@@ -66,3 +66,50 @@ def test_unavailable_favorite_never_falls_back_or_relinks_to_ambiguous_copies(cl
     shutil.rmtree(root / "Moved" / "Copy2")
     refresh(client, folder)
     assert preferred()["available"] and preferred()["id"] != other
+
+
+def test_grouped_search_opens_only_the_edition_with_the_bonus(client, settings, make_flac):
+    root = settings.export_flac / "Collection"
+    for name in ("Spectrum", "Spectrum (Expanded Edition)"):
+        tagged(make_flac, root / name / "01.flac", title="Opening", album=name)
+    tagged(make_flac, root / name / "02.flac", title="Encore", album=name, TRACKNUMBER="2")
+    add(client, root)
+    aid, other = [r["id"] for r in sorted(index(client)["items"], key=lambda r: r["title"])]
+    url = f"/api/library/albums/{aid}/editions"
+    for action, target in (("edition", other), ("prefer", aid)):
+        assert client.post(url, json={"other": target, "action": action}).is_success
+    assert index(client)["total"] == 2
+    params = {"edition_profile": 1, "preferred_format": ""}
+    result = index(client, **params, limit=1)
+    assert result["total"] == 1 and result["items"][0]["id"] == aid
+    assert result["items"][0]["edition_count"] == 2
+    assert index(client, **params, q="Encore")["items"][0]["id"] == other
+    for term, expected in (("", ["Opening"]), ("Encore", ["Opening", "Encore"])):
+        queued = client.post("/api/library/queue", json={**params, "scope": "albums", "q": term}).json()
+        assert [row["title"] for row in queued["items"]] == expected
+
+
+def test_spectrum_three_editions_four_copies(client, settings, make_flac):
+    from pathlib import Path
+
+    from mutagen.flac import FLAC
+
+    root = settings.export_flac / "Collection"
+    for folder, label in (("CD", ""), ("HD", ""), ("Bonus", " (Expanded Edition)"), ("New", " (2024 Remaster)")):
+        path = tagged(make_flac, root / folder / "01.flac", album="Spectrum" + label, title="Opening" + label)
+        if folder == "HD":
+            audio = FLAC(path)
+            audio.info.sample_rate = 96000
+            audio.info.bits_per_sample = 24
+            audio.save()
+    add(client, root)
+    ids = {Path(row["folder"]).name: row["id"] for row in index(client)["items"]}
+    url = f"/api/library/albums/{ids['CD']}/editions"
+    for action, folder in (("quality", "HD"), ("edition", "Bonus"), ("edition", "New"), ("prefer", "HD")):
+        assert client.post(url, json={"other": ids[folder], "action": action}).is_success
+    [card] = index(client, edition_profile=1)["items"]
+    assert (card["edition_count"], card["copy_count"], card["id"]) == (3, 4, ids["HD"])
+    choices = {row["id"]: row for row in client.get(url).json()["items"]}
+    assert choices[ids["HD"]]["quality"] == ["24/96"]
+    assert choices[ids["CD"]]["quality"] == ["16/44.1"]
+    assert choices[ids["HD"]]["edition"] == choices[ids["CD"]]["edition"]
