@@ -1,3 +1,4 @@
+import { LibraryEditions } from "./LibraryEditions";
 import { audioQuality, trackQuality } from "./libraryQuality";
 import { LibraryMissing } from "./LibraryMissing";
 import { useQuery } from "@tanstack/react-query";
@@ -155,6 +156,12 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
         </div>}
       </div>
     </div>
+    <LibraryEditions key={a.id} albumId={a.id} open={(id) => {
+      setMatchesOnly(false);
+      setOverride("");
+      void navigate({ to: "/library/album/$albumId", params: { albumId: String(id) }, replace: true,
+        search: {}, state: { libraryOrigin: { query: { preferred_format: "" }, filtered: false } }, resetScroll: false });
+    }} />
     {cover && <Dialog open size="lg" title={a.title} onClose={() => setCover(false)}>
       <img className="mx-auto max-h-[72dvh] object-contain" src={`api/library/albums/${a.id}/cover?size=1024`} alt={a.title} />
     </Dialog>}

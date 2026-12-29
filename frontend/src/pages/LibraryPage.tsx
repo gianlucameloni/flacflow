@@ -1,3 +1,4 @@
+import { useListeners } from "../audio/listeners";
 import { ListenerSelect } from "../components/Listeners";
 import { SimilarMusic } from "../components/SimilarMusic";
 import { LibraryMissing } from "../components/LibraryMissing";
@@ -50,6 +51,7 @@ const modes = {
 type BrowseView = {
   metric?: Metric;
   separateCopies?: boolean;
+  groupEditions?: boolean;
   mode: keyof typeof modes;
   layout: "grid" | "table";
   text: string;
@@ -205,15 +207,17 @@ function LibraryBrowser() {
   const directories = view.directories?.filter((dir) => roots.some((root) => root.id === dir.folder_id)) ?? [];
   const directory = directories.at(-1);
   const tagDrill = trail.map((value) => `${value.field}:${value.key}`);
+  const { id: listener } = useListeners();
+  const grouped = mode === "albums" && view.groupEditions && !view.metric;
   const browseFormat = view.separateCopies ? "" : preferred;
   const query: LibraryQuery = {
-    ...filters, metric: view.metric?.metric, preferred_format: browseFormat, q: search, folder_id: directory?.folder_id ?? active?.id, directory: directory?.path,
+    ...filters, edition_profile: grouped ? listener : undefined, metric: view.metric?.metric, preferred_format: browseFormat, q: search, folder_id: directory?.folder_id ?? active?.id, directory: directory?.path,
     drill: view.artist ? [`${view.artist.field}:${view.artist.key}`, ...tagDrill] : tagDrill,
   };
   const filtered = !!view.metric || !!search || !!query.directory || !!query.drill?.length || Object.values(filters).some((values) => values.length > 0);
   function openAlbum(album: LibraryAlbum, track?: number) {
     void navigate({ to: "/library/album/$albumId", params: { albumId: String(album.id) },
-      search: { track }, state: { libraryOrigin: home ? { query: { preferred_format: preferred }, filtered: false } : { query, filtered } } });
+      search: { track }, state: { libraryOrigin: home ? { query: { preferred_format: preferred }, filtered: false } : { query: grouped ? { ...query, preferred_format: "" } : query, filtered } } });
   }
   const queryPage = (offset: number, limit: number) => {
     const params = libraryParams(query);
@@ -292,6 +296,10 @@ function LibraryBrowser() {
   }, []);
   const [showColumns, setShowColumns] = useState(false);
   const scope = <>
+    {mode === "albums" && !view.metric && <label className="flex items-center gap-2 text-sm">
+      <input type="checkbox" checked={!!view.groupEditions} onChange={(e) => update({ groupEditions: e.target.checked }, true)} />
+      {t("editions.group")}
+    </label>}
     {((facets.data?.facets.format.length ?? 0) > 1 || view.separateCopies) && <label>
       <span className="sr-only">{t("library.copies")}</span>
       <select className="select max-w-full" value={view.separateCopies ? "each" : "group"}

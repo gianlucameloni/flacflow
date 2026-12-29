@@ -103,9 +103,15 @@ def choose(session: Session, aid: int, other: int, action: str, profile: int) ->
     else:
         if not together:
             if len(_members(session, target.family)) > 1:
-                raise fail(409, "purchase.stale")
+                if len(_members(session, anchor.family)) > 1:
+                    raise fail(409, "purchase.stale")
+                anchor, target = target, anchor
             if rejected:
                 session.delete(rejected)
+            for pref in session.exec(select(EditionFavorite).where(EditionFavorite.family == target.family)):
+                if not session.get(EditionFavorite, (pref.profile_id, anchor.family)):
+                    session.add(EditionFavorite(profile_id=pref.profile_id, family=anchor.family, copy_id=pref.copy_id))
+                session.delete(pref)
             target.family = anchor.family
         if action == "quality":
             target.edition = anchor.edition
@@ -149,3 +155,29 @@ def describe(session: Session, access: Access, album: LibraryAlbum, profile: int
             items.append({"id": None, "title": member.label, "edition": member.edition, "state": "member",
                           "available": False, "preferred": bool(pref and pref.copy_id == member.id)})
     return {"items": items, "family": anchor.family if anchor else None}
+
+
+def representatives(session: Session, conditions: list, profile: int) -> tuple[dict, list[int]]:
+    """Restrict candidates to matching albums before choosing a family representative."""
+    matched = set(session.exec(
+        select(LibraryTrack.album_id).join(LibraryAlbum).where(
+            *conditions, col(LibraryAlbum.id).in_(select(EditionCopy.album_id)),
+        ).distinct()
+    ))
+    families = defaultdict(list)
+    for row in session.exec(select(EditionCopy)):
+        families[row.family].append(row)
+    favorites = {f.family: f.copy_id for f in session.exec(
+        select(EditionFavorite).where(EditionFavorite.profile_id == profile)
+    )}
+    cards, hidden = {}, []
+    for family, members in families.items():
+        candidates = [m for m in members if m.album_id in matched]
+        if len(members) < 2 or not candidates:
+            continue
+        favorite = next((m for m in members if m.id == favorites.get(family)), None)
+        first = favorite if favorite in candidates else min(candidates, key=lambda m: m.album_id)
+        hidden.extend(m.album_id for m in candidates if m != first)
+        cards[first.album_id] = {"edition_count": len({m.edition for m in members}), "copy_count": len(members),
+                                 "favorite_missing": bool(favorite and favorite.album_id is None)}
+    return cards, hidden
