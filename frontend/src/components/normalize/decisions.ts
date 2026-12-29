@@ -142,7 +142,7 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
     add({ key: idOf(tag, ids), tag, ids, current: hint.value ? "" : source, value: hint.value ?? "",
       required: required.includes(tag), selected: false, alias: source, conflict: hint.conflict, scope: "album" });
   }
-  if (!aliases.has("EDITION") && all.length && !removed(all, "EDITION") && all.every(id => !filled(id, "EDITION"))) {
+  if (ctx.edition_hint !== undefined && !aliases.has("EDITION") && all.length && !removed(all, "EDITION") && all.every(id => !filled(id, "EDITION"))) {
     add({ key: idOf("EDITION", all), tag: "EDITION", ids: all, current: "", value: ctx.edition_hint ?? "",
       required: required.includes("EDITION"), selected: false, fromTitle: !!ctx.edition_hint, scope: "album" });
   }
