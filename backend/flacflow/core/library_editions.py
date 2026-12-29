@@ -16,6 +16,7 @@ from ..db.models import (
     LibraryTrack,
 )
 from ..i18n import fail
+from . import mastering
 from .editions import split_title
 from .library import Access
 
@@ -150,6 +151,7 @@ def describe(session: Session, access: Access, album: LibraryAlbum, profile: int
         root = access.indexed_root(folder)
         quality = sorted({f"{t.bit_depth}/{t.sample_rate / 1000:g}" for t in tracks[a.id] if t.bit_depth and t.sample_rate})
         items.append({"id": a.id, "title": a.title, "label": a.edition_tag or split_title(a.title)[1] or a.edition,
+                      "mastering": mastering.common([t.album_tags for t in tracks[a.id]]),
                       "formats": a.formats, "quality": quality, "folder": a.folder, "tracks": a.track_count,
                       "edition": member.edition if member else None, "state": state,
                       "preferred": bool(pref and member and pref.copy_id == member.id),

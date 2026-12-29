@@ -298,11 +298,21 @@ function DestinationEditor<T extends DestinationConfig>({
         </select>
       </Field>
       {value.edition_folders && value.edition_folders !== "off" && (
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={!!value.edition_provider}
-            onChange={(e) => set({ edition_provider: e.target.checked })} />
-          {t("exportSettings.addProvider")}
-        </label>
+        <div className="flex flex-wrap gap-3">
+          {([
+            ["edition_mastering", "exportSettings.mastering"],
+            ["edition_catalog", "exportSettings.catalog"],
+            ["edition_country", "exportSettings.country"],
+            ["edition_provider", "exportSettings.addProvider"],
+            ["edition_omit_standard", "exportSettings.omitStandard"],
+          ] as const).map(([key, label]) => (
+            <label key={key} className="flex items-center gap-2 text-sm">
+              <input type="checkbox" data-testid={`${key}-${ext}`} checked={!!value[key]}
+                onChange={(e) => set({ [key]: e.target.checked })} />
+              {t(label)}
+            </label>
+          ))}
+        </div>
       )}
       <TargetSettings value={value} onChange={set} ext={ext} />
       {!value.usb && <>

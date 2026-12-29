@@ -324,10 +324,15 @@ test("source resolution labels persist per destination", async ({ page, api }) =
   const mode = page.getByTestId("edition-mode-flac");
   await expect(mode).toHaveValue("off");
   await mode.selectOption("compact");
+  const mastering = page.getByTestId("edition_mastering-flac");
+  await mastering.check();
+  await page.getByTestId("edition_omit_standard-flac").check();
   await page.getByTestId("unsaved-save").click();
   await expect(page.getByTestId("unsaved-bar")).toHaveCount(0);
   await page.reload();
   await expect(mode).toHaveValue("compact");
+  await expect(mastering).toBeChecked();
+  await expect(page.getByTestId("edition_omit_standard-flac")).toBeChecked();
   await expect(page.getByTestId("edition-mode-mp3")).toHaveValue("off");
   await page.goto("/#/export");
   await expect(page.getByTestId("edition-folders")).toContainText("kHz]");

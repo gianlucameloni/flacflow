@@ -167,3 +167,58 @@ def test_profile_edition_folders_and_keep_both(client, library, settings):
     preview = client.post("/api/export/plan", json=request).json(raw=True)
     assert not preview["ok"]
     assert any(e["code"] == "plan.edition_occupied" for e in preview["errors"])
+
+
+def test_publication_labels_are_optional_exact_and_destination_specific(client, library):
+    from sqlmodel import select
+
+    from flacflow.db.models import Track
+
+    open_ws(client)
+    aid = next(a["id"] for a in client.get("/api/albums").json() if a["name"] == "Night")
+    profile = std_profile(client)
+    req = {"profile_id": profile["id"], "destinations": ["flac", "mp3"], "album_ids": [aid]}
+    response = client.put(f"/api/export-profiles/{profile['id']}", json={
+        **profile, "flac": {**profile["flac"], "edition_folders": "compact", "edition_country": True,
+                            "edition_catalog": True, "edition_mastering": True, "edition_omit_standard": True},
+        "mp3": {**profile["mp3"], "edition_folders": "compact"},
+    })
+    assert response.is_success
+    with Session(client.app.state.engine) as session:
+        for track in session.exec(select(Track).where(Track.album_id == aid)):
+            track.current_tags = {**track.current_tags, "ALBUM": ["Music [CAT-10]"], "EDITION": ["Standard Edition"],
+                                  "RELEASECOUNTRY": ["US"], "CATNO": ["CAT-1"], "MASTERING": ["2024 Remaster"]}
+            session.add(track)
+        session.commit()
+    preview = client.post("/api/export/plan", json=req).json()
+    assert preview["ok"], preview
+    paths = preview["edition_folders"][str(aid)]
+    assert paths["flac"][0].endswith("Music [CAT-10] [2024 Remaster] [CAT-1] [US] [16bit-44.1kHz]")
+    assert paths["mp3"][0].endswith("Music [CAT-10] [Standard Edition] [16bit-44.1kHz]")
+    with Session(client.app.state.engine) as session:
+        track = session.exec(select(Track).where(Track.album_id == aid)).first()
+        track.current_tags = {**track.current_tags, "RELEASECOUNTRY": ["JP"]}
+        session.add(track)
+        session.commit()
+    assert not client.post("/api/export/plan", json=req).json()["ok"]
+    manual = client.post("/api/export/plan", json={**req, "album_folder_suffixes": {str(aid): "[Standard Edition]"}}).json()
+    assert manual["ok"] and manual["edition_folders"][str(aid)]["flac"][0].endswith("Music [CAT-10] [Standard Edition]")
+
+
+def test_mastering_requires_explicit_evidence():
+    from flacflow.core.mastering import common
+
+    assert common([{"DATE": ["2024"], "ALBUM": ["Spectrum"]}]) == ""
+    assert common([{"EDITION": ["Deluxe Edition 2024 Remaster"]}]) == "2024 Remaster"
+    assert common([{"MASTERING": ["Original"]}, {}]) is None
+    assert common([{"ALBUM": ["Spectrum (2024 Remaster)"]}]) == "2024 Remaster"
+
+
+def test_automatic_suffix_rejects_multiple_editions_on_one_track():
+    from flacflow.core.export.planner import DestinationConfig, _source_labels, tpl
+    from flacflow.db.models import Track
+
+    track = Track(current_tags={"EDITION": ["Standard Edition", "Expanded Edition"]},
+                  bit_depth=16, sample_rate=44100, lossy=False)
+    labels, error = _source_labels([track], "", DestinationConfig(edition_folders="compact"), tpl.SanitizeConfig())
+    assert not labels and error is not None
