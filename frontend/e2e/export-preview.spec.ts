@@ -279,7 +279,9 @@ test("destination counts open only matching files and preserve the export scope"
   page.on("request", r => { if (r.url().endsWith("/api/export/plan")) plans++; });
   await page.goto("/#/export");
   const details = page.getByTestId("plan-rows");
-  await expect(details.getByRole("button", { name: "Tutti 7", exact: true })).toBeVisible();
+  await expect(details.getByTestId("plan-size")).toHaveText("1 album · 3 tracce");
+  await expect(details.getByTestId("preview-results")).toHaveCount(0);
+  await expect(details.getByRole("button", { name: "Tutti 7", exact: true })).toHaveCount(0);
   await expect(details.getByTestId("plan-output")).toHaveCount(7);
   const search = details.getByRole("textbox");
   await search.fill("not-a-match");

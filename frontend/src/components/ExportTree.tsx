@@ -20,7 +20,7 @@ function Branch({ node, tools }: { node: Folder; tools: LineTools }) {
       return <li key={row.id} className="py-0.5" data-testid="tree-file">
         <div className="flex flex-wrap items-center gap-2">
           {row.kind === "track"
-            ? <button type="button" className="wrap-anywhere text-left hover:underline" aria-expanded={tools.isOpen(row)} disabled={!tools.tagsAvailable}
+            ? <button type="button" className="link wrap-anywhere text-left" aria-expanded={tools.isOpen(row)} disabled={!tools.tagsAvailable}
                 onClick={(e) => tools.onTags(row, e.currentTarget)}>{name}</button>
             : <span className="wrap-anywhere">{name}</span>}
           <OutputStatus row={row} tools={tools} />

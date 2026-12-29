@@ -59,6 +59,8 @@ export function ExportFiles({ plan, rows, input, albums, tracks, layout, onLayou
     return [Number(id), album ? `${albumTitle(album)} ${album.artist ?? ""}` : plan.albums[id]!];
   })), [plan, summaries]);
   const grouped = useMemo(() => groupAlbums(rows), [rows]);
+  const trackCount = useMemo(() => grouped.reduce((sum, album) =>
+    sum + album.lines.filter(line => line.kind === "track").length, 0), [grouped]);
   const found = useMemo(() => {
     const hits = new Set<number>();
     const counts: Partial<Record<string, number>> = {};
@@ -81,6 +83,9 @@ export function ExportFiles({ plan, rows, input, albums, tracks, layout, onLayou
     Object.values(line.cells).filter(row => found.hits.has(row.id)))), [shown, found]);
   const filtered = active.destination !== "all" || active.category !== "all" || active.state !== "all" || !!active.needle.trim();
   const searching = active.state !== "all" || active.category !== "all" || !!active.needle.trim();
+
+  const states = chipStates.filter(state => found.counts[state] || active.state === state);
+  const showStates = states.length > 1 || active.state !== "all";
 
   // Opening search results must not change the collector's unfiltered layout.
   const closedKey = searching ? "filteredClosed" : "closed";
@@ -149,6 +154,7 @@ export function ExportFiles({ plan, rows, input, albums, tracks, layout, onLayou
     select(row);
     document.querySelector(`[data-line="${line.key}"]`)?.scrollIntoView({ block: "nearest" });
   };
+  const album = current && summaries.get(current.album_id);
   const formats = current ? planned.flatMap(d => rows.find(row => row.kind === "track" && row.track_id === current.track_id && row.destination === d) ?? []) : [];
 
   const tools: LineTools = {
@@ -174,13 +180,22 @@ export function ExportFiles({ plan, rows, input, albums, tracks, layout, onLayou
     <section className="space-y-3" data-testid="plan-rows" aria-labelledby="export-files-title">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <h3 id="export-files-title" className="text-base font-semibold">{t("export.fileDetailsN", { n: rows.length })}</h3>
+        <span className="text-xs text-zinc-600 dark:text-zinc-400" data-testid="plan-size">
+          {t("count.album", { n: grouped.length })} · {t("count.track", { n: trackCount })}
+        </span>
         {view === "albums" && grouped.length > 1 && !searching && (
           <button type="button" className="link text-xs" onClick={() => onLayout(value => ({ ...value, closed: value.closed.length ? [] : grouped.map(album => album.id) }))}>
             {t(closed.length ? "preview.expandAll" : "preview.collapseAll")}
           </button>
         )}
       </div>
-      <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("listen.help")}</p>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-zinc-600 dark:text-zinc-400">
+        <p>{t("preview.inspect")}</p>
+        <details className="text-xs">
+          <summary>{t("preview.listen")}</summary>
+          <p className="mt-1">{t("listen.help")}</p>
+        </details>
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         {planned.length > 1 && (
           <Segmented size="sm" label={t("export.destination")} value={active.destination}
@@ -197,26 +212,32 @@ export function ExportFiles({ plan, rows, input, albums, tracks, layout, onLayou
         <input className="input w-64 max-w-full" placeholder={t("preview.search")} aria-label={t("export.filterTheRows")}
           value={query.needle} onChange={(e) => setQuery({ needle: e.target.value })} />
       </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <FilterChip active={active.state === "all"} count={found.total} onClick={() => setQuery({ state: "all" })}>{t("preview.any")}</FilterChip>
-        {chipStates.filter(state => found.counts[state] || active.state === state).map(state => (
-          <FilterChip key={state} active={active.state === state} count={found.counts[state] ?? 0} onClick={() => setQuery({ state })}>{t(`preview.${state}`)}</FilterChip>
-        ))}
-        {active.category !== "all" && (
-          <FilterChip active onClick={() => setQuery({ category: "all" })}>{t(`preview.${active.category}`)}</FilterChip>
-        )}
-      </div>
-      <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
-        <p tabIndex={-1} ref={statusRef} role="status" data-testid="preview-results" className="scroll-mt-40">
-          {t("preview.results", { matches: found.hits.size, total: rows.length })}
-        </p>
-        {filtered && <Button size="sm" onClick={() => setQuery(defaultQuery)}>{t("preview.reset")}</Button>}
-        <span>{t("preview.scope")}</span>
-      </div>
+      {(showStates || active.category !== "all") && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {showStates && <>
+            <FilterChip active={active.state === "all"} count={found.total} onClick={() => setQuery({ state: "all" })}>{t("preview.any")}</FilterChip>
+            {states.map(state => (
+              <FilterChip key={state} active={active.state === state} count={found.counts[state] ?? 0} onClick={() => setQuery({ state })}>{t(`preview.${state}`)}</FilterChip>
+            ))}
+          </>}
+          {active.category !== "all" && (
+            <FilterChip active onClick={() => setQuery({ category: "all" })}>{t(`preview.${active.category}`)}</FilterChip>
+          )}
+        </div>
+      )}
+      {filtered && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+          <p tabIndex={-1} ref={statusRef} role="status" data-testid="preview-results" className="scroll-mt-40">
+            {t("preview.results", { matches: found.hits.size, total: rows.length })}
+          </p>
+          <Button size="sm" onClick={() => setQuery(defaultQuery)}>{t("preview.reset")}</Button>
+          <span>{t("preview.scope")}</span>
+        </div>
+      )}
       {comparison}
       {shown.length === 0 ? <p className="py-4 text-center text-sm text-zinc-500 dark:text-zinc-400">{t("export.noRows")}</p>
         : view === "folders" ? <ExportTree key={plan.token} rows={outputs} tools={tools} />
-        : <div className="export-files"><div className={`space-y-3 ${dests.length > 2 ? "export-many" : ""}`} data-testid="plan-albums">
+        : <div className="export-files"><div className={`space-y-3 ${dests.length > 2 ? "export-many" : "export-columns"}`} data-testid="plan-albums">
           {shown.map(album => <ExportAlbumCard key={album.id} album={album} full={grouped.find(a => a.id === album.id)!} summary={summaries.get(album.id)}
             dests={dests} open={!closed.includes(album.id)} onToggle={() => toggle(album.id)} tools={tools} />)}
         </div></div>}
@@ -229,6 +250,7 @@ export function ExportFiles({ plan, rows, input, albums, tracks, layout, onLayou
       {current && createPortal(
         <TrackTagsDrawer
           row={current}
+          album={album ? [albumTitle(album), album.artist].filter(Boolean).join(" — ") : plan.albums[current.album_id]}
           plan={plan}
           formats={formats}
           onFormat={(row) => { opener.current = null; select(row); }}
