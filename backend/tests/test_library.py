@@ -639,3 +639,173 @@ def test_changed_parent_keeps_verifiable_legacy_tracks_during_export(client, set
     assert tracks(client, album) == [track]
     assert index(client)["total"] == 2
     assert client.get("/api/library/folders").json()[0]["id"] == folder
+
+
+def remount(client, folder_id):
+    """Leave the index as a restart does: same files, but every device and inode number is out of date."""
+    from sqlmodel import Session, select
+
+    from flacflow.db.models import LibraryAlbum, LibraryFolder, LibraryTrack
+
+    def renumber(signature):
+        return ":".join(["1", "2", *signature.split(":")[2:]])
+
+    with Session(client.app.state.engine) as session:
+        session.get(LibraryFolder, folder_id).identity = "1:2"
+        for track in session.exec(select(LibraryTrack)):
+            track.signature = renumber(track.signature)
+        for album in session.exec(select(LibraryAlbum)):
+            album.sample_signature = renumber(album.sample_signature)
+        session.commit()
+
+
+def saved_identity(client, folder_id):
+    from sqlmodel import Session
+
+    from flacflow.db.models import LibraryFolder
+
+    with Session(client.app.state.engine) as session:
+        return session.get(LibraryFolder, folder_id).identity
+
+
+def count_reads(monkeypatch):
+    names = []
+    digest = library._content_digest
+    monkeypatch.setattr(library, "_content_digest", lambda path, *args: (names.append(path.name), digest(path, *args))[1])
+    return names
+
+
+def test_restart_keeps_library_available_without_reading_audio(client, settings, make_flac, monkeypatch):
+    from sqlmodel import Session
+
+    from flacflow.db.models import LibraryTrack
+
+    root = settings.export_flac / "Music"
+    path = tagged(make_flac, root / "Album" / "01.flac")
+    path.with_suffix(".lrc").write_text("[00:01.00]Line", encoding="utf-8")
+    (path.parent / "cover.jpg").write_bytes(jpeg_bytes())
+    folder = add(client, root)
+    album = index(client)["items"][0]["id"]
+    before = tracks(client, album)
+    _, auth = credentials(client, fmt="FLAC")
+    client.put(ADMIN, json={"enabled": True})
+    remount(client, folder)
+
+    assert tracks(client, album) == before
+    assert client.get("/api/library/folders").json()[0]["available"]
+    assert client.get(f"/api/library/albums/{album}/cover").status_code == 200
+    assert client.get(f"/api/library/tracks/{before[0]['id']}/lyrics").json()["synced_lyrics"] == "[00:01.00]Line"
+    assert client.get("/rest/stream.view", params=auth | {"id": before[0]["id"]}).content == path.read_bytes()
+
+    reads = count_reads(monkeypatch)
+    assert refresh(client, folder)["status"] == "done"
+    assert reads == [] and tracks(client, album) == before
+    assert saved_identity(client, folder) != "1:2"
+
+    # An index from before checksums were added keeps its track IDs too.
+    with Session(client.app.state.engine) as session:
+        session.get(LibraryTrack, before[0]["id"]).content_sha256 = None
+        session.commit()
+    remount(client, folder)
+    assert refresh(client, folder)["status"] == "done"
+    assert reads == ["01.flac"] and tracks(client, album) == before
+
+
+def test_restart_keeps_absent_tracks_until_reviewed(client, settings, make_flac):
+    root = settings.export_flac / "Music"
+    tagged(make_flac, root / "Album" / "01.flac")
+    gone = tagged(make_flac, root / "Album" / "02.flac", title="Second", TRACKNUMBER="2")
+    alone = tagged(make_flac, root / "Other" / "01.flac", album="Other")
+    folder = add(client, root)
+    albums = {a["title"]: a["id"] for a in index(client)["items"]}
+    before = {title: tracks(client, aid) for title, aid in albums.items()}
+    gone.unlink()
+    shutil.rmtree(alone.parent)
+    remount(client, folder)
+
+    for _ in range(2):  # a later scan must not drop them either
+        assert refresh(client, folder)["status"] == "done"
+        assert [t["issue"] for t in tracks(client, albums["Études"])] == [None, "missing"]
+        assert [t["issue"] for t in tracks(client, albums["Other"])] == ["missing"]
+        assert {t: [r["id"] for r in tracks(client, a)] for t, a in albums.items()} == {
+            t: [r["id"] for r in rows] for t, rows in before.items()}
+        [view] = client.get("/api/library/folders").json()
+        assert (view["albums"], view["tracks"]) == (2, 3)
+        assert {a["title"]: a["track_count"] for a in index(client)["items"]} == {"Études": 2, "Other": 1}
+
+    body = {"scope": "albums", "ids": list(albums.values())}
+    preview = client.post("/api/library/missing", json=body).json()
+    assert sorted(preview["paths"]) == sorted([str(gone), str(alone)])
+    assert client.post("/api/library/missing", json=body | {"token": preview["token"]}).json() == {"removed": 2}
+    [view] = client.get("/api/library/folders").json()
+    assert (view["albums"], view["tracks"]) == (1, 1)
+    assert refresh(client, folder)["status"] == "done"
+    assert saved_identity(client, folder) != "1:2"
+
+
+def test_empty_mount_never_reports_tracks_as_deleted(client, settings, make_flac):
+    root = settings.export_flac / "Music"
+    tagged(make_flac, root / "01.flac")
+    folder = add(client, root)
+    album = index(client)["items"][0]["id"]
+    root.rename(root.with_name("Original"))
+    root.mkdir()
+    remount(client, folder)
+    assert tracks(client, album)[0]["issue"] == "rootChanged"
+    assert not client.get("/api/library/folders").json()[0]["available"]
+    assert client.post("/api/library/missing", json={"scope": "albums", "ids": [album]}).json()["paths"] == []
+    result = refresh(client, folder)
+    assert result["status"] == "error" and result["error"]["code"] == "library.mount_changed"
+    assert index(client)["total"] == 1
+
+
+def test_file_moved_between_disks_stays_available_and_is_read_once(client, settings, make_flac, monkeypatch):
+    root = settings.export_flac / "Music"
+    path = tagged(make_flac, root / "01.flac")
+    tagged(make_flac, root / "02.flac", title="Second", TRACKNUMBER="2")
+    folder = add(client, root)
+    album = index(client)["items"][0]["id"]
+    before = tracks(client, album)
+    shutil.copy2(path, path.with_suffix(".tmp")).replace(path)
+    assert tracks(client, album) == before
+    reads = count_reads(monkeypatch)
+    for _ in range(2):
+        assert refresh(client, folder)["status"] == "done"
+    assert reads == ["01.flac"] and tracks(client, album) == before
+
+
+def test_scan_reuses_checksums_from_verified_exports(client, settings, make_flac, monkeypatch):
+    from sqlmodel import Session
+
+    from flacflow.core.history import fingerprint
+    from flacflow.db.models import HistoryFile, HistoryRun
+
+    root = settings.export_flac / "Music"
+    known = tagged(make_flac, root / "01.flac")
+    edited = tagged(make_flac, root / "02.flac", title="Second", TRACKNUMBER="2")
+    unverified = tagged(make_flac, root / "03.flac", title="Third", TRACKNUMBER="3")
+    with Session(client.app.state.engine) as session:
+        run = HistoryRun()
+        session.add(run)
+        session.flush()
+        for path in (known, edited, unverified):
+            size, mtime, sha = fingerprint(path)
+            session.add(HistoryFile(run_id=run.id, destination="flac", dest_path=str(path), size=size, sha256=sha,
+                                    mtime_ns=mtime - (path == edited),
+                                    status="written" if path == unverified else "verified"))
+        session.commit()
+    reads = count_reads(monkeypatch)
+    add(client, root)
+    assert sorted(reads) == ["02.flac", "03.flac"]
+
+
+def test_indexing_a_real_export_does_not_read_the_audio_again(client, settings, library, monkeypatch):
+    from test_cleanup import export
+
+    open_ws(client)
+    export(client, ["Blue"])
+    exported = list(settings.export_flac.rglob("*.flac"))
+    reads = count_reads(monkeypatch)
+    add(client, settings.export_flac)
+    assert exported and reads == []
+    assert client.get("/api/library/folders").json()[0]["tracks"] == len(exported)

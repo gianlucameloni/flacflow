@@ -30,10 +30,10 @@ _SONG_ORDER = (
 )
 
 
-def export_root(access: Access, folder: LibraryFolder, *, track_only: bool = False) -> Path | None:
+def export_root(access: Access, folder: LibraryFolder) -> Path | None:
     if folder.kind != "export":
         return None
-    root = access.track_root(folder) if track_only else access.indexed_root(folder)
+    root = access.indexed_root(folder)
     if root is not None and any(root.is_relative_to(path) for path in access.exports):
         return root
     return None
@@ -170,7 +170,7 @@ class _Catalog:
         self.folders: dict[int, tuple[LibraryFolder, Path]] = {
             folder.id: (folder, root) for folder in session.exec(folders)
             # Keep indexed metadata visible during refresh. Media reads verify each file separately.
-            if (root := export_root(self.access, folder, track_only=True)) is not None
+            if (root := export_root(self.access, folder)) is not None
         }
         self.in_exports = col(LibraryAlbum.folder_id).in_(_selected(self.folders))
 

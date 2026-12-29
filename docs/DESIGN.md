@@ -118,7 +118,7 @@ An export profile stores per-destination templates, folders, codec and cover opt
 
 The purchase queue feeds the workspace one purchase at a time. Version integration and multi-artist review record changes in the workspace overlay. Export audit compares planned and existing copies and can narrow a new preview to a single destination. Listening to copies and applying player EQ do not modify audio files.
 
-The [Library](guide/tools.md) indexes copies separately from the active workspace. It supplies search, playlists and optional Subsonic playback. Refresh reuses unchanged track metadata and search facets when the album context stays the same. A refresh caches a SHA-256 digest of each complete file. When the filesystem signature changes, only matching bytes at the same path preserve a track ID. If the root identity changes, refresh bypasses the cache and requires a match for every previous track before publishing. Track playback requires an allowed root and the full file signature even when the parent directory identity changes. A legacy track without a checksum can establish one on a changed root only if its file signature matches. Unsigned sidecars require the indexed directory identity. A change to the derivation of indexed fields requires a header revision bump or a migration to rebuild them.
+The [Library](guide/tools.md) indexes copies separately from the active workspace. It supplies search, playlists and optional Subsonic playback. Refresh reuses unchanged track metadata and search facets when the album context stays the same. A refresh caches a SHA-256 digest of each complete file. File signatures include device and inode numbers, but comparisons with the index ignore them because FUSE mounts reassign them. Playback requires an allowed root and a matching path, size and mtime. A cached digest also requires the same ctime. A new track, or one without a digest, can take it from a verified export with the same path, size and mtime. Otherwise the scan reads the whole file. When size, mtime or ctime changes, only matching bytes at the same path preserve a track ID. If the root identity changes, refresh must recognize at least one previous track before publishing. It keeps absent tracks, along with the old root identity, until someone removes them or the files return. A change to the derivation of indexed fields requires a header revision bump or a migration to rebuild them.
 
 *Workspace* owns the purchase browser, album and track views, and the cross-album review. *Export* and *Cleanup* are steps in that workspace. *Tools* opens operations such as Compare, Folder check, Apply structure and tags, and Export history. *Settings* holds configuration that survives the session. A shared jobs bar exposes progress while the user navigates. See [Tools](guide/tools.md) and [Settings](guide/settings.md).
 
@@ -269,7 +269,7 @@ This read-only job can inspect an export or reference folder. It decodes support
 
 ### 14.5 History for information only
 
-*Tools › Export history* lists runs and files. Retention defaults to 90 days. Zero disables age-based pruning. Clearing a history entry removes its record and leaves the music files on disk.
+*Tools › Export history* lists runs and files. Retention defaults to 90 days. Zero disables age-based pruning. Clearing a history entry removes its record and leaves the music files on disk. A Library scan can reuse the checksum of a verified export after matching its path, size and mtime. This saves a full read and has no effect on exports or cleanup.
 
 ### 14.6 Purchase inbox
 

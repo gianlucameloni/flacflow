@@ -125,7 +125,7 @@ def _indexed_song(
     ).first()
     if row is not None:
         track, album, folder = row
-        root = subsonic_catalog.export_root(access, folder, track_only=True) if exports_only else access.track_root(folder)
+        root = subsonic_catalog.export_root(access, folder) if exports_only else access.indexed_root(folder)
         if access.file(root, track.path, track.signature) is not None:
             return track, album
     raise FileNotFoundError(track_id)
@@ -255,7 +255,7 @@ def _pick_matching(
 ) -> list[dict]:
     selected = []
     for track, album, folder in candidates:
-        root = access.track_root(folder)
+        root = access.indexed_root(folder)
         if access.file(root, track.path, track.signature) is not None:
             selected.append(_track_view(track, album))
             if len(selected) == limit:
@@ -417,7 +417,7 @@ def dashboard(session: Session, access: library.Access, days: int, page: int, pr
             if (album.id in offered or len(completed) >= album.track_count
                     or key_for(track, album) in completed):
                 continue
-            if access.file(access.track_root(folder), track.path, track.signature) is not None:
+            if access.file(access.indexed_root(folder), track.path, track.signature) is not None:
                 result["unfinished_albums"].append({
                     **_track_view(track, album), "completed": len(completed), "total": album.track_count,
                 })

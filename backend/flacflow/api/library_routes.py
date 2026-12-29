@@ -63,7 +63,7 @@ def discovery(
 def list_folders(session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep)) -> list[dict[str, Any]]:
     access = library.Access(settings)
     folders = session.exec(select(LibraryFolder).order_by(col(LibraryFolder.path)))
-    return [library.folder_view(folder, access) for folder in folders]
+    return [library.folder_view(session, folder, access) for folder in folders]
 
 
 @router.get("/folders/artists")
@@ -201,7 +201,7 @@ def _track_source(session: Session, access: library.Access, track_id: int) -> tu
         raise fail(404, "library.not_found")
     track, folder = rows
     root = access.indexed_root(folder)
-    src = access.file(root or access.track_root(folder), track.path, track.signature)
+    src = access.file(root, track.path, track.signature)
     if src is None:
         raise fail(404, "library.track_unavailable")
     return track, src, root

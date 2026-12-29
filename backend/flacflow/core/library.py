@@ -37,6 +37,8 @@ from .library_media import (
     file_signature,
     musicbrainz_id,
     read_track,
+    same_content,
+    same_version,
     tag_number,
 )
 from .library_metadata import browse_values
@@ -64,6 +66,7 @@ class Access:
         self.exports = [r.resolve() for r in settings.allowed_roots]
         self.references = [r.resolve() for r in dst.effective_reference_roots(settings)]
         self.guard = dst.Guard(settings, with_reference=False)
+        self._recognized: dict[int | None, bool] = {}
 
     def kind(self, path: Path) -> str:
         if self.guard.dir_problem(path) is None:
@@ -85,8 +88,7 @@ class Access:
         except (OSError, RuntimeError) as exc:
             raise LibraryError(Msg("library.folder_unavailable"), 404) from exc
 
-    def track_root(self, folder: LibraryFolder) -> Path | None:
-        """For signed track reads only. All other reads still require the indexed directory."""
+    def indexed_root(self, folder: LibraryFolder) -> Path | None:
         if self.folder_ids is not None and folder.id not in self.folder_ids:
             return None
         try:
@@ -97,14 +99,22 @@ class Access:
             pass
         return None
 
-    def indexed_root(self, folder: LibraryFolder) -> Path | None:
-        path = self.track_root(folder)
+    def recognized(self, session: Session, folder: LibraryFolder) -> bool:
+        """Tell a restarted share from another mount at the same path. One indexed file is enough."""
+        if folder.id not in self._recognized:
+            self._recognized[folder.id] = self._recognize(session, folder)
+        return self._recognized[folder.id]
+
+    def _recognize(self, session: Session, folder: LibraryFolder) -> bool:
+        root = self.indexed_root(folder)
         try:
-            if path and (folder.identity is None or _dir_identity(path.stat()) == folder.identity):
-                return path
+            if root is None or folder.identity in (None, _dir_identity(root.stat())):
+                return root is not None
         except OSError:
-            pass
-        return None
+            return False
+        rows = session.exec(select(LibraryTrack.path, LibraryTrack.signature).join(LibraryAlbum)
+                            .where(LibraryAlbum.folder_id == folder.id))
+        return folder.track_count == 0 or any(self.file(root, path, signature) for path, signature in rows)
 
     def directory(self, root: Path | None, path: Path) -> bool:
         if root is None or not path.is_relative_to(root):
@@ -114,17 +124,6 @@ class Access:
         except (OSError, RuntimeError):
             return False
 
-    def root_problem(self, folder: LibraryFolder) -> str:
-        # Only called after indexed_root refused this folder. Never reveal a hidden path.
-        if self.folder_ids is None or folder.id in self.folder_ids:
-            try:
-                path, _ = self.select(folder.path)
-                if str(path) == folder.path and folder.identity and _dir_identity(path.stat()) != folder.identity:
-                    return "rootChanged"
-            except (LibraryError, OSError):
-                pass
-        return "offline"
-
     def file(self, root: Path | None, raw: str, signature: str | None = None) -> Path | None:
         path = Path(raw)
         if not self.directory(root, path.parent):
@@ -132,16 +131,16 @@ class Access:
         try:
             info = path.lstat()
             if (stat.S_ISREG(info.st_mode) and not dst.is_link_stat(info)
-                    and (signature is None or file_signature(info) == signature) and os.access(path, os.R_OK)):
+                    and (signature is None or same_version(signature, info)) and os.access(path, os.R_OK)):
                 return path
         except OSError:
             pass
         return None
 
 
-def folder_view(folder: LibraryFolder, access: Access) -> dict[str, Any]:
+def folder_view(session: Session, folder: LibraryFolder, access: Access) -> dict[str, Any]:
     return {"id": folder.id, "path": folder.path, "kind": folder.kind,
-            "available": access.indexed_root(folder) is not None, "scanned_at": folder.scanned_at,
+            "available": access.recognized(session, folder), "scanned_at": folder.scanned_at,
             "albums": folder.album_count, "tracks": folder.track_count}
 
 
@@ -297,15 +296,20 @@ def _content_digest(path: Path, signature: str, cancel: threading.Event) -> str:
 
 
 def _same_file(track: LibraryTrack, row: dict[str, Any]) -> bool:
-    if track.content_sha256:
-        return track.content_sha256 == row["content_sha256"]
-    # A legacy row can establish its first checksum only with the full original file signature.
-    return track.signature == row["signature"]
+    return (same_content(track.signature, row["signature"])
+            or bool(track.content_sha256) and track.content_sha256 == row["content_sha256"])
+
+
+def _summarize(album: LibraryAlbum, tracks: list[LibraryTrack]) -> None:
+    album.track_count = len(tracks)
+    album.formats = sorted({t.format for t in tracks})
+    album.sample_path, album.sample_signature = tracks[0].path, tracks[0].signature
+    album.cover_audio = next((t.path for t in tracks if t.embedded_cover), None)
 
 
 def _scan(
-    root: Path, access: Access, previous: dict[str, dict[str, Any]], disc_regex: str, cover_names: list[str],
-    cancel: threading.Event, progress: Callable[..., None],
+    root: Path, access: Access, previous: dict[str, dict[str, Any]], exported: dict[str, tuple[int, int, str]],
+    disc_regex: str, cover_names: list[str], cancel: threading.Event, progress: Callable[..., None],
 ) -> list[tuple[dict[str, Any], list[dict[str, Any]]]]:
     kind = access.kind(root)
     disc_re = re.compile(disc_regex, re.IGNORECASE)
@@ -339,13 +343,19 @@ def _scan(
                     continue
                 signature = file_signature(info)
                 old = previous.get(str(path))
-                if old and old["signature"] == signature and old["browse_tags"] is not None and old.get("header_revision") == HEADER_REVISION:
+                unchanged = old is not None and same_content(old["signature"], signature)
+                if old and unchanged and old["browse_tags"] is not None and old.get("header_revision") == HEADER_REVISION:
                     track = {**old, "disc": tag_number(T.get_first(old["album_tags"], "DISCNUMBER"))}
                 else:
                     track = read_track(path, signature)
-                if old and old["signature"] == signature and old.get("content_sha256"):
+                known = exported.get(str(path))
+                if old and unchanged and old.get("content_sha256"):
                     track["content_sha256"] = old["content_sha256"]
+                elif (known and known[:2] == (info.st_size, info.st_mtime_ns)
+                      and (old is None or unchanged)):
+                    track["content_sha256"] = known[2]
                 else:
+                    # Reading whole files dominates a scan on hard disks. Keep this the last resort.
                     track["content_sha256"] = _content_digest(path, signature, cancel)
                 if file_signature(path.lstat()) != signature:
                     raise OSError("audio changed during scan")
@@ -410,7 +420,7 @@ def _scan(
 
 
 def confirmed_missing(access: Access, folder: LibraryFolder, raw: str) -> bool:
-    """Only a missing component under a readable, unchanged root proves absence."""
+    """Only a missing component under a readable root proves absence. Callers check Access.recognized."""
     root = access.indexed_root(folder)
     path = Path(raw)
     if root is None or not folder.identity or not path.is_relative_to(root) or ".." in path.parts:
@@ -536,7 +546,8 @@ class LibraryIndex:
                 .join(LibraryFolder, LibraryAlbum.folder_id == LibraryFolder.id)
                 .where(col(field).in_(selected_ids(ids))).order_by(col(LibraryTrack.id))
             ).all()
-            missing = [(t, a, f) for t, a, f in rows if confirmed_missing(access, f, t.path)]
+            missing = [(t, a, f) for t, a, f in rows
+                       if access.recognized(session, f) and confirmed_missing(access, f, t.path)]
             snapshot = [(t.id, t.path, t.signature, a.id, f.id, f.identity) for t, a, f in missing]
             digest = hashlib.sha256(json.dumps(snapshot).encode()).hexdigest()
             if token is None:
@@ -557,10 +568,7 @@ class LibraryIndex:
                     session.delete(album)
                     folder.album_count -= 1
                     continue
-                album.track_count = len(kept)
-                album.formats = sorted({t.format for t in kept})
-                album.sample_path, album.sample_signature = kept[0].path, kept[0].signature
-                album.cover_audio = next((t.path for t in kept if t.embedded_cover), None)
+                _summarize(album, list(kept))
             session.commit()
         self.bus.publish("library.changed", {})
         return {"removed": len(missing)}
@@ -586,6 +594,9 @@ class LibraryIndex:
         return self.state()
 
     def _run(self, folder_id: int, root: Path, kind: str) -> None:
+        # Imported here because history loads the listening code, which imports this module.
+        from .history import verified_digests
+
         cancel = self._cancel
         status = "done"
         error = None
@@ -599,14 +610,13 @@ class LibraryIndex:
                 disc_regex = get_disc_regex(session, self.settings)
                 folder = session.get(LibraryFolder, folder_id)
                 assert folder is not None
-                previous = {}
                 if folder.identity and folder.identity != identity:
                     log.warning("Library folder %s identity changed: indexed device:inode %s, current %s",
                                 folder_id, folder.identity, identity)
-                if folder.identity == identity:
-                    old = session.exec(select(LibraryTrack).join(LibraryAlbum).where(LibraryAlbum.folder_id == folder_id))
-                    previous = {t.path: t.model_dump(exclude={"id", "album_id"}) for t in old}
-            catalog = _scan(root, access, previous, disc_regex, cover_names, cancel, self._emit)
+                old = session.exec(select(LibraryTrack).join(LibraryAlbum).where(LibraryAlbum.folder_id == folder_id))
+                previous = {t.path: t.model_dump(exclude={"id", "album_id"}) for t in old}
+                exported = verified_digests(session, root)
+            catalog = _scan(root, access, previous, exported, disc_regex, cover_names, cancel, self._emit)
             _alive(cancel)
             current_access = Access(self.settings)
             if (_dir_identity(root.stat()) != identity or not current_access.directory(root, root)
@@ -639,17 +649,22 @@ class LibraryIndex:
                 select(LibraryTrack).join(LibraryAlbum).where(LibraryAlbum.folder_id == folder_id)
             )}
             track_data = {t["path"]: t for _, rows in catalog for t in rows}
-            # A different mount must not silently replace the indexed collection.
-            if folder.identity and folder.identity != identity and any(
-                path not in track_data or not _same_file(track, track_data[path])
-                for path, track in tracks.items()
+            # A different mount must not silently replace the indexed collection. After a restart, one disk
+            # of a share can also be absent, so keep missing tracks until someone reviews them.
+            remounted = bool(folder.identity) and folder.identity != identity
+            if remounted and tracks and not any(
+                path in track_data and _same_file(track, track_data[path]) for path, track in tracks.items()
             ):
                 raise LibraryError(Msg("library.mount_changed"), 409)
+            absent: dict[int, list[LibraryTrack]] = defaultdict(list)
             for path, track in list(tracks.items()):
                 _alive(cancel)
-                if path not in track_data or not _same_file(track, track_data[path]):
+                if remounted and path not in track_data:
+                    absent[track.album_id].append(track)
+                elif path not in track_data or not _same_file(track, track_data[path]):
                     session.delete(track)
                     del tracks[path]
+            kept = sum(map(len, absent.values()))
             session.flush()
             targets = []
             for data, rows in catalog:
@@ -699,13 +714,19 @@ class LibraryIndex:
                     if len(facets) >= 256:
                         write_values()
             write_values()  # attach existing tracks to their new album before cascading old albums
+            for album, rows, _ in targets:
+                album.track_count = len(rows) + len(absent.pop(album.id, []))
             for album in albums.values():
-                session.delete(album)
+                if missing := absent.get(album.id):
+                    _summarize(album, missing)
+                else:
+                    session.delete(album)
             folder.kind = kind
-            folder.identity = identity
+            if not kept:
+                folder.identity = identity  # otherwise the next scan would drop the missing tracks
             folder.scanned_at = utcnow().isoformat()
-            folder.album_count = len(catalog)
-            folder.track_count = len(track_data)
+            folder.album_count = len(catalog) + len(absent)
+            folder.track_count = len(track_data) + kept
             with self._lock:
                 _alive(cancel)
                 session.commit()

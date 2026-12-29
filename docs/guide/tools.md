@@ -102,10 +102,12 @@ Expand *Indexed folders* to choose a folder and see its counts alongside the
 library totals. Each main artist counts once in the total, even if they appear
 in several folders. Albums and tracks count each indexed copy.
 
-The first refresh after upgrading reads every indexed audio file to save a
-SHA-256 checksum in the local database. Allow time for this on a NAS. Later
-scans reuse checksums for unchanged files. Refresh while the original files
-are still available, before moving storage.
+FlacFlow keeps a SHA-256 checksum for each indexed file. For unchanged files
+that FlacFlow exported, it reuses the checksum from the verified export. It has to read
+other files in full the first time, which can take a while on a NAS. Later scans
+reuse the saved checksums, including after a server restart. A file moved to another
+disk is read again. Refresh while the original files are still available, before
+moving storage.
 
 If a file changes on disk, open the album to see why it cannot play. Check
 the mount and folder permissions before refreshing. A byte-for-byte copy at
@@ -114,14 +116,18 @@ against the saved checksum. Playlists, favorites and listening history keep
 their links. Editing tags changes the file and gives it a new ID. Refreshing
 cannot recover links to IDs that a previous scan already replaced.
 
-If the folder identity changes, the scan logs the previous and current device
-and inode numbers. A track can still play if its path, device, inode, size
-and timestamps all match the index. Folder artwork and external lyrics
-wait for folder verification. A refresh checks every previous file against
-its saved checksum at the same path. For older entries without a checksum,
-all file attributes above must match. If verification fails, the previous
-index stays in place. Check the mount before trying again. Removing a
-folder and adding it again assigns new IDs.
+A track can play while its path, size and modification time match the index.
+Network and pooled storage, such as an Unraid share, can assign new device and
+inode numbers after a restart or when files move between disks. Your library stays
+available when that happens. If you edit a file with a tool that preserves both its
+size and modification time, refresh the index to pick up the new tags.
+
+If the folder's device or inode has changed, the next refresh logs the old and new
+numbers and looks for the indexed tracks. If it recognizes none, the previous index
+stays in place. Check the mount before trying again. If only some are missing, for
+example because one disk is offline, they stay in the index as unavailable. Reconnect
+the disk, or [remove the missing tracks](#remove-missing-tracks-from-the-index) if you
+deleted them. Removing a folder and adding it again assigns new IDs.
 
 After a scan ends, you can close its message. It stays closed in this browser
 after you reload the page. A new scan can show its own message.

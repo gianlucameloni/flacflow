@@ -58,6 +58,18 @@ def file_signature(info: os.stat_result) -> str:
     return f"{info.st_dev}:{info.st_ino}:{info.st_size}:{info.st_mtime_ns}:{info.st_ctime_ns}"
 
 
+# Saved signatures outlive mounts. FUSE shares such as Unraid's assign new device and inode
+# numbers after a restart, and moving a file between disks also changes its ctime.
+def same_version(saved: str, info: os.stat_result) -> bool:
+    """Whether the file still has the saved size and modification time."""
+    return saved.split(":")[2:4] == [str(info.st_size), str(info.st_mtime_ns)]
+
+
+def same_content(saved: str, current: str) -> bool:
+    """Whether a saved checksum still applies. Any write changes ctime, even if mtime is restored."""
+    return saved.split(":")[2:] == current.split(":")[2:]
+
+
 def _embedded_ogg(tags: Any) -> list[Picture]:
     out: list[Picture] = []
     for key, value in tags or []:
