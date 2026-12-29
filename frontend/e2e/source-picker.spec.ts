@@ -332,6 +332,7 @@ test("Check now stays visible in the jobs bar until the catalog returns", async 
     await expect(button).toBeDisabled();
     await expect(job.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "75");
     await expect(job).toContainText("3/4");
+    await expect(page.getByTestId("source-picker").getByRole("status")).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(job).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
@@ -340,4 +341,32 @@ test("Check now stays visible in the jobs bar until the catalog returns", async 
   }
   await expect(button).toBeEnabled();
   await expect(job).toBeHidden();
+});
+
+test("the jobs bar reports the first catalog scan and later refreshes stay silent", async ({ api, page }) => {
+  const catalog = await api.json("get", "/api/source/catalog?refresh=true");
+  const gates: (() => void)[] = [];
+  await page.route("**/api/source/catalog?preview=true", route => route.fulfill({ json: catalog }));
+  await page.route("**/api/source/catalog?incremental=true", async route => {
+    await new Promise<void>(resolve => { gates.push(resolve); });
+    await route.fulfill({ json: catalog });
+  });
+  await page.clock.install();
+  await page.goto("/#/");
+  const job = page.getByTestId("job-source-catalog");
+  const inline = page.getByTestId("source-picker").getByRole("status");
+  try {
+    await expect(page.getByTestId("catalog-album").first()).toBeVisible();
+    await expect(job).toBeVisible();
+    await expect(inline).toHaveCount(0);
+    const started = gates.length;
+    for (const open of gates) open();
+    await expect(job).toBeHidden();
+    await page.clock.runFor(61_000);
+    await expect.poll(() => gates.length).toBeGreaterThan(started);
+    await expect(job).toBeHidden();
+    await expect(inline).toHaveCount(0);
+  } finally {
+    for (const open of gates) open();
+  }
 });

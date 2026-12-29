@@ -34,7 +34,6 @@ import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { PageHeader } from "../components/ui/PageHeader";
-import { Spinner } from "../components/ui/Spinner";
 import { Segmented, TabPanel } from "../components/ui/Tabs";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useT } from "../i18n";
@@ -306,11 +305,6 @@ export function FolderBrowser() {
       />
 
       {open.error && <Alert tone="error">{open.error.message}</Alert>}
-      {inventory.isFetching && !catalog.isLoading && (
-        <p role="status" className="flex items-center gap-2 text-sm">
-          <Spinner /> {t("common.updatingCatalog", { n: allAlbums.length })}
-        </p>
-      )}
       {catalog.error && <Alert tone="error">{catalog.error.message}</Alert>}
       {catalog.data?.error && <Alert tone="warn">{t.msg(catalog.data.error)}</Alert>}
 
