@@ -1,3 +1,4 @@
+import { PublicationDetails } from "./PublicationDetails";
 import { LibraryEditions } from "./LibraryEditions";
 import { audioQuality, trackQuality } from "./libraryQuality";
 import { LibraryMissing } from "./LibraryMissing";
@@ -156,6 +157,7 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
         </div>}
       </div>
     </div>
+    <PublicationDetails indexed={a.publication} />
     <LibraryEditions key={a.id} albumId={a.id} open={(id) => {
       setMatchesOnly(false);
       setOverride("");

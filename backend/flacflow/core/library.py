@@ -24,6 +24,7 @@ from sqlmodel import Session, col, select
 from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack, LibraryTrackValue, utcnow
 from ..i18n import LocalizedError, Msg, error_msg
 from ..settings import Settings
+from . import publication_view
 from . import tags as T
 from .editions import family_key
 from .events import EventBus
@@ -258,10 +259,12 @@ def _album(
     artist = common([" · ".join(names) for names in credits]) or ""
     release = musicbrainz_id(common([T.get_first(t, "MUSICBRAINZ_ALBUMID") for t in tags]))
     release_group = musicbrainz_id(common([T.get_first(t, "MUSICBRAINZ_RELEASEGROUPID") for t in tags]))
-    edition_tag = common([T.get_first(t, "EDITION") for t in tags]) or None
+    publication = publication_view.summary(tags)
+    edition_tag = publication.get("EDITION", {}).get("value")
+    searchable = " ".join(field["value"] for field in publication.values() if field["value"])
     edition = " · ".join(dict.fromkeys(
         v for key in ("DATE", "LABEL", "CATALOGNUMBER", "MEDIA", "RELEASECOUNTRY")
-        if (v := common([T.get_first(t, key) for t in tags]))
+        if (v := publication.get(key, {}).get("value"))
     )) or None
     summary = manifest.get("album")
     if (isinstance(summary, dict) and summary.get("album") and title_tag
@@ -275,11 +278,11 @@ def _album(
     key_material = [str(folder), partition]
     key = hashlib.sha256(json.dumps(key_material).encode()).hexdigest()
     return {"key": key, "folder": str(folder), "artist": artist, "title": title, "artist_key": normalized(artist),
-            "family_key": family_key(artist_tag, title_tag), "edition_tag": edition_tag,
+            **publication_view.identifiers(tags), "family_key": family_key(artist_tag, title_tag), "edition_tag": edition_tag,
             "title_key": normalized(title), "metadata_key": metadata_key(artist_tag, title_tag),
             "release_id": release, "release_group_id": release_group, "edition": edition,
             "provider": provider, "source": source,
-            "search_text": normalized(" ".join([artist, title, str(folder), edition_tag or "", edition or "", provider or "", source or ""])),
+            "search_text": normalized(" ".join([artist, title, str(folder), searchable, edition or "", provider or "", source or ""])),
             "track_count": len(tracks), "formats": formats, "cover_path": art,
             "sample_path": tracks[0]["path"], "sample_signature": tracks[0]["signature"],
             "cover_audio": next((t["path"] for t in tracks if t["embedded_cover"]), None)}

@@ -133,9 +133,12 @@ export function LibraryNotice({ hints, albums, review }: {
             <div key={m.album.id} className="mt-1 flex flex-wrap items-center gap-2">
               <Badge tone="info">{m.kind === "audio"
                 ? t(m.partial ? "library.partial" : "library.audio", { n: m.matched_tracks, total: m.workspace_tracks, other: m.library_tracks })
-                : t(m.kind === "release" ? "library.release" : m.basis.includes("group") ? "library.sameGroup"
+                : t(m.kind === "release" ? "library.release" : m.basis.includes("discogs_id") ? "publication.discogs"
+                  : m.basis.includes("barcode_key") ? "publication.barcode" : m.basis.includes("group") ? "library.sameGroup"
                   : m.basis.includes("tags") ? "library.metadata" : "library.sameFamily")}</Badge>
-              {m.different_edition && <Badge>{t("library.otherEdition")}</Badge>}
+              {m.different_edition && <Badge>{t(m.edition_unspecified ? "publication.unspecified" : "library.otherEdition")}</Badge>}
+              {m.publication_differences?.some(key => key !== "EDITION") &&
+                <Badge>{t("publication.differences", { tags: m.publication_differences.filter(key => key !== "EDITION").join(", ") })}</Badge>}
               {m.different_resolution && <Badge>{t("library.otherQuality", {
                 incoming: resolution(m.incoming_resolution), indexed: resolution(m.resolution),
               })}</Badge>}

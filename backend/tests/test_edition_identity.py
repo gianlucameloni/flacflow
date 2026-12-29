@@ -31,3 +31,41 @@ def test_refresh_keeps_distinct_copies_and_ids(client, settings, make_flac):
     assert refresh(client, folder)["status"] == "done"
     with Session(client.app.state.engine) as session:
         assert set(session.exec(select(LibraryTrack.id))) == ids
+
+
+def test_publication_index_preserves_ids_and_explains_partial_fields(client, settings, make_flac, monkeypatch):
+    from test_library import open_ws
+
+    from flacflow.core import library
+
+    incoming = settings.source / "Acquisti" / "New"
+    tagged(make_flac, incoming / "01.flac", album="Spectrum", UPC="012345678905", CATNO="CAT-1")
+    root = settings.export_flac / "Collection"
+    for i in (1, 2):
+        tags = {"CATALOGNUMBER": "CAT-2", "EAN": "0012345678905", "DISCOGS_RELEASEID": "23456"}
+        if i == 1:
+            tags["MEDIA"] = "CD"
+        tagged(make_flac, root / f"{i}.flac", album="Other title", TRACKNUMBER=str(i), **tags)
+    fid = add(client, root)
+    [other] = index(client, q="CAT-2")["items"]
+    with Session(client.app.state.engine) as session:
+        original = set()
+        for track in session.exec(select(LibraryTrack)):
+            original.add(track.id)
+            track.header_revision = 3
+            track.album_tags = {}
+            session.add(track)
+        session.commit()
+    assert refresh(client, fid)["status"] == "done"
+    monkeypatch.setattr(library, "read_track", lambda *_: (_ for _ in ()).throw(AssertionError("header reread")))
+    assert refresh(client, fid)["status"] == "done"
+    detail = client.get(f"/api/library/albums/{other['id']}").json()
+    assert {t["id"] for t in detail["tracks"]} == original
+    assert detail["album"]["publication"]["DISCOGS_RELEASE_ID"]["value"] == "23456"
+    open_ws(client)
+    [(aid, matches)] = client.get("/api/library/matches").json()["albums"].items()
+    assert "barcode_key" in matches[0]["basis"]
+    assert "CATALOGNUMBER" in matches[0]["publication_differences"]
+    assert "BARCODE" not in matches[0]["publication_differences"]
+    data = client.get(f"/api/library/matches/{aid}/{other['id']}").json()
+    assert data["publication"]["indexed"]["MEDIA"]["status"] == "partial"

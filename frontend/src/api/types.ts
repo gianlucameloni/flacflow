@@ -274,7 +274,11 @@ type PurchaseTrack = {
   id: number; title: string; disc: number; number: number | null; duration: number;
   format: string; cover: boolean; incomplete?: boolean; available: boolean; tags: Record<string, string[]>;
 };
+export type Publication = Record<string, {
+  status: "complete" | "partial" | "conflict"; value: string | null; sources: Record<string, string[]>;
+}>;
 export type PurchaseComparison = {
+  publication?: { incoming: Publication; indexed: Publication };
   album_id: number; library_id: number; left: (PurchaseTrack & { target: number | null; reason: string })[];
   right: PurchaseTrack[]; incoming: string[]; existing: string[]; available: boolean;
   cover?: boolean; identity: string; token: string; choice: PurchaseChoice | null;
@@ -2546,6 +2550,7 @@ export interface EditionOption {
 }
 
 export interface LibraryAlbumResult extends LibraryAlbum {
+  publication?: Publication;
   edition_count?: number;
   copy_count?: number;
   favorite_missing?: boolean;
@@ -2592,6 +2597,8 @@ export interface LibraryMatches {
     kind: "audio" | "release" | "metadata";
     basis: string[];
     different_edition: boolean;
+    edition_unspecified?: boolean;
+    publication_differences?: string[];
     different_resolution: boolean;
     resolution: [number, number][];
     incoming_resolution: [number, number][];

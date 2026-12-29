@@ -478,6 +478,8 @@ class LibraryAlbum(SQLModel, table=True):
     title_key: str
     metadata_key: str | None = Field(default=None, index=True)
     family_key: str | None = Field(default=None, index=True)
+    barcode_key: str | None = Field(default=None, index=True)
+    discogs_id: str | None = Field(default=None, index=True)
     edition_tag: str | None = None
     release_id: str | None = Field(default=None, index=True)
     release_group_id: str | None = Field(default=None, index=True)

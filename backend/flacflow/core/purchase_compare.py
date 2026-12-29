@@ -9,7 +9,7 @@ from sqlmodel import Session, col, select
 from ..db.models import Album, AlbumRelease, LibraryAlbum, LibraryFolder, LibraryTrack, Track
 from ..i18n import fail
 from ..settings import Settings
-from . import sources, summary
+from . import publication_view, sources, summary
 from . import tags as T
 from .library import Access
 from .library_matches import _identity
@@ -109,6 +109,10 @@ def compare(session: Session, settings: Settings, album: Album, other_id: int, *
                         item["tags"] = lossy.read_lossy(path)[1]
                 except (OSError, ValueError, mutagen.MutagenError, lossy.LossyError):
                     item["incomplete"] = True
+        result["publication"] = {
+            "incoming": publication_view.summary([t["tags"] for t in left]),
+            "indexed": publication_view.summary([t["tags"] for t in right]),
+        }
         result["cover"] = bool(other.cover_path or other.cover_audio)
     choice = album.purchase_choice or {}
     return {**result, "token": token, "choice": choice if available and choice.get("token") == token else None}

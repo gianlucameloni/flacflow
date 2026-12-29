@@ -147,6 +147,8 @@ and files untouched. Use the *Missing* filter to find incomplete tags or missing
 
 ### Editions and preferred copies
 
+After upgrading, refresh indexed folders to read publication tags from existing files. *Release details* shows each source tag, including aliases. A missing value on some tracks or conflicting values remain visible. In Workspace, *Compare purchase* puts the two releases side by side. A shared barcode or Discogs release ID suggests a comparison without joining albums.
+
 Open an album and expand *Manage editions* to see related titles from the index. Check the folders and track lists before linking them. Choose *Add as another edition* for a release with a different track list or master, such as an Expanded Edition. Use *Same edition, different copy* for a second resolution or format of the same release. A higher sample rate alone says nothing about the master. *Different album* hides a suggestion. You can restore it later or use *Separate album* to undo a link.
 
 Turn on *Group editions* in the album browser to see one card per confirmed group. Turn it off to browse individual albums again. Search results use a matching edition, so a bonus track can take you straight to the expanded release. Switching editions changes the artwork, tags and complete track list. A second selector appears when that edition has several copies.
