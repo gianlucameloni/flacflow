@@ -87,8 +87,8 @@ function resolution(rows: [number, number][]) {
   return rows.map(([bits, rate]) => `${bits}/${rate / 1000}`).join(", ");
 }
 
-export function useLibraryHints(workspaceId: number | undefined, albums: AlbumSummary[]) {
-  const folders = useQuery({ queryKey: ["library", "folders"], queryFn: api.libraryFolders });
+export function useLibraryHints(workspaceId: number | null | undefined, albums: AlbumSummary[]) {
+  const folders = useQuery({ queryKey: ["library", "folders"], queryFn: api.libraryFolders, enabled: !!workspaceId });
   const matches = useQuery({
     queryKey: ["albums", "library", workspaceId], queryFn: api.libraryMatches,
     enabled: !!workspaceId && !!folders.data?.length && !!albums.length,

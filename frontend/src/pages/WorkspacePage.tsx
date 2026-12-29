@@ -480,11 +480,11 @@ export function WorkspacePage() {
   // the flow buttons ("Applica regole…", "Vai all'export") sit next to the view switcher; the views render into this slot
   const [flowSlot, setFlowSlot] = useState<HTMLElement | null>(null);
 
+  const hints = useLibraryHints(workspaceId, albums.data ?? []);
   if (ws.isLoading)
     return <Loading />;
   if (ws.error) return <Alert tone="error">{t("workspace.backendUnreachable", { message: ws.error.message })}</Alert>;
   const w = ws.data;
-  const hints = useLibraryHints(w?.id, albums.data ?? []);
   if (search.coverage && (!w || w.status === "empty")) return (
     <EmptyState title={t("tools.tagCoverage")} action={
       <Link to="/" search={{}} className="btn btn-primary">{t("compare.openAWorkspace")}</Link>
