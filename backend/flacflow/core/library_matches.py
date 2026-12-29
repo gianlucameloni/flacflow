@@ -10,6 +10,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from ..db.models import AlbumRelease, LibraryAlbum, LibraryFolder, LibraryTrack, Track, Workspace
+from . import publication_view
 from . import tags as T
 from .editions import family_key, split_title
 from .library import Access, album_view, common, metadata_key
@@ -47,13 +48,19 @@ def matches(session: Session, access: Access, ws: Workspace | None) -> dict[str,
     selected = {row.album_id: row.release for row in session.exec(
         select(AlbumRelease).where(AlbumRelease.workspace_id == ws.id)
     )}
-    evidence: dict[str, dict[str, set[int]]] = {k: defaultdict(set) for k in ("audio", "release", "group", "tags", "family")}
+    evidence: dict[str, dict[str, set[int]]] = {k: defaultdict(set) for k in ("audio", "release", "group", "tags", "family", "barcode_key", "discogs_id")}
     workspace_audio: dict[int, Counter[str]] = {}
     editions = {}
+    publications = {}
     for aid, rows in tracks.items():
         artist = common([T.get_first(t.current_tags, "ALBUMARTIST") or T.get_first(t.current_tags, "ARTIST") for t in rows])
         title = common([T.get_first(t.current_tags, "ALBUM") for t in rows])
-        editions[aid] = common([T.get_first(t.current_tags, "EDITION") for t in rows]) or split_title(title or "")[1]
+        values = [t.current_tags for t in rows]
+        publications[aid] = publication_view.summary(values)
+        editions[aid] = publications[aid].get("EDITION", {}).get("value") or split_title(title or "")[1]
+        for kind, code in publication_view.identifiers(values).items():
+            if code:
+                evidence[kind][code].add(aid)
         if family := family_key(artist, title):
             evidence["family"][family].add(aid)
         release, group, tags = _identity(rows, selected.get(aid))
@@ -71,7 +78,8 @@ def matches(session: Session, access: Access, ws: Workspace | None) -> dict[str,
             if basis == "audio":
                 query = select(LibraryTrack.album_id, LibraryTrack.audio_key).distinct().where(col(LibraryTrack.audio_key).in_(batch))
             else:
-                column = {"release": col(LibraryAlbum.release_id), "group": col(LibraryAlbum.release_group_id),
+                column = {"barcode_key": col(LibraryAlbum.barcode_key), "discogs_id": col(LibraryAlbum.discogs_id),
+                          "release": col(LibraryAlbum.release_id), "group": col(LibraryAlbum.release_group_id),
                           "family": col(LibraryAlbum.family_key), "tags": col(LibraryAlbum.metadata_key)}[basis]
                 query = select(LibraryAlbum.id, column).where(column.in_(batch))
             for library_id, key in session.exec(query):
@@ -96,6 +104,7 @@ def matches(session: Session, access: Access, ws: Workspace | None) -> dict[str,
             view = album_view(album, folder, bool(valid))
             local_audio = Counter(t.audio_key for t in valid if t.audio_key)
             local_titles = _metadata_tracks([(t.title, t.disc, t.track) for t in valid])
+            existing = publication_view.summary([t.album_tags for t in details[album.id]])
             for aid, basis in candidates[album.id].items():
                 n = sum((workspace_audio[aid] & local_audio).values()) if "audio" in basis else 0
                 if n:
@@ -110,6 +119,8 @@ def matches(session: Session, access: Access, ws: Workspace | None) -> dict[str,
                 incoming = {(t.bit_depth, t.sample_rate) for t in tracks[aid] if t.sample_rate and t.bit_depth and not t.lossy}
                 edition = album.edition_tag or split_title(album.title)[1]
                 results[aid].append({"album": view, "basis": sorted(basis),
+                                     "publication_differences": publication_view.differences(publications[aid], existing),
+                                     "edition_unspecified": bool(edition) != bool(editions[aid]),
                                      "different_edition": normalized(edition) != normalized(editions[aid]),
                                      "resolution": sorted(local), "incoming_resolution": sorted(incoming),
                                      "different_resolution": bool(local and incoming and local != incoming),

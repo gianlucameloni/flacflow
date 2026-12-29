@@ -130,6 +130,10 @@ def describe(session: Session, access: Access, album: LibraryAlbum, profile: int
         filters.append(LibraryAlbum.family_key == album.family_key)
     if album.release_group_id:
         filters.append(LibraryAlbum.release_group_id == album.release_group_id)
+    if album.barcode_key:
+        filters.append(LibraryAlbum.barcode_key == album.barcode_key)
+    if album.discogs_id:
+        filters.append(LibraryAlbum.discogs_id == album.discogs_id)
     rows = session.exec(select(LibraryAlbum, LibraryFolder).join(LibraryFolder).where(or_(*filters))).all()
     ids = [a.id for a, _ in rows]
     tracks = defaultdict(list)

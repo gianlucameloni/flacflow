@@ -1,3 +1,4 @@
+import { PublicationDetails } from "./PublicationDetails";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api/client";
@@ -42,6 +43,7 @@ function Comparison({ data, writable, close }: { writable: boolean; data: Purcha
         {data.cover && <img className="my-2 size-28 rounded-chip object-contain" src={`api/library/albums/${data.library_id}/cover`} alt="" onError={e => { e.currentTarget.hidden = true; }} />}
         <p>{data.existing.join(", ")}</p></div>
     </div>
+    {data.publication && <PublicationDetails {...data.publication} />}
     {data.left.map(a => {
       const b = data.right.find(x => x.id === pairs[a.id]);
       const keys = b ? [...new Set([...Object.keys(a.tags), ...Object.keys(b.tags)])].sort().filter(k => JSON.stringify(a.tags[k]) !== JSON.stringify(b.tags[k])) : [];

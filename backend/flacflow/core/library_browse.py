@@ -15,7 +15,7 @@ from sqlmodel import Session, col, select
 
 from ..db.models import EditionCopy, LibraryAlbum, LibraryFolder, LibraryTrack, LibraryTrackValue
 from ..i18n import LocalizedValueError, Msg
-from . import library_editions, library_media, library_stats, tag_schema
+from . import library_editions, library_media, library_stats, publication_view, tag_schema
 from .library import Access, album_view, confirmed_missing, track_view
 from .library_credits import ROLE_FIELDS
 from .library_formats import Variant, grouped, selected_ids, track_choices
@@ -411,7 +411,7 @@ def detail(session: Session, access: Access, album: LibraryAlbum, folder: Librar
                 by_id[original]["playback"] = _track_item(track, source, parent, True)
     return {
         "album": {**album_view(album, folder, any(v["available"] for v in values)), "matched_tracks": len(matches),
-                  "variants": variants},
+                  "variants": variants, "publication": publication_view.summary([t.album_tags for t in rows])},
         "quality": _album_quality(session, [v["id"] for v in variants] or [album.id]),
         "tracks": values,
     }
