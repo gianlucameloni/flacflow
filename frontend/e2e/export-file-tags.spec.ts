@@ -87,6 +87,10 @@ test("export filenames distinguish the scanned source tags from each destination
   await expect(drawer.getByTestId("track-tags-path")).toHaveText(/風 \(Wind\)\.flac$/);
   await expect(title).toHaveText("風 (Wind)");
   await expect(before).toHaveText(`Prima: ${sourceTitle}`);
+  await expect(drawer.getByText("01. 風 (Wind).flac", { exact: true })).toBeVisible();
+  await expect(drawer.getByTestId("track-tags-source")).toBeHidden();
+  await drawer.getByText("Destinazione e file di origine").click();
+  await expect(drawer.getByTestId("track-tags-source")).toBeVisible();
   await expect(drawer.getByTestId("track-tags-source")).toContainText(track.rel_path);
   await expect(intl).toHaveText("Wind");
   await expect(drawer.getByTestId("scrobble-check")).toContainText("L’esportazione combina i nomi in TITLE.");
@@ -131,6 +135,13 @@ test("all albums and folders start open, and the format choice narrows both view
   const files = page.getByTestId("plan-rows");
   const albums = files.getByTestId("plan-album");
   await expect(albums.first()).toBeVisible();
+  const card = albums.first();
+  await expect(card.locator(".export-head")).toBeVisible();
+  await expect(card.locator(".export-format").first()).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(card.locator(".export-head")).toBeHidden();
+  await expect(card.locator(".export-format").first()).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
   const total = await albums.count();
   expect(total).toBeGreaterThan(1);
   await expect(albums.locator("h4 button[aria-expanded=true]")).toHaveCount(total);
@@ -206,6 +217,7 @@ test("filtering follows matching formats and keeps collapse choices separate", a
   await lines.first().getByTestId("plan-file").click();
   const panel = page.getByTestId("track-tags-drawer");
   const path = panel.getByTestId("track-tags-path");
+  await expect(path).toBeVisible();
   await expect(path).toHaveText(/Prism\.flac$/);
   await panel.getByRole("button", { name: "Traccia successiva" }).click();
   await expect(path).toHaveText(/Refraction\.mp3$/);

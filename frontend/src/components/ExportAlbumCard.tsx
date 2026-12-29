@@ -31,7 +31,7 @@ function Line({ line, album, dests, tools }: { line: PreviewLine; album: Preview
       <div className="export-name min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           {track ? (
-            <button type="button" className="wrap-anywhere text-left font-medium hover:underline" title={named?.path ?? rows[0]!.src_rel}
+            <button type="button" className="link wrap-anywhere text-left font-medium" title={named?.path ?? rows[0]!.src_rel}
               data-testid="plan-file" aria-expanded={open} disabled={!tools.tagsAvailable}
               onClick={(e) => tools.onTags(target, e.currentTarget)}>
               {name}
@@ -50,9 +50,10 @@ function Line({ line, album, dests, tools }: { line: PreviewLine; album: Preview
         const label = destLabel(d, plan.labels);
         const missing = t(track && plan.lossy_albums?.[album.id]?.skipped.includes(d) ? "preview.lossySource" : "preview.notPlanned", { destination: label });
         return (
-          <div key={d} className={`flex min-w-0 items-center gap-2 ${row && !tools.matches(row) ? "opacity-50" : ""}`}
+          <div key={d} className={`export-output flex min-w-0 items-center gap-2 ${row && !tools.matches(row) ? "opacity-50" : ""}`}
             data-testid={row ? "plan-output" : undefined} data-path={row?.path}>
-            <span className="text-caption font-semibold text-zinc-500 dark:text-zinc-400">{label}</span>
+            {!track && <span className="sr-only">{label}</span>}
+            <span aria-hidden className="export-format text-caption font-semibold text-zinc-500 dark:text-zinc-400">{label}</span>
             {row ? <OutputStatus row={row} tools={tools} />
               : <span className="text-zinc-500 dark:text-zinc-400" role="img" title={missing} aria-label={missing}>—</span>}
             {row && track && <span className="ml-auto inline-flex shrink-0">{tools.listen(row)}</span>}
@@ -125,20 +126,26 @@ export function ExportAlbumCard({ album, full, summary, dests, open, onToggle, t
               ))}
             </ul>
           )}
-          <ul className="divide-y divide-zinc-100 border-t border-zinc-100 dark:divide-zinc-800 dark:border-zinc-800" style={{ "--formats": dests.length } as CSSProperties}>
-            {album.lines.map((line, i) => {
-              const before = album.lines[i - 1];
-              const heading = line.kind === "track"
-                ? line.section !== (before?.section ?? "") && line.section
-                : before?.kind !== line.kind && (!before || before.kind === "track") && t("preview.otherFiles");
-              return (
-                <Fragment key={line.key}>
-                  {heading && <li className="wrap-anywhere bg-(--surface-raised) px-3 py-1 text-xs font-semibold text-zinc-600 dark:text-zinc-400">{heading}</li>}
-                  <Line line={line} album={album} dests={dests} tools={tools} />
-                </Fragment>
-              );
-            })}
-          </ul>
+          <div style={{ "--formats": dests.length } as CSSProperties}>
+            <div className="export-line export-head bg-(--surface-raised) px-3 py-1 text-xs font-semibold text-zinc-600 dark:text-zinc-400" aria-hidden>
+              <span>{t("common.track")}</span>
+              {dests.map(d => <span className="wrap-anywhere px-2" key={d}>{label(d)}</span>)}
+            </div>
+            <ul className="divide-y divide-zinc-100 border-t border-zinc-100 dark:divide-zinc-800 dark:border-zinc-800">
+              {album.lines.map((line, i) => {
+                const before = album.lines[i - 1];
+                const heading = line.kind === "track"
+                  ? line.section !== (before?.section ?? "") && line.section
+                  : before?.kind !== line.kind && (!before || before.kind === "track") && t("preview.otherFiles");
+                return (
+                  <Fragment key={line.key}>
+                    {heading && <li className="wrap-anywhere bg-(--surface-raised) px-3 py-1 text-xs font-semibold text-zinc-600 dark:text-zinc-400">{heading}</li>}
+                    <Line line={line} album={album} dests={dests} tools={tools} />
+                  </Fragment>
+                );
+              })}
+            </ul>
+          </div>
         </div>
       )}
     </article>

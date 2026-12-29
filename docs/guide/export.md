@@ -37,8 +37,9 @@ gets no copy, for example when a lossy source is left out of the FLAC destinatio
 file names differ between formats, the card shows both. Accessory files are listed under *Other files*,
 and albums with errors come first.
 
-Use the format selector to see all destinations or just one. The counters filter by planned action,
-and the search field matches file and album names. These controls only change what you see. The export
+Use the format selector to see all destinations or just one. When files have different planned actions, select a counter to filter by action.
+Search by file or album name. You can collapse matching albums without changing which albums
+are open when you clear the search. These controls only change what you see. The export
 still includes the whole plan. Choose *Folders* for the folder tree of each destination.
 FlacFlow shows 300 rows at a time. *Show more files* adds the next ones.
 
@@ -52,11 +53,13 @@ New ReplayGain values depend on measurements made during export.
 
 Under *File details*, click a track to see all the tags planned for its first visible format.
 To open a particular format, click its status, such as *New* or *Skip*. You can change format or move to the next track
-without closing the panel. FlacFlow shows the tag names it uses in the workspace, even for ID3 and MP4 files.
+without closing the panel. With a filter active, the arrows follow matching files, switching
+formats when needed. Open *Destination and source file* to see both paths. This section opens
+automatically for existing files and file errors. FlacFlow shows the tag names it uses in the workspace, even for ID3 and MP4 files.
 
 The panel marks tags that were added or changed since FlacFlow scanned the source file, and shows the
 previous value. Choose *Differences only* to hide the rest. Source tags that the export leaves out are
-listed at the end. *Archive originals* moves or copies the original files with their tags intact.
+counted separately and listed at the end. *Archive originals* moves or copies the original files with their tags intact.
 
 For example, your FLAC profile might combine a Japanese title with its English name
 while the MP3 profile keeps just the Japanese title. If the profile calls for a new

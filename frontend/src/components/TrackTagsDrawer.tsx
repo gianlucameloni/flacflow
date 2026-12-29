@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type ArtistOutput, destLabel, type ExportPlan, type ScrobbleCheck, type Tags, type UsbPreview } from "../api/types";
 import { useT } from "../i18n";
-import { type PreviewRow, rowState } from "./exportPreviewModel";
+import { baseName, type PreviewRow, rowState } from "./exportPreviewModel";
 import { diffTags } from "./exportTagDiff";
 import { PlanMessage } from "./PlanMessage";
 import { Alert } from "./ui/Alert";
@@ -28,8 +28,9 @@ function Value({ tag, values }: { tag: string; values: string[] }) {
 }
 
 /** The tags planned for one output file, next to what its source file contains. */
-export function TrackTagsDrawer({ row, plan, formats, onFormat, onStep, hasPrevious, hasNext, focusKey, source, planned, loading, error, onClose }: {
+export function TrackTagsDrawer({ row, album, plan, formats, onFormat, onStep, hasPrevious, hasNext, focusKey, source, planned, loading, error, onClose }: {
   row: PreviewRow;
+  album?: string;
   plan: ExportPlan;
   /** the same track in each destination that gets it */
   formats: PreviewRow[];
@@ -90,11 +91,18 @@ export function TrackTagsDrawer({ row, plan, formats, onFormat, onStep, hasPrevi
             items={formats.map(format => ({ value: format.destination, label: destLabel(format.destination, plan.labels) }))} />
         ) : <Badge>{destLabel(row.destination, plan.labels)}</Badge>}
       </header>
-      <div role="region" aria-labelledby={`${TRACK_TAGS_DRAWER_ID}-title`} tabIndex={0} className="min-h-40 flex-1 space-y-3 overflow-auto p-3">
-        <div className="text-xs text-zinc-700 dark:text-zinc-200" data-testid="track-tags-path">
-          {row.path ? <PathText path={`${(plan.bases[row.destination] ?? "").replace(/\/+$/, "")}/${row.path}`} /> : t("export.noPath")}
+      <div key={row.id} role="region" aria-labelledby={`${TRACK_TAGS_DRAWER_ID}-title`} tabIndex={0} className="min-h-40 flex-1 space-y-3 overflow-auto p-3">
+        <div className="wrap-anywhere">
+          <p className="font-semibold">{baseName(row.path || row.src_rel)}</p>
+          {album && <p className="text-sm text-zinc-600 dark:text-zinc-400">{album}</p>}
         </div>
-        <p className="wrap-anywhere text-xs text-zinc-500 dark:text-zinc-400" data-testid="track-tags-source">{t("tagsPanel.source", { path: row.src_rel })}</p>
+        <details open={row.exists || !!row.errors.length || !row.path} className="space-y-1 text-xs text-zinc-600 dark:text-zinc-400">
+          <summary>{t("tagsPanel.paths")}</summary>
+          <div data-testid="track-tags-path">
+            {row.path ? <PathText path={`${(plan.bases[row.destination] ?? "").replace(/\/+$/, "")}/${row.path}`} /> : t("export.noPath")}
+          </div>
+          <p className="wrap-anywhere" data-testid="track-tags-source">{t("tagsPanel.source", { path: row.src_rel })}</p>
+        </details>
         {state === "skip" && <Alert tone="info">{t("tagsPanel.skipNote")}</Alert>}
         {state === "replace" && <Alert tone="warn">{t("tagsPanel.replaceNote")}</Alert>}
         {!plan.ok && <p className="text-xs">{t("preview.conditional")}</p>}
