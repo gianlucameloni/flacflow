@@ -3,7 +3,7 @@
   .export-summary { position: sticky; top: var(--header-h, 3.5rem); z-index: 10; }
 }
 /* Leave room for the tag panel, so it never covers the format columns. */
-@media (min-width: 80rem) {
+@media (min-width: 64rem) {
   body:has(#export-track-tags) .ff-main { padding-inline-end: 27rem; }
 }
 .export-files { container-type: inline-size; }

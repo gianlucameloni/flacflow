@@ -488,7 +488,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport, savedAlbums }: { 
   const [layout, setLayout] = useState(restored?.layout ?? defaultLayout);
   const filesStatus = useRef<HTMLParagraphElement>(null);
   const showRows = (selection?: PreviewSelection) => {
-    setLayout(current => ({ ...current, limit: defaultLayout.limit, query: selection
+    setLayout(current => ({ ...current, filteredClosed: [], limit: defaultLayout.limit, query: selection
       ? { ...defaultQuery, destination: selection.destination, category: selection.category, state: selection.action }
       : { ...defaultQuery, state: preview.errors ? "blocked" : "all" } }));
     requestAnimationFrame(() => filesStatus.current?.focus());
@@ -621,7 +621,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport, savedAlbums }: { 
   useEffect(() => {
     if (!planToken) return;
     if (filteredPlan.current && filteredPlan.current !== planToken) {
-      setLayout(current => ({ ...current, limit: defaultLayout.limit, query: defaultQuery }));
+      setLayout(current => ({ ...current, filteredClosed: [], limit: defaultLayout.limit, query: defaultQuery }));
     }
     filteredPlan.current = planToken;
   }, [planToken]);

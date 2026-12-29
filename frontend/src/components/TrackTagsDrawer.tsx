@@ -63,7 +63,7 @@ export function TrackTagsDrawer({ row, plan, formats, onFormat, onStep, hasPrevi
   return (
     <aside
       id={TRACK_TAGS_DRAWER_ID}
-      className="fixed bottom-[var(--player-h,0px)] right-0 top-[var(--header-h,3.5rem)] z-20 flex w-[min(26rem,100vw)] flex-col border-l border-zinc-200 bg-zinc-50 shadow-2xl dark:border-zinc-800 dark:bg-zinc-950"
+      className="fixed overflow-y-auto overscroll-contain bottom-[var(--player-h,0px)] right-0 top-[var(--header-h,3.5rem)] z-20 flex w-[min(26rem,100vw)] flex-col border-l border-zinc-200 bg-zinc-50 shadow-2xl dark:border-zinc-800 dark:bg-zinc-950"
       aria-labelledby={`${TRACK_TAGS_DRAWER_ID}-title`}
       data-testid="track-tags-drawer"
       onClick={keepFocus}
@@ -75,7 +75,7 @@ export function TrackTagsDrawer({ row, plan, formats, onFormat, onStep, hasPrevi
         }
       }}
     >
-      <header className="space-y-2 border-b border-zinc-200 p-3 dark:border-zinc-800">
+      <header className="shrink-0 space-y-2 border-b border-zinc-200 p-3 dark:border-zinc-800">
         <div className="flex items-center gap-1">
           <h2 id={`${TRACK_TAGS_DRAWER_ID}-title`} tabIndex={-1} ref={heading} className="min-w-0 flex-1 text-sm font-semibold">
             {t(state === "skip" ? "tagsPanel.skipTitle" : "export.destinationTags")}
@@ -89,12 +89,12 @@ export function TrackTagsDrawer({ row, plan, formats, onFormat, onStep, hasPrevi
             onChange={(destination) => onFormat(formats.find(format => format.destination === destination)!)}
             items={formats.map(format => ({ value: format.destination, label: destLabel(format.destination, plan.labels) }))} />
         ) : <Badge>{destLabel(row.destination, plan.labels)}</Badge>}
+      </header>
+      <div role="region" aria-labelledby={`${TRACK_TAGS_DRAWER_ID}-title`} tabIndex={0} className="min-h-40 flex-1 space-y-3 overflow-auto p-3">
         <div className="text-xs text-zinc-700 dark:text-zinc-200" data-testid="track-tags-path">
           {row.path ? <PathText path={`${(plan.bases[row.destination] ?? "").replace(/\/+$/, "")}/${row.path}`} /> : t("export.noPath")}
         </div>
         <p className="wrap-anywhere text-xs text-zinc-500 dark:text-zinc-400" data-testid="track-tags-source">{t("tagsPanel.source", { path: row.src_rel })}</p>
-      </header>
-      <div role="region" aria-labelledby={`${TRACK_TAGS_DRAWER_ID}-title`} tabIndex={0} className="min-h-0 flex-1 space-y-3 overflow-auto overscroll-contain p-3">
         {state === "skip" && <Alert tone="info">{t("tagsPanel.skipNote")}</Alert>}
         {state === "replace" && <Alert tone="warn">{t("tagsPanel.replaceNote")}</Alert>}
         {!plan.ok && <p className="text-xs">{t("preview.conditional")}</p>}
@@ -107,10 +107,12 @@ export function TrackTagsDrawer({ row, plan, formats, onFormat, onStep, hasPrevi
         {error ? <Alert tone="warn" className="wrap-anywhere">{error}</Alert> : loading || !planned || !diff ? <Loading /> : (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-600 dark:text-zinc-400">
-              {source && <span data-testid="track-tags-count">{t("tagsPanel.count", { total: diff.tags.length, n: diff.different })}</span>}
+              {source && <span data-testid="track-tags-count">{t("tagsPanel.count", { total: diff.tags.length, n: diff.different })}
+                {diff.dropped.length > 0 && ` · ${t("tagsPanel.omitted", { n: diff.dropped.length })}`}
+              </span>}
               {source && <FilterChip active={onlyChanges} onClick={() => setOnlyChanges(!onlyChanges)}>{t("tagsPanel.onlyChanges")}</FilterChip>}
             </div>
-            {list.length === 0 ? (
+            {list.length === 0 ? diff.dropped.length === 0 && (
               <p className="text-sm text-zinc-500 dark:text-zinc-400">{t(diff.tags.length ? "tagsPanel.noChanges" : "export.trackTagsNone")}</p>
             ) : (
               <dl className="space-y-1" data-testid="track-tags-list">

@@ -183,3 +183,63 @@ test("the tag panel says when an existing file keeps its own tags, and the list 
   await page.getByTestId("plan-conflicts").getByRole("radio", { name: "Sovrascrivi" }).check();
   await expect(drawer).toContainText("sostituirà quello già presente");
 });
+
+test("filtering follows matching formats and keeps collapse choices separate", async ({ api, page }) => {
+  await api.openWorkspace("Acquisti/HDtracks");
+  await api.applyPipeline();
+  await page.route("**/api/export/plan", async route => {
+    const response = await route.fetch();
+    const plan = await response.json();
+    for (const item of plan.items) {
+      item.exists = item.path.endsWith("01. Prism.flac") || item.path.endsWith("02. Refraction.mp3");
+    }
+    await route.fulfill({ response, json: { ...plan, existing_count: 2 } });
+  });
+  await page.setViewportSize({ width: 1152, height: 800 });
+  await page.goto("/#/export");
+  const files = page.getByTestId("plan-rows");
+  const lines = files.getByTestId("plan-line");
+  const heading = files.locator("h4 button");
+  await expect(lines).toHaveCount(3);
+  await files.getByRole("button", { name: "Da saltare 2" }).click();
+  await expect(page.getByTestId("preview-results")).toHaveText("File corrispondenti: 2 su 6");
+  await lines.first().getByTestId("plan-file").click();
+  const panel = page.getByTestId("track-tags-drawer");
+  const path = panel.getByTestId("track-tags-path");
+  await expect(path).toHaveText(/Prism\.flac$/);
+  await panel.getByRole("button", { name: "Traccia successiva" }).click();
+  await expect(path).toHaveText(/Refraction\.mp3$/);
+  const last = (await files.getByTestId("plan-output").last().boundingBox())!;
+  expect(last.x + last.width).toBeLessThanOrEqual((await panel.boundingBox())!.x);
+  await files.getByRole("textbox").fill("no matches");
+  await expect(panel).toHaveCount(0);
+  await files.getByRole("textbox").fill("Prism");
+  await heading.click();
+  await expect(lines).toHaveCount(0);
+  await files.getByRole("button", { name: "Mostra tutto" }).click();
+  await expect(lines).toHaveCount(3);
+});
+
+test("omissions alone count as differences and remain reachable with enlarged text", async ({ api, page }) => {
+  await api.openWorkspace("Acquisti/HDtracks");
+  await api.applyPipeline();
+  const [album] = await api.albums();
+  const { tracks } = await api.json<{ tracks: TrackView[] }>("get", `/api/albums/${album!.id}/tracks`);
+  await page.route("**/api/export/plan/tags", async route => {
+    const response = await route.fetch();
+    const tags = { ...tracks[0]!.original_tags };
+    for (const key of Object.keys(tags)) if (key.toUpperCase() === "DATE") delete tags[key];
+    await route.fulfill({ response, json: { ...await response.json(), tags } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/export");
+  await page.getByTestId("plan-file").first().click();
+  const panel = page.getByTestId("track-tags-drawer");
+  await expect(panel.getByTestId("track-tags-count")).toContainText("Tag esclusi: 1");
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await panel.getByRole("button", { name: "Solo differenze" }).click();
+  await expect(panel.getByText("Nessuna differenza dall’origine.")).toHaveCount(0);
+  const date = panel.locator('[data-dropped="DATE"]');
+  await date.scrollIntoViewIfNeeded();
+  await expect(date).toBeInViewport();
+});
