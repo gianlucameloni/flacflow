@@ -27,7 +27,7 @@ from .lossy import _id3_tags
 from .replaygain import R128_KEYS, RG_KEYS
 from .versions import normalized
 
-HEADER_REVISION = 2
+HEADER_REVISION = 3
 AUDIO_MIME = {
     ".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac",
     ".opus": "audio/ogg", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".wav": "audio/wav",
@@ -37,7 +37,7 @@ _MAX_IMAGE_BYTES = 16 * 1024**2
 _MUSICBRAINZ = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _AUDIO_MD5 = re.compile(r"[0-9a-f]{32}")
 _ALBUM_TAGS = {
-    "ALBUM", "ALBUMARTIST", "DATE", "LABEL", "CATALOGNUMBER", "MEDIA", "RELEASECOUNTRY", "COMPILATION",
+    "ALBUM", "ALBUMARTIST", "DATE", "LABEL", "CATALOGNUMBER", "MEDIA", "EDITION", "RELEASECOUNTRY", "COMPILATION",
     "MUSICBRAINZ_ALBUMID", "MUSICBRAINZ_RELEASEGROUPID", "PROVIDER", "SOURCE", "DISCNUMBER",
 }
 
@@ -119,7 +119,7 @@ def read_track(path: Path, signature: str) -> dict[str, Any]:
         "artist": " · ".join(browse_tags.get("ARTIST", [])),
         "disc": tag_number(T.get_first(tags, "DISCNUMBER")), "track": tag_number(T.get_first(tags, "TRACKNUMBER")),
         "format": f"{codec}{detail}", "duration": duration if math.isfinite(duration) and duration > 0 else 0,
-        "header_revision": HEADER_REVISION,
+        "header_revision": HEADER_REVISION, "bit_depth": depth or None,
         "bitrate": round((getattr(info, "bitrate", 0) or 0) / 1000),
         "bitrate_mode": {BitrateMode.CBR: "CBR", BitrateMode.VBR: "VBR", BitrateMode.ABR: "ABR"}.get(
             getattr(info, "bitrate_mode", None)),

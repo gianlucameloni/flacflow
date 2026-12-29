@@ -25,6 +25,7 @@ from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack, LibraryTrackV
 from ..i18n import LocalizedError, Msg, error_msg
 from ..settings import Settings
 from . import tags as T
+from .editions import family_key
 from .events import EventBus
 from .export import destinations as dst
 from .export.extras import MANIFEST_FORMAT, MANIFEST_VERSION
@@ -158,7 +159,7 @@ def artist_counts(session: Session) -> dict[str, Any]:
 
 def album_view(album: LibraryAlbum, folder: LibraryFolder, available: bool) -> dict[str, Any]:
     return {"id": album.id, "folder_id": folder.id, "folder": album.folder, "kind": folder.kind,
-            "artist": album.artist, "title": album.title, "edition": album.edition, "provider": album.provider,
+            "artist": album.artist, "title": album.title, "edition": album.edition, "edition_tag": album.edition_tag, "provider": album.provider,
             "source": album.source, "track_count": album.track_count, "formats": album.formats,
             "cover": bool(album.cover_path or album.cover_audio), "available": available}
 
@@ -257,6 +258,7 @@ def _album(
     artist = common([" · ".join(names) for names in credits]) or ""
     release = musicbrainz_id(common([T.get_first(t, "MUSICBRAINZ_ALBUMID") for t in tags]))
     release_group = musicbrainz_id(common([T.get_first(t, "MUSICBRAINZ_RELEASEGROUPID") for t in tags]))
+    edition_tag = common([T.get_first(t, "EDITION") for t in tags]) or None
     edition = " · ".join(dict.fromkeys(
         v for key in ("DATE", "LABEL", "CATALOGNUMBER", "MEDIA", "RELEASECOUNTRY")
         if (v := common([T.get_first(t, key) for t in tags]))
@@ -273,10 +275,11 @@ def _album(
     key_material = [str(folder), partition]
     key = hashlib.sha256(json.dumps(key_material).encode()).hexdigest()
     return {"key": key, "folder": str(folder), "artist": artist, "title": title, "artist_key": normalized(artist),
+            "family_key": family_key(artist_tag, title_tag), "edition_tag": edition_tag,
             "title_key": normalized(title), "metadata_key": metadata_key(artist_tag, title_tag),
             "release_id": release, "release_group_id": release_group, "edition": edition,
             "provider": provider, "source": source,
-            "search_text": normalized(" ".join([artist, title, str(folder), edition or "", provider or "", source or ""])),
+            "search_text": normalized(" ".join([artist, title, str(folder), edition_tag or "", edition or "", provider or "", source or ""])),
             "track_count": len(tracks), "formats": formats, "cover_path": art,
             "sample_path": tracks[0]["path"], "sample_signature": tracks[0]["signature"],
             "cover_audio": next((t["path"] for t in tracks if t["embedded_cover"]), None)}
