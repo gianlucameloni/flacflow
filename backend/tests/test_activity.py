@@ -229,3 +229,18 @@ def test_separate_albums_and_warn_about_external_playlist(client, settings, libr
     assert client.post(two + "/undo", params={"token": updated["token"]}).is_success
     assert external.read_text() == track.name + "\n"
     assert Path(row["path"]).read_bytes() == b"edited"
+
+
+def test_undo_survives_new_device_and_inode_numbers(client, settings, library):
+    from sqlmodel import Session, select
+
+    from flacflow.db.models import Activity
+
+    open_ws(client)
+    export(client, ["Blue"])
+    batch = client.get(BASE + "list").json()[0]["batch"]
+    with Session(client.app.state.engine) as session:
+        for row in session.exec(select(Activity).where(Activity.batch == batch)):
+            row.signature = ":".join(["1", "2", *row.signature.split(":")[2:]])
+        session.commit()
+    assert client.get(BASE + batch).json()["ready"]

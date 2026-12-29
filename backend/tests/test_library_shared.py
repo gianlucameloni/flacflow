@@ -179,6 +179,7 @@ def test_migrate_shared_collections(tmp_path):
 
 def test_verified_copy_keeps_collections_and_listens(client, settings, make_flac, caplog):
     import logging
+    import os
     import shutil
 
     from test_library import add, index, refresh, tracks
@@ -200,7 +201,9 @@ def test_verified_copy_keeps_collections_and_listens(client, settings, make_flac
     pid = wire("createPlaylist", name="Drive", songId=tid)["playlist"]["id"]
     assert wire("star", id=tid)["status"] == "ok"
     assert wire("scrobble", id=tid)["status"] == "ok"
-    shutil.copy2(path, path.with_suffix(".tmp")).replace(path)
+    shutil.copyfile(path, path.with_suffix(".tmp"))
+    os.utime(path.with_suffix(".tmp"), (1, 1))
+    path.with_suffix(".tmp").replace(path)
     assert tracks(client, album)[0]["issue"] == "changed"
     with caplog.at_level(logging.INFO):
         assert wire("scrobble", id=tid)["error"]["code"] == 70

@@ -2,7 +2,8 @@
 
 Every file FlacFlow wrote (and, when verification is on, verified) is recorded with its size,
 mtime and sha256, together with the cleanup's archive moves. Previews and the Inbox can show earlier matches for
-review. History alone never changes a purchase or authorises a write. Entries
+review. The Library reuses checksums from verified exports to avoid reading those files again.
+History alone never changes a purchase or authorises a write. Entries
 older than the retention setting are deleted at startup and once a day. Forgetting history only
 deletes database rows: it never touches a file.
 """
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import os
 import threading
 from collections import defaultdict
 from collections.abc import Callable, Iterator
@@ -65,6 +67,18 @@ def file_sha256(path: Path, *, check: Callable[[], None] | None = None) -> str:
                 check()
             h.update(chunk)
     return h.hexdigest()
+
+
+def verified_digests(session: Session, root: Path) -> dict[str, tuple[int, int, str]]:
+    """``path: (size, mtime_ns, sha256)`` for exports under ``root``. Callers compare size and mtime first."""
+    rows = session.exec(
+        select(HistoryFile.dest_path, HistoryFile.size, HistoryFile.mtime_ns, HistoryFile.sha256)
+        .where(HistoryFile.kind == "track", HistoryFile.status == "verified", col(HistoryFile.removed_at).is_(None),
+               func.length(HistoryFile.sha256) == 64,
+               col(HistoryFile.dest_path).startswith(f"{root}{os.sep}", autoescape=True))
+        .order_by(col(HistoryFile.id))
+    )
+    return {path: (size, mtime, sha) for path, size, mtime, sha in rows}
 
 
 def fingerprint(path: Path) -> tuple[int, int, str]:

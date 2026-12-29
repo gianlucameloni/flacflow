@@ -24,7 +24,7 @@ from ..settings import Settings
 from .export import destinations as dst
 from .export.profiles import get_setting
 from .history import file_sha256
-from .library_media import file_signature
+from .library_media import file_signature, same_version
 
 publication: ContextVar[tuple[Engine, Settings, str, Path, str | None] | None] = ContextVar("publication", default=None)
 
@@ -197,7 +197,7 @@ def _check(cfg: Settings, row: Activity) -> str:
         return "blocked"
     if src and src != dest and os.path.lexists(src):
         return "blocked"
-    if row.signature and (not dest.is_file() or file_signature(dest.lstat()) != row.signature):
+    if row.signature and (not dest.is_file() or not same_version(row.signature, dest.lstat())):
         return "blocked"
     if not _matches(dest, row.after):
         return "blocked"
