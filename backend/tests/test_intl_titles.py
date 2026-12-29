@@ -1002,7 +1002,10 @@ def test_general_settings_format_and_token(client, monkeypatch):
     # the settings file carries the format, never the token (not even with secrets)
     for flag in ("false", "true"):
         doc = client.get(f"/api/settings/file?include_secrets={flag}").text
-        assert "tok123" not in doc and "discogs" not in doc.lower()
+        assert "tok123" not in doc
+        # The schema can list public release ID tags. No other Discogs setting belongs here.
+        public = doc.lower().replace('"discogs_release_id"', "").replace('"discogs_releaseid"', "")
+        assert "discogs" not in public
     assert json.loads(client.get("/api/settings/file").text)["general"]["intl_format"] == "{original} / {international}"
     # the environment wins and is reported as such
     monkeypatch.setenv("FLACFLOW_DISCOGS_TOKEN", "fromenv")
