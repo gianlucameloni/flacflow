@@ -788,3 +788,26 @@ def test_normalization_status_exposes_visited_steps_and_maps_legacy_drafts(clien
     assert album2["normalization_status"]["visited"] == [0, 1, 2]
 
 
+
+
+def test_edition_from_title_is_optional_and_undoable(client, draft):
+    url, _, ids = draft
+    context = url.replace("metadata-review", "normalization")
+    title = "Spectrum (Expanded Edition)"
+    response = client.patch("/api/tracks/tags", json={
+        "track_ids": ids, "ops": [{"op": "set", "key": "ALBUM", "values": [title]}],
+    })
+    assert response.is_success
+    ctx = client.get(context).json(raw=True)
+    assert ctx["edition_hint"] == "Expanded Edition"
+    body = {"revision": ctx["review_revision"], "matrix": True, "draft_version": ctx["version"],
+            "local_edits": [{"tag": "EDITION", "value": ctx["edition_hint"], "source": "manual", "track_ids": ids}]}
+    preview = client.post(url + "/preview", json=body)
+    assert preview.is_success, preview.text
+    assert all(t["after"]["EDITION"] == ["Expanded Edition"] for t in preview.json(raw=True)["tracks"])
+    assert "EDITION" not in tags_of(client, ids[0])
+    assert client.post(url + "/apply", json=body).is_success
+    assert client.get(context).json(raw=True)["edition_hint"] is None
+    assert tags_of(client, ids[0])["ALBUM"] == [title]
+    assert client.post("/api/workspace/undo").is_success
+    assert "EDITION" not in tags_of(client, ids[0])

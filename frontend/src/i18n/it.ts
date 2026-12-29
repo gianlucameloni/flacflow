@@ -234,6 +234,7 @@ export const it = {
   "norm.required": "Obbligatorio",
   "norm.options": "Alternative",
   "norm.restore": "Ripristina proposta",
+  "norm.fromTitle": "Dal titolo dell’album. Il titolo resta invariato.",
   "norm.manual": "Manuale",
   "norm.consensus": "Concordanza tra tracce",
   "norm.present": "Su altre tracce",

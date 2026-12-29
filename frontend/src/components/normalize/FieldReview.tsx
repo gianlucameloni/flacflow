@@ -267,6 +267,8 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
                         "—"
                       ) : pick.manual ? (
                         t("norm.manual")
+                      ) : p.fromTitle ? (
+                        t("norm.fromTitle")
                       ) : p.consensus ? (
                         t("norm.consensus")
                       ) : info ? (
