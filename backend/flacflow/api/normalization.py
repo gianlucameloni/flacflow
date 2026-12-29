@@ -15,6 +15,7 @@ from ..core import (
     normalization_state,
     online_fill,
     overlay,
+    publication,
     tag_formats,
     tag_schema,
 )
@@ -35,7 +36,7 @@ class LocalEdit(BaseModel):
     tag: str
     value: str = Field(max_length=8192)
     track_ids: list[int] = Field(min_length=1)
-    source: Literal["manual", "consensus"]
+    source: Literal["manual", "consensus", "alias"]
 
 
 class Choice(BaseModel, extra="forbid"):
@@ -110,6 +111,29 @@ def _edition_hint(tracks: list[Track]) -> str | None:
     return split_title(titles.pop())[1] or None
 
 
+def _publication_review(tracks: list[Track], schema: tag_schema.Schema) -> dict:
+    hints = {}
+    tags = [t.current_tags for t in tracks]
+    title = _edition_hint(tracks)
+    allowed = set(tag_schema.whitelist_tags(schema))
+    for key, aliases in publication.ALIASES.items():
+        info = publication.evidence(tags, key)
+        sources = info["sources"]
+        if not any(k in sources for k in aliases):
+            continue
+        if key == "EDITION" and title and info["value"] and title.casefold() != info["value"].casefold():
+            info["conflict"] = True
+            sources["ALBUM"] = [title]
+        missing = [t.id for t in tracks if online_fill.blank(t.current_tags, key)]
+        if not missing and not info["conflict"]:
+            continue
+        if (key not in allowed or any(key in removed(t) for t in tracks)
+                or info["conflict"] or not info["value"]):
+            info["value"] = None
+        hints[key] = {**info, "ids": missing}
+    return {"publication": hints, "edition_hint": None if "EDITION" in hints else title}
+
+
 def _current_cover(
     session: Session, settings: Settings, album: Album, tracks: list[Track],
 ) -> dict[str, int] | None:
@@ -148,7 +172,7 @@ def context(
             "review_revision": base.snapshot["review_revision"],
             "decision_revision": base.snapshot["decision_revision"],
             "plan": plan_album_view(session, base.plan), "provider": base.provider,
-            "edition_hint": _edition_hint(base.tracks),
+            **_publication_review(base.tracks, tag_schema.get_schema(session)),
             "tags": {t.id: T.writable(t.current_tags) for t in base.tracks},
             "removed": {t.id: removed(t) for t in base.tracks},
             **normalization_state.recovery(album, base.tracks, simulated=True),
@@ -169,7 +193,7 @@ def context(
         if cfg.enabled
     ]
     return {
-        "edition_hint": _edition_hint(tracks),
+        **_publication_review(tracks, tag_schema.get_schema(session)),
         "current_cover": _current_cover(session, settings, album, tracks),
         "rule_preview": rule_preview,
         "online_fillable": list(online_fill.FILLABLE),
@@ -226,7 +250,12 @@ def append_local(
 ) -> None:
     for edit in edits:
         tag = edit.tag.upper()
-        if (tag != "EDITION" and not online_fill.in_schema(tag, schema)) or tag in T.UNWRITTEN_KEYS or tag.endswith(("_INTL", "_ORIGINAL")):
+        alias = edit.source == "alias"
+        if alias:
+            hint = _publication_review(list(mine.values()), schema)["publication"].get(tag)
+            if (not hint or edit.value != hint["value"] or sorted(edit.track_ids) != sorted(hint["ids"])):
+                raise fail(409, "edition.preview_changed")
+        if (not alias and tag != "EDITION" and not online_fill.in_schema(tag, schema)) or tag in T.UNWRITTEN_KEYS or tag.endswith(("_INTL", "_ORIGINAL")):
             raise overlay.OverlayError(Msg("online_fill.tag_invalid", tag=tag))
         value = tag_formats.canonical(tag, edit.value, precision)
         if not value:

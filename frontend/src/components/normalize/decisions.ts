@@ -30,6 +30,7 @@ export interface Proposal {
   intl?: IntlField;
   consensus?: boolean;
   fromTitle?: boolean;
+  alias?: string;
   safe?: boolean;
   conflict?: boolean;
   present?: string[];
@@ -54,7 +55,7 @@ export function selection(p: Proposal, choices: Choices): PickValue {
 }
 export function sourceOf(p: Proposal) {
   return JSON.stringify([
-    p.online?.release,
+    p.alias ?? p.online?.release,
     p.online?.source,
     p.value,
     p.online?.name_class ?? p.safe,
@@ -133,14 +134,22 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
   ]);
   const removed = (ids: number[], tag: string) => ids.some((id) => ctx.removed?.[id]?.includes(tag));
   const filled = (id: number, tag: string) => values(id, tag).some((v) => v.trim());
-  if (ctx.edition_hint && all.length && !removed(all, "EDITION") && all.every(id => !filled(id, "EDITION"))) {
-    add({ key: idOf("EDITION", all), tag: "EDITION", ids: all, current: "", value: ctx.edition_hint,
-      required: required.includes("EDITION"), selected: false, fromTitle: true, scope: "album" });
+  const aliases = new Set<string>();
+  for (const [tag, hint] of Object.entries(ctx.publication ?? {})) {
+    const source = Object.entries(hint.sources).map(([k, values]) => k + " · " + values.join(" / ")).join(" · ");
+    aliases.add(tag);
+    const ids = hint.value ? hint.ids : [];
+    add({ key: idOf(tag, ids), tag, ids, current: hint.value ? "" : source, value: hint.value ?? "",
+      required: required.includes(tag), selected: false, alias: source, conflict: hint.conflict, scope: "album" });
+  }
+  if (!aliases.has("EDITION") && all.length && !removed(all, "EDITION") && all.every(id => !filled(id, "EDITION"))) {
+    add({ key: idOf("EDITION", all), tag: "EDITION", ids: all, current: "", value: ctx.edition_hint ?? "",
+      required: required.includes("EDITION"), selected: false, fromTitle: !!ctx.edition_hint, scope: "album" });
   }
   const offered = new Map<string, Set<number>>();
   for (const f of [...(remote?.fields ?? []), ...(remote?.differs ?? [])]) {
     const replace = "severity" in f;
-    if (!keys.has(f.tag)) continue;
+    if (!keys.has(f.tag) || aliases.has(f.tag)) continue;
     // Provider proofs bind the whole group. Never narrow a stale offer to a subset of tracks.
     const targets = new Set(f.track_ids);
     const ids = all.filter((id) => targets.has(id));
@@ -193,7 +202,7 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
     if (!replace) offered.set(f.tag, targets);
   }
   for (const tag of keys) {
-    if (!shared.has(tag) || tag.endsWith("_INTL")) continue;
+    if (aliases.has(tag) || !shared.has(tag) || tag.endsWith("_INTL")) continue;
     const ids = all.filter((id) => !filled(id, tag) && !offered.get(tag)?.has(id));
     const present = [
       ...new Set(
@@ -346,7 +355,7 @@ export function compile(rows: Proposal[], choices: Choices) {
         tag: p.tag,
         track_ids: p.ids,
         value,
-        source: p.consensus && !choice.manual ? "consensus" : "manual",
+        source: p.alias ? "alias" : p.consensus && !choice.manual ? "consensus" : "manual",
       });
     }
   }

@@ -12,7 +12,12 @@ export interface ExportDestinationSummary {
   artist_mode: string;
 }
 
+type PublicationHints = Record<string, {
+  ids: number[]; value: string | null; conflict: boolean; sources: Record<string, string[]>;
+}>;
+
 export interface RulePreview {
+  publication?: PublicationHints;
   edition_hint?: string | null;
   review_revision: string;
   decision_revision: string;
@@ -30,6 +35,7 @@ export interface AlbumContext {
   online_fillable?: string[];
   intl_format?: string;
   export_destinations?: ExportDestinationSummary[];
+  publication?: PublicationHints;
   edition_hint?: string | null;
   review_revision: string;
   decision_revision?: string;
@@ -47,7 +53,7 @@ export interface AlbumContext {
 export type Decision = ReviewCommit & {
   draft_version: string;
   include_rules?: boolean;
-  local_edits: { tag: string; value: string; track_ids: number[]; source: "manual" | "consensus" }[];
+  local_edits: { tag: string; value: string; track_ids: number[]; source: "manual" | "consensus" | "alias" }[];
 };
 
 export type Matrix = IntlExportProjection & {
