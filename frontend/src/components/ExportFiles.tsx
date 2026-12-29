@@ -20,13 +20,14 @@ export interface PreviewLayout {
   view: "albums" | "folders";
   /** albums the collector closed: everything else is open */
   closed: number[];
+  filteredClosed?: number[];
   limit: number;
   query: PreviewQuery;
 }
 export const defaultQuery: PreviewQuery = { destination: "all", category: "all", state: "all", needle: "" };
 export const defaultLayout: PreviewLayout = { view: "albums", closed: [], limit: 300, query: defaultQuery };
 
-type Selection = { token: string; track: number; destination: Destination };
+type Selection = { query: PreviewQuery; token: string; track: number; destination: Destination };
 
 export function ExportFiles({ plan, rows, input, albums, tracks, layout, onLayout, statusRef, onForce }: {
   plan: ExportPlan;
@@ -42,9 +43,9 @@ export function ExportFiles({ plan, rows, input, albums, tracks, layout, onLayou
 }) {
   const t = useT();
   const { actions: listen, comparison } = useExportListen(plan, input);
-  const { view, closed, limit, query } = layout;
+  const { view, limit, query } = layout;
   const setQuery = (change: Partial<PreviewQuery>) =>
-    onLayout(current => ({ ...current, limit: defaultLayout.limit, query: { ...current.query, ...change } }));
+    onLayout(current => ({ ...current, filteredClosed: [], limit: defaultLayout.limit, query: { ...current.query, ...change } }));
   const planned = DESTINATIONS.filter(d => plan.destinations.includes(d));
   // A plan can lose the destination the view was limited to.
   const only = planned.find(d => d === query.destination);
@@ -81,16 +82,33 @@ export function ExportFiles({ plan, rows, input, albums, tracks, layout, onLayou
   const filtered = active.destination !== "all" || active.category !== "all" || active.state !== "all" || !!active.needle.trim();
   const searching = active.state !== "all" || active.category !== "all" || !!active.needle.trim();
 
+  // Opening search results must not change the collector's unfiltered layout.
+  const closedKey = searching ? "filteredClosed" : "closed";
+  const closed = layout[closedKey] ?? [];
+  const sequence = useMemo(() => shown.flatMap(album =>
+    view === "albums" && closed.includes(album.id) ? [] : album.lines.filter(line => line.kind === "track")
+  ), [shown, view, closed]);
+
   // ---- tags of one output
   const [selection, setSelection] = useState<Selection | null>(null);
   const [opened, setOpened] = useState(0);
   const opener = useRef<HTMLButtonElement | null>(null);
   const anchor = useRef<{ element: Element; top: number } | null>(null);
-  const current = selection && input && selection.token === plan.token
-    ? rows.find(row => row.kind === "track" && row.track_id === selection.track && row.destination === selection.destination) : undefined;
+  const position = selection && input && selection.token === plan.token
+    ? sequence.findIndex(line => line.key === `track:${selection.track}`) : -1;
+  const cells = sequence[position]?.cells;
+  const selected = selection && cells?.[selection.destination];
+  // Allow explicit format comparisons, but follow matching outputs when filters change.
+  const current = selected && (selection?.query === query || found.hits.has(selected.id))
+    ? selected : Object.values(cells ?? {}).find(row => found.hits.has(row.id));
   useEffect(() => {
-    if (selection && !current) setSelection(null);
-  }, [selection, current]);
+    if (!selection) return;
+    if (!current) setSelection(null);
+    else if (selection.query !== query) {
+      opener.current = null;
+      setSelection({ ...selection, query, destination: current.destination });
+    }
+  }, [selection, current, query]);
   const request = current && input
     ? { ...input, token: plan.token, track_id: current.track_id, destination: current.destination } : null;
   const planTags = useQuery({
@@ -120,12 +138,12 @@ export function ExportFiles({ plan, rows, input, albums, tracks, layout, onLayou
     setSelection(null);
     back?.focus({ preventScroll: true });
   };
-  const select = (row: PreviewRow) => setSelection({ token: plan.token, track: row.track_id, destination: row.destination });
-  const sequence = shown.flatMap(album => album.lines.filter(line => line.kind === "track"));
-  const position = current ? sequence.findIndex(line => line.key === `track:${current.track_id}`) : -1;
+  const select = (row: PreviewRow) => setSelection({ query, token: plan.token, track: row.track_id, destination: row.destination });
   const step = (by: number) => {
     const line = sequence[position + by];
-    const row = line && (line.cells[current!.destination] ?? dests.flatMap(d => line.cells[d] ?? [])[0]);
+    if (!line || !current) return;
+    const same = line.cells[current.destination];
+    const row = same && found.hits.has(same.id) ? same : Object.values(line.cells).find(r => found.hits.has(r.id));
     if (!row) return;
     opener.current = null;
     select(row);
@@ -150,7 +168,7 @@ export function ExportFiles({ plan, rows, input, albums, tracks, layout, onLayou
     },
   };
   const toggle = (id: number) => onLayout(value => ({ ...value,
-    closed: value.closed.includes(id) ? value.closed.filter(x => x !== id) : [...value.closed, id] }));
+    [closedKey]: closed.includes(id) ? closed.filter(x => x !== id) : [...closed, id] }));
 
   return (
     <section className="space-y-3" data-testid="plan-rows" aria-labelledby="export-files-title">
@@ -190,7 +208,7 @@ export function ExportFiles({ plan, rows, input, albums, tracks, layout, onLayou
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
         <p tabIndex={-1} ref={statusRef} role="status" data-testid="preview-results" className="scroll-mt-40">
-          {t("preview.results", { visible: outputs.length, matches: found.hits.size, total: rows.length })}
+          {t("preview.results", { matches: found.hits.size, total: rows.length })}
         </p>
         {filtered && <Button size="sm" onClick={() => setQuery(defaultQuery)}>{t("preview.reset")}</Button>}
         <span>{t("preview.scope")}</span>
@@ -200,7 +218,7 @@ export function ExportFiles({ plan, rows, input, albums, tracks, layout, onLayou
         : view === "folders" ? <ExportTree key={plan.token} rows={outputs} tools={tools} />
         : <div className="export-files"><div className={`space-y-3 ${dests.length > 2 ? "export-many" : ""}`} data-testid="plan-albums">
           {shown.map(album => <ExportAlbumCard key={album.id} album={album} full={grouped.find(a => a.id === album.id)!} summary={summaries.get(album.id)}
-            dests={dests} open={searching || !closed.includes(album.id)} onToggle={() => toggle(album.id)} tools={tools} />)}
+            dests={dests} open={!closed.includes(album.id)} onToggle={() => toggle(album.id)} tools={tools} />)}
         </div></div>}
       {found.lines > limit && (
         <Button onClick={() => onLayout(value => ({ ...value, limit: value.limit + defaultLayout.limit }))}>
