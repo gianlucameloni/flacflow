@@ -30,7 +30,23 @@ export function trackRows(tracks: TrackView[], fields: Proposal[], pending: bool
   return tracks.flatMap<Proposal | TrackView>((tr) => groups.get(tr.id) ?? (pending || represented.has(tr.id) ? [] : [tr]));
 }
 
-export function FieldReview({ tracks, scope, proposals, choices, setChoices, precision }: Props) {
+// i18n-ignore (literal metadata values written to the files)
+const editions = ["Standard Edition", "Deluxe Edition", "Expanded Edition", "Anniversary Edition", "Limited Edition", "Special Edition", "Collector's Edition"] as const;
+
+export function FieldReview(props: Props) {
+  const t = useT();
+  const publication = props.proposals.filter(p => p.alias || p.tag === "EDITION");
+  if (props.scope !== "data" || !publication.length) return <ReviewTable {...props} />;
+  return <>
+    <ReviewTable {...props} proposals={props.proposals.filter(p => !publication.includes(p))} />
+    <details open={publication.some(p => p.alias || p.value || p.required || props.choices[p.key]) || undefined}>
+      <summary className="cursor-pointer font-medium">{t("norm.publication")}</summary>
+      <ReviewTable {...props} proposals={publication} publication />
+    </details>
+  </>;
+}
+
+function ReviewTable({ tracks, scope, proposals, choices, setChoices, precision, publication }: Props & { publication?: boolean }) {
   const t = useT();
   const [pending, setPending] = useState(false);
   const [editing, setEditing] = useState<string>();
@@ -53,7 +69,7 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
     return !pending || editing === p.key || pendingField(p) || (variant && pendingField(variant));
   });
   const optional = optionalOffers(fields, choices);
-  const eligible = fields.filter(p => selectable(p, selection(p, choices)));
+  const eligible = fields.filter(p => !p.alias && selectable(p, selection(p, choices)));
   // If both suggestions are identical, bulk selection keeps the original and uses the translation.
   function change(next: Choices) {
     for (const p of fields) {
@@ -78,7 +94,7 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
   const displayed = album ? rows : trackRows(tracks, rows, pending);
   return (
     <>
-      <div className="flex flex-wrap items-center gap-3">
+      {!publication && <><div className="flex flex-wrap items-center gap-3">
         <h3 className="mr-auto">{album ? t("norm.shared") : t("norm.tracks")}</h3>
         <label>
           <input type="checkbox" checked={pending} onChange={(e) => setPending(e.target.checked)} /> {t("norm.pending")}
@@ -110,6 +126,7 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
           </label>;
         })}
       </div>
+      </>}
       {!rows.length && (pending || album) && <p role="status">{t("norm.empty")}</p>}
       {(!!rows.length || (!album && !pending)) && (
         <div className="norm-table">
@@ -202,7 +219,7 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
                       {(p.conflict || (p.current && editable && p.current !== pick.value)) && (
                         <small className="text-amber-800 dark:text-amber-300">{t("metadata.conflicts")}</small>
                       )}
-                      {!editable && !p.conflict && <small className="norm-ok">{t("norm.matches")}</small>}
+                      {!editable && !p.conflict && !p.alias && <small className="norm-ok">{t("norm.matches")}</small>}
                       {album && editable && p.ids.length !== tracks.length && (
                         <details>
                           <summary>{t("count.track", { n: p.ids.length })}</summary>
@@ -215,12 +232,16 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
                       {p.original && p.current && <small>{p.current}</small>}
                     </td>
                     <td>
-                      {!editable ? (
+                      {!editable && p.alias ? (
+                        t(p.conflict ? "metadata.conflicts" : "norm.checkPublication")
+                      ) : !editable ? (
                         p.current
                       ) : (
                         <>
                           <input
                             aria-label={label}
+                            readOnly={!!p.alias}
+                            list={p.tag === "EDITION" && !p.alias ? "edition-values" : undefined}
                             className="input w-full min-w-40"
                             value={pick.value}
                             onChange={(e) => update(e.target.value, true)}
@@ -231,6 +252,15 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
                                 set(p, { ...pick, value: year, checked: pick.checked && year !== p.current });
                             }}
                           />
+                          {p.tag === "EDITION" && !p.alias && <>
+                            <datalist id="edition-values">
+                              {editions.map(name =>
+                                <option key={name} value={name} />)}
+                            </datalist>
+                            {!pick.value && <button className="link" type="button" onClick={() => update(editions[0], true)}>
+                              {t("norm.setStandard")}
+                            </button>}
+                          </>}
                           {!!p.intl?.candidates.length && (
                             <details>
                               <summary>
@@ -267,6 +297,8 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
                         "—"
                       ) : pick.manual ? (
                         t("norm.manual")
+                      ) : p.alias ? (
+                        p.alias
                       ) : p.fromTitle ? (
                         t("norm.fromTitle")
                       ) : p.consensus ? (

@@ -811,3 +811,39 @@ def test_edition_from_title_is_optional_and_undoable(client, draft):
     assert tags_of(client, ids[0])["ALBUM"] == [title]
     assert client.post("/api/workspace/undo").is_success
     assert "EDITION" not in tags_of(client, ids[0])
+
+
+def test_publication_alias_is_local_optional_and_rechecked(client, draft):
+    url, _, ids = draft
+    context = url.replace("metadata-review", "normalization")
+    response = client.patch("/api/tracks/tags", json={"track_ids": ids, "ops": [
+        {"op": "set", "key": key, "values": [value]} for key, value in (
+            ("ALBUM", "Spectrum"), ("ALBUMVERSION", "Expanded Edition"), ("CATNO", "FF-1"),
+            ("UPC", "012345678905"), ("EAN", "0012345678905"),
+        )
+    ]})
+    assert response.is_success
+    ctx = client.get(context).json(raw=True)
+    hints = ctx["publication"]
+    assert hints["EDITION"]["value"] == "Expanded Edition"
+    assert hints["CATALOGNUMBER"]["value"] == "FF-1"
+    assert hints["BARCODE"]["value"] == "012345678905"
+    assert ctx["rule_preview"]["publication"]["EDITION"]["value"] == "Expanded Edition"
+    edit = {"tag": "CATALOGNUMBER", "value": "wrong", "source": "alias", "track_ids": ids}
+    body = {"revision": ctx["review_revision"], "matrix": True, "draft_version": ctx["version"], "local_edits": [edit]}
+    assert client.post(url + "/preview", json=body).status_code == 409
+    edit["value"] = "FF-1"
+    assert client.post(url + "/apply", json=body).is_success
+    tags = tags_of(client, ids[0])
+    assert tags["CATNO"] == tags["CATALOGNUMBER"] == ["FF-1"]
+    assert client.post("/api/workspace/undo").is_success
+    assert "CATALOGNUMBER" not in tags_of(client, ids[0])
+
+
+def test_publication_values_need_consistent_evidence():
+    from flacflow.core.publication import evidence
+
+    assert evidence([{"EDITION": ["Deluxe"], "ALBUMVERSION": ["Expanded"]}], "EDITION")["conflict"]
+    assert evidence([{"ALBUMVERSION": ["Expanded"]}, {}], "EDITION")["value"] is None
+    assert evidence([{"UPC": ["012345678904"]}], "BARCODE")["value"] is None
+    assert evidence([{"COUNTRY": ["US"]}], "RELEASECOUNTRY")["value"] is None

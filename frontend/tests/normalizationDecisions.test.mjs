@@ -408,3 +408,11 @@ test("pair solo roles only on the same track and never replace explicit or ambig
     intl: {...offer.intl, tag: "ARTIST"}, ids: [1], value: "Conflicting spelling"}]}), []);
   assert.deepEqual(pair(track, {offers: [offer, {key:"warn",tag:"ARTIST",scope:"artist",ids:[1,2],online:{name_class:"warning"}}]}), []);
 });
+
+test("an explicit empty edition hint enables manual entry without a default edit", () => {
+  const rows = propose({ ...ctx, edition_hint: null }, tracks);
+  const edition = rows.find(row => row.tag === "EDITION");
+  assert.equal(edition.value, "");
+  assert.equal(edition.selected, false);
+  assert.deepEqual(compile(rows, {}), compile(propose(ctx, tracks), {}));
+});

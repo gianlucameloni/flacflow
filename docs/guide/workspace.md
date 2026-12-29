@@ -346,6 +346,10 @@ tag, the data step suggests *Expanded Edition*. Check the field to include it or
 suggestion. The title stays intact. The suggestion stays off by default and respects removed
 tags. The schema whitelist keeps `EDITION` without requiring it on every album.
 
+Expand *Edition and release* to enter a label or choose *Set as Standard Edition*. An empty tag means the edition is unknown. A choice changes the workspace only after you confirm the preview.
+
+FlacFlow can propose a local copy from an alias such as `CATNO` to `CATALOGNUMBER`. Check the source beside each value and select the proposals you want. The original alias stays in place. Conflicting or incomplete values need review. The schema must keep the destination tag. Choosing *Keep* alone does not enable online completion.
+
 **Apply to workspace** confirms the edition and selected changes together. One Undo restores the previous state. Run **Export** separately when you are ready to create files. The individual review tools and bulk operations remain available.
 
 After applying, **Next album** skips albums you already normalized in this workspace.
