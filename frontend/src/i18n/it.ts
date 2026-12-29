@@ -520,6 +520,7 @@ export const it = {
   "usb.unverified": "Verifica disattivata",
   "usb.helpPreview": "Risultato previsto. I file esistenti mantenuti con Salta restano invariati.",
   "ui.pageError": "Impossibile visualizzare la pagina.",
+  "ui.appUpdated": "FlacFlow è stato aggiornato. Ricarica per aprire questa pagina.",
   "ui.reloadPage": "Ricarica",
   "ui.reconnecting": "Riconnessione in corso…",
   "settingsSearch.rules": "provider negozio",

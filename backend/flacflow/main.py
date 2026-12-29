@@ -481,15 +481,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         def spa(full_path: str, request: Request) -> Response:
             if full_path.startswith("api/") or full_path == "api":
                 raise HTTPException(404)
-            candidate = (static / full_path).resolve()
-            if full_path and candidate.is_file() and candidate.is_relative_to(static.resolve()):
-                return FileResponse(candidate)
-            if full_path:
+            if full_path not in ("", "index.html"):
+                candidate = (static / full_path).resolve()
+                if candidate.is_file() and candidate.is_relative_to(static.resolve()):
+                    return FileResponse(candidate)
                 # Stay relative to the application root behind a path-prefixed proxy.
                 base = "../" * full_path.count("/") or "./"
                 query = f"?{request.url.query}" if request.url.query else ""
                 return RedirectResponse(f"{base}#/{full_path}{query}")
-            return FileResponse(static / "index.html")
+            # The page names the script files of one build, so browsers must check for a newer one.
+            return FileResponse(static / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app
 
