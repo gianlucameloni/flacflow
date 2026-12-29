@@ -2,15 +2,15 @@ import { checkMobileThemes } from "./mobileThemes";
 import { expect, test } from "./fixtures";
 
 test("Settings › Albums and tags › Tags: add, move and remove tags of the schema, then save", async ({ page, api }) => {
-  const original = (await api.json<{ tag_schema: unknown }>("get", "/api/settings/general")).tag_schema;
+  const original = (await api.json<{ tag_schema: { keep: string[] } }>("get", "/api/settings/general")).tag_schema;
   try {
-    await schemaFlow(page, api);
+    await schemaFlow(page, api, original.keep);
   } finally {
     await api.json("put", "/api/settings/general", { tag_schema: original }); // the settings outlive the test
   }
 });
 
-async function schemaFlow(page: import("@playwright/test").Page, api: import("./fixtures").Api) {
+async function schemaFlow(page: import("@playwright/test").Page, api: import("./fixtures").Api, keep: string[]) {
   await page.goto("/#/settings?tab=albums&section=tags");
   const card = page.getByTestId("tag-schema-settings");
   await expect(card.locator("[data-testid=schema-required-list] [data-key=TITLE]")).toHaveCount(1);
@@ -31,7 +31,7 @@ async function schemaFlow(page: import("@playwright/test").Page, api: import("./
       recommended: ["ORIGINALDATE", "MOOD"],
       // LABEL left the schema, so it is not album-wide any more; the others keep their place
       album: ["ALBUM", "ALBUMARTIST", "DATE", "GENRE", "ORIGINALDATE", "DISCTOTAL", "COMPILATION"],
-      keep: [],
+      keep,
     });
 
   // the scope toggle: MOOD becomes album-wide (last), then not any more
@@ -91,11 +91,14 @@ test("Common rules: the consistency rule follows the schema's album-wide tags, r
 });
 
 test("Keep level: a tag kept when present is preserved by the whitelist and never reported missing", async ({ page, api }) => {
-  const original = (await api.json<{ tag_schema: unknown }>("get", "/api/settings/general")).tag_schema;
+  const original = (await api.json<{ tag_schema: { keep: string[] } }>("get", "/api/settings/general")).tag_schema;
   try {
     await page.goto("/#/settings?tab=albums&section=tags");
     const card = page.getByTestId("tag-schema-settings");
-    await card.getByTestId("schema-keep-input").fill("isrc");
+    await card.locator("[data-testid=schema-keep-list] [data-key=ISRC]").getByTestId("schema-remove").click();
+    await card.locator("summary").filter({ hasText: /pubblicazione|publication/ }).click();
+    await card.getByTestId("keep-publication").click();
+    await card.getByTestId("schema-keep-input").fill("customid");
     await card.getByTestId("schema-keep-add").click();
     await expect(card.locator("[data-testid=schema-keep-list] [data-key=ISRC]")).toHaveCount(1);
     // LABEL (recommended, not album-wide) can be turned into «only keep»; the album-wide ones cannot
@@ -106,7 +109,7 @@ test("Keep level: a tag kept when present is preserved by the whitelist and neve
     await page.getByTestId("unsaved-save").click();
     await expect
       .poll(async () => (await api.json<{ tag_schema: { keep: string[]; recommended: string[] } }>("get", "/api/settings/general")).tag_schema)
-      .toMatchObject({ keep: ["ISRC", "LABEL"] });
+      .toMatchObject({ keep: expect.arrayContaining(["ISRC", "CUSTOMID", "LABEL"]) });
     const schema = (await api.json<{ tag_schema: { recommended: string[] } }>("get", "/api/settings/general")).tag_schema;
     expect(schema.recommended).not.toContain("LABEL");
     // the whitelist rule lists them as kept, without making them recommended

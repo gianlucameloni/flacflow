@@ -64,9 +64,19 @@ def run_migrations(engine: Engine, legacy_roots: dict[str, str] | None = None) -
             with conn.begin():
                 # pysqlite legacy mode otherwise commits DDL before the first DML.
                 conn.exec_driver_sql("BEGIN IMMEDIATE")
+                fresh = not conn.exec_driver_sql(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 1"
+                ).first()
                 protect_upgrade(conn, cfg)
                 cfg.attributes["connection"] = conn
                 command.upgrade(cfg, "head")
+                if fresh:
+                    # Historical migrations seed a legacy schema, even on an empty database.
+                    from ..core.tag_schema import SETTING_TAG_SCHEMA, default_schema
+                    from .models import AppSetting
+
+                    table = AppSetting.__table__
+                    conn.execute(table.update().where(table.c.key == SETTING_TAG_SCHEMA).values(value=default_schema()))
                 bad = conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
                 if bad:
                     raise RuntimeError(f"foreign key violations after migration: {bad[:5]}")

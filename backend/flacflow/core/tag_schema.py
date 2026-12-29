@@ -25,6 +25,7 @@ from sqlmodel import Session
 from ..i18n import LocalizedValueError, Msg
 from . import tags as T
 from .export import profiles as prof
+from .publication import KEEP
 
 SETTING_TAG_SCHEMA = "tag_schema"
 SETTING_ALBUM_FIELDS = "album_fields"  # legacy: read only when the schema has no ``album`` list
@@ -57,7 +58,7 @@ def default_schema() -> Schema:
         "required": list(DEFAULT_REQUIRED),
         "recommended": list(DEFAULT_RECOMMENDED),
         "album": list(DEFAULT_ALBUM),
-        "keep": [],
+        "keep": list(KEEP),
     }
 
 

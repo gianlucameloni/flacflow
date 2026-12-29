@@ -147,7 +147,8 @@ def test_general_settings_api_round_trip_and_validation(client):
     ok = client.put("/api/settings/general", json={"tag_schema": {"required": ["title"], "recommended": ["genre", "isrc"]}})
     assert ok.status_code == 200
     # no album list in the body (an older client): the album fields it still keeps stay
-    expected = {"required": ["TITLE"], "recommended": ["GENRE", "ISRC"], "album": ["GENRE", "COMPILATION"], "keep": []}
+    expected = {"required": ["TITLE"], "recommended": ["GENRE", "ISRC"], "album": ["GENRE", "COMPILATION"],
+                "keep": [k for k in g["tag_schema"]["keep"] if k != "ISRC"]}
     assert client.get("/api/settings/general").json()["tag_schema"] == expected
     assert client.put("/api/settings/general", json={"tag_schema": {"required": ["BAD=NAME"]}}).status_code == 400
     # exported and imported again
@@ -264,3 +265,25 @@ def test_keep_does_not_change_coverage_or_findings(client, library):
     assert not any("GENRE" in f["key"] and f["key"].startswith("tag_") for f in a["findings"])
     cov = client.get("/api/tag-coverage").json()
     assert [r["tag"] for r in cov["tags"]] == ["TITLE"]  # keep tags are not part of the coverage
+
+
+def test_publication_defaults_only_on_empty_database(tmp_path):
+    engine = make_engine(tmp_path / "new.db")
+    run_migrations(engine)
+    with Session(engine) as session:
+        schema = tag_schema.get_schema(session)
+        assert {"CATNO", "BARCODE", "ISRC", "MUSICBRAINZ_ALBUMID"} <= set(schema["keep"])
+        assert not set(schema["keep"]) & set(schema["recommended"] + schema["required"])
+        schema["keep"] = []
+        session.merge(AppSetting(key="tag_schema", value=schema))
+        session.commit()
+    run_migrations(engine)
+    with Session(engine) as session:
+        assert tag_schema.get_schema(session)["keep"] == []
+
+
+def test_import_without_keep_respects_existing_publication_choices(client):
+    doc = client.get("/api/settings/file").json()
+    before = doc["general"]["tag_schema"].pop("keep")
+    assert client.post("/api/settings/file/import", json={"document": doc, "mode": "replace"}).is_success
+    assert client.get("/api/settings/general").json()["tag_schema"]["keep"] == before

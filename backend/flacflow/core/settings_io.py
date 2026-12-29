@@ -328,6 +328,8 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     out["date_precision"] = tag_formats.validate_precision(g["date_precision"])
                 if "tag_schema" in g:
                     out["tag_schema"] = tag_schema.validate_schema(g["tag_schema"])
+                    if "keep" not in g["tag_schema"]:
+                        out["tag_schema"].pop("keep")
                     if isinstance(g["tag_schema"], dict) and "album" not in g["tag_schema"]:
                         out["tag_schema"].pop("album")  # an older document: the album list comes from album_fields
                 if "cover_min_side" in g:
@@ -899,21 +901,24 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
             **backup.KEYS,
         }
         for k, v in p.general.items():
-            if k != "album_fields":
+            if k not in {"album_fields", "tag_schema"}:
                 if k in {"cover_min_side", "purchases_interval_min"}:
                     general.remember_disabled(session, keys[k], v)
                 _put(session, keys[k], v)
         # the album fields of an older document (or without the schema's album list) are the schema's album list
         album = p.general.get("album_fields")
         schema = p.general.get("tag_schema")
+        if schema is not None and "keep" not in schema:
+            schema = {**schema, "keep": tag_schema.get_schema(session)["keep"]}
         if schema is not None and "album" not in schema:
             schema = (
                 tag_schema.with_album(schema, album)
                 if album is not None
                 else tag_schema.keep_album(schema, tag_schema.get_album_fields(session))
             )
-            _put(session, tag_schema.SETTING_TAG_SCHEMA, schema)
-        elif schema is None and album is not None:
+        if schema is not None:
+            _put(session, tag_schema.SETTING_TAG_SCHEMA, tag_schema.validate_schema(schema))
+        elif album is not None:
             _put(session, tag_schema.SETTING_TAG_SCHEMA, tag_schema.with_album(tag_schema.get_schema(session), album))
 
 

@@ -3839,6 +3839,8 @@ export const it = {
   "settings.albumWide": "Di album",
   "settings.albumWideHint": "Mostrato una sola volta nel pannello Modifica per l'album intero e controllato per coerenza tra le tracce.",
   "settings.albumWideToggle": "{name} è un tag di album",
+  "settings.publicationKeep": "Conserva i metadati di pubblicazione presenti nei file",
+  "settings.addPublication": "Aggiungi i tag elencati",
   "settings.albumWideTitle": "Tag di album",
   "settings.albumWideHelp": "I tag che il pannello Modifica mostra una sola volta per l'album intero, in questo ordine, e che il controllo di coerenza confronta tra le tracce. Si scrivono su tutte le tracce dell'album. Un tag aggiunto qui che non è nello schema diventa consigliato.",
   "settings.albumWideAdd": "Aggiungi un tag di album",
