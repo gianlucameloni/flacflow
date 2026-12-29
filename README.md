@@ -67,7 +67,7 @@ Set the paths, user and group IDs, time zone and host names for your machine. Ru
 3. Select *Export* under the title, check the preview and press *Start export*.
 4. After export, open *Cleanup* if you want to move or remove the originals.
 
-![Export preview showing source files alongside the proposed destination paths](docs/assets/export.png)
+![Export preview with one row per track and the planned FLAC and MP3 files side by side](docs/assets/export.png)
 
 The full walk-through is in [Getting started](docs/guide/getting-started.md).
 

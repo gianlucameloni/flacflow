@@ -68,41 +68,34 @@ test("export filenames distinguish the scanned source tags from each destination
   });
   await page.goto(`/#/export?only=${album!.id}`);
   await expect(page.getByTestId("start-export")).toBeEnabled();
-  await page.getByTestId("plan-rows").locator("summary").click();
-  const table = page.getByTestId("plan-table");
-  const flac = table.getByTestId("plan-destination-tags").filter({ hasText: /風 \(Wind\)\.flac$/ });
-  const mp3 = table.getByTestId("plan-destination-tags").filter({ hasText: /Wind\.mp3$/ });
-  const source = table.getByRole("row").filter({ has: page.getByRole("button", { name: /tag FLAC.*風 \(Wind\)\.flac$/ }) }).getByTestId("plan-row-open");
+  const outputs = page.getByTestId("plan-destination-tags");
+  const flac = outputs.and(page.getByRole("button", { name: /風 \(Wind\)\.flac$/ }));
+  const mp3 = outputs.and(page.getByRole("button", { name: /Wind\.mp3$/ }));
+  const line = page.getByTestId("plan-line").filter({ has: flac });
   const drawer = page.getByTestId("track-tags-drawer");
   const tags = drawer.getByTestId("track-tags-list");
-  const title = tags.locator('[data-tag="TITLE" i] dd');
+  const title = tags.locator('[data-tag="TITLE" i] dd:not([data-before])');
+  const before = tags.locator('[data-tag="TITLE" i] [data-before]');
   const intl = tags.locator('[data-tag="TITLE_INTL" i] dd');
   const original = tags.locator('[data-tag="TITLE_ORIGINAL" i] dd');
-  await expect(flac.locator("..").getByTestId("listen-export")).toBeVisible();
-  await source.focus();
-  await page.keyboard.press("Enter");
-  await expect(drawer.getByRole("heading", { name: "Tag originali della sorgente" })).toBeFocused();
-  await expect(drawer.getByTestId("track-tags-path")).toHaveText((await source.textContent())!.trim());
-  await expect(title).toHaveText(sourceTitle);
-  await expect(intl).toHaveCount(0);
-  await expect(drawer.getByTestId("scrobble-check")).toHaveCount(0);
+  await expect(line.getByTestId("listen-export")).toHaveCount(2);
+  await expect(line).toContainText("MP3: 01. Wind");
   expect(seen).toEqual([]);
-  await page.keyboard.press("Escape");
-  await expect(drawer).toHaveCount(0);
-  await expect(source).toBeFocused();
 
   await flac.click();
   await expect(drawer.getByRole("heading", { name: "Tag previsti per la destinazione" })).toBeFocused();
-  await expect(drawer.getByTestId("track-tags-path")).toHaveText((await flac.textContent())!.trim());
+  await expect(drawer.getByTestId("track-tags-path")).toHaveText(/風 \(Wind\)\.flac$/);
   await expect(title).toHaveText("風 (Wind)");
+  await expect(before).toHaveText(`Prima: ${sourceTitle}`);
+  await expect(drawer.getByTestId("track-tags-source")).toContainText(track.rel_path);
   await expect(intl).toHaveText("Wind");
   await expect(drawer.getByTestId("scrobble-check")).toContainText("L’esportazione combina i nomi in TITLE.");
   await expect(drawer).toContainText("I valori ReplayGain o R128 verranno calcolati durante l’esportazione.");
   await expect(flac).toHaveAttribute("aria-expanded", "true");
-  await mp3.click();
+  await drawer.getByRole("radio", { name: "MP3" }).click();
   await expect(flac).toHaveAttribute("aria-expanded", "false");
   await expect(mp3).toHaveAttribute("aria-expanded", "true");
-  await expect(drawer.getByTestId("track-tags-path")).toHaveText((await mp3.textContent())!.trim());
+  await expect(drawer.getByTestId("track-tags-path")).toHaveText(/Wind\.mp3$/);
   await expect(title).toHaveText("Wind");
   await expect(intl).toHaveCount(0);
   await expect(original).toHaveText("風");
@@ -114,6 +107,15 @@ test("export filenames distinguish the scanned source tags from each destination
   await expect(drawer).toHaveCount(0);
   await expect(mp3).toBeFocused();
 
+  // The track name opens the first format on screen, and the arrows move along the album.
+  await line.getByTestId("plan-file").press("Enter");
+  await expect(title).toHaveText("風 (Wind)");
+  await drawer.getByRole("button", { name: "Traccia successiva" }).click();
+  await expect(drawer.getByTestId("track-tags-path")).toContainText("/02. ");
+  await expect(line.getByTestId("plan-file")).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+
   await mp3.press("Enter");
   await expect(title).toHaveText("Wind");
   await page.getByTestId("export-step-1").getByRole("checkbox", { name: "FLAC", exact: true }).uncheck();
@@ -122,25 +124,62 @@ test("export filenames distinguish the scanned source tags from each destination
   await expect(mp3).toHaveAttribute("aria-expanded", "false");
 });
 
-test("the planned folder tree opens details of a selected track", async ({ page, api }) => {
+test("all albums and folders start open, and the format choice narrows both views", async ({ page, api }) => {
   await api.openWorkspace("Acquisti");
   await api.applyPipeline();
   await page.goto("/#/export");
-  await page.getByTestId("plan-rows").locator("summary").click();
-  await page.getByText("Albero cartelle", { exact: true }).click();
-  const tree = page.getByTestId("export-tree");
-  const file = tree.getByTestId("tree-file").filter({ hasText: /\.flac$/i }).first();
-  await file.evaluate(node => {
-    for (let parent = node.parentElement; parent; parent = parent.parentElement) {
-      if (parent instanceof HTMLDetailsElement) parent.open = true;
-    }
-  });
-  await file.click();
-  await expect(tree.getByTestId("tree-details")).toContainText((await file.textContent())!);
-  const details = tree.getByTestId("tree-details");
-  await expect(details.getByRole("button", { name: /Ascolta in anteprima FLAC/ })).toBeVisible();
-  await details.getByRole("button", { name: "Mostra i tag previsti per la destinazione" }).click();
+  const files = page.getByTestId("plan-rows");
+  const albums = files.getByTestId("plan-album");
+  await expect(albums.first()).toBeVisible();
+  const total = await albums.count();
+  expect(total).toBeGreaterThan(1);
+  await expect(albums.locator("h4 button[aria-expanded=true]")).toHaveCount(total);
+  await files.getByRole("button", { name: "Comprimi tutti" }).click();
+  await expect(files.getByTestId("plan-line")).toHaveCount(0);
+  await files.getByRole("button", { name: "Espandi tutti" }).click();
+  await expect(files.getByTestId("plan-line").first()).toBeVisible();
+
+  await files.getByRole("radio", { name: "FLAC", exact: true }).click();
+  await expect(files.getByTestId("plan-file").first()).toHaveText(/\.flac$/);
+  await expect(files.locator('[data-path$=".mp3"]')).toHaveCount(0);
+
+  await files.getByRole("radio", { name: "Cartelle" }).click();
+  const file = files.getByTestId("tree-file").filter({ hasText: /\.flac/ }).first();
+  await expect(file).toBeVisible();
+  await expect(file.getByRole("button", { name: /Ascolta in anteprima FLAC/ })).toBeVisible();
+  await file.getByRole("button", { name: /\.flac$/ }).first().click();
   const drawer = page.getByTestId("track-tags-drawer");
-  await expect(drawer.getByRole("heading", { name: "Tag previsti per la destinazione" })).toBeVisible();
+  await expect(drawer.getByRole("heading", { name: "Tag previsti per la destinazione" })).toBeFocused();
   await expect(drawer.getByTestId("track-tags-list")).toBeVisible();
+  // Moving to a single format keeps the panel on the same track.
+  await files.getByRole("radio", { name: "MP3", exact: true }).click();
+  await expect(drawer.getByTestId("track-tags-path")).toHaveText(/\.mp3$/);
+});
+
+test("the tag panel says when an existing file keeps its own tags, and the list stays put", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti/HDtracks");
+  await api.applyPipeline();
+  await page.route("**/api/export/plan", async route => {
+    const response = await route.fetch();
+    const plan = await response.json();
+    for (const item of plan.items) if (item.destination === "mp3") item.exists = true;
+    await route.fulfill({ response, json: { ...plan, existing_count: plan.items.filter((i: { exists: boolean }) => i.exists).length } });
+  });
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto("/#/export");
+  const mp3 = page.getByTestId("plan-destination-tags").and(page.getByRole("button", { name: /\.mp3$/ })).last();
+  await expect(mp3).toContainText("Da saltare");
+  await mp3.scrollIntoViewIfNeeded();
+  await expect(page.getByTestId("start-export")).toBeInViewport();
+  const top = (await mp3.boundingBox())!.y;
+  await mp3.click();
+  const drawer = page.getByTestId("track-tags-drawer");
+  await expect(drawer.getByRole("heading", { name: "Tag previsti, non scritti" })).toBeFocused();
+  await expect(drawer).toContainText("verrà saltato");
+  expect(Math.abs((await mp3.boundingBox())!.y - top)).toBeLessThan(2);
+  const panel = (await drawer.boundingBox())!;
+  const button = (await mp3.boundingBox())!;
+  expect(button.x + button.width).toBeLessThanOrEqual(panel.x);
+  await page.getByTestId("plan-conflicts").getByRole("radio", { name: "Sovrascrivi" }).check();
+  await expect(drawer).toContainText("sostituirà quello già presente");
 });

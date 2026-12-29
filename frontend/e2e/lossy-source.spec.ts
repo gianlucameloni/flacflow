@@ -38,11 +38,10 @@ test("lossy purchase: Source column, export only to the MP3 destination, no re-e
   await expect(lossy).toContainText("Saltato: FLAC");
   await page.getByTestId("plan-notes").locator("summary").click();
   await expect(page.getByTestId("plan-notes")).toContainText("Sorgente lossy: niente ricodifica");
-  await page.getByText("Dettaglio dei file (3)").click();
-  const paths = page.getByTestId("plan-path");
-  await expect(paths).toHaveCount(3);
-  await expect(paths.filter({ hasText: ".mp3" })).toHaveCount(3);
-  await expect(page.getByTestId("plan-path").filter({ hasText: ".flac" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Dettaglio dei file (3)" })).toBeVisible();
+  await expect(page.getByTestId("plan-output")).toHaveCount(3);
+  await expect(page.locator('[data-path$=".mp3"]')).toHaveCount(3);
+  await expect(page.getByRole("img", { name: "Sorgente lossy: non viene scritta in FLAC" })).toHaveCount(3);
 
   await page.getByTestId("start-export").click();
   await expect(page.getByText("Completato", { exact: false }).first()).toBeVisible({ timeout: 60_000 });

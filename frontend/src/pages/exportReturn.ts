@@ -1,4 +1,5 @@
 import type { Destination } from "../api/types";
+import type { PreviewLayout } from "../components/ExportFiles";
 
 export type ExportAlbumSearch = { only?: string; exclude?: string; selection?: string };
 
@@ -13,7 +14,7 @@ type ExportReturn = {
   selected: number[];
   forced: number[];
   conflict: "skip" | "overwrite";
-  rowsOpen: boolean;
+  layout: PreviewLayout;
   pageScroll: number;
   listScroll: number;
 };

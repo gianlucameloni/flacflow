@@ -29,6 +29,19 @@ Open *Folder name* next to a selected album to add a suffix for this export. Cho
 
 After applying the suffix, check *Album folders with suffixes* in the preview for the full paths and review any remaining collisions. The suffix applies to the album folder, including its disc subfolders and accessory files. If the profile has no album folder, FlacFlow adds one above the original layout. This changes where the selected album is exported. Its tags and the profile template stay as they were. Your choices are remembered in the current tab while the workspace is open. To clear a suffix, choose *Profile default*.
 
+### Review files by album
+
+*File details* opens with every album expanded. Each card shows the cover, the destination folder and one
+row per track, with the planned action for each format side by side. A dash means that the format
+gets no copy, for example when a lossy source is left out of the FLAC destination. If folder or
+file names differ between formats, the card shows both. Accessory files are listed under *Other files*,
+and albums with errors come first.
+
+Use the format selector to see all destinations or just one. The counters filter by planned action,
+and the search field matches file and album names. These controls only change what you see. The export
+still includes the whole plan. Choose *Folders* for the folder tree of each destination.
+FlacFlow shows 300 rows at a time. *Show more files* adds the next ones.
+
 ### Check source and destination tags
 
 In the normalization review, *Workspace* shows your working tags. Hover over,
@@ -37,18 +50,20 @@ destination handles it. For example, MP3 can use the names in `ARTISTS` to
 write separate `ARTIST` values. Choose the destination to inspect its output.
 New ReplayGain values depend on measurements made during export.
 
+Under *File details*, click a track to see all the tags planned for its first visible format.
+To open a particular format, click its status, such as *New* or *Skip*. You can change format or move to the next track
+without closing the panel. FlacFlow shows the tag names it uses in the workspace, even for ID3 and MP4 files.
 
-Under *File details*, click the filename in *Source* to see the tags read when FlacFlow
-scanned the file. Workspace edits leave those tags alone. *Archive originals* moves or copies the
-original files with their tags intact.
+The panel marks tags that were added or changed since FlacFlow scanned the source file, and shows the
+previous value. Choose *Differences only* to hide the rest. Source tags that the export leaves out are
+listed at the end. *Archive originals* moves or copies the original files with their tags intact.
+
+For example, your FLAC profile might combine a Japanese title with its English name
+while the MP3 profile keeps just the Japanese title. If the profile calls for a new
+ReplayGain or R128 measurement, the values will be available after export. When a file
+will be skipped, the panel says that the existing copy keeps its own tags.
 
 The *Scrobbling check* in the destination details flags missing artist or title values and names combined by the profile. It reads the planned tags locally. A service such as Last.fm may use a different spelling even when both fields are present.
-
-Click the filename in *Destination* to see the tags planned for that particular output.
-For example, your FLAC profile might combine a Japanese title with its English name
-while the MP3 profile keeps just the Japanese title. FlacFlow shows the tag names it
-uses in the workspace, even for ID3 and MP4 files. If the profile calls for a new
-ReplayGain or R128 measurement, the values will be available after export.
 
 ### Audit FLAC and MP3 exports
 
@@ -77,9 +92,8 @@ destination, with *Skip existing files* selected. To replace a file, choose
 ### Listen before exporting
 
 In the workspace, click the play button on an album cover to hear the source tracks.
-In the export preview, expand the file details. Click play beside an audio file
-or select a track in the tree to hear that destination. Click again while it
-loads to cancel. The player shows the destination and proposed filename.
+In the export preview, click play beside a format to hear the track as that destination
+will get it. Click again while it loads to cancel. The player shows the destination and proposed filename.
 
 FlacFlow uses the selected encoder and keeps the preview in memory. When the
 audio stays the same, it streams the source. For AAC and ALAC, it decodes
@@ -160,7 +174,7 @@ In *Settings › Export › Export profiles*, enable *USB / DAP compatibility* o
 - **Folder artwork** remains optional. With USB mode on, *Also write cover.jpg* preserves the full-size JPEG or converts other formats to JPEG at full resolution. Use *Separate cover.jpg settings* to choose a different maximum size or conversion quality, even with USB mode off. For instance, keep a 2000 px folder image while limiting embedded artwork to 500 px and 100 KiB. If destinations share a folder, use matching folder artwork settings.
 - **Paths** include all folders, separators and the filename with extension relative to the destination base. The defaults warn beyond 240 UTF-8 bytes or eight folder levels. The check also flags reserved device names such as `CON` and names ending in spaces or dots. Warnings leave filenames unchanged. Shorten the template or adjust the limits before export if needed.
 
-Open the output filename in the export preview to see the projected tags, image sizes in pixels and bytes, and whether verification is enabled. The `cover.jpg` row shows its own measurements. These values come from the encoded images. Warnings call out missing, tiny or multiple embedded pictures. An unreadable image blocks that output. Keep verification enabled to check the files after writing. Choosing *Skip* preserves existing files, which may have different artwork.
+Click a track’s format in the export preview to see the projected tags, image sizes in pixels and bytes, and whether verification is enabled. The `cover.jpg` row shows its own measurements. These values come from the encoded images. Warnings call out missing, tiny or multiple embedded pictures. An unreadable image blocks that output. Keep verification enabled to check the files after writing. Choosing *Skip* preserves existing files, which may have different artwork.
 
 ### Standard artwork settings
 

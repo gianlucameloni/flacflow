@@ -42,12 +42,11 @@ for (const mode of ["credit_list", "primary_list"]) test(`FLAC ${mode} and singl
     await expect(page.getByTestId("unsaved-bar")).toHaveCount(0);
     await page.goto(`/#/export?only=${album!.id}`);
     await expect(page.getByTestId("start-export")).toBeEnabled();
-    await page.getByTestId("plan-rows").locator("summary").click();
-    const rows = page.getByTestId("plan-table").getByTestId("plan-destination-tags");
+    const rows = page.getByTestId("plan-destination-tags");
     const drawer = page.getByTestId("track-tags-drawer");
-    const artists = drawer.locator('[data-tag="ARTISTS" i] dd');
-    await rows.filter({ hasText: /Artist pair\.flac$/ }).click();
-    const main = drawer.locator('[data-tag="ARTIST" i] dd');
+    const artists = drawer.locator('[data-tag="ARTISTS" i] dd:not([data-before])');
+    await rows.and(page.getByRole("button", { name: /Artist pair\.flac$/ })).click();
+    const main = drawer.locator('[data-tag="ARTIST" i] dd:not([data-before])');
     if (mode === "primary_list") {
       await expect(main).toHaveText(["AC/DC", "RADWIMPS"]);
       await expect(artists).toHaveCount(0);
@@ -55,7 +54,7 @@ for (const mode of ["credit_list", "primary_list"]) test(`FLAC ${mode} and singl
       await expect(main).toHaveText("AC/DC, RADWIMPS");
       await expect(artists).toHaveText(["AC/DC", "RADWIMPS"]);
     }
-    await rows.filter({ hasText: /Artist pair\.mp3$/ }).click();
+    await rows.and(page.getByRole("button", { name: /Artist pair\.mp3$/ })).click();
     await expect(drawer.getByTestId("artist-output-summary")).toContainText("ID3v2.3");
     await expect(artists).toHaveText(["AC/DC; RADWIMPS"]);
   } finally {

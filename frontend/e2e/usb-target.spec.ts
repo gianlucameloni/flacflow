@@ -22,9 +22,7 @@ test("USB limits and independent folder art persist and apply to the selected de
   await expect(page.getByTestId("folder-px-flac")).toHaveValue("1200");
   await page.goto("/#/export");
   await expect(page.getByTestId("start-export")).toBeEnabled();
-  await page.getByTestId("plan-rows").locator("summary").click();
-  const table = page.getByTestId("plan-table");
-  await table.getByTestId("plan-destination-tags").filter({ hasText: /\.flac$/ }).first().click();
+  await page.getByTestId("plan-destination-tags").and(page.getByRole("button", { name: /\.flac$/ })).first().click();
   await expect(page.getByTestId("target-preview")).toContainText("200 × 200");
 });
 
