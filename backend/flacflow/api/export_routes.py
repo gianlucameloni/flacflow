@@ -471,7 +471,8 @@ class RunRequest(PlanRequest):
 
 
 def _plan(
-    session: Session, ws: Workspace, settings: Settings, body: PlanRequest, *, include_space: bool = False
+    session: Session, ws: Workspace, settings: Settings, body: PlanRequest, *,
+    include_space: bool = False, recovering: bool = False,
 ) -> tuple[planner.ExportPlan, ExportProfile]:
     if body.workspace_id is not None and body.workspace_id != ws.id:
         raise fail(409, "export.plan_changed")
@@ -487,6 +488,7 @@ def _plan(
         plan = planner.make_plan(
             session, ws, settings, profile, list(body.destinations), album_ids,
             body.force_tracks, album_folder_suffixes=body.album_folder_suffixes, include_space=include_space,
+            recovering=recovering,
         )
         return plan, profile
     except versions.VersionError as exc:
@@ -857,7 +859,7 @@ def start_run(
 ) -> dict[str, Any]:
     with JOB_SLOT, overlay.mutation(session):  # check-and-start is one step (see core/jobslot.py)
         _check_export_slot(request, exporter)
-        plan, profile = _plan(session, ws, settings, body)
+        plan, profile = _plan(session, ws, settings, body, recovering=body.recovery_run_id is not None)
         if plan.token != body.token:
             raise fail(409, "export.plan_changed")
         if plan.error_count:
@@ -941,7 +943,7 @@ def preview_recovery(
     if run.workspace_id != ws.id or not run.recovery_inputs:
         raise fail(409, "export.recovery_unavailable")
     inputs = PlanRequest(**run.recovery_inputs, destinations=run.destinations)
-    plan, _ = _plan(session, ws, settings, inputs)
+    plan, _ = _plan(session, ws, settings, inputs, recovering=True)
     review = recovery.inspect(session, run, plan)
     return {
         "confirmed": len(review.confirmed), "missing": dict(review.missing),
@@ -965,7 +967,7 @@ def retry_failed(
         if previous.workspace_id != ws.id or not recovery.can_retry(previous):
             raise fail(409, "export.recovery_unavailable")
         inputs = PlanRequest(**previous.recovery_inputs, destinations=previous.destinations)
-        plan, profile = _plan(session, ws, settings, inputs)
+        plan, profile = _plan(session, ws, settings, inputs, recovering=True)
         review = recovery.inspect(session, previous, plan, failed_only=True)
         run = _launch_export(session, exporter, ws, plan, profile, "skip", review)
     return run_view(session, run, exporter)

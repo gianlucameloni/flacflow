@@ -131,3 +131,39 @@ def test_suffix_creates_album_folder_for_flat_profile(client, library, settings)
     assert preview["ok"], preview
     assert preview["items"][0]["path"] == "Blue [Archive]/01. E=mc2.flac"
     assert preview["edition_folders"][str(album["id"])] == {"flac": [str(settings.export_flac / "Blue [Archive]")]}
+
+
+def test_profile_edition_folders_and_keep_both(client, library, settings):
+    from sqlmodel import select
+
+    from flacflow.db.models import Album, Track
+
+    open_ws(client)
+    aid = next(a["id"] for a in client.get("/api/albums").json() if a["name"] == "Night")
+    profile = std_profile(client)
+    request = {"profile_id": profile["id"], "destinations": ["flac", "mp3"], "album_ids": [aid]}
+    response = client.put(f"/api/export-profiles/{profile['id']}", json={
+        **profile, "flac": {**profile["flac"], "edition_folders": "compact"},
+    })
+    assert response.status_code == 200
+    with Session(client.app.state.engine) as session:
+        for track in session.exec(select(Track).where(Track.album_id == aid)):
+            track.current_tags = {**track.current_tags, "EDITION": ["Expanded Edition"]}
+            session.add(track)
+        session.commit()
+    preview = client.post("/api/export/plan", json=request).json()
+    assert preview["ok"], preview
+    assert preview["edition_folders"][str(aid)] == {
+        "flac": [str(settings.export_flac / "Yuki/Night [Expanded Edition] [16bit-44.1kHz]")],
+    }
+    with Session(client.app.state.engine) as session:
+        album = session.get(Album, aid)
+        album.purchase_choice = {"action": "both", "suffix": "[Other]"}
+        session.add(album)
+        session.commit()
+    folder = settings.export_flac / "Yuki/Night [Other]"
+    folder.mkdir(parents=True)
+    (folder / "old.flac").touch()
+    preview = client.post("/api/export/plan", json=request).json(raw=True)
+    assert not preview["ok"]
+    assert any(e["code"] == "plan.edition_occupied" for e in preview["errors"])

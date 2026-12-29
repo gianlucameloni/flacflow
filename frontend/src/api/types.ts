@@ -1124,6 +1124,8 @@ export interface UsbPreview {
 }
 
 export interface DestinationConfig {
+  edition_folders?: "off" | "compact" | "raw";
+  edition_provider?: boolean;
   usb?: UsbTarget | null;
   folder_cover?: FolderCover | null;
   compose_work_title?: boolean;

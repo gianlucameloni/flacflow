@@ -21,6 +21,7 @@ from .. import history, preview_results, sources, tiers
 from .. import lossy as L
 from .. import tags as T
 from .. import template as tpl
+from ..editions import split_title
 from ..integrity import effective_status
 from ..intl_compose import DEFAULT_FORMAT, IntlMode, original_conflicts, primary_tags
 from ..overlay import OverlayError, validate_key
@@ -489,6 +490,33 @@ def majority_albumartist(tracks: list[Track]) -> list[str]:
     return list(counts.most_common(1)[0][0]) if counts else []
 
 
+def _source_labels(tracks: list[Track], provider: str, dest: DestinationConfig,
+                   cfg: tpl.SanitizeConfig) -> tuple[list[str], Msg | None]:
+    editions = set()
+    for track in tracks:
+        title = T.get_first(track.current_tags, "ALBUM") or ""
+        editions.add(T.get_first(track.current_tags, "EDITION") or split_title(title)[1])
+    if len(editions) != 1:
+        return [], Msg("plan.edition_inconsistent")
+    values = [editions.pop()]
+    resolutions = {(0 if t.lossy else t.bit_depth, t.sample_rate) for t in tracks}
+    if len(resolutions) > 1:
+        values.append("Mixed")
+    else:
+        bits, rate = resolutions.pop()
+        hz = f"{rate} Hz" if dest.edition_folders == "raw" else f"{rate / 1000:g}kHz"
+        if bits and rate:
+            values.append(f"{bits} bit {hz}" if dest.edition_folders == "raw" else f"{bits}bit-{hz}")
+        elif rate:
+            values.append(hz)
+    if dest.edition_provider:
+        values.append(provider)
+    labels = [tpl.sanitize_segment(value, cfg) for value in values if value]
+    if any(not label or "/" in label or chr(92) in label for label in labels):
+        return [], Msg("plan.edition_segment")
+    return labels, None
+
+
 def _edition_suffix(
     template: str, contexts: list[tpl.TemplateContext], cfg: tpl.SanitizeConfig,
 ) -> tuple[str, Msg | None]:
@@ -538,7 +566,7 @@ def _previous_paths(
 ) -> list[Msg]:
     """Group confirmed path changes by album and destination, counting each planned file once."""
     items, bases = plan.items, plan.bases
-    translated = {t.rel_path: t.size for t in tracks if any(T.is_intl_key(k) for k in t.current_tags)}
+    translated = {t.rel_path: t.size for t in tracks if t.album_id in plan.edition_folders or any(T.is_intl_key(k) for k in t.current_tags)}
     planned = {(i.src_rel, i.destination): i for i in items
                if i.src_rel in translated and i.path and not i.exists and not i.errors and i.destination in bases}
     sources = sorted({src for src, _ in planned})
@@ -653,7 +681,7 @@ def _selected_albums(
 
 def _check_folders(
     session: Session, plan: ExportPlan, albums: list[Album], all_tracks: list[Track],
-    album_folders: dict[str, tuple[Path, set[int]]],
+    album_folders: dict[str, tuple[Path, set[int]]], recovering: bool,
 ) -> list[Msg]:
     # An album folder can collide even when all track filenames differ.
     album_sources = {a.id: a.folder_rel for a in albums}
@@ -661,6 +689,7 @@ def _check_folders(
         _norm_key(str((plan.bases[i.destination] / i.path).resolve()))
         for i in plan.items if i.exists
     }
+    separate = {a.id for a in albums if (a.purchase_choice or {}).get("action") == "both"}
     folder_warnings = []
     for folder, ids in album_folders.values():
         if len(ids) > 1:
@@ -669,6 +698,8 @@ def _check_folders(
                 path=folder,
                 albums=", ".join(f"{plan.albums[i]} ({album_sources[i]})" for i in sorted(ids)),
             ))
+        elif ids & separate and _unplanned_audio(folder, existing_tracks if recovering else set()) is not None:
+            plan.errors.append(Msg("plan.edition_occupied", path=folder))
         elif (example := _unplanned_audio(folder, existing_tracks)) is not None:
             folder_warnings.append(Msg("plan.unplanned_folder_audio", path=folder, file=example))
     folder_warnings.extend(_previous_paths(session, all_tracks, plan))
@@ -1011,8 +1042,11 @@ class _PlanBuilder:
         multidisc = tpl.album_is_multidisc([(t.current_tags, t.suggested_disc) for t in tracks])
         suffix_template = self.plan.album_folder_suffixes.get(album.id)
         suffix_by_dest: dict[str, tuple[str, Msg | None]] = {}
-        if suffix_template:
-            for d in active:
+        automatic = {}
+        for d in active:
+            if not suffix_template and cfgs[d].edition_folders != "off":
+                automatic[d] = _source_labels(tracks, provider, cfgs[d], cfg)
+            if suffix_template:
                 contexts = [
                     _track_context(t, album, multidisc, provider, exts[d], cfgs[d].intl_titles, intl_format)
                     for t in tracks
@@ -1038,6 +1072,10 @@ class _PlanBuilder:
                 path, errors, warnings = _output_path(rendered, ext)
                 depth = _album_folder_depth(rendered)
                 suffix, suffix_error = suffix_by_dest.get(d, ("", None))
+                if d in automatic:
+                    labels, suffix_error = automatic[d]
+                    folder_name = path.split("/")[depth - 1] if path and depth else name
+                    suffix = " ".join(f"[{label}]" for label in labels if label.casefold() not in folder_name.casefold())
                 if suffix and path and not errors:
                     album_name = ""
                     if not depth:
@@ -1085,6 +1123,7 @@ def make_plan(
     projected_providers: dict[int, int] | None = None,
     album_folder_suffixes: dict[int, str] | None = None,
     include_space: bool = False,
+    recovering: bool = False,
 ) -> ExportPlan:
     destinations = [d for d in DESTINATIONS if d in destinations]
     if not destinations:
@@ -1110,6 +1149,11 @@ def make_plan(
         a.id: suffix for a in albums
         if (suffix := (album_folder_suffixes or {}).get(a.id, "").strip())
     }
+
+    for album in albums:
+        choice = album.purchase_choice or {}
+        if choice.get("action") == "both":
+            suffixes.setdefault(album.id, choice["suffix"].strip())
 
     book = load_book(session)
     plan = ExportPlan(
@@ -1137,7 +1181,7 @@ def make_plan(
         album_id: {d: sorted(paths) for d, paths in folders.items()}
         for album_id, folders in paths.edition_paths.items()
     }
-    folder_warnings = _check_folders(session, plan, albums, all_tracks, paths.album_folders)
+    folder_warnings = _check_folders(session, plan, albums, all_tracks, paths.album_folders, recovering)
     _check_collisions(plan, cfgs, paths.seen)
     _encoding_warnings(plan, cfgs, all_tracks)
     _integrity_messages(plan, cfgs, all_tracks)

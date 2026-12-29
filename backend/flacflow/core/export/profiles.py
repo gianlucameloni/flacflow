@@ -98,6 +98,8 @@ class FolderCover(BaseModel):
 
 
 class DestinationConfig(BaseModel):
+    edition_folders: Literal["off", "compact", "raw"] = "off"
+    edition_provider: bool = False
     enabled: bool = True
     # absolute container path inside an allowed export root (DESIGN 12.6); "" = the default
     base_path: str = ""
