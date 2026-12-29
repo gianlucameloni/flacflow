@@ -83,37 +83,70 @@ export function LibraryDetail({ album, close }: { album: LibraryAlbum; close: ()
   );
 }
 
-export function LibraryNotice({ workspaceId, albums }: { workspaceId: number; albums: AlbumSummary[] }) {
+function resolution(rows: [number, number][]) {
+  return rows.map(([bits, rate]) => `${bits}/${rate / 1000}`).join(", ");
+}
+
+export function useLibraryHints(workspaceId: number | null | undefined, albums: AlbumSummary[]) {
+  const folders = useQuery({ queryKey: ["library", "folders"], queryFn: api.libraryFolders, enabled: !!workspaceId });
+  const matches = useQuery({
+    queryKey: ["albums", "library", workspaceId], queryFn: api.libraryMatches,
+    enabled: !!workspaceId && !!folders.data?.length && !!albums.length,
+  });
+  const [ignored, setIgnored] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(sessionStorage.getItem("library.ignored") ?? "[]")); }
+    catch { return new Set(); }
+  });
+  const key = (id: number, other: number) => `${workspaceId}/${id}/${other}`;
+  function toggle(id: number, other: number) {
+    const next = new Set(ignored);
+    const k = key(id, other);
+    if (!next.delete(k)) next.add(k);
+    setIgnored(next);
+    try { sessionStorage.setItem("library.ignored", JSON.stringify([...next])); }
+    catch { /* The current view still remembers the choice. */ }
+  }
+  const found = folders.data?.length && matches.data?.workspace_id === workspaceId ? matches.data : undefined;
+  const rows = (id: number) => found?.albums[id] ?? [];
+  const hidden = (id: number, other: number) => ignored.has(key(id, other));
+  const ids = new Set(albums.filter(a => rows(a.id).some(m => !hidden(a.id, m.album.id))).map(a => a.id));
+  return { ids, hidden, toggle, rows, error: matches.error || folders.error };
+}
+
+export function LibraryNotice({ hints, albums, review }: {
+  hints: ReturnType<typeof useLibraryHints>; albums: AlbumSummary[]; review: boolean;
+}) {
   const t = useT();
   const [comparison, compare] = useState<{ id: number; other: LibraryAlbum }>();
   const [selected, setSelected] = useState<LibraryAlbum>();
-  const folders = useQuery({ queryKey: ["library", "folders"], queryFn: api.libraryFolders });
-  const matches = useQuery({
-    queryKey: ["albums", "library", workspaceId], queryFn: api.libraryMatches,
-    enabled: !!folders.data?.length && !!albums.length,
-  });
-  const found = matches.data;
-  if (matches.error || folders.error) return <Alert tone="warn">{t("library.failed")}</Alert>;
-  if (!folders.data?.length || found?.workspace_id !== workspaceId) return null;
-  const matched = albums.filter((a) => found.albums[a.id]?.length);
+  if (hints.error) return <Alert tone="warn">{t("library.failed")}</Alert>;
+  const matched = albums.filter((a) => hints.rows(a.id).length && (review || hints.ids.has(a.id)));
   if (!matched.length) return null;
   return <>
     <Alert data-testid="library-notice">
-      <details>
+      <details open={review || undefined}>
         <summary className="cursor-pointer font-medium">{t("library.notice", { n: matched.length })}</summary>
         <p className="my-2">{t("library.hints")}</p>
         {matched.map((a) => <div key={a.id} className="border-t border-current/20 py-2">
           <strong>{albumTitle(a)}</strong> · <span className="break-all">{a.folder_rel}</span>
-          {found.albums[a.id]!.map((m) => (
+          {hints.rows(a.id).filter(m => review || !hints.hidden(a.id, m.album.id)).map((m) => (
             <div key={m.album.id} className="mt-1 flex flex-wrap items-center gap-2">
               <Badge tone="info">{m.kind === "audio"
                 ? t(m.partial ? "library.partial" : "library.audio", { n: m.matched_tracks, total: m.workspace_tracks, other: m.library_tracks })
-                : t(m.kind === "release" ? "library.release" : "library.metadata")}</Badge>
+                : t(m.kind === "release" ? "library.release" : m.basis.includes("group") ? "library.sameGroup"
+                  : m.basis.includes("tags") ? "library.metadata" : "library.sameFamily")}</Badge>
+              {m.different_edition && <Badge>{t("library.otherEdition")}</Badge>}
+              {m.different_resolution && <Badge>{t("library.otherQuality", {
+                incoming: resolution(m.incoming_resolution), indexed: resolution(m.resolution),
+              })}</Badge>}
               <button type="button" className="link min-w-0 break-all text-left" onClick={() => setSelected(m.album)}>
                 {m.album.artist} · {m.album.title} · {m.album.folder}
               </button>
               <Button size="sm" onClick={() => compare({ id: a.id, other: m.album })}>{t("purchase.compare")}</Button>
               {a.purchase_choice?.library_id === m.album.id && <Badge tone="info">{t(a.purchase_choice.action === "skip" ? "purchase.skip" : a.purchase_choice.action === "both" ? "purchase.both" : "purchase.saved")}</Badge>}
+              <Button size="sm" variant="ghost" onClick={() => hints.toggle(a.id, m.album.id)}>
+                {t(hints.hidden(a.id, m.album.id) ? "library.restoreMatch" : "library.ignoreMatch")}
+              </Button>
               {!m.album.available && <Badge tone="warn">{t("library.offline")}</Badge>}
             </div>
           ))}

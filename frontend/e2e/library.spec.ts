@@ -75,6 +75,10 @@ test("index, search and play without a workspace, then match a new purchase and 
     const notice = page.getByTestId("library-notice");
     await notice.locator("summary").click();
     await expect(notice).toContainText("Same audio MD5s");
+    const related = page.getByRole("checkbox", { name: /Only albums with library matches/ });
+    await related.check();
+    await expect(related).toBeChecked();
+    await related.uncheck();
     await notice.getByRole("button", { name: "Compare purchase" }).first().click();
     const comparison = page.getByRole("dialog", { name: "Compare purchase" });
     await expect(comparison).toContainText("FLAC header match");

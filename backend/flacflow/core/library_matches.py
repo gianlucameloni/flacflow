@@ -11,6 +11,7 @@ from sqlmodel import Session, col, select
 
 from ..db.models import AlbumRelease, LibraryAlbum, LibraryFolder, LibraryTrack, Track, Workspace
 from . import tags as T
+from .editions import family_key, split_title
 from .library import Access, album_view, common, metadata_key
 from .library_media import audio_key, musicbrainz_id
 from .versions import normalized
@@ -46,9 +47,15 @@ def matches(session: Session, access: Access, ws: Workspace | None) -> dict[str,
     selected = {row.album_id: row.release for row in session.exec(
         select(AlbumRelease).where(AlbumRelease.workspace_id == ws.id)
     )}
-    evidence: dict[str, dict[str, set[int]]] = {k: defaultdict(set) for k in ("audio", "release", "group", "tags")}
+    evidence: dict[str, dict[str, set[int]]] = {k: defaultdict(set) for k in ("audio", "release", "group", "tags", "family")}
     workspace_audio: dict[int, Counter[str]] = {}
+    editions = {}
     for aid, rows in tracks.items():
+        artist = common([T.get_first(t.current_tags, "ALBUMARTIST") or T.get_first(t.current_tags, "ARTIST") for t in rows])
+        title = common([T.get_first(t.current_tags, "ALBUM") for t in rows])
+        editions[aid] = common([T.get_first(t.current_tags, "EDITION") for t in rows]) or split_title(title or "")[1]
+        if family := family_key(artist, title):
+            evidence["family"][family].add(aid)
         release, group, tags = _identity(rows, selected.get(aid))
         for k, key in (("release", release), ("group", group), ("tags", tags)):
             if key:
@@ -65,7 +72,7 @@ def matches(session: Session, access: Access, ws: Workspace | None) -> dict[str,
                 query = select(LibraryTrack.album_id, LibraryTrack.audio_key).distinct().where(col(LibraryTrack.audio_key).in_(batch))
             else:
                 column = {"release": col(LibraryAlbum.release_id), "group": col(LibraryAlbum.release_group_id),
-                          "tags": col(LibraryAlbum.metadata_key)}[basis]
+                          "family": col(LibraryAlbum.family_key), "tags": col(LibraryAlbum.metadata_key)}[basis]
                 query = select(LibraryAlbum.id, column).where(column.in_(batch))
             for library_id, key in session.exec(query):
                 for aid in keys[key]:
@@ -99,7 +106,14 @@ def matches(session: Session, access: Access, ws: Workspace | None) -> dict[str,
                 else:
                     continue
                 count = len(tracks[aid])
-                results[aid].append({"album": view, "kind": kind, "matched_tracks": n,
+                local = {(t.bit_depth, t.sample_rate) for t in details[album.id] if t.sample_rate and t.bit_depth}
+                incoming = {(t.bit_depth, t.sample_rate) for t in tracks[aid] if t.sample_rate and t.bit_depth and not t.lossy}
+                edition = album.edition_tag or split_title(album.title)[1]
+                results[aid].append({"album": view, "basis": sorted(basis),
+                                     "different_edition": normalized(edition) != normalized(editions[aid]),
+                                     "resolution": sorted(local), "incoming_resolution": sorted(incoming),
+                                     "different_resolution": bool(local and incoming and local != incoming),
+                                     "kind": kind, "matched_tracks": n,
                                      "partial": n != count or n != album.track_count,
                                      "workspace_tracks": count, "library_tracks": album.track_count})
     rank = {"audio": 0, "release": 1, "metadata": 2}
