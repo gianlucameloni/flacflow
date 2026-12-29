@@ -730,6 +730,9 @@ class LibraryIndex:
             folder.scanned_at = utcnow().isoformat()
             folder.album_count = len(catalog) + len(absent)
             folder.track_count = len(track_data) + kept
+            from .library_editions import reconcile
+
+            reconcile(session)
             with self._lock:
                 _alive(cancel)
                 session.commit()
