@@ -927,7 +927,6 @@ export const en: Record<MessageKey, Message> = {
   "common.ignore": "Ignore",
   "common.inProgress": "In progress",
   "common.stoppingCheck": "Stopping…",
-  "common.updatingCatalog": "Updating catalog. Albums in catalog: {n}",
   "common.integrityCheck": "Integrity check",
   "common.integrityStartedOn": { one: "Integrity check started on {n} track", other: "Integrity check started on {n} tracks" },
   "common.jobItems": { one: "{n} item", other: "{n} items" },

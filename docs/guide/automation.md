@@ -10,7 +10,7 @@ After export, choose *Keep originals* in Cleanup to leave your downloads where t
 
 If a folder contains several albums, exporting one leaves the others in *New purchases*. Adding a new album to a processed folder brings the folder back. Open it to review the whole folder. When you open Workspace after a restart, FlacFlow restores completed purchases even if periodic checks are off. The preview uses the last verified decisions. The first inventory checks recorded purchases against the originals without starting automatic jobs or announcing arrivals.
 
-*Check now* shows its progress in the jobs bar at the top. You can change pages while it runs. The counter shows purchases and folders checked. When Workspace knows how many albums it needs to read, the bar shows completed albums against the total.
+*Check now* shows its progress in the jobs bar at the top. You can change pages while it runs. The counter shows purchases and folders checked. When Workspace knows how many albums it needs to read, the bar shows completed albums against the total. The jobs bar also shows when Workspace is building its first catalog and the album list is still incomplete.
 
 FlacFlow compares source paths, sizes and modification times. When only a timestamp changes, a matching SHA-256 checksum keeps the purchase in *Processed*. Exports supply checksums when available. Marking a purchase manually reads the selected originals. The first manual check can take longer because it reads older sources whose saved paths, sizes and timestamps still match to establish checksums. A changed timestamp without a previous checksum needs review. A replacement that preserves all three attributes can still escape detection. Regular checks do not read the exported copies.
 

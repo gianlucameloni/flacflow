@@ -1,5 +1,5 @@
 import { useReviews, reviewLabels } from "../api/reviews";
-import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CircleStop } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -135,6 +135,11 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
         : undefined,
     });
   }
+  // The first inventory can take a while. Until it finishes, Workspace lists only the albums found so far.
+  const partial = useQuery({ queryKey: ["source-preview"], queryFn: api.sourcePreview, enabled: false, gcTime: 0 }).data;
+  const loadingCatalog = useIsFetching({ queryKey: ["source-catalog"], predicate: q => q.state.data === undefined }) > 0;
+  if (!jobs.length && loadingCatalog && partial && partial.albums.length + partial.standalone.length > 0)
+    jobs.push({ key: "source-catalog", label: t("purchases.phase.catalog"), done: 0, total: 0 });
   const scan = useQuery({queryKey: ["library", "scan"], queryFn: api.libraryScan,
     refetchInterval: q => q.state.data?.status === "running" ? 3000 : false});
   const stopScan = useMutation({mutationFn: api.libraryCancel, onSuccess: () => qc.invalidateQueries({queryKey: ["library", "scan"]})});

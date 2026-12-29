@@ -33,6 +33,8 @@ loading, prevent duplicate actions and expose progress or errors.
 In the jobs bar, keep each task's name, count and actions together. Show
 tasks side by side when they fit and wrap each group as a unit. A spinner
 marks an active task. Add a progress bar only when the total is known.
+Report a background task there once, without repeating its progress in the page.
+Keep periodic refreshes silent.
 
 Enabled actions show a pointer. A row can highlight for reading while only
 its title, cover and checkbox respond to clicks. Keep text, drag and resize
