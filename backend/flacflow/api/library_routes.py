@@ -23,6 +23,7 @@ from ..core import (
     library,
     library_browse,
     library_discovery,
+    library_editions,
     library_matches,
     library_media,
     library_playlist,
@@ -42,6 +43,7 @@ from ..i18n import LocalizedError, fail
 from ..settings import Settings
 from .analysis_routes import _range_ok
 from .deps import get_manager, get_session, get_settings_dep
+from .library_listening_routes import listener
 from .review_routes import launch
 
 router = APIRouter(prefix="/api/library")
@@ -511,3 +513,28 @@ def build_playlist(
         lines.append(contents.removeprefix("#EXTM3U\n"))
         skipped += missing
     return {"contents": "".join(lines), "skipped": skipped}
+
+
+
+class EditionDecision(BaseModel):
+    action: Literal["edition", "quality", "separate", "reject", "restore", "prefer", "clear"]
+    other: int = Field(gt=0)
+
+
+@router.get("/albums/{album_id}/editions")
+def edition_options(
+    album_id: int, response: Response, profile: int = Depends(listener),
+    session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+) -> dict:
+    response.headers["Cache-Control"] = "private, no-store"
+    album, _ = _album_rows(session, album_id)
+    return library_editions.describe(session, library.Access(settings), album, profile)
+
+
+@router.post("/albums/{album_id}/editions")
+def edition_choice(
+    album_id: int, body: EditionDecision, profile: int = Depends(listener),
+    session: Session = Depends(get_session),
+) -> dict:
+    library_editions.choose(session, album_id, body.other, body.action, profile)
+    return {"ok": True}

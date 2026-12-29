@@ -643,3 +643,25 @@ class ListeningProfile(SQLModel, table=True):
     is_default: bool = False
     created_at: int = Field(sa_type=BigInteger)
     updated_at: int = Field(sa_type=BigInteger)
+
+
+class EditionCopy(SQLModel, table=True):
+    """Confirmed local identity, retained when a folder leaves the index."""
+
+    id: str = Field(primary_key=True)
+    family: str = Field(index=True)
+    edition: str
+    album_id: int | None = Field(default=None, unique=True, foreign_key="libraryalbum.id", ondelete="SET NULL")
+    digest: str
+    label: str
+
+
+class EditionRejection(SQLModel, table=True):
+    left_id: str = Field(primary_key=True)
+    right_id: str = Field(primary_key=True)
+
+
+class EditionFavorite(SQLModel, table=True):
+    profile_id: int = Field(primary_key=True, foreign_key="listeningprofile.id", ondelete="CASCADE")
+    family: str = Field(primary_key=True)
+    copy_id: str
