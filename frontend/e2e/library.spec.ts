@@ -1,3 +1,4 @@
+import { checkMobileThemes } from "./mobileThemes";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -377,4 +378,49 @@ test("switch editions without mixing bonus tracks", async ({ api, page, state })
   } finally {
     await api.json("delete", `/api/library/folders/${result.folder_id}`);
   }
+});
+
+test.describe("mastering selector", () => {
+  test.use({ hasTouch: true });
+  test("mastering switches the exact copy and leaves unknown mastering unspecified", async ({ api, page, state }) => {
+    const root = path.join(state.exportFlac, "Masters");
+    const source = path.join(state.source, "Acquisti/2026-12 OTOTOY/Night Signals/1_01_Opening.flac");
+    execFileSync("uv", ["run", "--project", "backend", "python", "-c", [
+      "import sys, shutil, pathlib",
+      "from mutagen.flac import FLAC",
+      "for label in ['First', 'Second']:",
+      "    folder = pathlib.Path(sys.argv[2]) / label",
+      "    folder.mkdir(parents=True)",
+      "    track = FLAC(shutil.copyfile(sys.argv[1], folder / '01.flac'))",
+      "    track['ALBUM'] = 'Spectrum'",
+      "    track['TITLE'] = label",
+      "    if label == 'Second': track['MASTERING'] = '2024 Remaster'",
+      "    track.save()",
+    ].join("\n"), source, root], { cwd: path.resolve(import.meta.dirname, "../..") });
+    const result = await api.json<{ folder_id: number }>("post", "/api/library/folders", { path: root });
+    try {
+      await expect.poll(async () => (await api.json<{ status: string }>("get", "/api/library/scan")).status).toBe("done");
+      await page.goto("/#/library");
+      const cards = page.getByTestId("library-album");
+      await expect(cards).toHaveCount(2);
+      await cards.first().click();
+      const section = page.getByTestId("library-editions");
+      await section.locator("summary").tap();
+      await section.getByRole("button", { name: "Same edition, different copy" }).tap();
+      const master = section.getByRole("combobox", { name: /Mastering/ });
+      await expect(master).toContainText("Mastering unspecified");
+      await checkMobileThemes(page, async () => {
+        await master.focus();
+        await expect(master).toBeFocused();
+      });
+      await master.selectOption("2024 Remaster");
+      await expect(master).toHaveValue("2024 Remaster");
+      await expect(page.getByTestId("library-detail").getByText("Second", { exact: true }).first()).toBeVisible();
+      await master.selectOption("");
+      await expect(master).toHaveValue("");
+      await expect(page.getByTestId("library-detail").getByText("First", { exact: true }).first()).toBeVisible();
+    } finally {
+      await api.json("delete", `/api/library/folders/${result.folder_id}`);
+    }
+  });
 });

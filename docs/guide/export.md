@@ -27,6 +27,8 @@ The recorded runs are in Tools › *Export history* (see [Export history](#expor
 
 In the export profile, choose *Edition and source resolution* under *Album folder* for each destination that needs separate folders. The default is *Template only*. For example, two purchases can land in `Spectrum [16bit-44.1kHz]` and `Spectrum [24bit-96kHz]` even when you export them months apart. You can also include the provider. The label describes the source, including for MP3 exports. Mixed resolutions use `[Mixed]`. Existing folders stay where they are.
 
+You can include the mastering, catalog number and release country independently for each destination. For example, `Music [2024 Remaster] [CAT-1] [US] [16bit-44.1kHz]` uses the source tags. Missing fields are omitted. If only some tracks have a value or the tracks disagree, review them or supply a manual suffix. *Omit the Standard Edition suffix* affects only the automatic label. It leaves the album title, template and tags intact.
+
 A manual suffix replaces the profile label. When you choose *Keep both*, pick a folder without any existing audio.
 
 Open *Folder name* next to a selected album to add a suffix for this export. Choose *Provider* to use the assigned provider, for example `[Qobuz]`, or *Source resolution* for one such as `[24 bit 96000 Hz]`. You can edit either preset or enter your own text, such as `[2011 remaster]`. Suffixes can use [export template variables](templates.md) and must produce the same label for every track on a destination. For a release with mixed resolutions, use a custom suffix.

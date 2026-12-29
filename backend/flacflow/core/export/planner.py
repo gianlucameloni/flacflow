@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import posixpath
+import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
@@ -17,7 +18,7 @@ from sqlmodel import Session, col, select
 from ...db.models import Album, EncoderProfile, ExportProfile, Track, Workspace
 from ...i18n import LocalizedError, Msg, error_msg
 from ...settings import Settings
-from .. import history, preview_results, sources, tiers
+from .. import history, mastering, preview_results, publication, sources, tiers
 from .. import lossy as L
 from .. import tags as T
 from .. import template as tpl
@@ -490,15 +491,38 @@ def majority_albumartist(tracks: list[Track]) -> list[str]:
     return list(counts.most_common(1)[0][0]) if counts else []
 
 
+def _has_label(folder: str, label: str) -> bool:
+    # Only complete tokens count. Music does not include US and CAT-10 does not include CAT-1.
+    return bool(re.search(r"(?<![\w-])" + re.escape(label) + r"(?![\w-])", folder, re.I))
+
+
 def _source_labels(tracks: list[Track], provider: str, dest: DestinationConfig,
                    cfg: tpl.SanitizeConfig) -> tuple[list[str], Msg | None]:
     editions = set()
     for track in tracks:
         title = T.get_first(track.current_tags, "ALBUM") or ""
-        editions.add(T.get_first(track.current_tags, "EDITION") or split_title(title)[1])
+        labels = [v.strip() for v in T.get_values(track.current_tags, "EDITION") if v.strip()]
+        editions.update(labels or [split_title(title)[1]])
     if len(editions) != 1:
         return [], Msg("plan.edition_inconsistent")
-    values = [editions.pop()]
+    edition = editions.pop()
+    if dest.edition_omit_standard and edition.strip().casefold() in {"standard", "standard edition"}:
+        edition = ""
+    values = [edition]
+    rows = [t.current_tags for t in tracks]
+    if dest.edition_mastering:
+        master = mastering.common(rows)
+        if master is None:
+            return [], Msg("plan.edition_inconsistent")
+        if master and not _has_label(edition, master):
+            values.append(master)
+    for enabled, tag in ((dest.edition_catalog, "CATALOGNUMBER"), (dest.edition_country, "RELEASECOUNTRY")):
+        if enabled:
+            item = publication.evidence(rows, tag)
+            if item["sources"] and not item["value"]:
+                return [], Msg("plan.edition_inconsistent")
+            if item["value"]:
+                values.append(item["value"])
     resolutions = {(0 if t.lossy else t.bit_depth, t.sample_rate) for t in tracks}
     if len(resolutions) > 1:
         values.append("Mixed")
@@ -1075,7 +1099,7 @@ class _PlanBuilder:
                 if d in automatic:
                     labels, suffix_error = automatic[d]
                     folder_name = path.split("/")[depth - 1] if path and depth else name
-                    suffix = " ".join(f"[{label}]" for label in labels if label.casefold() not in folder_name.casefold())
+                    suffix = " ".join(f"[{label}]" for label in dict.fromkeys(labels) if not _has_label(folder_name, label))
                 if suffix and path and not errors:
                     album_name = ""
                     if not depth:

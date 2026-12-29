@@ -1130,6 +1130,10 @@ export interface UsbPreview {
 export interface DestinationConfig {
   edition_folders?: "off" | "compact" | "raw";
   edition_provider?: boolean;
+  edition_mastering?: boolean;
+  edition_country?: boolean;
+  edition_catalog?: boolean;
+  edition_omit_standard?: boolean;
   usb?: UsbTarget | null;
   folder_cover?: FolderCover | null;
   compose_work_title?: boolean;
@@ -2543,6 +2547,7 @@ export interface EditionOption {
   label?: string;
   formats?: string[];
   quality?: string[];
+  mastering?: string | null;
   folder?: string;
   tracks?: number;
   preferred: boolean;
