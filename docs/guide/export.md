@@ -170,8 +170,7 @@ Each tag goes into its standard frame when ID3 has one, with the names MusicBrai
 | anything else | `TXXX` with the tag name as description |
 
 Nothing is written twice: a tag with its own frame never gets a `TXXX` copy as well. Which tags reach the
-export depends on the rules; with the seeded common rules, the `tag_whitelist` keeps the required tags
-plus `ARTISTSORT`, `ALBUMARTISTSORT` and `COMPILATION`.
+export depends on the rules; with the seeded common rules, the `tag_whitelist` follows the [tag schema](rules.md) and preserves managed fields such as `EDITION`.
 
 ### USB and portable audio players
 

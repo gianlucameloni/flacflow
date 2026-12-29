@@ -62,6 +62,8 @@ def test_integration_preview_apply_and_undo(client, settings, make_flac, manual)
             ("TRACKNUMBER", "07"),
             ("BARCODE", "0123456789"),
             ("CATALOGNUMBER", "CAT-1"),
+            ("CATNO", "CAT-1"),
+            ("ALBUMVERSION", "Deluxe"),
             ("LABEL", "Label"),
             ("DATE", "2025"),
             ("MOOD", "Fast"),
@@ -106,7 +108,7 @@ def test_integration_preview_apply_and_undo(client, settings, make_flac, manual)
     assert opened["match"] == "auto" and unmatched["match"] == "unresolved"
     assert fields["GENRE"]["category"] == "missing"
     assert fields["MOOD"]["category"] == "conflict"
-    assert {fields[key]["category"] for key in ("DATE", "BARCODE", "CATALOGNUMBER", "LABEL")} == {
+    assert {fields[key]["category"] for key in ("DATE", "BARCODE", "CATALOGNUMBER", "LABEL", "ALBUMVERSION", "CATNO")} == {
         "edition"
     }
     assert "TRACKNUMBER" not in fields and "REPLAYGAIN_TRACK_GAIN" not in fields

@@ -3839,6 +3839,8 @@ export const en: Record<MessageKey, Message> = {
   "settings.albumWide": "Album-wide",
   "settings.albumWideHint": "Shown once in the Edit panel for the whole album, and checked for consistency across its tracks.",
   "settings.albumWideToggle": "{name} is album-wide",
+  "settings.publicationKeep": "Keep publication metadata supplied with the files",
+  "settings.addPublication": "Add the listed tags",
   "settings.albumWideTitle": "Album-wide tags",
   "settings.albumWideHelp": "The tags the Edit panel shows once for the whole album, in this order, and that the consistency check compares across the tracks. They are written to every track of the album. A tag added here that is not in the schema becomes recommended.",
   "settings.albumWideAdd": "Add an album-wide tag",

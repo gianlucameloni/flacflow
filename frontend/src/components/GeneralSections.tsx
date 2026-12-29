@@ -333,6 +333,8 @@ function TagsForm({ d }: { d: GeneralSettings }) {
     addAlbum(newKey);
     setNewAlbum("");
   };
+  const missingPublication = d.default_tag_schema.keep.filter(tag =>
+    ![...schema.keep, ...schema.required, ...schema.recommended].includes(tag));
   const same = JSON.stringify(schema) === JSON.stringify(d.default_tag_schema);
   useGeneralForm({
     id: "general:tags",
@@ -346,6 +348,12 @@ function TagsForm({ d }: { d: GeneralSettings }) {
     <div className="card space-y-4 p-4" data-testid="tag-schema-settings">
       <SchemaList level="required" tags={schema.required} album={schema.album} move={(k) => place(k, "recommended")} toKeep={(k) => place(k, "keep")} remove={(k) => place(k, null)} add={(k) => place(k, "required")} toggleAlbum={toggleAlbum} />
       <SchemaList level="recommended" tags={schema.recommended} album={schema.album} move={(k) => place(k, "required")} toKeep={(k) => place(k, "keep")} remove={(k) => place(k, null)} add={(k) => place(k, "recommended")} toggleAlbum={toggleAlbum} />
+      {!!missingPublication.length && <details>
+        <summary className="cursor-pointer text-sm">{t("settings.publicationKeep")}</summary>
+        <p className={hint}>{missingPublication.join(", ")}</p>
+        <Button size="sm" data-testid="keep-publication" onClick={() =>
+          setSchema(s => ({ ...s, keep: [...s.keep, ...missingPublication] }))}>{t("settings.addPublication")}</Button>
+      </details>}
       <SchemaList level="keep" tags={schema.keep} album={schema.album} move={(k) => place(k, "recommended")} remove={(k) => place(k, null)} add={(k) => place(k, "keep")} toggleAlbum={toggleAlbum} />
       <section className="space-y-2" data-testid="album-fields-settings">
         <div>
