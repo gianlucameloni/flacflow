@@ -558,3 +558,31 @@ test("edition search shows progress on the active control until the catalog repl
     await expect(retry).toBeEnabled();
   }
 });
+
+test("album title suggests an optional edition without rewriting the album", async ({ api, page }) => {
+  await api.openWorkspace("Acquisti/HDtracks");
+  await api.applyPipeline();
+  const [album] = await api.albums();
+  const url = "/api/albums/" + album!.id;
+  const { tracks } = await api.json<{ tracks: { id: number }[] }>("get", url + "/tracks");
+  await api.json("patch", "/api/tracks/tags", {
+    track_ids: tracks.map(t => t.id), ops: [{ op: "set", key: "ALBUM", values: ["Spectrum (Expanded Edition)"] }],
+  });
+  await page.goto("/#/album/" + album!.id + "?review=normalize");
+  const next = page.getByTestId("norm-next");
+  await expect(next).toBeEnabled();
+  if (await page.getByTestId("norm-include-rules").isVisible()) {
+    await page.getByTestId("norm-include-rules").uncheck();
+    await next.click();
+  }
+  await page.getByTestId("norm-use-local").check();
+  await next.click();
+  if (await page.getByTestId("norm-local-continue").isVisible()) await page.getByTestId("norm-local-continue").click();
+  await next.click();
+  const row = page.getByTestId("normalization").getByRole("row").filter({ hasText: "EDITION" }).first();
+  await expect(row.locator("input.input")).toHaveValue("Expanded Edition");
+  await expect(row.getByRole("checkbox")).not.toBeChecked();
+  await row.getByRole("checkbox").check();
+  await next.click();
+  await expect(page.getByTestId("norm-matrix")).toContainText("Expanded Edition");
+});

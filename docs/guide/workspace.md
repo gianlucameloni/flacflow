@@ -339,6 +339,11 @@ FlacFlow skips ambiguous track matches, conflicting recording IDs and track orde
 
 **Save draft** stores the decisions for this album in the workspace. Reopen Normalize album to resume. Changing the edition clears dependent catalog choices and artwork after confirmation. A changed workspace can make a draft obsolete. Review the affected tracks and recover manual corrections and rejections on unchanged fields when the saved information allows it, or discard the draft. Changing rule definitions or export profiles refreshes the previews on reopening. Changing the assigned provider can require review. Use **Advanced tools → Open a step** to reach a specific step in the same draft.
 
+If all tracks share a title such as *Spectrum (Expanded Edition)* and none has an `EDITION`
+tag, the data step suggests *Expanded Edition*. Check the field to include it or edit the
+suggestion. The title stays intact. The suggestion stays off by default and respects removed
+tags. The schema whitelist keeps `EDITION` without requiring it on every album.
+
 **Apply to workspace** confirms the edition and selected changes together. One Undo restores the previous state. Run **Export** separately when you are ready to create files. The individual review tools and bulk operations remain available.
 
 After applying, **Next album** skips albums you already normalized in this workspace.

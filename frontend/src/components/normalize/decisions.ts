@@ -29,6 +29,7 @@ export interface Proposal {
   replace?: boolean;
   intl?: IntlField;
   consensus?: boolean;
+  fromTitle?: boolean;
   safe?: boolean;
   conflict?: boolean;
   present?: string[];
@@ -128,9 +129,14 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
     "BARCODE",
     "PUBLISHER",
     "DISCTOTAL",
+    "EDITION",
   ]);
   const removed = (ids: number[], tag: string) => ids.some((id) => ctx.removed?.[id]?.includes(tag));
   const filled = (id: number, tag: string) => values(id, tag).some((v) => v.trim());
+  if (ctx.edition_hint && all.length && !removed(all, "EDITION") && all.every(id => !filled(id, "EDITION"))) {
+    add({ key: idOf("EDITION", all), tag: "EDITION", ids: all, current: "", value: ctx.edition_hint,
+      required: required.includes("EDITION"), selected: false, fromTitle: true, scope: "album" });
+  }
   const offered = new Map<string, Set<number>>();
   for (const f of [...(remote?.fields ?? []), ...(remote?.differs ?? [])]) {
     const replace = "severity" in f;

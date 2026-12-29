@@ -13,6 +13,7 @@ export interface ExportDestinationSummary {
 }
 
 export interface RulePreview {
+  edition_hint?: string | null;
   review_revision: string;
   decision_revision: string;
   tags: Record<number, Tags>;
@@ -29,6 +30,7 @@ export interface AlbumContext {
   online_fillable?: string[];
   intl_format?: string;
   export_destinations?: ExportDestinationSummary[];
+  edition_hint?: string | null;
   review_revision: string;
   decision_revision?: string;
   changed_fields?: Record<string, string[]>;

@@ -19,6 +19,7 @@ from ..core import (
     tag_schema,
 )
 from ..core import tags as T
+from ..core.editions import split_title
 from ..core.export import profiles as export_profiles
 from ..db.models import Album, ExportProfile, Track, Workspace
 from ..i18n import Msg, fail
@@ -96,6 +97,19 @@ def removed(track: Track) -> list[str]:
                    if not online_fill.blank(track.original_tags, key) and online_fill.blank(track.current_tags, key)})
 
 
+def _edition_hint(tracks: list[Track]) -> str | None:
+    titles = set()
+    for track in tracks:
+        values = T.get_values(track.current_tags, "ALBUM")
+        if (len(values) != 1 or not online_fill.blank(track.current_tags, "EDITION")
+                or "EDITION" in removed(track)):
+            return None
+        titles.add(values[0].strip())
+    if len(titles) != 1:
+        return None
+    return split_title(titles.pop())[1] or None
+
+
 def _current_cover(
     session: Session, settings: Settings, album: Album, tracks: list[Track],
 ) -> dict[str, int] | None:
@@ -134,6 +148,7 @@ def context(
             "review_revision": base.snapshot["review_revision"],
             "decision_revision": base.snapshot["decision_revision"],
             "plan": plan_album_view(session, base.plan), "provider": base.provider,
+            "edition_hint": _edition_hint(base.tracks),
             "tags": {t.id: T.writable(t.current_tags) for t in base.tracks},
             "removed": {t.id: removed(t) for t in base.tracks},
             **normalization_state.recovery(album, base.tracks, simulated=True),
@@ -154,6 +169,7 @@ def context(
         if cfg.enabled
     ]
     return {
+        "edition_hint": _edition_hint(tracks),
         "current_cover": _current_cover(session, settings, album, tracks),
         "rule_preview": rule_preview,
         "online_fillable": list(online_fill.FILLABLE),
@@ -210,7 +226,7 @@ def append_local(
 ) -> None:
     for edit in edits:
         tag = edit.tag.upper()
-        if not online_fill.in_schema(tag, schema) or tag in T.UNWRITTEN_KEYS or tag.endswith(("_INTL", "_ORIGINAL")):
+        if (tag != "EDITION" and not online_fill.in_schema(tag, schema)) or tag in T.UNWRITTEN_KEYS or tag.endswith(("_INTL", "_ORIGINAL")):
             raise overlay.OverlayError(Msg("online_fill.tag_invalid", tag=tag))
         value = tag_formats.canonical(tag, edit.value, precision)
         if not value:

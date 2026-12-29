@@ -234,6 +234,7 @@ export const en: Record<MessageKey, Message> = {
   "norm.required": "Required",
   "norm.options": "Alternatives",
   "norm.restore": "Restore suggestion",
+  "norm.fromTitle": "From the album title. The title stays unchanged.",
   "norm.manual": "Manual",
   "norm.consensus": "Other tracks agree",
   "norm.present": "On other tracks",
