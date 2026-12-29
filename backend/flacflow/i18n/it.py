@@ -780,6 +780,7 @@ IT: dict[str, Any] = {
     "plan.edition_missing": "Nel suffisso della cartella mancano i valori di {vars}.",
     "plan.edition_segment": "Il suffisso deve essere una parte non vuota del nome della cartella.",
     "plan.edition_inconsistent": "Il suffisso cambia tra le tracce. Usa del testo o una variabile con lo stesso valore per tutto l’album.",
+    "plan.edition_occupied": "La cartella {path} contiene già file audio. Scegli un suffisso diverso per conservare entrambe le versioni.",
     "plan.edition_too_long": "Il suffisso occupa tutto lo spazio del nome della cartella. Accorcialo.",
     "plan.same_dest": "Stesso file di destinazione di {first}",
     "plan.same_dest_more": "Stesso file di destinazione di {first} (+{more})",

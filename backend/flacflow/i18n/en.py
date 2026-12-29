@@ -780,6 +780,7 @@ EN: dict[str, Any] = {
     "plan.edition_missing": "Folder suffix has missing values for {vars}.",
     "plan.edition_segment": "The folder suffix must render as one non-empty part of a folder name.",
     "plan.edition_inconsistent": "The folder suffix differs between tracks. Use text or a variable that has the same value throughout the album.",
+    "plan.edition_occupied": "The folder {path} already contains audio. Choose another suffix to keep both versions.",
     "plan.edition_too_long": "The suffix leaves no room for the album name. Shorten it.",
     "plan.same_dest": "Same destination file as {first}",
     "plan.same_dest_more": "Same destination file as {first} (+{more})",
