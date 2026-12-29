@@ -21,7 +21,7 @@ import { PipelineDialog } from "../components/PipelineDialog";
 import { ProviderPicker, useProviders } from "../components/ProviderPicker";
 import { UndoRedo } from "../components/UndoRedo";
 import { AlbumRowActions, AlbumWorkflow, albumFlow, rememberAlbumOrder } from "../components/AlbumWorkflow";
-import { LibraryNotice } from "../components/LibraryNotice";
+import { LibraryNotice, useLibraryHints } from "../components/LibraryNotice";
 import { IntlImportReview } from "../components/IntlImportReview";
 import { ChangedLegend, WorkspaceActionBar } from "../components/WorkspaceActionBar";
 import { useRememberVisit, useVisit } from "../hooks/useVisit";
@@ -100,8 +100,8 @@ const AlbumDetails = memo(function AlbumDetails({ a }: { a: AlbumSummary }) {
   );
 });
 
-function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArtist, reviewCredits }: {
-  remember: () => void; onListen: () => void; compare?: () => void; a: AlbumSummary; checked: boolean; onToggle: () => void;
+function AlbumRow({ related, remember, a, checked, onToggle, compare, onListen, multiArtist, reviewCredits }: {
+  related: boolean; remember: () => void; onListen: () => void; compare?: () => void; a: AlbumSummary; checked: boolean; onToggle: () => void;
   multiArtist: boolean; reviewCredits: boolean;
 }) {
   const t = useT();
@@ -133,6 +133,7 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
         <Link to="/album/$albumId" params={{ albumId: String(a.id) }} className="link font-semibold [overflow-wrap:anywhere]" onClick={remember}>
           {albumTitle(a)}
         </Link>
+        {related && <Badge className="ml-2" tone="info">{t("library.related")}</Badge>}
         {compare && <button className="ml-2" onClick={compare} data-testid="version-badge"><Badge tone="info">{t("versions.badge")}</Badge></button>}
         {a.version_status === "excluded" && <Badge className="ml-2">{t("versions.excludedBadge")}</Badge>}
         <div className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="album-subtitle">
@@ -156,8 +157,8 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
   );
 }
 
-function AlbumList({ asideToggle, hiddenAlbums, workspaceId, flowSlot, missing, onClearMissing, compare, artistCredits }: {
-  asideToggle: ReactNode;
+function AlbumList({ relatedIds, asideToggle, hiddenAlbums, workspaceId, flowSlot, missing, onClearMissing, compare, artistCredits }: {
+  relatedIds: Set<number>; asideToggle: ReactNode;
   hiddenAlbums: ReadonlySet<number>;
   workspaceId: number | undefined; compare: Map<number, () => void>; flowSlot: HTMLElement | null;
   missing?: string; onClearMissing: () => void;
@@ -183,6 +184,7 @@ function AlbumList({ asideToggle, hiddenAlbums, workspaceId, flowSlot, missing, 
   const visit = useVisit<number[]>("workspace.albums." + workspaceId);
   const [selection, setPicked] = useState(() => new Set(visit.initial));
   useRememberVisit(visit, () => [...selection]);
+  const [onlyRelated, setOnlyRelated] = useState(false);
   const [grouping, setGrouping] = useState(false);
   const [assignMenu, setAssignMenu] = useState<Anchor | null>(null);
   const assign = useMutation({
@@ -207,8 +209,9 @@ function AlbumList({ asideToggle, hiddenAlbums, workspaceId, flowSlot, missing, 
         <Spinner /> {t("workspace.loadingAlbums")}
       </p>
     );
-  const list = all.filter(a => !hiddenAlbums.has(a.id) && (!missingIds || missingIds.has(a.id)));
-  const todo = row || hiddenAlbums.size ? new Set(list.map(a => a.id)) : null;
+  const relatedFilter = onlyRelated && relatedIds.size > 0;
+  const list = all.filter(a => (!relatedFilter || relatedIds.has(a.id)) && !hiddenAlbums.has(a.id) && (!missingIds || missingIds.has(a.id)));
+  const todo = relatedFilter || row || hiddenAlbums.size ? new Set(list.map(a => a.id)) : null;
   const multiple = new Set(artistCredits?.multiple_album_ids);
   const toReview = new Set(artistCredits?.pending.flatMap((credit) => credit.tracks.map((track) => track.album_id)));
   // Explicit selections may span the filter. With no selection, act on the displayed albums.
@@ -292,6 +295,10 @@ function AlbumList({ asideToggle, hiddenAlbums, workspaceId, flowSlot, missing, 
       />}
       {targets.length > 0 && <AlbumWorkflow slot={flowSlot} flow={flow} workspaceId={workspaceId} selected={picked.size}
         filtered={!!todo} compareFirst={compareFirst} runRules={runRules} rulesDisabled={!ruleAlbums.length && !albumToReview} />}
+      {relatedIds.size > 0 && <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={onlyRelated} onChange={(e) => setOnlyRelated(e.target.checked)} />
+        {t("library.filterRelated", { n: relatedIds.size })}
+      </label>}
       {missing && row && (
         <Alert tone="info" data-testid="missing-banner" data-tag={missing}>
           <span className="flex flex-wrap items-center justify-between gap-2">
@@ -348,7 +355,7 @@ function AlbumList({ asideToggle, hiddenAlbums, workspaceId, flowSlot, missing, 
           </thead>
           <tbody>
             {albumsByArtist(list).map((a) => (
-              <AlbumRow
+              <AlbumRow related={relatedIds.has(a.id)}
                 remember={() => rememberAlbumOrder(workspaceId, picked.size && !picked.has(a.id) ? [a] : targets)}
                 key={a.id}
                 a={a}
@@ -477,6 +484,7 @@ export function WorkspacePage() {
     return <Loading />;
   if (ws.error) return <Alert tone="error">{t("workspace.backendUnreachable", { message: ws.error.message })}</Alert>;
   const w = ws.data;
+  const hints = useLibraryHints(w?.id, albums.data ?? []);
   if (search.coverage && (!w || w.status === "empty")) return (
     <EmptyState title={t("tools.tagCoverage")} action={
       <Link to="/" search={{}} className="btn btn-primary">{t("compare.openAWorkspace")}</Link>
@@ -670,7 +678,7 @@ export function WorkspacePage() {
           {t("bulkFill.reviewResults")} · {bulkJob.data.summary.proposals}
         </Button>
       )}
-      {w.id != null && <LibraryNotice key={w.id} workspaceId={w.id} albums={albums.data ?? []} />}
+      {w.id != null && <LibraryNotice key={view} hints={hints} review={view === "review"} albums={albums.data ?? []} />}
       {versions.error && <Alert tone="warn">{t("versions.failed")}</Alert>}
       {view !== "review" && versionGroups.length > 0 && (
         <Alert tone="warn" data-testid="versions-notice">
@@ -701,7 +709,7 @@ export function WorkspacePage() {
       </div>
       <TabPanel idPrefix="ws-view" value="albums" active={view === "albums"}>
         {asideNotice ?? (
-          <AlbumList asideToggle={asideToggle} hiddenAlbums={hiddenAlbums} key={w.id} workspaceId={w.id} compare={compare} flowSlot={flowSlot} missing={search.missing}
+          <AlbumList relatedIds={hints.ids} asideToggle={asideToggle} hiddenAlbums={hiddenAlbums} key={w.id} workspaceId={w.id} compare={compare} flowSlot={flowSlot} missing={search.missing}
             onClearMissing={() => setSearch({})} artistCredits={artistCredits} />
         )}
       </TabPanel>

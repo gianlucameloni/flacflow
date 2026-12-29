@@ -2571,6 +2571,11 @@ export interface LibraryMatches {
   albums: Record<string, {
     album: LibraryAlbum;
     kind: "audio" | "release" | "metadata";
+    basis: string[];
+    different_edition: boolean;
+    different_resolution: boolean;
+    resolution: [number, number][];
+    incoming_resolution: [number, number][];
     partial: boolean;
     matched_tracks: number;
     workspace_tracks: number;

@@ -259,6 +259,7 @@ def test_library_matches_exact_audio_and_partial_copies(client, settings, make_f
     found = {Path(x["album"]["folder"]).name: x for x in matches}
     assert found["Full"]["kind"] == "audio" and not found["Full"]["partial"] and found["Full"]["matched_tracks"] == 2
     assert found["Partial"]["kind"] == "audio" and found["Partial"]["partial"] and found["Partial"]["matched_tracks"] == 1
+    assert found["Different Format"]["different_resolution"]
     assert found["Different Format"]["kind"] == "metadata" and found["Different Format"]["partial"]
     assert client.delete("/api/workspace").status_code == 204
     assert index(client)["total"] == 3
@@ -809,3 +810,20 @@ def test_indexing_a_real_export_does_not_read_the_audio_again(client, settings, 
     add(client, settings.export_flac)
     assert exported and reads == []
     assert client.get("/api/library/folders").json()[0]["tracks"] == len(exported)
+
+
+
+def test_family_match_is_advisory_and_does_not_depend_on_track_titles(client, settings, make_flac):
+    tagged(make_flac, settings.source / "Acquisti" / "New" / "01.flac", title="First")
+    root = settings.export_flac / "Collection"
+    path = tagged(make_flac, root / "Older" / "01.flac", title="First (Remaster)", album="Études (Expanded Edition)")
+    audio = FLAC(path)
+    audio.info.sample_rate = 96000
+    audio.save()
+    add(client, root)
+    open_ws(client)
+    [matches] = client.get("/api/library/matches").json()["albums"].values()
+    [match] = matches
+    assert match["basis"] == ["family"] and match["different_edition"] and match["different_resolution"]
+    assert match["matched_tracks"] == 0
+    assert match["kind"] == "metadata"

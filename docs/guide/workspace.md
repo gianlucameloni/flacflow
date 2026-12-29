@@ -2,6 +2,8 @@
 
 Each new workspace opens in *By album*. If you switch to *Review* or *All tracks* and open an album, returning to the same workspace restores that view.
 
+When a purchase resembles an indexed album, use *Only albums with library matches* to narrow the list. Open the match summary to compare track lists and source resolutions. A similar title or shared MusicBrainz release group is a hint. Only the audio badges report matching FLAC checksums. These suggestions leave your export selection unchanged. You can hide a match for the current tab and restore it from *Review*.
+
 The source picker shows the last saved catalog while it checks the folders in the background. During the first scan, albums appear in batches. You can search and select them as they appear. Opening a workspace reads the files from the source.
 
 While the picker is open, FlacFlow checks for folder changes every minute. It checks individual files on the first scan after startup and every 15 minutes to catch edits made in place. Use *Refresh* to check them immediately.
