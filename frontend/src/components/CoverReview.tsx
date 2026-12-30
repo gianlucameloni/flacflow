@@ -3,7 +3,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 import { ImageUp, Search, ZoomIn } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api/client";
-import type { AlbumContext } from "../api/normalization";
+import type { AlbumContext, RuleMode } from "../api/normalization";
 import type { CoverCandidate, CoverSearchResult, PreparedCover } from "../api/types";
 import { type ReviewBodyProps, useDraftPart } from "./reviewDraft";
 import { toastUndoable } from "../hooks/useHistory";
@@ -32,7 +32,7 @@ const bigger = (a: Real, b: Real) => a.width * a.height - b.width * b.height || 
  * and pick one: it becomes the front cover of the whole album through the overlay, as one undoable change.
  * Only local previews of complete, verified originals can be selected.
  */
-export function CoverReview({ albumId, onClose, release, setParts, includeRules, folderCover }: ReviewBodyProps & { includeRules?: boolean; folderCover?: FolderCover }) {
+export function CoverReview({ albumId, onClose, release, setParts, includeRules, folderCover }: ReviewBodyProps & { includeRules?: RuleMode; folderCover?: FolderCover }) {
   const t = useT();
   const qc = useQueryClient();
   const [previous, setPrevious] = useState(release);

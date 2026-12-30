@@ -38,7 +38,7 @@ def lookup(
     album_id: int,
     q: str = "",
     release: str = "",
-    include_rules: bool = False,
+    include_rules: guided.RuleMode = False,
     selected_only: bool = False,
     store: str = "",
     mode: str = "fill",
@@ -118,7 +118,7 @@ def edition_evidence(
     album_id: int,
     release: str,
     store: str = "",
-    include_rules: bool = False,
+    include_rules: guided.RuleMode = False,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
@@ -127,7 +127,7 @@ def edition_evidence(
     album = _get_album(session, ws, album_id)
     tracks = _tracks(session, album_id)
     if include_rules:
-        tracks = guided.review(session, ws, album, tracks, True).tracks
+        tracks = guided.review(session, ws, album, tracks, include_rules).tracks
     token, _origin = general.discogs_token(session)
     return edition.evidence(release, settings.version, token, itunes=general.itunes_metadata(session), storefront=store,
                             album=_album_in(tracks, markets=general.edition_markets(session),

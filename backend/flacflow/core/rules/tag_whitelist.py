@@ -14,21 +14,21 @@ class Params(BaseModel):
         "La regola conserva i tag obbligatori, consigliati e da tenere di Impostazioni › Album e tag › Tag, "
         "insieme a quelli gestiti dagli strumenti di FlacFlow.",
     )
-    tags: list[str] = param([], "list[string]", "Tag da tenere", "Tutti gli altri vengono rimossi. Ignorato con lo schema dei tag.")
+    tags: list[str] = param([], "list[string]", "Tag da tenere", "La regola conserva anche i nomi riconosciuti in *_ORIGINAL e *_INTL.")
 
 
 def run(ctx: AlbumContext, params: Params) -> RuleResult:
     keep = {k.casefold() for k in params.tags}
     tracks = clone_tracks(ctx)
     for t in tracks:
-        t.tags = {k: v for k, v in t.tags.items() if k.casefold() in keep or T.is_intl_key(k)}  # *_INTL: never removed
+        t.tags = {k: v for k, v in t.tags.items() if k.casefold() in keep or T.is_intl_key(k) or T.is_original_key(k)}
     return RuleResult(tracks)
 
 
 RULE = RuleType(
     "tag_whitelist",
     "Tieni solo questi tag",
-    "Rimuove tutti i tag tranne quelli elencati. Le copertine non sono tag.",
+    "Conserva i tag elencati e i nomi originali e internazionali. Le copertine sono separate.",
     Params,
     run,
 )

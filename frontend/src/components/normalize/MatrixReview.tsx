@@ -1,7 +1,7 @@
 import { ExportHint, exportHints } from "../ExportHint";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useMemo, useRef, useState } from "react";
-import type { Matrix } from "../../api/normalization";
+import type { Matrix, RuleMode } from "../../api/normalization";
 import type { Tags, TrackView } from "../../api/types";
 import { lookup } from "../../grid/tags";
 import { useT } from "../../i18n";
@@ -151,7 +151,7 @@ function Rows({ rows, keys, inspect, hints }: { hints?: ReturnType<typeof export
 export function MatrixReview({
   data, tracks, albumKeys, includeRules = false,
 }: {
-  data: Matrix; tracks: TrackView[]; albumKeys: string[]; includeRules?: boolean;
+  data: Matrix; tracks: TrackView[]; albumKeys: string[]; includeRules?: RuleMode;
 }) {
   const t = useT();
   const [view, setView] = useState(-1);

@@ -1,3 +1,4 @@
+import type { RuleMode } from "../../api/normalization";
 import { useEditionMarkets } from "../EditionMarkets";
 import { Spinner } from "../ui/Spinner";
 import { ArrowLeftRight, ChevronDown, Columns2, RefreshCw } from "lucide-react";
@@ -65,7 +66,7 @@ export function purchaseDate(album: AlbumTracks) {
 
 interface Props {
   required?: string[];
-  includeRules?: boolean;
+  includeRules?: RuleMode;
   album: AlbumTracks;
   result?: OnlineFill;
   busy: boolean;
@@ -257,7 +258,7 @@ function Comparison({
   album: AlbumTracks;
   declared: number | null;
   first: IntlRelease;
-  includeRules?: boolean;
+  includeRules?: RuleMode;
   options: IntlRelease[];
   open: (mode: EditionComparison, other?: string) => void;
 }) {
@@ -584,7 +585,7 @@ export function Identify({ album, result, busy, searching, selected, select, sea
 function CandidateTracks({ albumId, release, includeRules }: {
   albumId: number;
   release: IntlRelease;
-  includeRules?: boolean;
+  includeRules?: RuleMode;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);

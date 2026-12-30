@@ -8,12 +8,13 @@ The rule types available in provider rules and in the common rules, and how the 
 |---|---|
 | `tag_from_path` | Derives tags from a file or folder name with a named-group regex (`disc`, `track`, `title`…); *Only if empty* or *Overwrite* |
 | `normalize_unicode` | NFC form on values (composed accents, as macOS and SMB expect), cleanup of double spaces and of leading or trailing spaces, target tags of your choice (default all). Option *Full-width → ASCII*: converts only Latin letters, digits and punctuation in full width (`Ａ１！` → `A1!`) and the ideographic space; it is not NFKC, so CJK, `㈱`, `½` and superscripts are left intact. Option to normalize tag names too |
+| `split_values` | [Split tag values](#split-tag-values) on a separator you choose for specific tags |
 | `canonicalize_genres` | Optional [GENRE cleanup](#standardise-genres) with your aliases, whitespace cleanup, deduplication and optional splitting on semicolons |
 | `normalize_date` | Writes the date tags as `YYYY-MM-DD` (tags: default `DATE`, `ORIGINALDATE`). ISO timestamps lose the time and the zone (`2014-03-07T12:34:56.000Z` → `2014-03-07`); `YYYY/MM/DD`, `YYYY.MM.DD` and `YYYYMMDD` are converted when they are a real date. Option *Midnight of January 1st = year only* (on by default): a timestamp at `00:00` on January 1st, which is how stores write a release whose day is unknown, becomes just `YYYY`; a plain `YYYY-01-01` without a time is never reduced. `YYYY`, `YYYY-MM`, `YYYY-MM-DD` and anything the rule does not recognise are left as they are, without a warning. Multi-value tags are handled value by value |
 | `normalize_keys` | Tag names in upper case (`Artist` → `ARTIST`), merging of duplicates |
 | `split_total` | `3/12` → `3` + `TRACKTOTAL=12` (same for the disc); if the total exists and differs: warning |
 | `strip_patterns` | Removes suffixes/text (literal or regex) from the chosen tags, e.g. `(192kHz24bit)` |
-| `tag_whitelist` | Keeps only the listed tags (covers are not tags) |
+| `tag_whitelist` | Keeps listed tags and recognized original and international names |
 | `tag_blacklist` | Removes the listed tags |
 | `tag_replace` | Regex search and replace in values (specific tags or `*`) |
 | `tag_case` | Title Case / lower case / UPPER CASE / sentence case, with exceptions; CJK text is left untouched |
@@ -57,6 +58,12 @@ Patterns run from top to bottom. Put longer matches first, such as
 `(Album Version (Explicit))` before `(Explicit)`. Literal matches ignore
 case and can occur anywhere. To match only a suffix, use a regular
 expression such as `regex:\s*\(Explicit\)$`.
+
+## Split tag values
+
+In *Settings › Workspace › Rules*, add *Split tag values* to one provider or to *Common rules*. Choose the tag names and one separator per rule. The rule starts with `GENRE` and a semicolon. For `Pop, Rock`, select *Comma* to write two FLAC comments, `GENRE=Pop` and `GENRE=Rock`. Existing values stay in order. When splitting, FlacFlow trims spaces, skips empty parts and keeps the first copy of each exact value.
+
+Use a separate rule for credits such as `COMPOSER` if they use another separator. Check that the whitelist keeps those fields. A comma can split a name like `Doe, Jane` and a slash can split `Pop/Rock`. Review the changes in *Prepare album* before applying them. Put this rule before *Standardize genres* to apply aliases to each genre. Neither rule runs on a new installation until you add it.
 
 ## Standardise genres
 

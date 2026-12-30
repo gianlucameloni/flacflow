@@ -16,7 +16,11 @@ type PublicationHints = Record<string, {
   tag?: string; ids: number[]; value: string | null; conflict: boolean; sources: Record<string, string[]>;
 }>;
 
+export type RuleMode = boolean | "keep";
+
 export interface RulePreview {
+  risks?: Partial<Record<"publication" | "recording" | "stores" | "names", string[]>>;
+  retained?: RulePreview;
   publication?: PublicationHints;
   edition_hint?: string | null;
   review_revision: string;
@@ -47,12 +51,12 @@ export interface AlbumContext {
   precision: "year" | "full" | "keep";
   tags: Record<number, Tags>;
   version: string;
-  draft: { include_rules?: boolean; decision_revision?: string; revision: string; decisions: string } | null;
+  draft: { include_rules?: RuleMode; decision_revision?: string; revision: string; decisions: string } | null;
 }
 
 export type Decision = ReviewCommit & {
   draft_version: string;
-  include_rules?: boolean;
+  include_rules?: RuleMode;
   local_edits: { tag: string; value: string; track_ids: number[]; source: "manual" | "consensus" | "alias" }[];
 };
 

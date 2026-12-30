@@ -1,14 +1,15 @@
+import { Link } from "@tanstack/react-router";
 import { AlertTriangle } from "lucide-react";
 import { useId, useMemo, useState } from "react";
-import type { RulePreview } from "../../api/normalization";
+import type { RuleMode, RulePreview } from "../../api/normalization";
 import type { AlbumDiff } from "../../api/types";
 import { useT } from "../../i18n";
 import { DiffTable } from "../DiffTable";
 
 interface Props {
   preview: RulePreview;
-  includeRules: boolean;
-  onChange: (include: boolean) => void;
+  includeRules: RuleMode;
+  onChange: (include: RuleMode) => void;
   disabled?: boolean;
 }
 
@@ -43,14 +44,14 @@ export function RuleBaseline({ preview, includeRules, onChange, disabled }: Prop
   if (!plan.tracks.length) return null;
   return (
     <section className="space-y-4 [overflow-wrap:anywhere]" data-testid="norm-rule-baseline">
-      <div className="norm-card space-y-3" data-active={includeRules}>
+      <div className="norm-card space-y-3" data-active={!!includeRules}>
         <label className="flex cursor-pointer items-start gap-3">
           <input
             type="checkbox"
             className="mt-1 h-4 w-4 shrink-0 accent-indigo-600"
             data-testid="norm-include-rules"
             aria-describedby={hint}
-            checked={includeRules}
+            checked={!!includeRules}
             onChange={event => onChange(event.target.checked)}
             disabled={disabled}
           />
@@ -64,12 +65,32 @@ export function RuleBaseline({ preview, includeRules, onChange, disabled }: Prop
         )}
         <p id={hint} role="status">{t(includeRules ? "norm.withRules" : "norm.withoutRules")}</p>
       </div>
-      {includeRules && <RuleChanges plan={plan} />}
+      {includeRules && preview.retained && preview.risks && Object.keys(preview.risks).length > 0 && (
+        <div className="space-y-2 rounded-panel border p-3 text-sm" data-testid="norm-rule-risk">
+          <strong className="flex items-center gap-2">
+            {includeRules !== "keep" && <AlertTriangle size={18} />}
+            {t(includeRules === "keep" ? "norm.kept" : "norm.retentionRisk")}
+          </strong>
+          {(["publication", "recording", "stores", "names"] as const).map(group =>
+            preview.risks?.[group]?.length ? <p key={group}>
+              {t(`keep.${group}`)} · <code>{preview.risks[group]?.join(", ")}</code>
+            </p> : null)}
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={includeRules === "keep"} disabled={disabled}
+              onChange={event => onChange(event.target.checked ? "keep" : true)} />
+            {t("norm.retain")}
+          </label>
+          <Link className="link" to="/settings" search={{ tab: "albums", section: "tags" }}
+            target="_blank" rel="noopener noreferrer">{t("norm.manageSchema")}</Link>
+        </div>
+      )}
+      {includeRules && <RuleChanges plan={includeRules === "keep" && preview.retained ? preview.retained.plan : plan}
+        grouped={!!preview.retained} />}
     </section>
   );
 }
 
-function RuleChanges({ plan }: { plan: AlbumDiff }) {
+function RuleChanges({ plan, grouped }: { plan: AlbumDiff; grouped: boolean }) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);
   const { keys, lost, pictures, totals } = useMemo(() => summarize(plan), [plan]);
@@ -88,7 +109,7 @@ function RuleChanges({ plan }: { plan: AlbumDiff }) {
           ))}
         </dl>
         {pictures > 0 && <p>{t("pipeDiff.images", { n: pictures })}</p>}
-        {!!lost.size && (
+        {!grouped && !!lost.size && (
           <p className="flex gap-2 rounded-panel bg-amber-50 p-3 text-amber-950 dark:bg-amber-950/60 dark:text-amber-200" data-testid="norm-rule-risk">
             <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden />
             <span>{t("norm.searchRisk")} <strong>{[...lost].join(", ")}</strong></span>

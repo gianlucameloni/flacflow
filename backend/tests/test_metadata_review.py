@@ -863,6 +863,10 @@ def test_store_aliases_keep_track_boundaries_and_original_titles(client, draft):
     body = {"revision": ctx["review_revision"], "matrix": True, "draft_version": ctx["version"], "local_edits": [edit]}
     assert client.post(url + "/preview", json=body).status_code == 409
     edit["track_ids"] = [first]
+    preview = ctx["rule_preview"]
+    assert "QOBUZ_TRACK_ISRC" not in preview["tags"][str(first)]
+    assert preview["publication"][f"ISRC:{first}"]["value"] == "USSM12504031"
+    body.update(include_rules=True, revision=preview["review_revision"])
     assert client.post(url + "/apply", json=body).is_success
     assert tags_of(client, first)["ISRC"] == ["USSM12504031"]
     assert "ISRC" not in tags_of(client, ids[1])
@@ -886,3 +890,41 @@ def test_catalog_data_after_whitelist():
     assert "TRACKTOTAL" not in hints and "EDITION" not in hints
     assert coverage([row])["store_count"] == 15
     assert not coverage([row])["different_duration"]
+
+
+def test_retain_release_fields_in_one_draft(client, draft, night_album):
+    import json
+
+    from flacflow.db.models import Rule
+
+    url, _, ids = draft
+    path = f"/api/albums/{night_album}"
+    context = path + "/normalization"
+    edit(client, ids[0], [{"op": "set", "key": "BARCODE", "values": ["0196873722672"]},
+                          {"op": "set", "key": "GENRE", "values": ["Pop, Rock"]}])
+    with Session(client.app.state.engine) as s:
+        s.add(Rule(type="tag_blacklist", pipeline="common", position=98, params={"tags": ["BARCODE"]}))
+        s.add(Rule(type="split_values", pipeline="common", position=99, params={"separator": "comma"}))
+        s.commit()
+    state = client.get(context).json(raw=True)
+    rules = state["rule_preview"]
+    assert "BARCODE" in rules["risks"]["publication"]
+    assert "BARCODE" not in rules["tags"][str(ids[0])]
+    kept = rules["retained"]
+    assert kept["tags"][str(ids[0])]["BARCODE"] == ["0196873722672"]
+    body = {"include_rules": "keep", "revision": kept["review_revision"], "matrix": True}
+    assert client.post(url + "/preview", json={**body, "include_rules": True}).status_code == 409
+    decisions = json.dumps({"format": 1, "step": -1, "reference": "none", "local_confirmed": True,
+                            "credits": [], "choices": {}, "visited": []})
+    assert client.put(context, json={**body, "version": state["version"], "decisions": decisions}).is_success
+    saved = client.get(context).json(raw=True)
+    assert saved["draft"]["include_rules"] == "keep"
+    assert not client.get(path).json()["normalization_status"]["stale"]
+    assert client.get(url + "/credits?include_rules=keep").is_success
+    body["draft_version"] = saved["version"]
+    assert client.post(url + "/preview", json=body).is_success
+    assert client.post(url + "/apply", json=body).is_success
+    assert tags_of(client, ids[0])["BARCODE"] == ["0196873722672"]
+    assert tags_of(client, ids[0])["GENRE"] == ["Pop", "Rock"]
+    assert client.post("/api/workspace/undo").is_success
+    assert tags_of(client, ids[0])["GENRE"] == ["Pop, Rock"]

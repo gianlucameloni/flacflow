@@ -46,7 +46,7 @@ def cover_search(
     request: Request,
     q: str = "",
     release: str = "",
-    include_rules: bool = False,
+    include_rules: guided.RuleMode = False,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),

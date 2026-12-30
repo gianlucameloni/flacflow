@@ -38,7 +38,7 @@ router = APIRouter(prefix="/api/albums/{album_id}/metadata-review")
 
 
 class Review(BaseModel):
-    include_rules: bool = False
+    include_rules: guided.RuleMode = False
     revision: str
     draft_version: str | None = None
     local_edits: list[normalization.LocalEdit] = Field(default_factory=list)
@@ -54,7 +54,7 @@ class Review(BaseModel):
 @router.get("/credits")
 def credits(
     album_id: int,
-    include_rules: bool = False,
+    include_rules: guided.RuleMode = False,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
@@ -106,7 +106,10 @@ def _changes(
                 ops.setdefault(tid, []).extend(artist_ops)
             else:
                 ops.setdefault(tid, []).append(overlay.TagOp("set", T.find_key(t.current_tags, tag) or tag, [value]))
-    normalization.append_local(body.local_edits, mine, schema, precision, ops, seen)
+    normalization.append_local(
+        body.local_edits, mine, schema, precision, ops, seen,
+        before=input_base.actual if body.include_rules else None, retain=body.include_rules == "keep",
+    )
     # An edited credit must still point at an actual person on the proposed base.
     projected = {
         tid: t.model_copy(update={"current_tags": overlay.apply_ops(t.current_tags, ops[tid])}) if tid in ops else t

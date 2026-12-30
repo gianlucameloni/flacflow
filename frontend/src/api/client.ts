@@ -1,3 +1,4 @@
+import type { RuleMode } from "./normalization";
 import type { PresetCollection } from "../hooks/useEqPresets";
 import type { AlbumCredits, WorkspaceArtistCredits, WorkspaceArtistDecision } from "./artistCredits";
 import type {
@@ -516,11 +517,11 @@ export const api = {
     return (await res.json()) as UploadedPicture;
   },
   normalization: (id: number) => request<import("./normalization").AlbumContext>(`api/albums/${id}/normalization`),
-  saveNormalization: (id: number, version: string, revision: string, decisions: string | null, includeRules = false) =>
+  saveNormalization: (id: number, version: string, revision: string, decisions: string | null, includeRules: RuleMode = false) =>
     request<{ version: string }>(`api/albums/${id}/normalization`, { method: "PUT", ...json({ version, revision, decisions, include_rules: includeRules }) }),
   normalizationMatrix: (id: number, body: import("./normalization").Decision, signal: AbortSignal) =>
     request<import("./normalization").Matrix>(`api/albums/${id}/metadata-review/preview`, { method: "POST", ...json({ ...body, matrix: true }), signal }),
-  albumCredits: (albumId: number, includeRules = false, signal?: AbortSignal) => request<AlbumCredits>(`api/albums/${albumId}/metadata-review/credits${includeRules ? "?include_rules=true" : ""}`, { signal }),
+  albumCredits: (albumId: number, includeRules: RuleMode = false, signal?: AbortSignal) => request<AlbumCredits>(`api/albums/${albumId}/metadata-review/credits${includeRules ? `?include_rules=${includeRules}` : ""}`, { signal }),
   importPicture: (path: string, sha256?: string) =>
     request<UploadedPicture>("api/pictures/import", { method: "POST", ...json({ path, sha256 }) }),
   metadataPreview: (albumId: number, body: ReviewCommit, signal: AbortSignal) =>
@@ -528,8 +529,8 @@ export const api = {
       `api/albums/${albumId}/metadata-review/preview`, { method: "POST", ...json(body), signal }),
   metadataApply: (albumId: number, body: ReviewCommit) =>
     writeHistory<HistoryResult & { tags_written: number }>(`api/albums/${albumId}/metadata-review/apply`, { method: "POST", ...json(body) }),
-  coverSearch: (albumId: number, q: string, release = "", includeRules = false) =>
-    request<CoverSearchResult>(`api/albums/${albumId}/cover-search?q=${encodeURIComponent(q)}${release ? `&release=${encodeURIComponent(release)}` : ""}${includeRules ? "&include_rules=true" : ""}`),
+  coverSearch: (albumId: number, q: string, release = "", includeRules: RuleMode = false) =>
+    request<CoverSearchResult>(`api/albums/${albumId}/cover-search?q=${encodeURIComponent(q)}${release ? `&release=${encodeURIComponent(release)}` : ""}${includeRules ? `&include_rules=${includeRules}` : ""}`),
   prepareCover: (album: number, id: string, signal: AbortSignal) =>
     request<PreparedCover>(`api/albums/${album}/cover-search/candidates/${encodeURIComponent(id)}/prepare`, { method: "POST", signal }),
   preparedUrl: (album: number, id: string, sha256: string, preview = false) =>
@@ -538,17 +539,17 @@ export const api = {
     request(`api/albums/${album}/cover-search/candidates/${encodeURIComponent(id)}/pin?sha256=${hash}`, { method: "POST" }),
   coverProbe: (items: { provider: string; full_url: string }[]) =>
     request<{ results: CoverProbe[] }>("api/cover-search/probe", { method: "POST", ...json({ items }) }),
-  intlTitles: (albumId: number, q: string, release: string, includeRules = false, signal?: AbortSignal, selectedOnly = false, store?: string) =>
-    request<IntlTitles>(`api/albums/${albumId}/intl-titles?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}${store ? "&store=" + encodeURIComponent(store) : ""}${selectedOnly ? "&selected_only=true" : ""}${includeRules ? "&include_rules=true" : ""}`, { signal }),
+  intlTitles: (albumId: number, q: string, release: string, includeRules: RuleMode = false, signal?: AbortSignal, selectedOnly = false, store?: string) =>
+    request<IntlTitles>(`api/albums/${albumId}/intl-titles?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}${store ? "&store=" + encodeURIComponent(store) : ""}${selectedOnly ? "&selected_only=true" : ""}${includeRules ? `&include_rules=${includeRules}` : ""}`, { signal }),
   intlExportPreview: (albumId: number, body: IntlExportPreviewRequest, signal: AbortSignal) =>
     request<IntlExportProjection>(`api/albums/${albumId}/intl-titles/export-preview`, { method: "POST", ...json(body), signal }),
   intlApply: (albumId: number, edits: (IntlEdit | IntlCreditEdit)[]) =>
     writeHistory<HistoryResult & { tags_written: number }>(`api/albums/${albumId}/intl-titles/apply`, { method: "POST", ...json({ edits }) }),
-  onlineFill: (albumId: number, q: string, release: string, mode: "fill" | "validate" | "edition" = "fill", includeRules = false,
+  onlineFill: (albumId: number, q: string, release: string, mode: "fill" | "validate" | "edition" = "fill", includeRules: RuleMode = false,
     signal?: AbortSignal, { selectedOnly, store, refresh }: { selectedOnly?: boolean; store?: string; refresh?: boolean } = {}) =>
-    request<OnlineFill>(`api/albums/${albumId}/online-fill?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}&mode=${mode}${store ? "&store=" + encodeURIComponent(store) : ""}${selectedOnly ? "&selected_only=true" : ""}${includeRules ? "&include_rules=true" : ""}${refresh ? "&refresh=true" : ""}`, { signal, cache: "no-store" }),
-  editionEvidence: (albumId: number, release: string, store?: string, includeRules = false) =>
-    request<EditionEvidence>(`api/albums/${albumId}/edition-evidence?${new URLSearchParams({ release, ...(store ? { store } : {}) })}${includeRules ? "&include_rules=true" : ""}`),
+    request<OnlineFill>(`api/albums/${albumId}/online-fill?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}&mode=${mode}${store ? "&store=" + encodeURIComponent(store) : ""}${selectedOnly ? "&selected_only=true" : ""}${includeRules ? `&include_rules=${includeRules}` : ""}${refresh ? "&refresh=true" : ""}`, { signal, cache: "no-store" }),
+  editionEvidence: (albumId: number, release: string, store?: string, includeRules: RuleMode = false) =>
+    request<EditionEvidence>(`api/albums/${albumId}/edition-evidence?${new URLSearchParams({ release, ...(store ? { store } : {}) })}${includeRules ? `&include_rules=${includeRules}` : ""}`),
   onlineFillApply: (albumId: number, edits: OnlineFillEdit[], release?: string) =>
     writeHistory<HistoryResult & { tags_written: number; skipped: number }>(`api/albums/${albumId}/online-fill/apply`, { method: "POST", ...json({ edits, release }) }),
   bulkFill: () => request<BulkFillState>("api/online-fill/job"),

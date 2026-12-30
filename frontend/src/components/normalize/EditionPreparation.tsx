@@ -3,7 +3,7 @@ import { CheckCircle2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { api } from "../../api/client";
 import type { CreditEdit } from "../../api/artistCredits";
-import type { AlbumContext, NameMode } from "../../api/normalization";
+import type { AlbumContext, NameMode, RuleMode } from "../../api/normalization";
 import type { AlbumTracks, OnlineFill } from "../../api/types";
 import { hasNonLatin } from "../../grid/intl";
 import { useT } from "../../i18n";
@@ -32,7 +32,7 @@ import { ProviderIssues } from "./ReviewAlerts";
 interface Request {
   id: number;
   revision: string;
-  includeRules: boolean;
+  includeRules: RuleMode;
   refresh: number;
   store?: string;
   siblingLookup?: boolean;

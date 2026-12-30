@@ -5,7 +5,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import type { CreditEdit } from "../../api/artistCredits";
 import { api } from "../../api/client";
-import type { AlbumContext, Decision, NameMode, NameScope } from "../../api/normalization";
+import type { AlbumContext, Decision, NameMode, NameScope, RuleMode } from "../../api/normalization";
 import type { AlbumTracks, ReviewCommit } from "../../api/types";
 import { applyHistoryResult } from "../../hooks/useHistory";
 import { refreshAfterHistory } from "../../api/historyQueue";
@@ -145,11 +145,12 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   // Freeze the input for this session. A background refetch must not silently rebase a decision.
   const [base] = useState(context);
   const [source] = useState(input);
-  const preview = base.rule_preview;
-  const hasRules = !!preview?.plan.tracks.length;
-  const [includeRules, setIncludeRules] = useState(() =>
-    !!preview && (base.draft ? !!base.draft.include_rules : hasRules),
+  const hasRules = !!base.rule_preview?.plan.tracks.length;
+  const [includeRules, setIncludeRules] = useState<RuleMode>(() =>
+    !!base.rule_preview && (base.draft ? base.draft.include_rules ?? false : hasRules),
   );
+  const pendingMode = useRef<RuleMode>(false);
+  const preview = includeRules === "keep" ? base.rule_preview?.retained : base.rule_preview;
   const ctx: AlbumContext = includeRules && preview ? { ...base, ...preview } : base;
   const data = includeRules
     ? {
@@ -384,7 +385,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   const switchRules = () => {
     const next = restore({ ...base, draft: null });
     section.reset();
-    setIncludeRules(!includeRules);
+    setIncludeRules(pendingMode.current);
     setDraft(next);
     setSelected(next.reference);
     setSearch(undefined);
@@ -861,10 +862,11 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                   {draft.reviewNames && <Alert tone="warn">{t("norm.reviewAgain")}</Alert>}
                   {step === -1 && preview && (
                     <RuleBaseline
-                      preview={preview}
+                      preview={base.rule_preview ?? preview}
                       includeRules={includeRules}
                       disabled={locked}
-                      onChange={() => {
+                      onChange={(mode) => {
+                        pendingMode.current = mode;
                         if (
                           credits.length ||
                           cover ||

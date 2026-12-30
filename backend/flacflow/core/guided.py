@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from sqlmodel import Session
 
 from ..db.models import Album, Track, Workspace
 from ..i18n import fail
 from . import metadata_review, normalization_state, overlay, pipeline_service, versions
+
+RuleMode = bool | Literal["keep"]
 
 
 @dataclass
@@ -28,7 +30,7 @@ class Base:
 
 
 def review(
-    session: Session, ws: Workspace, album: Album, tracks: list[Track], include_rules: bool,
+    session: Session, ws: Workspace, album: Album, tracks: list[Track], include_rules: RuleMode,
     *, draft: bool = False, trace: bool = False, snapshot: dict[str, Any] | None = None,
 ) -> Base:
     """Always bind offers to the real overlay, plus the selected mode and simulated output.
@@ -45,7 +47,7 @@ def review(
     except versions.VersionError as exc:
         raise fail(409, "edition.preview_changed") from exc
     plans = pipeline_service.make_plan(
-        session, ws, [album.id], None, effective=True, trace=trace, impact=trace,
+        session, ws, [album.id], None, effective=True, retain_metadata=include_rules == "keep", trace=trace, impact=trace,
     ).albums
     if len(plans) != 1 or {t.id for t in tracks} != plans[0].selected:
         raise fail(409, "edition.preview_changed")

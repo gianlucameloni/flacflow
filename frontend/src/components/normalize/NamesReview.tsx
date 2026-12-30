@@ -1,7 +1,7 @@
 import { ArrowLeftRight, Globe, Split } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { CreditEdit } from "../../api/artistCredits";
-import type { AlbumContext, NameMode, NameScope } from "../../api/normalization";
+import type { AlbumContext, NameMode, NameScope, RuleMode } from "../../api/normalization";
 import type { IntlArtistCredit, TrackView } from "../../api/types";
 import { hasNonLatin } from "../../grid/intl";
 import { lookup } from "../../grid/tags";
@@ -50,7 +50,7 @@ interface Props {
   albumId: number;
   ctx: AlbumContext;
   tracks: TrackView[];
-  includeRules: boolean;
+  includeRules: RuleMode;
   remote: boolean;
   edition?: string;
   siblingLookup: boolean;

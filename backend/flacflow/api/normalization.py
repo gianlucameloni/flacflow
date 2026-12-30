@@ -77,7 +77,7 @@ class Decisions(BaseModel, extra="forbid"):
 
 
 class Draft(BaseModel):
-    include_rules: bool = False
+    include_rules: guided.RuleMode = False
     revision: str
     version: str
     # The browser serializes only decisions. No provider payloads or image data.
@@ -111,13 +111,31 @@ def _edition_hint(tracks: list[Track]) -> str | None:
     return split_title(titles.pop())[1] or None
 
 
-def _publication_review(tracks: list[Track], schema: tag_schema.Schema) -> dict:
+def _publication_review(
+    tracks: list[Track], schema: tag_schema.Schema, before: list[Track] | None = None, *, retain: bool = False,
+) -> dict:
     from ..core import store_hints
 
     hints = {}
+    # Consult aliases from the active workspace before cleanup. Never restore
+    # a canonical field or persist any of these copies as part of the rule plan.
+    if before is not None:
+        prior = {t.id: t.current_tags for t in before}
+        keys = {key for group in (publication.ALIASES, publication.STORE_ALIASES)
+                for aliases in group.values() for key in aliases}
+        evidence = []
+        for track in tracks:
+            row = dict(track.current_tags)
+            for key in keys:
+                if T.find_key(row, key) is None and (values := T.get_values(prior[track.id], key)):
+                    row[key] = values
+            evidence.append(track.model_copy(update={"current_tags": row}))
+        tracks = evidence
     tags = [store_hints.local_tags(t) for t in tracks]
     title = _edition_hint(tracks)
     allowed = set(tag_schema.whitelist_tags(schema))
+    if retain:
+        allowed.update(tag_schema.REVIEW_KEYS)
     hints.update(store_hints.recording_hints(tracks, allowed))
     for key in dict.fromkeys([*publication.ALIASES, *publication.STORE_ALIASES]):
         if key == "ISRC":
@@ -164,6 +182,20 @@ def context(
     snapshot = metadata_review.snapshot(session, album, tracks, draft=True)
     from .pipeline_routes import plan_album_view
 
+    schema = tag_schema.get_schema(session)
+
+    def preview(base: guided.Base, *, retain: bool = False) -> dict[str, Any]:
+        assert base.plan is not None
+        return {
+            "review_revision": base.snapshot["review_revision"],
+            "decision_revision": base.snapshot["decision_revision"],
+            "plan": plan_album_view(session, base.plan), "provider": base.provider,
+            **_publication_review(base.tracks, schema, base.actual, retain=retain),
+            "tags": {t.id: T.writable(t.current_tags) for t in base.tracks},
+            "removed": {t.id: removed(t) for t in base.tracks},
+            **normalization_state.recovery(album, base.tracks, simulated=True),
+        }
+
     rule_preview = None
     try:
         base = guided.review(session, ws, album, tracks, True, draft=True, trace=True, snapshot=snapshot)
@@ -174,15 +206,14 @@ def context(
             raise
     else:
         assert base.plan is not None
-        rule_preview = {
-            "review_revision": base.snapshot["review_revision"],
-            "decision_revision": base.snapshot["decision_revision"],
-            "plan": plan_album_view(session, base.plan), "provider": base.provider,
-            **_publication_review(base.tracks, tag_schema.get_schema(session)),
-            "tags": {t.id: T.writable(t.current_tags) for t in base.tracks},
-            "removed": {t.id: removed(t) for t in base.tracks},
-            **normalization_state.recovery(album, base.tracks, simulated=True),
-        }
+        rule_preview = preview(base)
+        lost = {entry["key"].upper() for diff in base.plan.diffs for entry in diff["tags"]
+                if entry["kind"] == "removed"}
+        risks = {name: sorted(lost.intersection(keys)) for name, keys in tag_schema.REVIEW_GROUPS.items()}
+        if any(risks.values()) or (album.normalization_draft or {}).get("include_rules") == "keep":
+            kept = guided.review(session, ws, album, tracks, "keep", draft=True, trace=True, snapshot=snapshot)
+            rule_preview["risks"] = {k: v for k, v in risks.items() if v}
+            rule_preview["retained"] = preview(kept, retain=True)
     if "legacy_decision_revision" in snapshot:
         snapshot["decision_revision"] = snapshot.pop("legacy_decision_revision")
     draft = album.normalization_draft
@@ -199,7 +230,7 @@ def context(
         if cfg.enabled
     ]
     return {
-        **_publication_review(tracks, tag_schema.get_schema(session)),
+        **_publication_review(tracks, schema),
         "current_cover": _current_cover(session, settings, album, tracks),
         "rule_preview": rule_preview,
         "online_fillable": list(online_fill.FILLABLE),
@@ -209,7 +240,7 @@ def context(
         **snapshot,
         "removed": {t.id: removed(t) for t in tracks},
         "version": version(album), "draft": {k: v for k, v in draft.items() if k not in {"fields", "simulation"}} if draft else None,
-        "schema": tag_schema.get_schema(session), "precision": tag_formats.get_date_precision(session),
+        "schema": schema, "precision": tag_formats.get_date_precision(session),
         "tags": {t.id: T.writable(t.current_tags) for t in tracks},
     }
 
@@ -252,9 +283,9 @@ def save(
 
 def append_local(
     edits: list[LocalEdit], mine: dict[int, Track], schema: tag_schema.Schema, precision: str,
-    ops: dict[int, list[overlay.TagOp]], seen: set[tuple[int, str]],
+    ops: dict[int, list[overlay.TagOp]], seen: set[tuple[int, str]], *, before: list[Track] | None, retain: bool,
 ) -> None:
-    hints = (_publication_review(list(mine.values()), schema)["publication"]
+    hints = (_publication_review(list(mine.values()), schema, before, retain=retain)["publication"]
              if any(edit.source == "alias" for edit in edits) else {})
     for edit in edits:
         tag = edit.tag.upper()
