@@ -1824,6 +1824,7 @@ export interface GeneralSettings {
   /** the tag schema (DESIGN 18.16): required, recommended and Keep tags, plus the ordered album fields */
   tag_schema: TagSchema;
   default_tag_schema: TagSchema;
+  keep_groups?: Record<"publication" | "recording" | "stores" | "artistic" | "technical" | "rights" | "description", string[]>;
   /** tags FlacFlow's tools write: the whitelist never removes them */
   managed_tags: string[];
   /** international titles format (DESIGN 18.10), with {original} and {international} */

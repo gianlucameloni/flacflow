@@ -282,6 +282,7 @@ def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> di
         "default_album_fields": list(DEFAULT_ALBUM_FIELDS),
         "tag_schema": tag_schema.get_schema(session),
         "default_tag_schema": tag_schema.default_schema(),
+        "keep_groups": tag_schema.KEEP_GROUPS,
         "managed_tags": list(tag_schema.MANAGED_TAGS),
         "intl_format": get_intl_format(session),
         "intl_import_mode": intl_import.get_mode(session),

@@ -354,6 +354,24 @@ function TagsForm({ d }: { d: GeneralSettings }) {
         <Button size="sm" data-testid="keep-publication" onClick={() =>
           setSchema(s => ({ ...s, keep: [...s.keep, ...missingPublication] }))}>{t("settings.addPublication")}</Button>
       </details>}
+      {d.keep_groups && <details data-testid="keep-groups">
+        <summary className="cursor-pointer text-sm">{t("keep.groups")}</summary>
+        <p className={hint}>{t("keep.explain")}</p>
+        {(["publication", "recording", "stores", "artistic", "technical", "rights", "description"] as const).map(group => {
+          const fields = d.keep_groups![group];
+          const missing = fields.filter(tag => ![...schema.keep, ...schema.required, ...schema.recommended].includes(tag));
+          return <div key={group} className="my-2 flex flex-wrap items-center gap-2 border-t pt-2">
+            <div className="min-w-0 flex-1 basis-64">
+              <strong className="text-sm">{t(`keep.${group}` as const)}</strong>
+              <p className={hint + " wrap-anywhere"}>{fields.join(", ")}</p>
+            </div>
+            <Button size="sm" data-testid={`keep-group-${group}`} disabled={!missing.length}
+              onClick={() => setSchema(s => ({ ...s, keep: [...s.keep, ...missing] }))}>
+              {missing.length ? t("keep.add", { n: missing.length }) : t("keep.included")}
+            </Button>
+          </div>;
+        })}
+      </details>}
       <SchemaList level="keep" tags={schema.keep} album={schema.album} move={(k) => place(k, "recommended")} remove={(k) => place(k, null)} add={(k) => place(k, "keep")} toggleAlbum={toggleAlbum} />
       <section className="space-y-2" data-testid="album-fields-settings">
         <div>

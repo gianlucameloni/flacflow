@@ -98,6 +98,10 @@ test("Keep level: a tag kept when present is preserved by the whitelist and neve
     await card.locator("[data-testid=schema-keep-list] [data-key=ISRC]").getByTestId("schema-remove").click();
     await card.locator("summary").filter({ hasText: /pubblicazione|publication/ }).click();
     await card.getByTestId("keep-publication").click();
+    await card.getByTestId("keep-groups").locator("summary").click();
+    await card.getByTestId("keep-group-technical").click();
+    await expect(card.getByTestId("keep-group-technical")).toBeDisabled();
+    await expect(card.locator("[data-testid=schema-keep-list] [data-key=MASTERINGENGINEER]")).toHaveCount(1);
     await card.getByTestId("schema-keep-input").fill("customid");
     await card.getByTestId("schema-keep-add").click();
     await expect(card.locator("[data-testid=schema-keep-list] [data-key=ISRC]")).toHaveCount(1);

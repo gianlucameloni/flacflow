@@ -33,6 +33,8 @@ Each rule has its own form and a live test on an album in the workspace.
 
 In the *Apply rules* preview, select *Show rule trace* to see each rule that changes tags in execution order. Each step shows the affected files and the value before and after the rule, including removals and intermediate changes that a later rule reverses. The preview runs the whole album through the rules and shows the trace for the tracks you selected.
 
+In *Settings › Workspace › Tags*, expand *Keep tags by group* to add missing fields without moving existing required or recommended tags. New installations include recognized store IDs. Credits, copyright and descriptions are optional. Removing a field from the schema can prevent a future scan of exported files from recovering it. A custom whitelist still uses its own list.
+
 With *Use the tag schema* enabled, the whitelist preserves all three lists in *Settings › Workspace › Tags*, along with the tags FlacFlow’s tools manage. A missing required tag raises a warning and a missing recommended tag appears as a note. New installations keep publication identifiers, source aliases and mastering information when present. Upgrading leaves your schema unchanged. In *Settings › Workspace › Tags*, expand *Keep publication metadata supplied with the files* to review and add missing tags. Save your changes to apply them to rules that follow the schema. Manual whitelists keep their own lists.
 
 ## Strip patterns
