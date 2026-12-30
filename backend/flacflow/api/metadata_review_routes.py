@@ -12,7 +12,9 @@ from ..core import (
     cover_search,
     covers,
     general,
+    genre_review,
     guided,
+    library_browse,
     metadata_review,
     online_fill,
     overlay,
@@ -37,7 +39,34 @@ from .routes import _get_album, _history_result
 router = APIRouter(prefix="/api/albums/{album_id}/metadata-review")
 
 
+class GenreSearch(genre_review.Search):
+    include_rules: guided.RuleMode = False
+
+
+@router.post("/genres")
+def genres(
+    album_id: int, body: GenreSearch, request: Request,
+    ws: Workspace = Depends(require_workspace), session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    album = _get_album(session, ws, album_id)
+    base = guided.review(session, ws, album, intl_routes._tracks(session, album_id), body.include_rules)
+    subject = genre_review.subject(base.tracks)
+    if (body.revision != base.snapshot["review_revision"] or not all(subject)
+            or not online_fill.in_schema("GENRE", tag_schema.get_schema(session))):
+        raise fail(409, "edition.preview_changed")
+    token = general.discogs_token(session)[0] if "discogs" in body.providers else ""
+    key = general.lastfm_credentials(session)[0][0] if "lastfm" in body.providers else ""
+    spellings = library_browse.genre_spellings(session) if body.prefer_library else []
+    result = genre_review.search(subject, body.providers, settings.version, token, key, spellings)
+    request.app.state.review_offers.remember_genres(body.revision, [
+        genre_review.Item(**{k: v for k, v in item.items() if k != "broad"}).key() for item in result["items"]
+    ])
+    return result
+
+
 class Review(BaseModel):
+    genres: genre_review.Selection | None = None
     include_rules: guided.RuleMode = False
     revision: str
     draft_version: str | None = None
@@ -110,6 +139,8 @@ def _changes(
         body.local_edits, mine, schema, precision, ops, seen,
         before=input_base.actual if body.include_rules else None, retain=body.include_rules == "keep",
     )
+    if body.genres:
+        genre_review.append(body.genres, body.revision, offers, schema, mine, ops, seen)
     # An edited credit must still point at an actual person on the proposed base.
     projected = {
         tid: t.model_copy(update={"current_tags": overlay.apply_ops(t.current_tags, ops[tid])}) if tid in ops else t
@@ -216,6 +247,7 @@ def apply(
                 "normalization": body.draft_version is not None,
                 **({"include_rules": True, "rules_provider": base.provider, "rule_types": base.plan.rule_types}
                    if base.plan else {}),
+                **({"genres": body.genres.model_dump()} if body.genres else {}),
                 "local_edits": [e.model_dump() for e in body.local_edits],
                 "album_id": album_id, "operation": operation, "tags_written": count,
                 "identities": metadata_review.identities(album_id, saved, body.release) if body.save_identity else {},
@@ -301,6 +333,8 @@ def preview(
             **intl_routes._destinations(session, proposed, None, lossy),
         }
     names = {e.tag.upper() for e in body.edits}
+    if body.genres:
+        names.add("GENRE")
     for e in body.intl_edits:
         base = intl_routes._base_tag(e.tag)
         names.update((base, base + T.INTL_SUFFIX, base + T.ORIGINAL_SUFFIX))

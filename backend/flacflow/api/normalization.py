@@ -10,6 +10,7 @@ from sqlmodel import Session, col, select
 
 from ..core import (
     album_credits,
+    genre_review,
     guided,
     metadata_review,
     normalization_state,
@@ -57,6 +58,7 @@ NameMode = Literal["pair", "style", "adopt", "fill"]
 
 
 class Decisions(BaseModel, extra="forbid"):
+    genres: genre_review.Selection | None = None
     format: Literal[1]
     step: int = Field(ge=-1, le=5)
     local_confirmed: bool = False
@@ -206,6 +208,7 @@ def context(
         return {
             "review_revision": base.snapshot["review_revision"],
             "decision_revision": base.snapshot["decision_revision"],
+            "genre_subject": genre_review.subject(base.tracks),
             "plan": plan_album_view(session, base.plan), "provider": base.provider,
             **_publication_review(base.tracks, schema, base.actual, retain=retain),
             "tags": {t.id: T.writable(t.current_tags) for t in base.tracks},
@@ -249,6 +252,7 @@ def context(
     return {
         **_publication_review(tracks, schema),
         "current_cover": _current_cover(session, settings, album, tracks),
+        "genre_subject": genre_review.subject(tracks),
         "rule_preview": rule_preview,
         "online_fillable": list(online_fill.FILLABLE),
         "intl_format": export_profiles.get_intl_format(session),

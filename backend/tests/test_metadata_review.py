@@ -1021,3 +1021,103 @@ def test_release_tag_proposal_rechecked_before_apply_and_undo(client, draft):
         assert tags["EDITION"] == ["Deluxe Edition"] and tags["ALBUM"] == ["Neighborhoods"] and key not in tags
     assert client.post("/api/workspace/undo").is_success
     assert "EDITION" not in tags_of(client, ids[0]) and tags_of(client, ids[0])[key] == ["deluxe"]
+
+
+def test_genre_sources_never_change_release_or_names(client, draft, monkeypatch):
+    from flacflow.core import genre_review
+
+    url, decision, ids = draft
+    revision = decision["revision"]
+    monkeypatch.setattr(genre_review, "_musicbrainz", lambda artist, album, ua: {"mbGroup": ["pop punk", "rock"]})
+    response = client.post(url + "/genres", json={"revision": revision, "providers": ["musicbrainz"]})
+    assert response.is_success, response.text
+    result = response.json(raw=True)
+    item = result["items"][0]
+    assert item.pop("broad") is False
+    assert item == {"value": "Pop Punk", "sources": ["mbGroup"], "library": False}
+    assert reference(client) is None
+    body = {**decision, "genres": {"items": [item], "mode": "add"}, "matrix": True}
+    for change in ({"sources": ["discogsGenre"]}, {"value": "Metal"}):
+        forged = {**body, "genres": {"items": [{**item, **change}], "mode": "add"}}
+        assert client.post(url + "/preview", json=forged).status_code == 409
+    preview = client.post(url + "/preview", json=body)
+    assert preview.is_success, preview.text
+    assert all(t["after"]["GENRE"] == ["Pop Punk"] for t in preview.json(raw=True)["tracks"])
+    assert "GENRE" not in tags_of(client, ids[0])
+    assert client.post(url + "/apply", json=body).is_success
+    assert reference(client) == MB_REF
+    assert tags_of(client, ids[0])["TITLE_INTL"] == ["A new name"]
+    assert client.post("/api/workspace/undo").is_success
+    assert "GENRE" not in tags_of(client, ids[0]) and reference(client) is None
+
+
+def test_genres_add_replace_and_stale(client, draft):
+    url, _, ids = draft
+    edit(client, ids[0], [{"op": "set", "key": "GENRE", "values": ["Rock", "Pop-Punk"]}])
+    ctx = client.get(url.replace("metadata-review", "normalization")).json(raw=True)
+    items = [{"value": v, "sources": ["manual"]} for v in ("Pop Punk", "Punk Rock")]
+    body = {"matrix": True, "revision": ctx["review_revision"], "genres": {"mode": "add", "items": items}}
+    preview = client.post(url + "/preview", json=body)
+    assert preview.is_success, preview.text
+    rows = {r["id"]: r["after"]["GENRE"] for r in preview.json(raw=True)["tracks"]}
+    assert rows[ids[0]] == ["Rock", "Pop-Punk", "Punk Rock"]
+    assert rows[ids[1]] == ["Pop Punk", "Punk Rock"]
+    body["genres"]["mode"] = "replace"
+    rows = client.post(url + "/preview", json=body).json(raw=True)["tracks"]
+    assert all(row["after"]["GENRE"] == ["Pop Punk", "Punk Rock"] for row in rows)
+    edit(client, ids[0], [{"op": "set", "key": "GENRE", "values": ["Soul"]}])
+    assert client.post(url + "/apply", json=body).status_code == 409
+
+
+def test_genre_search_filters_ranks_and_isolates_errors(monkeypatch):
+    from flacflow.core import genre_review as g
+
+    uid = "11111111-1111-4111-8111-111111111111"
+    def mb(url, ua):
+        if "/release?" in url:
+            return {"releases": [{"title": "Neighborhoods", "artist-credit": [{"name": "blink-182"}],
+                                  "id": uid, "release-group": {"id": uid}}]}
+        return {"genres": [{"name": "pop punk", "count": 5}, {"name": "rock", "count": 1}]}
+
+    monkeypatch.setattr(g.http, "_mb_json", mb)
+    monkeypatch.setattr(g.identity, "_discogs_json", lambda *a: {"results": [
+        {"id": 1, "master_id": 2, "title": "blink-182 - Neighborhoods", "style": ["Pop Punk", "Punk Rock"], "genre": ["Rock"]},
+        {"id": 9, "title": "Other - Neighborhoods", "style": ["Metal"]},
+    ]})
+    monkeypatch.setattr(g.lastfm_suggestions.Source, "album_tags", lambda *a: ["albums i own", "2011", "pop punk"])
+    args = (("blink-182", "Neighborhoods"), ["musicbrainz", "lastfm", "discogs"], "dev", "token", "key")
+    result = g.search(*args, [{"value": "Pop-Punk"}])
+    assert [r["value"] for r in result["items"]] == ["Pop-Punk", "Punk Rock", "Rock"]
+    assert result["items"][0]["sources"] == ["discogsStyle", "lastfm", "mbGroup", "mbRelease"]
+    def offline(*args):
+        raise TimeoutError("sensitive")
+    monkeypatch.setattr(g.http, "_mb_json", offline)
+    result = g.search(*args, [])
+    assert result["status"]["musicbrainz"] == "error" and "sensitive" not in str(result)
+    assert result["status"]["discogs"] == "ok"
+
+
+def test_genres_ambiguous_albums_and_credentials(monkeypatch):
+    from flacflow.core import genre_review as g
+
+    def mb(url, ua):
+        assert "/release?" in url
+        return {"releases": [{"title": "Night", "artist-credit": [{"name": "Yuki"}],
+                              "id": str(i), "release-group": {"id": str(i) * 36}} for i in [1, 2]]}
+
+    monkeypatch.setattr(g.http, "_mb_json", mb)
+    result = g.search(("Yuki", "Night"), ["musicbrainz", "lastfm", "discogs"], "dev", "", "", [])
+    assert not result["items"]
+    assert result["status"] == {"lastfm": "credentials", "discogs": "credentials", "musicbrainz": "empty"}
+
+
+def test_lastfm_album_tags_only_send_album_and_artist(monkeypatch):
+    from flacflow.core.lastfm_suggestions import Source
+
+    def send(self, method, **params):
+        assert method == "album.getTopTags"
+        assert params == {"album": "Night", "artist": "Yuki"}
+        return {"toptags": {"tag": {"name": "jazz"}}}
+
+    monkeypatch.setattr(Source, "_call", send)
+    assert Source("key", "dev").album_tags("Yuki", "Night") == ["jazz"]

@@ -51,6 +51,11 @@ function startStub(logFile: string): Promise<http.Server> {
         title: "Night Signals", date: "2026-11-20", "track-count": 6,
         "artist-credit": [{ name: "Yuki Tanaka" }], "label-info": [{ label: { name: "Aurora Records" } }],
       };
+      if (url.pathname === "/ws/2/release" && url.searchParams.get("limit") === "12") {
+        return send(200, { releases: [{ ...release, "release-group": { id: release.id } }] });
+      }
+      if (url.pathname === "/ws/2/release-group/" + release.id && url.searchParams.get("inc") === "genres")
+        return send(200, { genres: [{ name: "pop punk", count: 3 }, { name: "rock", count: 2 }] });
       if (url.pathname === "/ws/2/release") return send(200, { releases: [release] });
       if (url.pathname === "/ws/2/release/" + release.id) return send(200, release);
       return send(200, { artists: [], recordings: [] });

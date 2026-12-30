@@ -345,6 +345,22 @@ You move forward through the four review steps in order using **Next**. Any step
 
 FlacFlow skips ambiguous track matches, conflicting recording IDs and track order conflicts. It also skips replacements that would flatten multiple tag values, break confirmed credit boundaries or discard an existing translation. Use **Boundaries** for custom artist splits; confirmed credit edits take precedence over edition suggestions until you reset the credit. Section **Undo** reverses the latest change in the current step, including mode switches, swaps and manual edits.
 
+### Choose album genres
+
+In **Data and cover**, use **Album genres** when `GENRE` is required or recommended in the tag schema. You can enter a genre locally or choose **Find genres**. The search sends the displayed album artist and title to the services you select. It uses the starting tags for this draft, including any rules you chose. A recognized edition suffix is omitted from the search. If tracks disagree about the album or artist, check the workspace tags first.
+
+- MusicBrainz supplies genres from a matching release group and, when there is a single matching release, that release.
+- Discogs supplies styles and broader genres. It needs a Discogs token.
+- Last.fm uses the installation’s API key to fetch popular album tags. Choose it separately each time you open the step. It sends no plays. The guide filters the results against known genres, other results and preferred library spellings.
+
+Each result names its sources. The guide favors specific styles and agreement across services. **Genre search preferences** controls the first results and whether to use the spelling most common in your library. The browser remembers those preferences. **Show all genres** reveals additional results. Search again to refresh the list after changing sources. Existing selections stay in the draft.
+
+No genre starts selected. **Add to each track’s genres** keeps individual track values and skips equivalent spellings. **Replace all genres on every track** applies the same list to the whole album. To keep the starting genres, clear the genre choices. A saved draft retains your selections. If a catalog offer expires, clear it and repeat the search to review current results.
+
+The edition in **Identification** remains the reference for titles and artists. International names can come from another language version. Changing the edition keeps independent genre choices. Changing the starting rules resets the draft after confirmation. **Summary** lists the genre sources, cover choice and sources by field. Check the per-track comparison before applying. One Undo reverses the combined change.
+
+### Save and resume
+
 **Save draft** stores the decisions for this album in the workspace. Reopen Normalize album to resume. Changing the edition clears dependent catalog choices and artwork after confirmation. A changed workspace can make a draft obsolete. Review the affected tracks and recover manual corrections and rejections on unchanged fields when the saved information allows it, or discard the draft. Changing rule definitions or export profiles refreshes the previews on reopening. Changing the assigned provider can require review. Use **Advanced tools → Open a step** to reach a specific step in the same draft.
 
 If all tracks share a title such as *Spectrum (Expanded Edition)* and none has an `EDITION`
