@@ -25,7 +25,21 @@ from sqlmodel import Session
 from ..i18n import LocalizedValueError, Msg
 from . import tags as T
 from .export import profiles as prof
+from .external_ids import REGISTRY
 from .publication import KEEP
+
+RECORDING_TAGS = ("ISRC", "MUSICBRAINZ_TRACKID", "MUSICBRAINZ_RELEASETRACKID")
+ARTISTIC = ("COMPOSER", "ALBUMCOMPOSER", "LYRICIST", "ARRANGER", "PERFORMER", "ASSOCIATEDPERFORMER", "CHOIR", "CONDUCTOR")
+TECHNICAL = ("PRODUCER", "ADDITIONALPRODUCTION", "VOCALPRODUCER", "RECORDINGENGINEER", "MIXER", "MASTERINGENGINEER")
+KEEP_GROUPS = {
+    "publication": tuple(tag for tag in KEEP if tag not in RECORDING_TAGS),
+    "recording": RECORDING_TAGS,
+    "stores": tuple(REGISTRY),
+    "artistic": ARTISTIC,
+    "technical": TECHNICAL,
+    "rights": ("COPYRIGHT",),
+    "description": ("DESCRIPTION",),
+}
 
 SETTING_TAG_SCHEMA = "tag_schema"
 SETTING_ALBUM_FIELDS = "album_fields"  # legacy: read only when the schema has no ``album`` list
@@ -58,7 +72,7 @@ def default_schema() -> Schema:
         "required": list(DEFAULT_REQUIRED),
         "recommended": list(DEFAULT_RECOMMENDED),
         "album": list(DEFAULT_ALBUM),
-        "keep": list(KEEP),
+        "keep": [*KEEP, *REGISTRY],
     }
 
 

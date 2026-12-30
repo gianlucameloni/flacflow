@@ -272,7 +272,8 @@ def test_publication_defaults_only_on_empty_database(tmp_path):
     run_migrations(engine)
     with Session(engine) as session:
         schema = tag_schema.get_schema(session)
-        assert {"CATNO", "BARCODE", "ISRC", "MUSICBRAINZ_ALBUMID"} <= set(schema["keep"])
+        assert {"CATNO", "BARCODE", "ISRC", "MUSICBRAINZ_ALBUMID", "QOBUZ_ALBUM_ID", "QOBUZ_TRACK_ID"} <= set(schema["keep"])
+        assert not {"DESCRIPTION", "MASTERINGENGINEER", "QOBUZ_TRACK_LYRICS"} & set(schema["keep"])
         assert not set(schema["keep"]) & set(schema["recommended"] + schema["required"])
         schema["keep"] = []
         session.merge(AppSetting(key="tag_schema", value=schema))
