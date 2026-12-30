@@ -270,7 +270,8 @@ export type PurchaseChoice = {
   token: string; action: "skip" | "both" | "clear" | "review"; suffix: string;
   pairs: Record<number, number | null>; library_id?: number;
 };
-type PurchaseTrack = {
+export type PurchaseTrack = {
+  suggestion?: number | null;
   id: number; title: string; disc: number; number: number | null; duration: number;
   format: string; cover: boolean; incomplete?: boolean; available: boolean; tags: Record<string, string[]>;
 };
@@ -287,6 +288,7 @@ export interface AlbumSummary {
   track_ids?: number[];
   tag_keys?: string[];
   tags_changed?: boolean;
+  stale_purchase?: string | null;
   purchase_choice?: PurchaseChoice | null;
   rules_fill?: string[];
   rules_use_common?: boolean;
@@ -2602,6 +2604,7 @@ export interface LibraryMatches {
     kind: "audio" | "release" | "metadata";
     basis: string[];
     different_edition: boolean;
+    isrc_common?: number; isrc_incoming?: number; isrc_existing?: number;
     edition_unspecified?: boolean;
     publication_differences?: string[];
     different_resolution: boolean;

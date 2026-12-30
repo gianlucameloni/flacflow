@@ -1176,6 +1176,12 @@ def make_plan(
 
     for album in albums:
         choice = album.purchase_choice or {}
+        if choice.get("library_id") and choice.get("action") in ("skip", "both"):
+            from ..purchase_compare import valid_choice
+
+            if not valid_choice(session, settings, album):
+                plan_errors.append(Msg("purchase.stale"))
+                continue
         if choice.get("action") == "both":
             suffixes.setdefault(album.id, choice["suffix"].strip())
 

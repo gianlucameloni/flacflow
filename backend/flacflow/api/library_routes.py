@@ -293,6 +293,27 @@ class PurchaseChoice(BaseModel):
     pairs: dict[int, int | None] = Field(default_factory=dict)
 
 
+@router.post("/discard-choice/{aid}")
+def discard_choice(aid: int, choice: PurchaseChoice, session: Session = Depends(get_session),
+                   manager: WorkspaceManager = Depends(get_manager)) -> dict:
+    with overlay.mutation(session):
+        ws = manager.current(session)
+        album = session.get(Album, aid)
+        if (not ws or ws.status != "loaded" or not album or album.workspace_id != ws.id
+                or choice.action != "clear" or (album.purchase_choice or {}).get("token") != choice.token):
+            raise fail(409, "purchase.stale")
+        album.purchase_choice = None
+        session.add(album)
+        session.commit()
+        return {}
+
+
+@router.get("/compare-editions/{first}/{second}")
+def compare_editions(first: int, second: int, session: Session = Depends(get_session),
+                     settings: Settings = Depends(get_settings_dep)) -> dict[str, Any]:
+    return purchase_compare.compare_editions(session, settings, first, second)
+
+
 @router.get("/matches/{aid}/{other_id}")
 def compare_purchase(aid: int, other_id: int, session: Session = Depends(get_session),
                      manager: WorkspaceManager = Depends(get_manager),

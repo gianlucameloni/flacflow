@@ -136,6 +136,7 @@ export function LibraryNotice({ hints, albums, review }: {
                 : t(m.kind === "release" ? "library.release" : m.basis.includes("discogs_id") ? "publication.discogs"
                   : m.basis.includes("barcode_key") ? "publication.barcode" : m.basis.includes("group") ? "library.sameGroup"
                   : m.basis.includes("tags") ? "library.metadata" : "library.sameFamily")}</Badge>
+              {!!m.isrc_common && <Badge>{t("align.codes", { common: m.isrc_common, a: m.isrc_incoming ?? 0, b: m.isrc_existing ?? 0 })}</Badge>}
               {m.different_edition && <Badge>{t(m.edition_unspecified ? "publication.unspecified" : "library.otherEdition")}</Badge>}
               {m.publication_differences?.some(key => key !== "EDITION") &&
                 <Badge>{t("publication.differences", { tags: m.publication_differences.filter(key => key !== "EDITION").join(", ") })}</Badge>}
