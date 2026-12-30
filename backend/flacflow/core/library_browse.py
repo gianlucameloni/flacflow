@@ -488,7 +488,9 @@ def album_metadata(session: Session, access: Access, album: LibraryAlbum, folder
                     extras.append({"path": str(file), "size": file.lstat().st_size})
         except OSError:
             continue
-    return {"tags": tracks, "extras": extras, "album_fields": tag_schema.get_album_fields(session)}
+    schema = tag_schema.get_schema(session)
+    return {"tags": tracks, "extras": extras, "album_fields": schema["album"],
+            "policy": tag_schema.metadata_policy(schema)}
 
 
 def queue(session: Session, access: Access, query: Queue) -> dict[str, Any]:

@@ -83,11 +83,17 @@ Select an artist in the album heading or track list to search for that name.
 The heading shows genres present on more than half the tracks. A count such as
 *8/9* means eight of nine tracks carry that genre.
 
-In *Metadata*, search by tag name or value. Expand a tag to see which tracks
-share each value. *Incomplete* finds tags missing from some tracks. *Custom*
-shows keys outside FlacFlow’s standard list. Use *Matrix* to choose columns
-and compare tracks side by side. Highlights call attention to missing album
-tags and values that differ from the majority. Select a cell to inspect the track.
+In *Metadata*, search by tag name or value. In *List*, choose a category and combine it with a filter.
+For example, *Artistic credits* and *Partial* show a choir credited on some songs.
+*Different* compares the ordered values on tracks that carry the tag.
+*Custom* covers keys outside the built-in categories, even when your schema requires them.
+
+*Issues* shows missing required tags and conflicting values for fields marked as album-wide in your tag schema.
+*Notes* flags recommended tags present on only some tracks. A partial credit alone needs no correction.
+Expand a tag to see which tracks share each value. Unreadable files are excluded from these checks.
+In *Matrix*, choose columns and compare tracks side by side. Highlights mark missing required values and
+album values that differ from the majority. An info icon marks missing recommended values.
+Select a cell to inspect the track.
 
 *Files and information* lists audio files and companion files such as booklets
 and cover images. FlacFlow reads tags from the audio files when you inspect

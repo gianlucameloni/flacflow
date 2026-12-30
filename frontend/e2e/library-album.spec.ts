@@ -21,6 +21,7 @@ test("album page inspects actual tags, keeps the selected track address and retu
     "    track['ALBUMARTIST'] = ['Alan Sparhawk', 'Trampled by Turtles']",
     "    track['ARTIST'] = ['Guest', 'AC/DC', 'Duo, Inc.'] if i == 2 else 'Yuki'",
     "    track['MASTERINGENGINEER'] = ['Duo, Inc.', '山田']",
+    "    if i < 4: track['CHOIR'] = ['First choir', 'Second choir'] if i else ['First choir']",
     "    if i == 0: track['MIXER'] = ['Lee', 'Mori']",
     "    track['GENRE'] = 'Pop' if i else 'Jazz'",
     "    if i: track['LABEL'] = 'Label A'",
@@ -62,11 +63,30 @@ test("album page inspects actual tags, keeps the selected track address and retu
     await expect(credits.getByText("山田", { exact: true })).toBeVisible();
     await expect(credits.locator("summary").filter({ hasText: "Mori" })).toContainText("1 track");
     await credits.locator("summary").first().click();
-    await detail.getByRole("button", { name: "Incomplete", exact: true }).click();
+    const category = detail.getByRole("combobox", { name: "Category" });
+    const choir = detail.locator(".record-field summary").filter({ hasText: "CHOIR" });
+    await category.selectOption("artistic");
+    await detail.getByRole("button", { name: "Partial", exact: true }).click();
+    await expect(choir).toContainText("4/6");
+    await checkMobileThemes(page, async () => {
+      await expect(choir).toBeVisible();
+      const value = choir.getByText("2 distinct values");
+      expect(await value.evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(120);
+    });
+    await category.selectOption("custom");
+    await expect(choir).toHaveCount(0);
+    await expect(detail.locator(".record-field")).toContainText(["MY_RATING"]);
+    await category.selectOption("all");
+    await detail.getByRole("button", { name: "Issues", exact: true }).click();
+    await expect(choir).toHaveCount(0);
+    await expect(detail.locator(".record-field summary").filter({hasText:"GENRE"})).toContainText("Album values differ");
+    await detail.getByRole("button", { name: "Notes", exact: true }).click();
+    await expect(detail.locator(".record-field summary").filter({hasText:"LABEL"})).toContainText("Recommended tag missing");
     await detail.locator("summary").filter({hasText:"LABEL"}).click();
     await expect(detail).toContainText("Missing");
     await detail.getByRole("button", { name: "Matrix" }).click();
-    await expect(detail.locator("td.record-warn")).toHaveCount(2);
+    await expect(detail.locator("td.record-warn")).toHaveCount(1);
+    await expect(detail.locator('td [aria-label="Recommended tag missing"]')).toHaveCount(1);
     await checkMobileThemes(page, async () => {
       await expect(detail.getByRole("button", { name: /Jazz/ })).toBeVisible();
     });

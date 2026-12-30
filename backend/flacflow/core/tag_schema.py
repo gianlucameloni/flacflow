@@ -26,7 +26,7 @@ from ..i18n import LocalizedValueError, Msg
 from . import tags as T
 from .export import profiles as prof
 from .external_ids import REGISTRY
-from .publication import KEEP
+from .publication import ALIASES, KEEP
 
 RECORDING_TAGS = ("ISRC", "MUSICBRAINZ_TRACKID", "MUSICBRAINZ_RELEASETRACKID")
 ARTISTIC = ("COMPOSER", "ALBUMCOMPOSER", "LYRICIST", "ARRANGER", "PERFORMER", "ASSOCIATEDPERFORMER", "CHOIR", "CONDUCTOR")
@@ -74,6 +74,38 @@ MANAGED_TAGS = [*SORT_COMPILATION_TAGS, *LYRICS_TAGS, *INTL_TAGS, "EDITION", "AR
 DEFAULT_ALBUM = ["ALBUM", "ALBUMARTIST", "DATE", "GENRE", "ORIGINALDATE", "DISCTOTAL", "LABEL", "COMPILATION"]
 
 Schema = dict[str, list[str]]
+
+
+# Descriptive categories are independent of retention and album consistency settings.
+_IDENTIFIERS = (
+    "BARCODE", *ALIASES["BARCODE"], "CATALOGNUMBER", *ALIASES["CATALOGNUMBER"], "ASIN",
+    "DISCOGS_RELEASE_ID", *ALIASES["DISCOGS_RELEASE_ID"], *RECORDING_TAGS, *REGISTRY,
+    "MUSICBRAINZ_ALBUMID", "MUSICBRAINZ_RELEASEGROUPID", "MUSICBRAINZ_ALBUMARTISTID", "MUSICBRAINZ_ARTISTID",
+)
+_TRACK_FIELDS = (
+    "TITLE", "ARTIST", "ARTISTS", "DISCNUMBER", "TRACKNUMBER", "TRACKTOTAL", "DISCSUBTITLE",
+    "REMIXER", *LYRICS_TAGS, "WORK", "GROUPING", "ARTISTSORT", "TITLESORT", "COMMENT", "COPYRIGHT",
+    "ENCODER", "ENCODEDBY", "BPM", "REPLAYGAIN_TRACK_GAIN", "REPLAYGAIN_TRACK_PEAK", "R128_TRACK_GAIN",
+    *(key for key in (*INTL_TAGS, *T.ORIGINAL_KEYS, *T.INTL_CREDIT_KEYS) if "ALBUM" not in key),
+)
+_ALBUM_FIELDS = (
+    *DEFAULT_ALBUM, "ALBUMARTISTS", "EDITION", "SOURCE", "PROVIDER", "PUBLISHER", "ALBUMARTISTSORT",
+    "ALBUMSORT", "DESCRIPTION", "REPLAYGAIN_ALBUM_GAIN", "REPLAYGAIN_ALBUM_PEAK", "R128_ALBUM_GAIN",
+    *(key for key in (*INTL_TAGS, *T.ORIGINAL_KEYS, *T.INTL_CREDIT_KEYS) if "ALBUM" in key),
+    *(key for key in KEEP if key not in _IDENTIFIERS and key not in _TRACK_FIELDS),
+)
+
+
+def metadata_policy(schema: Schema) -> dict:
+    """Describe the same roles and requirements used by the workspace without running its rules."""
+    return {
+        "required": schema["required"], "recommended": schema["recommended"],
+        "groups": {
+            "albumTags": _ALBUM_FIELDS, "trackTags": _TRACK_FIELDS,
+            "artistic": ARTISTIC, "technical": TECHNICAL, "identifiers": _IDENTIFIERS,
+        },
+        "credits": (*ARTISTIC, *TECHNICAL, *KEEP_GROUPS["rights"]),
+    }
 
 
 def default_schema() -> Schema:
