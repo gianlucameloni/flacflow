@@ -285,6 +285,10 @@ export type PurchaseComparison = {
   cover?: boolean; identity: string; token: string; choice: PurchaseChoice | null;
 };
 export interface AlbumSummary {
+  coverage?: { discs: number[]; current_discs: number[]; rows: {
+    disc: number; count: number; original: number[]; current: number[]; missing: number[];
+    state: "complete" | "partial" | "unknown" | "conflict" | "inconsistent"; continuous: boolean;
+  }[] };
   track_ids?: number[];
   tag_keys?: string[];
   tags_changed?: boolean;

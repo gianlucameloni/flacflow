@@ -346,6 +346,8 @@ tag, the data step suggests *Expanded Edition*. Check the field to include it or
 suggestion. The title stays intact. The suggestion stays off by default and respects removed
 tags. The schema whitelist keeps `EDITION` without requiring it on every album.
 
+Open *Album info* and expand *Track coverage* to compare local counts with original and current totals per disc. Totals computed from local files alone cannot confirm a complete purchase. A partial purchase can be kept as is. The check lists up to ten missing positions and leaves ambiguous numbering for review. It does not expect bonus tracks from other editions.
+
 Expand *Edition and release* to enter a label or choose *Set as Standard Edition*. An empty tag means the edition is unknown. A choice changes the workspace only after you confirm the preview.
 
 FlacFlow can propose a local copy from an alias such as `CATNO` to `CATALOGNUMBER`. Check the source beside each value and select the proposals you want. The original alias stays in place. Conflicting or incomplete values need review. The schema must keep the destination tag. Choosing *Keep* alone does not enable online completion.

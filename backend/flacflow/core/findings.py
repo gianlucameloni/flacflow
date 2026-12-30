@@ -182,6 +182,11 @@ def summary_findings(
             out.append(make(code, tier, Msg(f"finding.{code}")))
     if (d := disc_total_item(tracks)) is not None:
         out.append(make("disc_total", tiers.DECISION, d["message"], action=disc_total_action(album.id, d["total"])))  # type: ignore[arg-type]
+    from .track_coverage import coverage
+
+    report = coverage(tracks)
+    if any(row["state"] == "partial" and row["missing"] for row in report["rows"]):
+        out.append(make("partial:" + _digest(report), tiers.NOTE, Msg("finding.partial")))
     for f in format_items(tracks, date_precision):  # always on, like the disc total: it needs no rule (DESIGN 18.17)
         tag = f["tag"]
         tier = tiers.DECISION if tag in tag_formats.DECISION_TAGS else tiers.NOTE

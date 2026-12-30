@@ -1196,6 +1196,7 @@ EN: dict[str, Any] = {
     "finding.lossy_no_analysis": "Lossy source: spectral analysis not applicable",
     "analysis.lossy_na": "Lossy source: spectral analysis not applicable",
     "finding.disc_from_folder": "Disc from folder",
+    "finding.partial": "Tracks may be missing. Check the totals in Album info or keep the partial purchase.",
     "finding.mixed_album_tag": "Different ALBUM tags",
     "finding.cover_folder_only": "Cover only in the folder",
     "finding.tag_missing": "Missing tag: {tag}",

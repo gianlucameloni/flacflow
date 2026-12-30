@@ -1196,6 +1196,7 @@ IT: dict[str, Any] = {
     "finding.lossy_no_analysis": "Sorgente lossy: analisi spettrale non applicabile",
     "analysis.lossy_na": "Sorgente lossy: analisi spettrale non applicabile",
     "finding.disc_from_folder": "Disco dalla cartella",
+    "finding.partial": "Potrebbero mancare tracce. Verifica i totali nelle informazioni album o mantieni l’acquisto parziale.",
     "finding.mixed_album_tag": "Tag ALBUM diversi",
     "finding.cover_folder_only": "Copertina solo nella cartella",
     "finding.tag_missing": "Tag mancante: {tag}",

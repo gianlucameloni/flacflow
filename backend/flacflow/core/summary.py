@@ -18,6 +18,7 @@ from .integrity import view as integrity_view
 from .overlay import modified_keys
 from .paths import folder_name, logical_rel
 from .tiers import ALBUM_WARNING_TIERS
+from .track_coverage import coverage
 
 
 def effective_disc(track: Track) -> int | None:
@@ -230,6 +231,7 @@ def album_summary(album: Album, tracks: list[Track]) -> dict[str, Any]:
         "artist": artist,
         "year": m.group(1) if m else None,
         "track_count": len(tracks),
+        "coverage": coverage(tracks),
         "disc_count": len(discs),
         "format": format_label(tracks) if tracks else "",
         "source_formats": source_formats(tracks),
