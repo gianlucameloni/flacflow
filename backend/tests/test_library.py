@@ -489,10 +489,25 @@ def test_album_metadata_reads_full_values_on_demand_and_skips_changed_files(clie
     before = audio.read_bytes()
     data = client.get(url).json(raw=True)
     tags = {k.upper(): v for k, v in data["tags"][str(track["id"])].items()}
+    policy = data["policy"]
+    groups = policy["groups"]
+    assert "CHOIR" in groups["artistic"] and "PRODUCER" in groups["technical"]
+    assert "CHOIR" in policy["credits"] and "TITLE" in policy["required"]
+    assert "TITLE_ORIGINAL" in groups["trackTags"] and "EDITION" in groups["albumTags"]
+    assert {"UPC", "ISRC", "QOBUZ_ALBUM_ID"} <= set(groups["identifiers"])
+    keys = [key for group in groups.values() for key in group]
+    assert len(keys) == len(set(keys))
     assert tags["MY_RATING"] == ["5"] and len(tags["LYRICS"][0]) > 500
     assert tags["ARTISTS"] == ["Earth, Wind & Fire", "Guest"]
     assert data["extras"] == [{"path": str(audio.parent / "Booklet.pdf"), "size": 4}]
     assert audio.read_bytes() == before
+    schema = {"required": ["CHOIR"], "recommended": ["MY_RATING"], "album": ["MY_RATING"]}
+    assert client.put("/api/settings/general", json={"tag_schema": schema}).status_code == 200
+    updated = client.get(url).json(raw=True)
+    assert updated["album_fields"] == ["MY_RATING"]
+    assert updated["policy"]["required"] == ["CHOIR"]
+    assert updated["policy"]["recommended"] == ["MY_RATING"]
+    assert updated["policy"]["groups"] == groups
     audio.write_bytes(before + b"changed")
     assert client.get(url).json(raw=True)["tags"][str(track["id"])] is None
 

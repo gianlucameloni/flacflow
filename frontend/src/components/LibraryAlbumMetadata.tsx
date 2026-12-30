@@ -1,10 +1,10 @@
-import { Check, ChevronLeft, ChevronRight, CircleAlert, Copy, FileAudio, FileText, List, Table2, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, CircleAlert, Info, Copy, FileAudio, FileText, List, Table2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { LibraryAlbum, LibraryMetadata } from "../api/types";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useT } from "../i18n";
 import { fmtSize, formatDuration } from "../lib";
-import { type AlbumRow, type AlbumTags, filename, position } from "./libraryAlbumTags";
+import { type AlbumRow, type AlbumTags, categories, filename, position } from "./libraryAlbumTags";
 import { ReleaseCredits } from "./ReleaseCredits";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
@@ -13,7 +13,7 @@ import { Segmented } from "./ui/Tabs";
 import { FilterChip } from "./ui/FilterChip";
 
 type Inspect = (id?: number) => void;
-const filters = ["all", "uniform", "different", "missing", "custom"] as const;
+const filters = ["all", "uniform", "different", "missing", "issues", "notes"] as const;
 const display = (values?: string[]) => values?.join(" · ") || "—";
 const defaults = ["TITLE", "ARTIST", "GENRE", "LABEL"];
 
@@ -45,20 +45,23 @@ function Values({ label, values }: { label: string; values: string[] }) {
 export function LibraryAlbumMetadata({ data, inspect }: { data: AlbumTags; inspect: Inspect }) {
   const t = useT();
   const [matrix, setMatrix] = useState(false);
+  const [category, setCategory] = useState("all");
   const [filter, setFilter] = useState<typeof filters[number]>("all");
   const [search, setSearch] = useState("");
   const [columns, setColumns] = usePersistentState("flacflow.library.matrix", defaults);
   const { fields, rows } = data;
   const needle = search.trim().toLocaleLowerCase();
   const includes = (s: string) => s.toLocaleLowerCase().includes(needle);
-  const shown = fields.filter(f => (includes(f.key) || f.groups.some(g => g.values.some(includes))) &&
-    (filter === "all" || (filter === "uniform" && f.uniform) || (filter === "different" && f.variants > 1)
-      || (filter === "missing" && f.missing) || (filter === "custom" && f.custom)));
+  const shown = fields.filter(f => (!data.classified || category === "all" || category === f.category) &&
+    (includes(f.key) || f.groups.some(g => g.values.some(includes))) &&
+    (!data.classified || filter === "all" || (filter === "uniform" && f.uniform) || (filter === "different" && f.variants > 1)
+      || (filter === "missing" && f.count > 0 && f.missing > 0)
+      || (filter === "issues" && f.warning) || (filter === "notes" && f.note)));
   const selected = columns.flatMap(key => fields.filter(f => f.key === key));
   const visible = selected.length ? selected : fields.slice(0, 4);
   const results = rows.filter(r => visible.some(f => includes(f.key) || r.tags[f.key]?.some(includes)));
   return <div className="space-y-4">
-    <ReleaseCredits rows={rows} />
+    <ReleaseCredits fields={data.credits} rows={rows} />
     <div className="flex flex-wrap justify-between gap-3">
       <input type="search" className="input w-full sm:max-w-xs" placeholder={t("record.search")} aria-label={t("record.search")}
         value={search} onChange={e => setSearch(e.target.value)} />
@@ -85,10 +88,13 @@ export function LibraryAlbumMetadata({ data, inspect }: { data: AlbumTags; inspe
             <th scope="row"><button className="link" onClick={() => inspect(tr.id)} title={tr.title}>{position(tr)}</button></th>
             {visible.map(f => {
               const values = tags[f.key];
-              const warn = !partial && f.warning && (!values || JSON.stringify(values) !== JSON.stringify(f.majority));
+              const warn = !partial && (!values ? f.required :
+                f.inconsistent && JSON.stringify(values) !== JSON.stringify(f.majority));
+              const note = !partial && !values && f.note;
               return <td key={f.key} className={warn ? "record-warn" : ""}>
                 <button className="flex w-full items-center gap-1 text-left" onClick={() => inspect(tr.id)}>
                   {(warn || partial) && <CircleAlert size={14} className="shrink-0" aria-label={t(partial ? "purchase.incomplete" : "record.exception")} />}
+                  {note && <Info size={14} className="shrink-0" aria-label={t("record.recommended")} />}
                   <span className="line-clamp-3">{display(values)}</span>
                 </button>
               </td>;
@@ -98,23 +104,37 @@ export function LibraryAlbumMetadata({ data, inspect }: { data: AlbumTags; inspe
       </div>
       {!results.length && <p>{t("record.none")}</p>}
     </> : <>
-      <div className="flex flex-wrap gap-1">{filters.map(f =>
-        <FilterChip key={f} active={filter === f} onClick={() => setFilter(f)}>{t(`record.${f}`)}</FilterChip>)}</div>
+      {data.classified && <div className="flex flex-wrap items-center gap-3">
+        <label className="flex min-w-0 flex-wrap items-center gap-2">{t("record.category")}
+          <select className="select max-w-full" value={category} onChange={e => setCategory(e.target.value)}>
+            <option value="all">{t("record.allCategories")}</option>
+            {categories.map(c => <option key={c} value={c}>{t(`record.${c}`)}</option>)}
+          </select>
+        </label>
+        <div className="flex flex-wrap gap-1">{filters.map(f =>
+          <FilterChip key={f} active={filter === f} onClick={() => setFilter(f)}>{t(`record.${f}`)}</FilterChip>)}</div>
+      </div>}
+      {filter === "missing" && <p className="record-muted">{t("record.coverageHint")}</p>}
       {!shown.length && <p>{t("record.none")}</p>}
-      {[true, false].map(album => {
-        const group = shown.filter(f => f.album === album);
+      {categories.map(c => {
+        const group = shown.filter(f => f.category === c);
         if (!group.length) return null;
-        return <section key={String(album)}>
-          <h3>{t(album ? "record.albumTags" : "record.trackTags")} <span className="record-muted">{group.length}</span></h3>
+        return <section key={c}>
+          <h3>{data.classified ? t(`record.${c}`) : t("record.tags")} <span className="record-muted">{group.length}</span></h3>
           <div className="card divide-y divide-zinc-500/20">{group.map(f => {
             const values = f.groups.find(g => g.values.length)?.values;
             return <div key={f.key} className="record-field">
               <details>
                 <summary>
                   <code>{f.key}</code>
-                  <span className="line-clamp-2">{f.variants > 1 ? t("record.variants", { n: f.variants }) : display(values)}</span>
+                  <span>
+                    <span className="line-clamp-2">{f.variants > 1 ? t("record.variants", { n: f.variants }) : display(values)}</span>
+                    {f.required && f.missing > 0 && <small className="block">{t("record.required")}</small>}
+                    {f.inconsistent && <small className="block">{t("record.inconsistent")}</small>}
+                    {f.note && <small className="block">{t("record.recommended")}</small>}
+                  </span>
                   <span className={f.warning ? "record-warn" : "record-muted"}>
-                    {f.warning && <CircleAlert size={14} aria-hidden />} {f.count}/{rows.length}
+                    {f.warning && <CircleAlert size={14} aria-hidden />} {f.unknown === rows.length ? "—" : `${f.count}/${rows.length - f.unknown}`}
                   </span>
                 </summary>
                 <div className="record-groups">
@@ -170,11 +190,11 @@ export function LibraryTrackPanel({ row, data, inspect }: { row: AlbumRow; data:
     <Segmented buttons size="sm" className="my-3" label={tr.title ?? t("common.track")} value={tab} onChange={setTab}
       items={(["tags", "audio", "file"] as const).map(value => ({ value, label: t(`record.${value}`) }))} />
     {tab === "tags" ? <>
-      <ReleaseCredits rows={[row]} />
+      <ReleaseCredits fields={data.credits} rows={[row]} />
       {row.partial && <Alert tone="warn">{t("purchase.incomplete")}</Alert>}
       <label className="flex gap-2 text-sm"><input type="checkbox" checked={diff} onChange={e => setDiff(e.target.checked)} />
         {t("record.hideCommon")}</label>
-      {data.fields.filter(f => (!diff || !f.uniform) && (tags[f.key] || (f.album && !row.partial))).map(f =>
+      {data.fields.filter(f => (!diff || !f.uniform) && (tags[f.key] || ((f.album || f.required) && !row.partial))).map(f =>
         <Values key={f.key} label={f.key} values={tags[f.key] ?? [t("record.absent")]} />)}
     </> : tab === "audio" ? <>
       <Values label={t("library.format")} values={[tr.format]} />

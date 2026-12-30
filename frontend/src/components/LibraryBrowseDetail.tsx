@@ -237,7 +237,7 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
           </section>)}
         </>}
         {tab === "metadata" && <PublicationDetails indexed={a.publication} />}
-        {tab === "metadata" && <LibraryAlbumMetadata data={data} inspect={inspect} />}
+        {tab === "metadata" && !metadata.isPending && <LibraryAlbumMetadata data={data} inspect={inspect} />}
         {tab === "files" && editions.secondary && controls}
         {tab === "files" && <LibraryFiles data={data} album={a} extras={metadata.data?.extras ?? []} inspect={inspect} />}
       </section>

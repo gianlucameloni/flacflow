@@ -2541,7 +2541,14 @@ export interface LibraryAlbumTrack extends LibraryTrack {
   bitrate_mode: string | null;
   embedded_cover: boolean;
 }
+export type MetadataCategory = "albumTags" | "trackTags" | "artistic" | "technical" | "identifiers" | "custom";
 export interface LibraryMetadata {
+  policy?: {
+    groups: Record<Exclude<MetadataCategory, "custom">, string[]>;
+    required: string[];
+    recommended: string[];
+    credits: string[];
+  };
   tags: Record<number, Tags | null>;
   album_fields: string[];
   extras: { path: string; size: number }[];

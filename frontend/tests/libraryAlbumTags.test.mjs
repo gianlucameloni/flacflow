@@ -30,3 +30,34 @@ test("genre coverage includes missing tracks and counts each shared genre once p
   assert.deepEqual(genres(["Jazz"], ["Pop"]), []);
   assert.deepEqual(genres(["Jazz", "Pop"], ["Pop", "Jazz"], ["Pop"]), [["Jazz", 2], ["Pop", 3]]);
 });
+
+const policy = {
+  groups: { artistic: ["CHOIR"], technical: ["PRODUCER"], identifiers: ["ISRC"],
+    albumTags: ["LABEL", "GENRE"], trackTags: ["TITLE"] },
+  required: ["TITLE"], recommended: ["LABEL"], credits: ["CHOIR", "PRODUCER"],
+};
+
+test("a choir on 12 of 15 tracks is an optional artistic credit with eight distinct lists", () => {
+  const songs = Array.from({ length: 15 }, (_, i) => ({ id: i + 1, tags: {} }));
+  let n = 0;
+  const tags = Object.fromEntries(songs.map(({ id }) =>
+    [id, [7, 8, 12].includes(id) ? {} : { CHOIR: ["Choir " + n++ % 8] }]));
+  const field = albumTags(songs, { policy, tags, album_fields: [] }).fields.find(f => f.key === "CHOIR");
+  assert.deepEqual([field.category, field.custom, field.count, field.missing, field.variants, field.warning, field.note],
+    ["artistic", false, 12, 3, 8, false, false]);
+});
+
+test("schema scope and obligations are independent of tag category and unknown reads", () => {
+  const metadata = { album_fields: ["LOCAL"], policy: { ...policy, required: ["TITLE", "CHOIR", "ABSENT"] },
+    tags: { 1: { LOCAL: ["A"], LABEL: ["Label"], TITLE: ["A"], GENRE: ["Jazz"], CHOIR: ["C"] },
+      2: { LOCAL: ["B"], TITLE: ["B"], GENRE: ["Pop"] }, 3: null } };
+  const { fields } = albumTags(tracks, metadata);
+  const get = key => fields.find(f => f.key === key);
+  assert.deepEqual(fields.filter(f => f.warning).map(f => f.key).sort(), ["ABSENT", "CHOIR", "LOCAL"]);
+  assert.equal(get("ABSENT").missing, 2);
+  assert.equal(get("CHOIR").category, "artistic");
+  assert.equal(get("LOCAL").custom, true);
+  assert.equal(get("LABEL").note, true);
+  assert.equal(get("TITLE").unknown, 1);
+  assert.equal(albumTags(tracks, { ...metadata, tags: {} }).fields.some(f => f.warning || f.note), false);
+});
