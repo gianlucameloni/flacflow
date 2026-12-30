@@ -10,7 +10,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from ..db.models import AlbumRelease, LibraryAlbum, LibraryFolder, LibraryTrack, Track, Workspace
-from . import publication_view
+from . import publication_view, recordings
 from . import tags as T
 from .editions import family_key, split_title
 from .library import Access, album_view, common, metadata_key
@@ -36,6 +36,15 @@ def _identity(rows: list[Track], selection: str | None) -> tuple[str | None, str
     return release, group, metadata_key(artist, common([T.get_first(v, "ALBUM") for v in values]))
 
 
+def _codes(tags: list[dict]) -> Counter:
+    codes = Counter()
+    for values in tags:
+        ids, invalid = recordings.identifiers(values)
+        if not invalid and "ISRC" in ids:
+            codes[ids["ISRC"]] += 1
+    return codes
+
+
 def matches(session: Session, access: Access, ws: Workspace | None) -> dict[str, Any]:
     out: dict[str, Any] = {"workspace_id": ws.id if ws else None, "albums": {}}
     if ws is None or ws.status != "loaded":
@@ -52,10 +61,12 @@ def matches(session: Session, access: Access, ws: Workspace | None) -> dict[str,
     workspace_audio: dict[int, Counter[str]] = {}
     editions = {}
     publications = {}
+    codes = {}
     for aid, rows in tracks.items():
         artist = common([T.get_first(t.current_tags, "ALBUMARTIST") or T.get_first(t.current_tags, "ARTIST") for t in rows])
         title = common([T.get_first(t.current_tags, "ALBUM") for t in rows])
         values = [t.current_tags for t in rows]
+        codes[aid] = _codes(values)
         publications[aid] = publication_view.summary(values)
         editions[aid] = publications[aid].get("EDITION", {}).get("value") or split_title(title or "")[1]
         for kind, code in publication_view.identifiers(values).items():
@@ -104,6 +115,7 @@ def matches(session: Session, access: Access, ws: Workspace | None) -> dict[str,
             view = album_view(album, folder, bool(valid))
             local_audio = Counter(t.audio_key for t in valid if t.audio_key)
             local_titles = _metadata_tracks([(t.title, t.disc, t.track) for t in valid])
+            local_codes = _codes([t.album_tags for t in valid])
             existing = publication_view.summary([t.album_tags for t in details[album.id]])
             for aid, basis in candidates[album.id].items():
                 n = sum((workspace_audio[aid] & local_audio).values()) if "audio" in basis else 0
@@ -119,6 +131,8 @@ def matches(session: Session, access: Access, ws: Workspace | None) -> dict[str,
                 incoming = {(t.bit_depth, t.sample_rate) for t in tracks[aid] if t.sample_rate and t.bit_depth and not t.lossy}
                 edition = album.edition_tag or split_title(album.title)[1]
                 results[aid].append({"album": view, "basis": sorted(basis),
+                                     "isrc_common": sum(n == 1 and local_codes[k] == 1 for k, n in codes[aid].items()),
+                                     "isrc_incoming": codes[aid].total(), "isrc_existing": local_codes.total(),
                                      "publication_differences": publication_view.differences(publications[aid], existing),
                                      "edition_unspecified": bool(edition) != bool(editions[aid]),
                                      "different_edition": normalized(edition) != normalized(editions[aid]),

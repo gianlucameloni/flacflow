@@ -534,7 +534,12 @@ function Setup({ workspaceId, search, onStarted, onShowReport, savedAlbums }: { 
   const list = scope.filter((a) => !a.version_status);
   const albumSuffixes: Record<number, string> = { ...Object.fromEntries(list.flatMap(a =>
     a.purchase_choice?.action === "both" ? [[a.id, a.purchase_choice.suffix]] : [])), ...customSuffixes };
-  const skipped = list.filter(a => a.purchase_choice?.action === "skip");
+  const stale = list.filter(a => a.stale_purchase);
+  const discard = useMutation({
+    mutationFn: (album: typeof list[number]) => api.discardChoice(album.id, album.stale_purchase!),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["albums"] }),
+  });
+  const skipped = list.filter(a => a.purchase_choice?.action === "skip" || a.stale_purchase);
   const allIds = list.map((a) => a.id);
   const excluded = useMemo(() => new Set((search.exclude ?? "").split(",").map(Number)), [search.exclude]);
   // ?only=<id> (from the album page): that album alone; else every album but the excluded ones
@@ -797,6 +802,10 @@ function Setup({ workspaceId, search, onStarted, onShowReport, savedAlbums }: { 
           </div>
         </Alert>
       )}
+      {stale.map(a => <Alert key={a.id} tone="warn">{albumTitle(a)} · {t("be.purchase.stale")}{" "}
+        <Button size="sm" disabled={discard.isPending} onClick={() => discard.mutate(a)}>{t("purchase.clear")}</Button>
+      </Alert>)}
+      {discard.error && <Alert tone="error">{discard.error.message}</Alert>}
       {skipped.length > 0 && <Alert tone="info">{t("purchase.skipped")} {skipped.map(albumTitle).join(", ")}</Alert>}
       {initial && chosenProfile !== profile.id && <Alert tone="warn">{t("sessions.missingProfile")}</Alert>}
       <Section title={t("export.profileAndAlbums")} subtitle={t("export.chooseTheExport")} testId="export-step-1">

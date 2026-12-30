@@ -9,7 +9,7 @@ from sqlmodel import Session, col, select
 from ..db.models import Album, AlbumRelease, LibraryAlbum, LibraryFolder, LibraryTrack, Track
 from ..i18n import fail
 from ..settings import Settings
-from . import publication_view, sources, summary
+from . import publication_view, recordings, sources, summary
 from . import tags as T
 from .library import Access
 from .library_matches import _identity
@@ -72,25 +72,30 @@ def compare(session: Session, settings: Settings, album: Album, other_id: int, *
                           duration=old.duration, available=p is not None, cover=old.embedded_cover,
                           tags={**old.album_tags, **(old.browse_tags or {}), "TITLE": [old.title], "ARTIST": [old.artist]}))
     available = bool(left and right) and all(t["available"] for t in left + right)
-    used = set()
-    for row, item in zip(incoming, left, strict=True):
-        key = audio_key(row.audio_md5, row.sample_rate, row.bit_depth, row.channels) if not row.lossy else None
-        candidates = []
-        for old, local in zip(indexed, right, strict=True):
-            if old.id in used or not local["available"] or not item["available"]:
+    matches = recordings.align(
+        [recordings.recording(item, audio_key(row.audio_md5, row.sample_rate, row.bit_depth, row.channels)
+                              if not row.lossy else None)
+         for row, item in zip(incoming, left, strict=True) if item["available"]],
+        [recordings.recording(item, row.audio_key)
+         for row, item in zip(indexed, right, strict=True) if item["available"]],
+    )
+    by_id = {x["id"]: x for x in right}
+    suggestions = {}
+    for item in left:
+        target, reason = matches.get(item["id"], (None, "unmatched"))
+        if target and reason != "audio":
+            original = by_id[target]
+            simple = (item["disc"], item["number"], normalized(item["title"])) == (
+                original["disc"], original["number"], normalized(original["title"]))
+            if reason == "metadata" and simple:
+                item.update(target=target, reason=reason)
                 continue
-            position = (item["disc"], item["number"]) == (local["disc"], local["number"]) and item["number"]
-            title = normalized(item["title"]) == normalized(local["title"])
-            same = bool(key and key == old.audio_key)
-            if same or (position and title):
-                candidates.append((4 * int(same) + int(bool(position)) + int(title), old.id, same))
-        candidates.sort(reverse=True)
-        if candidates and (len(candidates) == 1 or candidates[0][0] > candidates[1][0]):
-            _, target, audio = candidates[0]
-            item.update(target=target, reason="audio" if audio else "metadata")
-            used.add(target)
-        else:
-            item.update(target=None, reason="uncertain" if candidates else "unmatched")
+            suggestions[item["id"]] = target
+            target = None
+        item.update(target=target, reason=reason)
+    for item in left:
+        if item["id"] in suggestions:
+            item["suggestion"] = suggestions[item["id"]]
     result = dict(left=left, right=right, incoming=_extras(a_dirs), existing=_extras(b_dirs),
                   available=available, identity=identity, library_id=other_id, album_id=album.id)
     token = hashlib.sha256(json.dumps([result, signatures], sort_keys=True).encode()).hexdigest()
@@ -125,5 +130,29 @@ def valid_choice(session: Session, settings: Settings, album: Album) -> dict | N
         return None
     try:
         return compare(session, settings, album, album.purchase_choice["library_id"])["choice"]
-    except HTTPException:
+    except (HTTPException, KeyError):
         return None
+
+def compare_editions(session: Session, settings: Settings, first: int, second: int) -> dict:
+    access = Access(settings)
+
+    def side(aid):
+        album = session.get(LibraryAlbum, aid)
+        folder = session.get(LibraryFolder, album.folder_id) if album else None
+        if not folder:
+            raise fail(409, "purchase.stale")
+        root = access.indexed_root(folder)
+        rows = session.exec(select(LibraryTrack).where(LibraryTrack.album_id == aid).order_by(
+            col(LibraryTrack.disc), col(LibraryTrack.track), col(LibraryTrack.path))).all()
+        if not rows or any(not access.file(root, t.path, t.signature) for t in rows):
+            raise fail(409, "purchase.stale")
+        items = [dict(id=t.id, disc=t.disc or 1, number=t.track, duration=t.duration, title=t.title, format=t.format, available=True, cover=t.embedded_cover,
+                      tags={**t.album_tags, **(t.browse_tags or {})}) for t in rows]
+        return items, [recordings.recording(item, row.audio_key) for item, row in zip(items, rows, strict=True)]
+
+    left, a = side(first)
+    right, b = side(second)
+    matches = recordings.align(a, b)
+    for item in left:
+        item["target"], item["reason"] = matches.get(item["id"], (None, "unmatched"))
+    return {"left": left, "right": right}

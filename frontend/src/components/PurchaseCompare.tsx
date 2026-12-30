@@ -1,3 +1,4 @@
+import { TrackComparison } from "./TrackComparison";
 import { PublicationDetails } from "./PublicationDetails";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -44,6 +45,10 @@ function Comparison({ data, writable, close }: { writable: boolean; data: Purcha
         <p>{data.existing.join(", ")}</p></div>
     </div>
     {data.publication && <PublicationDetails {...data.publication} />}
+    {data.available && <details open={data.left.some(a => a.suggestion) || undefined}>
+      <summary>{t("align.compare")}</summary>
+      <TrackComparison data={data} taken={targets} choose={(id, target) => pair({ ...pairs, [id]: target })} />
+    </details>}
     {data.left.map(a => {
       const b = data.right.find(x => x.id === pairs[a.id]);
       const keys = b ? [...new Set([...Object.keys(a.tags), ...Object.keys(b.tags)])].sort().filter(k => JSON.stringify(a.tags[k]) !== JSON.stringify(b.tags[k])) : [];

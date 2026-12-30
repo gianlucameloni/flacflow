@@ -362,6 +362,9 @@ test("switch editions without mixing bonus tracks", async ({ api, page, state })
     await cards.filter({ hasText: "Expanded Edition" }).click();
     const editions = page.getByTestId("library-editions");
     await editions.locator("summary").click();
+    await editions.getByRole("button", { name: "Compare track lists" }).click();
+    await expect(page.getByTestId("track-comparison")).toContainText("Encore");
+    await page.keyboard.press("Escape");
     await editions.getByRole("button", { name: "Add as another edition" }).click();
     await editions.getByRole("button", { name: "Prefer for my profile" }).click();
     await expect(editions.getByRole("button", { name: "Clear preference" })).toBeVisible();

@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { Dialog } from "./ui/Dialog";
+import { TrackComparison } from "./TrackComparison";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { EditionOption } from "../api/types";
@@ -14,6 +17,12 @@ export function LibraryEditions({ albumId, open }: { albumId: number; open: (id:
     queryKey: ["library", "editions", albumId, id],
     queryFn: () => api.libraryEditions(albumId, id!),
     enabled: !!id,
+  });
+  const [other, compare] = useState<EditionOption>();
+  const comparison = useQuery({
+    queryKey: ["library", "comparison", albumId, other?.id],
+    queryFn: () => api.compareEditions(albumId, other!.id!),
+    enabled: !!other?.id, retry: false,
   });
   const choice = useMutation({
     mutationFn: ({ other, action }: { other: number; action: string }) => api.chooseEdition(albumId, id!, other, action),
@@ -48,6 +57,12 @@ export function LibraryEditions({ albumId, open }: { albumId: number; open: (id:
     return <Button size="sm" disabled={choice.isPending} onClick={() => choice.mutate({ other: row.id ?? albumId, action })}>{label}</Button>;
   }
   return <section className="card space-y-3 p-3 text-sm" data-testid="library-editions">
+    {other && <Dialog open title={t("align.compare")} size="lg" onClose={() => compare(undefined)}>
+      <div className="grid grid-cols-2 gap-2 text-sm wrap-anywhere"><strong>{name(current)} · {current.folder}</strong><strong>{name(other)} · {other.folder}</strong></div>
+      {comparison.isPending && t("common.loading")}
+      {comparison.error && <Alert tone="error">{comparison.error.message}</Alert>}
+      {comparison.data && <TrackComparison data={comparison.data} />}
+    </Dialog>}
     {members.length > 1 && <div className="flex flex-wrap items-end gap-3">
       {select(t("library.edition"), editions.map(key => key === current.edition ? current :
         members.find(row => row.edition === key && row.available) ?? members.find(row => row.edition === key)!))}
@@ -77,6 +92,7 @@ export function LibraryEditions({ albumId, open }: { albumId: number; open: (id:
           <button type="button" className="link text-left wrap-anywhere" onClick={() => open(row.id!)}>{name(row)} · {[row.mastering, row.formats?.join(" / ")].filter(Boolean).join(" · ")}</button>
           <div className="break-all text-xs">{row.folder}</div>
           <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={!row.available || !current.available} onClick={() => compare(row)}>{t("align.compare")}</Button>
             {row.state === "rejected" ? button(row, "restore", t("editions.restore")) : <>
               {(row.state !== "member" || row.edition === current.edition) && button(row, "edition", t("editions.add"))}
               {(row.state !== "member" || row.edition !== current.edition) && button(row, "quality", t("editions.same"))}

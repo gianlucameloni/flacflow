@@ -465,7 +465,12 @@ def test_compare_purchase_and_invalidate_saved_choice(client, settings, make_fla
     copy.unlink()
     assert not client.get(url).json()["available"]
     assert client.post(url, json=payload).status_code == 409
-    assert client.get("/api/albums").json()[0]["purchase_choice"] is None
+    album = client.get("/api/albums").json()[0]
+    assert album["purchase_choice"] is None and album["stale_purchase"] == data["token"]
+    discard = f"/api/library/discard-choice/{aid}"
+    assert client.post(discard, json={"action": "clear", "token": "old"}).status_code == 409
+    assert client.post(discard, json={"action": "clear", "token": data["token"]}).is_success
+    assert not client.get("/api/albums").json()[0]["stale_purchase"]
 
 
 def test_album_metadata_reads_full_values_on_demand_and_skips_changed_files(client, settings, make_flac):

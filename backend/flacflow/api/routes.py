@@ -971,7 +971,8 @@ def list_albums(
             ),
             **extras[a.id],  # type: ignore[index]
             "version_status": version_review.status(a.id),
-            "purchase_choice": purchase_compare.valid_choice(session, request.app.state.manager.settings, a),
+            "purchase_choice": (valid := purchase_compare.valid_choice(session, request.app.state.manager.settings, a)),
+            "stale_purchase": (a.purchase_choice or {}).get("token") if not valid else None,
             "unexported_changes": pending.get(a.id, 0),  # type: ignore[arg-type]
             "dest_check": check.album(a.id),  # type: ignore[arg-type]
         }

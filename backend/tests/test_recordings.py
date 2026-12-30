@@ -40,3 +40,11 @@ def test_recording_id_not_release_track_id():
         [track(1, MUSICBRAINZ_RELEASETRACKID=mid)],
         [track(2, "Other", MUSICBRAINZ_RELEASETRACKID=mid)],
     )
+
+
+def test_repeated_pcm_requires_unambiguous_metadata():
+    a, b = track(1, audio="abc"), track(2, "Two", 2, "abc")
+    c = track(3, audio="abc")
+    for rows in ([a, b], [b, a]):
+        assert align(rows, [c]) == {1: (3, "audio")}
+    assert align([a, track(4, audio="abc")], [c]) == {1: (None, "uncertain"), 4: (None, "uncertain")}

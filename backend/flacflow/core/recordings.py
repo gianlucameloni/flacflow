@@ -24,6 +24,19 @@ def recording(item: dict, audio: str | None) -> Recording:
     names = {normalized(item["title"])}
     for key in ("TITLE_INTL", "TITLE_ORIGINAL"):
         names.update(normalized(v) for v in tags.get_values(values, key))
+    ids, invalid = identifiers(values)
+    return Recording(
+        item["id"],
+        audio,
+        ids,
+        invalid,
+        frozenset(names - {""}),
+        (item["disc"], item["number"]),
+        item["duration"] or 0,
+    )
+
+
+def identifiers(values: dict) -> tuple[dict[str, str], bool]:
     ids = {}
     invalid = False
     for key in ("MUSICBRAINZ_TRACKID", "ISRC"):
@@ -39,15 +52,7 @@ def recording(item: dict, audio: str | None) -> Recording:
             invalid = True
         else:
             ids[key] = value.casefold()
-    return Recording(
-        item["id"],
-        audio,
-        ids,
-        invalid,
-        frozenset(names - {""}),
-        (item["disc"], item["number"]),
-        item["duration"] or 0,
-    )
+    return ids, invalid
 
 
 def _keys(row: Recording, kind: str) -> set:
@@ -73,11 +78,33 @@ def align(left: list[Recording], right: list[Recording]) -> dict[int, tuple[int 
     for kind in ("audio", "MUSICBRAINZ_TRACKID", "ISRC", "metadata"):
         a = _index(left, kind)
         b = _index(right, kind)
+        if kind == "audio":
+            # Repeated silence or intros may share PCM. Require a unique position and title too.
+            for key in a.keys() & b.keys():
+                if len(a[key]) == len(b[key]) == 1:
+                    continue
+                x, y = _index(a[key], "metadata"), _index(b[key], "metadata")
+                for row in a[key]:
+                    keys = _keys(row, "metadata") & y.keys()
+                    candidates = {y[k][0].id for k in keys if len(y[k]) == 1}
+                    if len(candidates) != 1 or any(len(y[k]) != 1 for k in keys):
+                        continue
+                    target = y[next(iter(keys))][0]
+                    if any(
+                        k in x and (len(x[k]) != 1 or x[k][0] != row)
+                        for k in _keys(target, "metadata")
+                    ):
+                        continue
+                    result[row.id] = (target.id, "audio")
+                    reserved.add(target.id)
+        disambiguated = reserved.copy()
         for row in left:
             if row.id in result:
                 continue
             keys = _keys(row, kind) & b.keys()
             if not keys:
+                continue
+            if kind == "audio" and all(t.id in disambiguated for k in keys for t in b[k]):
                 continue
             other = b[next(iter(keys))][0]
             ambiguous = (
