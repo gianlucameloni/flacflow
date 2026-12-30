@@ -1,4 +1,4 @@
-import type { AlbumContext, Decision } from "../../api/normalization";
+import type { AlbumContext, BarcodeStatus, Decision } from "../../api/normalization";
 import type { IntlField, IntlTitles, OnlineFill, OnlineFillField, TrackView } from "../../api/types";
 import { hasCjk, hasNonLatin } from "../../grid/intl";
 import { lookup } from "../../grid/tags";
@@ -33,6 +33,7 @@ export interface Proposal {
   alias?: string;
   safe?: boolean;
   conflict?: boolean;
+  barcodeStatus?: BarcodeStatus;
   present?: string[];
   original?: string;
 }
@@ -142,7 +143,7 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
     aliases.add(tag);
     const ids = hint.value ? hint.ids : [];
     add({ key: idOf(tag, hint.ids), tag, ids, current: hint.value ? "" : source, value: hint.value ?? "",
-      required: required.includes(tag), selected: false, alias: source, conflict: hint.conflict, scope: "album" });
+      required: required.includes(tag), selected: false, alias: source, barcodeStatus: hint.barcode_status, conflict: hint.conflict, scope: "album" });
   }
   if (ctx.edition_hint !== undefined && !aliases.has("EDITION") && all.length && !removed(all, "EDITION") && all.every(id => !filled(id, "EDITION"))) {
     add({ key: idOf("EDITION", all), tag: "EDITION", ids: all, current: "", value: ctx.edition_hint ?? "",

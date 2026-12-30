@@ -241,3 +241,24 @@ test("keeping release identifiers only affects the selected draft", async ({ pag
     await api.json("put", settings, { tag_schema: original });
   }
 });
+
+test("matching barcodes with an invalid check digit are not labeled as conflicting", async ({ page, api }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const { tracks } = await api.json<AlbumTracks>("get", `/api/albums/${album!.id}/tracks`);
+  await api.json("post", "/api/tracks/edit", {
+    items: tracks.map(track => ({ track_id: track.id,
+      ops: ["BARCODE", "QOBUZ_ALBUM_UPC"].map(key => ({ op: "set", key, values: ["0060252785173"] })) })),
+  });
+  await page.goto("/#/album/" + album!.id);
+  await page.getByTestId("normalize-album").click();
+  const next = page.getByTestId("norm-next");
+  await next.click();
+  await next.click();
+  await next.click();
+  const row = page.getByTestId("normalization").getByRole("row").filter({ hasText: "QOBUZ_ALBUM_UPC" });
+  await expect(row).toContainText("Invalid checksum");
+  await expect(row).not.toContainText("Conflict");
+  await expect(row.getByRole("checkbox")).toHaveCount(0);
+});

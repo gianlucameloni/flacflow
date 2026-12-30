@@ -928,3 +928,28 @@ def test_retain_release_fields_in_one_draft(client, draft, night_album):
     assert tags_of(client, ids[0])["GENRE"] == ["Pop", "Rock"]
     assert client.post("/api/workspace/undo").is_success
     assert tags_of(client, ids[0])["GENRE"] == ["Pop, Rock"]
+
+
+@pytest.mark.parametrize(("code", "alias", "status"), [
+    ("0060252785173", "0060252785173", "checksum"),
+    ("0060252785173", "060252785173", "checksum"),
+    ("012345678905", "0-012345678905", "verified"),
+    ("012345678905", "0196873722672", "different"),
+    ("0060252785173", "012345678905", "different"),
+    ("ABC", "ABC", "format"),
+    ("0000000000000", "0000000000000", "format"),
+])
+def test_barcode_review_diagnoses_without_rewriting(code, alias, status):
+    from flacflow.api.normalization import _publication_review
+    from flacflow.core import online_fill, publication_view, tag_schema
+
+    tags = {"BARCODE": [code], "QOBUZ_ALBUM_UPC": [alias]}
+    track = Track(id=42, current_tags=tags, original_tags=tags)
+    hint = _publication_review([track], tag_schema.default_schema())["publication"]["BARCODE"]
+    assert hint["barcode_status"] == status
+    assert hint["conflict"] == (status == "different")
+    assert hint["value"] is None and hint["ids"] == []
+    assert track.current_tags["BARCODE"] == [code]
+    if status in {"format", "checksum"}:
+        assert online_fill.local_barcode({42: tags}) is None
+        assert publication_view.identifiers([tags])["barcode_key"] is None

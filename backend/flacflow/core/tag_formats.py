@@ -178,7 +178,22 @@ def _ean_ok(digits: str) -> bool:
 
 
 def _barcode_is_valid(value: str, precision: str = DEFAULT_PRECISION) -> bool:
-    return re.fullmatch(r"\d{12,13}", value) is not None and _ean_ok(value)
+    return _barcode_status(value) == "verified"
+
+
+def _barcode_status(code: str) -> str:
+    if not re.fullmatch(r"[0-9]{12,13}", code) or not code.strip("0"):
+        return "format"
+    return "verified" if _ean_ok(code) else "checksum"
+
+
+def barcode_status(sources: dict[str, list[str]]) -> str:
+    """Compare equivalent UPC-A and EAN-13 spellings before checking the shared value."""
+    codes = {re.sub(r"[\s-]", "", raw) for values in sources.values() for raw in values}
+    normalized = {v.zfill(13) if re.fullmatch(r"[0-9]{12,13}", v) else v for v in codes}
+    if len(normalized) > 1:
+        return "different"
+    return _barcode_status(next(iter(normalized), ""))
 
 
 def _barcode_canonical(value: str, precision: str = DEFAULT_PRECISION) -> str | None:

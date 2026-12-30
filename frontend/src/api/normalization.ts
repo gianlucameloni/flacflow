@@ -12,7 +12,10 @@ export interface ExportDestinationSummary {
   artist_mode: string;
 }
 
+export type BarcodeStatus = "different" | "verified" | "format" | "checksum";
+
 type PublicationHints = Record<string, {
+  barcode_status?: BarcodeStatus;
   tag?: string; ids: number[]; value: string | null; conflict: boolean; sources: Record<string, string[]>;
 }>;
 
