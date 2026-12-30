@@ -47,8 +47,14 @@ test("album page inspects actual tags, keeps the selected track address and retu
     await expect(detail.locator("h2 a")).toHaveText(["Alan Sparhawk", "Trampled by Turtles"]);
     await expect(detail.locator(".record-title").filter({ hasText: "Guest" }).locator("a")).toHaveText(["Guest", "AC/DC", "Duo, Inc."]);
     await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(detail.locator(".record-facts")).toContainText("Genres");
+    await expect(detail.locator(".record-facts")).not.toContainText("Label A");
+    await expect(detail.getByTestId("publication-details")).toHaveCount(0);
+    await page.getByTestId("record-tracks").press("End");
+    await expect(page.getByTestId("record-similar")).toHaveAttribute("aria-selected", "true");
     expect(reads).toBe(0);
     await page.getByTestId("record-metadata").click();
+    await expect(detail.getByTestId("publication-details")).toContainText("Label A");
     await expect(detail).toContainText("MY_RATING");
     const credits = detail.getByTestId("release-credits");
     await credits.locator("summary").first().click();

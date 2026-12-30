@@ -44,6 +44,18 @@ test("one row per track, device preference and explicit copies", async ({ api, p
       expect(await selector.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     });
+    await expect(detail.getByTestId("library-editions")).toHaveCount(0);
+    await detail.getByTestId("record-files").tap();
+    const compare = detail.getByRole("button", { name: /Compare copies/ });
+    await compare.tap();
+    await expect(page.getByRole("button", { name: "Compare track lists" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(detail.getByRole("dialog")).toHaveCount(0);
+    // WebKit does not focus a tapped button. Verify focus restoration for keyboard activation.
+    await compare.press("Enter");
+    await expect(detail.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(compare).toBeFocused();
     await detail.getByTestId("library-back").click();
     await page.getByRole("button", { name: "Tracks", exact: true }).click();
     const row = page.getByTestId("library-track");

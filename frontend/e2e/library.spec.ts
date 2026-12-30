@@ -50,11 +50,17 @@ test("index, search and play without a workspace, then match a new purchase and 
     await page.route("**/api/library/similar/album/*/links?*", route =>
       route.fulfill({ json: { qobuz: "https://www.qobuz.com/us-en/album/in-rainbows/1" } }));
     await expect(dialog.locator(".record-row").getByText("Discover similar music")).toHaveCount(0);
+    await expect(dialog.getByText("Match", { exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Play matching tracks" })).toHaveCount(0);
+    await expect(dialog.getByRole("checkbox", { name: /Show only matching/ })).toHaveCount(0);
+    await dialog.getByTestId("record-similar").click();
     const suggestions = dialog.getByTestId("similar-albums");
     expect(lookups).toBe(0);
     await suggestions.getByRole("button", { name: "Find similar albums" }).click();
     await expect(suggestions.getByRole("link", { name: "Open Radiohead · In Rainbows on Qobuz" }))
       .toHaveAttribute("href", "https://www.qobuz.com/us-en/album/in-rainbows/1");
+    await dialog.getByTestId("record-tracks").click();
+    await dialog.getByTestId("record-similar").click();
     await suggestions.getByRole("combobox").selectOption("tidal");
     await expect(suggestions.getByRole("link", { name: "Search for Radiohead · In Rainbows on Tidal" }))
       .toHaveAttribute("href", "https://tidal.com/search/albums?q=Radiohead%20In%20Rainbows");
@@ -361,7 +367,7 @@ test("switch editions without mixing bonus tracks", async ({ api, page, state })
     await expect(cards).toHaveCount(2);
     await cards.filter({ hasText: "Expanded Edition" }).click();
     const editions = page.getByTestId("library-editions");
-    await editions.locator("summary").click();
+    await editions.getByRole("button", { name: "Review", exact: true }).click();
     await editions.getByRole("button", { name: "Compare track lists" }).click();
     await expect(page.getByTestId("track-comparison")).toContainText("Encore");
     await page.keyboard.press("Escape");
@@ -408,7 +414,7 @@ test.describe("mastering selector", () => {
       await expect(cards).toHaveCount(2);
       await cards.first().click();
       const section = page.getByTestId("library-editions");
-      await section.locator("summary").tap();
+      await section.getByRole("button", { name: "Review", exact: true }).tap();
       await section.getByRole("button", { name: "Same edition, different copy" }).tap();
       const master = section.getByRole("combobox", { name: /Mastering/ });
       await expect(master).toContainText("Mastering unspecified");

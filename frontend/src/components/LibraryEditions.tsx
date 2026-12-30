@@ -9,15 +9,29 @@ import { useT } from "../i18n";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 
-export function LibraryEditions({ albumId, open }: { albumId: number; open: (id: number) => void }) {
-  const t = useT();
-  const client = useQueryClient();
+export function useAlbumEditions(albumId: number, variants: { id: number }[] = []) {
   const { id } = useListeners();
   const options = useQuery({
     queryKey: ["library", "editions", albumId, id],
     queryFn: () => api.libraryEditions(albumId, id!),
     enabled: !!id,
   });
+  const rows = options.data?.items ?? [];
+  const others = rows.filter(row => row.id !== albumId);
+  // Format grouping is a playback convenience. Keep manual comparisons available in Files.
+  const secondary = !options.error && others.every(row => row.state === "rejected" ||
+    (row.state === "suggestion" && variants.some(v => v.id === row.id)));
+  const suggestions = others.filter(row => row.state === "suggestion" && !variants.some(v => v.id === row.id));
+  return { albumId, rows, secondary, suggestions, id, error: options.error };
+}
+
+export function LibraryEditions({ data, open }: {
+  data: ReturnType<typeof useAlbumEditions>; open: (id: number) => void;
+}) {
+  const { albumId, rows, secondary, suggestions, id, error } = data;
+  const t = useT();
+  const client = useQueryClient();
+  const [manage, setManage] = useState(false);
   const [other, compare] = useState<EditionOption>();
   const comparison = useQuery({
     queryKey: ["library", "comparison", albumId, other?.id],
@@ -26,10 +40,12 @@ export function LibraryEditions({ albumId, open }: { albumId: number; open: (id:
   });
   const choice = useMutation({
     mutationFn: ({ other, action }: { other: number; action: string }) => api.chooseEdition(albumId, id!, other, action),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["library"] }),
+    onSuccess: () => {
+      setManage(false);
+      return client.invalidateQueries({ queryKey: ["library"] });
+    },
   });
-  if (options.error) return <Alert tone="warn">{options.error.message}</Alert>;
-  const rows = options.data?.items ?? [];
+  if (error) return <Alert tone="warn">{error.message}</Alert>;
   const current = rows.find(row => row.id === albumId);
   if (!current || rows.length < 2) return null;
   const members = rows.filter(row => row.state === "member");
@@ -56,14 +72,17 @@ export function LibraryEditions({ albumId, open }: { albumId: number; open: (id:
   function button(row: EditionOption, action: string, label: string) {
     return <Button size="sm" disabled={choice.isPending} onClick={() => choice.mutate({ other: row.id ?? albumId, action })}>{label}</Button>;
   }
-  return <section className="card space-y-3 p-3 text-sm" data-testid="library-editions">
+  const title = !secondary ? t("editions.manage") : rows.some(row => row.state === "rejected")
+    ? t("editions.reviewCopies") : t("editions.compareCopies");
+  const prompt = members.length === 1 && suggestions.length > 0;
+  return <section className="flex min-w-0 flex-wrap items-center gap-2 text-sm" data-testid="library-editions">
     {other && <Dialog open title={t("align.compare")} size="lg" onClose={() => compare(undefined)}>
       <div className="grid grid-cols-2 gap-2 text-sm wrap-anywhere"><strong>{name(current)} · {current.folder}</strong><strong>{name(other)} · {other.folder}</strong></div>
       {comparison.isPending && t("common.loading")}
       {comparison.error && <Alert tone="error">{comparison.error.message}</Alert>}
       {comparison.data && <TrackComparison data={comparison.data} />}
     </Dialog>}
-    {members.length > 1 && <div className="flex flex-wrap items-end gap-3">
+    {members.length > 1 && <div className="flex min-w-0 flex-wrap items-end gap-3">
       {select(t("library.edition"), editions.map(key => key === current.edition ? current :
         members.find(row => row.edition === key && row.available) ?? members.find(row => row.edition === key)!))}
       {masters.length > 1 && <label className="flex min-w-0 flex-col gap-1">{t("exportSettings.mastering")}
@@ -84,8 +103,12 @@ export function LibraryEditions({ albumId, open }: { albumId: number; open: (id:
     {members.some(row => row.preferred && !row.available) && <Alert tone="warn">
       {t("editions.offline")} {!current.preferred && button(current, "clear", t("editions.clear"))}
     </Alert>}
-    <details>
-      <summary className="cursor-pointer font-medium">{t("editions.manage")}</summary>
+    {prompt && <span className="record-muted">{t("editions.possible", { n: suggestions.length })}</span>}
+    <Button size="sm" onClick={() => { choice.reset(); setManage(true); }}>
+      {prompt ? t("editions.review") : title}
+    </Button>
+    {manage && <Dialog open title={title} size="lg" busy={choice.isPending} onClose={() => setManage(false)}
+      footer={<Button disabled={choice.isPending} onClick={() => setManage(false)}>{t("common.close")}</Button>}>
       <p className="my-2">{t("editions.help")}</p>
       {rows.filter(row => row.id && row.id !== albumId).map(row =>
         <div className="space-y-2 border-t border-current/20 py-2" key={row.id}>
@@ -100,7 +123,8 @@ export function LibraryEditions({ albumId, open }: { albumId: number; open: (id:
             </>}
           </div>
         </div>)}
-    </details>
-    {choice.error && <Alert tone="error">{choice.error.message}</Alert>}
+      {choice.error && <Alert tone="error">{choice.error.message}</Alert>}
+    </Dialog>}
+    {!manage && choice.error && <Alert tone="error">{choice.error.message}</Alert>}
   </section>;
 }

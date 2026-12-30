@@ -19,11 +19,11 @@
   display:flex; align-items:center; gap:8px;
 }
 .record-actions,.record-copies { flex-wrap:wrap }
-.record-copies { margin-left:auto; min-width:0; max-width:100% }
+.record-actions>section,.record-copies { flex-basis:100%; min-width:0; max-width:100% }
 .record-copies .btn { max-width:100%; white-space:normal; height:auto; text-align:left }
-.record-tabs { margin:26px 0 18px; border-bottom:1px solid var(--rule); gap:28px }
+.record-tabs { flex-wrap:wrap; margin:22px 0 18px; border-bottom:1px solid var(--rule); gap:0 24px }
 .record-tabs button { font-weight:550; padding:13px 0; border-bottom:2px solid transparent; margin-bottom:-1px }
-.record-tabs button[aria-current],.record-tabs button:hover { color:var(--accent); border-color:currentColor }
+.record-tabs button[aria-selected=true],.record-tabs button:hover { color:var(--accent); border-color:currentColor }
 .record-page .btn[aria-pressed=true] { border-color:var(--accent); background:var(--tint); color:var(--accent) }
 .record-warn { display:inline-flex; gap:4px; background:light-dark(var(--color-amber-100),#522e16); color:light-dark(var(--color-amber-900),#ffd998); border-radius:5px; font-size:0.75rem; padding:2px 6px }
 .record-layout { margin-top:16px }
@@ -84,8 +84,8 @@
   .record-page .record-hero { gap:12px; padding:0; background:none; border:none; backdrop-filter:none }
   .record-intro h1 { font-size:clamp(1.375rem,6.6vw,2rem) }
   .record-intro,.record-intro .record-muted { font-size:0.75rem }
-  .record-tabs { gap:8px; justify-content:space-between; margin:12px 0; font-size:0.8125rem }
-  .record-tabs button { gap:4px }
+  .record-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 8px; margin:12px 0; font-size:0.8125rem }
+  .record-tabs button { gap:4px; padding:9px 0; font-size:inherit; justify-content:center }
   .record-tabs button>svg { display:none }
   .record-line { gap:3px; font-size:0.8125rem }
   .record-row { padding-left:0 }
@@ -97,3 +97,8 @@
   .record-matrix :is(td,th) { min-width:8rem; padding:8px }
   .record-matrix tr th:first-child { min-width:3rem }
 }
+.record-facts { display:flex; flex-wrap:wrap; gap:10px 24px; margin:14px 0 8px }
+.record-facts dt { font-size:.6875rem; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:light-dark(var(--color-zinc-600),var(--color-zinc-400)) }
+.record-facts dd { margin-top:2px }
+.record-facts:empty { display:none }
+.record-intro,.record-actions,.record-facts>div { min-width:0 }

@@ -1,10 +1,10 @@
 import { PublicationDetails } from "./PublicationDetails";
-import { LibraryEditions } from "./LibraryEditions";
+import { LibraryEditions, useAlbumEditions } from "./LibraryEditions";
 import { audioQuality, trackQuality } from "./libraryQuality";
 import { LibraryMissing } from "./LibraryMissing";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
-import { ArrowLeft, Disc3, FolderOpen, Info, ListEnd, ListMusic, ListStart, Pause, Play, Tags } from "lucide-react";
+import { ArrowLeft, Disc3, FolderOpen, Info, ListEnd, ListMusic, ListStart, Pause, Play, Radio, Tags } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { LibraryAlbumTrack } from "../api/types";
@@ -23,8 +23,9 @@ import { Dialog } from "./ui/Dialog";
 import "./libraryAlbum.css";
 import "./libraryControls.css";
 import { Loading } from "./ui/QueryState";
+import { Tabs, TabPanel } from "./ui/Tabs";
 
-const tabs = { tracks: ListMusic, metadata: Tags, files: FolderOpen };
+const tabs = { tracks: ListMusic, metadata: Tags, files: FolderOpen, similar: Radio };
 type Tab = keyof typeof tabs;
 const duration = (tracks: LibraryAlbumTrack[]) => formatDuration(tracks.reduce((n, tr) => n + tr.duration, 0));
 const empty: LibraryAlbumTrack[] = [];
@@ -59,7 +60,8 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
   const quality = detail.data?.quality;
   const current = a && quality?.[a.id];
   const summary = a?.variants?.length ? [] : current?.codec ? [current.codec, audioQuality(current)] : a?.formats ?? [];
-  const inspectFiles = tab !== "tracks" || trackId !== undefined;
+  const editions = useAlbumEditions(albumId, a?.variants);
+  const inspectFiles = tab === "metadata" || tab === "files" || trackId !== undefined;
   const metadata = useQuery({
     queryKey: ["library", "metadata", albumId],
     queryFn: ({ signal }) => api.libraryMetadata(albumId, signal),
@@ -73,11 +75,12 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
   const playItem = (tr: LibraryAlbumTrack) => libraryPlayTrack(tr.playback ?? tr, tr.playback?.album ?? detail.data!.album);
   const playingCopy = tracks.find(tr => tr.playback)?.playback?.album.id ?? a?.id;
   const matched = available.filter(tr => tr.matched);
-  const queueItems = a ? (filtered ? matched : available).map(playItem) : [];
+  const subset = filtered && tracks.some(tr => !tr.matched);
+  const queueItems = a ? (subset ? matched : available).map(playItem) : [];
   const warnings = data.fields.filter(f => f.warning).length;
   const discs = new Map<number, LibraryAlbumTrack[]>();
   for (const tr of tracks) {
-    if (matchesOnly && !tr.matched) continue;
+    if (subset && matchesOnly && !tr.matched) continue;
     const disc = tr.disc ?? 1;
     if (!discs.has(disc)) discs.set(disc, []);
     discs.get(disc)!.push(tr);
@@ -112,6 +115,13 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
   const names = first?.ALBUMARTIST ?? first?.ARTIST;
   const artists = names?.join(" · ") === a.artist ? names : [a.artist];
   const genres = albumGenres(data.rows);
+  const controls = <LibraryEditions key={a.id} data={editions} open={(id) => {
+    setMatchesOnly(false);
+    setOverride("");
+    void navigate({ to: "/library/album/$albumId", params: { albumId: String(id) }, replace: true,
+      search: {}, state: { libraryOrigin: { query: { preferred_format: "" }, filtered: false } }, resetScroll: false });
+  }} />;
+  const fields = ["DATE", "LABEL", "CATALOGNUMBER", "MEDIA", "RELEASECOUNTRY", "EDITION"] as const;
   return <article className="record-page" data-testid="library-detail">
     <div className="mb-4 flex flex-wrap items-center gap-2">{back}<span className="record-muted">{a.artist}</span>
       {a.available && <Link className="link text-sm" to="/tools/folder-check" state={{ checkFolder: a.folder }}>{t("cons.title")}</Link>}
@@ -124,24 +134,31 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
         <span className="record-key">{t("common.album")}</span>
         <h1>{a.title}</h1>
         {a.artist && <h2 className="mt-1 text-lg font-semibold sm:text-2xl"><Credits names={artists} /></h2>}
-        <div className="mt-2 flex flex-wrap gap-x-3">
-          {a.edition?.split(" · ").map(value => <BrowseValue value={value} key={value} />)}
-          {genres.map(([value, n]) => <span key={value}>
-            <BrowseValue value={value} />
-            {n < tracks.length && <small className="record-muted"> ({n}/{tracks.length})</small>}
-          </span>)}
-          {a.provider && <span>{a.provider}</span>}
-        </div>
+        <dl className="record-facts">
+          {fields.map(key => {
+            const field = a.publication?.[key];
+            if (field?.status !== "complete" || !field.value) return null;
+            return <div key={key}><dt>{t(`record.fact.${key}`)}</dt><dd><BrowseValue value={field.value} /></dd></div>;
+          })}
+          {a.provider && <div><dt>{t("record.source")}</dt><dd>{a.provider}</dd></div>}
+          {!!genres.length && <div><dt>{t("record.genres")}</dt><dd>
+            {genres.map(([value, n], i) => <Fragment key={value}>
+              {i > 0 && " · "}<BrowseValue value={value} />
+              {n < tracks.length && <small className="record-muted"> ({n}/{tracks.length})</small>}
+            </Fragment>)}
+          </dd></div>}
+        </dl>
         <p className="record-muted mt-1">{[t("count.track", { n: tracks.length }), duration(tracks), ...summary].filter(Boolean).join(" · ")}</p>
       </div>
       <div className="record-actions">
-        {filtered && <Button icon={Play} variant="primary" disabled={!matched.length} onClick={() => play(matched)}>{t("library.playMatches")}</Button>}
-        <Button icon={Play} variant={filtered ? "secondary" : "primary"} disabled={!available.length}
+        {subset && <Button icon={Play} variant="primary" disabled={!matched.length} onClick={() => play(matched)}>{t("library.playMatches")}</Button>}
+        <Button icon={Play} variant={subset ? "secondary" : "primary"} disabled={!available.length}
           onClick={() => play(available)}>{t("library.play")}</Button>
         <Button icon={ListEnd} disabled={!queueItems.length} onClick={() => player.append(queueItems)}>{t("player.appendQueue")}</Button>
         <Button icon={ListStart} disabled={!queueItems.length} onClick={() => player.playNext(queueItems)}>{t("player.playNext")}</Button>
         {tracks.some(tr => !tr.available) && <LibraryMissing scope="albums" ids={[a.id]}
           onRemoved={() => void navigate({ to: "/library", replace: true })} />}
+        {!editions.secondary && controls}
         {!!a.variants?.length && <div className="record-copies">
           <span className="record-muted">{t("library.copies")}</span>
           {a.variants.map(v => {
@@ -157,27 +174,22 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
         </div>}
       </div>
     </div>
-    <PublicationDetails indexed={a.publication} />
-    <LibraryEditions key={a.id} albumId={a.id} open={(id) => {
-      setMatchesOnly(false);
-      setOverride("");
-      void navigate({ to: "/library/album/$albumId", params: { albumId: String(id) }, replace: true,
-        search: {}, state: { libraryOrigin: { query: { preferred_format: "" }, filtered: false } }, resetScroll: false });
-    }} />
     {cover && <Dialog open size="lg" title={a.title} onClose={() => setCover(false)}>
       <img className="mx-auto max-h-[72dvh] object-contain" src={`api/library/albums/${a.id}/cover?size=1024`} alt={a.title} />
     </Dialog>}
-    <SimilarMusic key={a.id} kind="album" artist={a.artist} album={a.title}
-      load={(signal, lastfm) => api.similarAlbums(a.id, signal, lastfm)} />
-    <div className="record-tabs">
-      {(Object.keys(tabs) as Tab[]).map(name => {
+    <Tabs idPrefix="record" className="record-tabs" label={t("common.album")} value={tab}
+      onChange={next => show(next)} items={(Object.keys(tabs) as Tab[]).map(name => {
         const Icon = tabs[name];
-        return <button key={name} data-testid={`record-${name}`} aria-current={tab === name ? "page" : undefined} onClick={() => show(name)}>
+        return { value: name, testId: `record-${name}`, label: <>
           <Icon size={17} aria-hidden />{t(`record.${name}`)}
           {name === "metadata" && !!warnings && <span className="record-warn">{warnings}</span>}
-        </button>;
-      })}
+        </> };
+      })} />
+    <div hidden={tab !== "similar"} role="tabpanel" id="record-panel-similar" aria-labelledby="record-tab-similar">
+      <SimilarMusic key={a.id} kind="album" artist={a.artist} album={a.title}
+        load={(signal, lastfm) => api.similarAlbums(a.id, signal, lastfm)} />
     </div>
+    <TabPanel idPrefix="record" value={tab} active={tab !== "similar"}>
     {tracks.length > available.length && <Alert tone="warn">{t("library.missing")}</Alert>}
     {inspectFiles && metadata.isFetching && <Loading />}
     {inspectFiles && metadata.error && <Alert tone="error">{metadata.error.message}</Alert>}
@@ -186,7 +198,7 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
     <div className={selected ? "record-layout record-split" : "record-layout"}>
       <section className="min-w-0">
         {tab === "tracks" && <>
-          {filtered && <label className="mb-3 flex flex-wrap gap-2">
+          {subset && <label className="mb-3 flex flex-wrap gap-2">
             <input type="checkbox" checked={matchesOnly} onChange={e => setMatchesOnly(e.target.checked)} />
             {t("library.showMatches")} · {t("library.matchCount", { n: a.matched_tracks, total: tracks.length })}
           </label>}
@@ -201,13 +213,13 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
                   <span className="record-muted tabular-nums">{tr.track ?? "–"}</span>
                   <Button iconOnly size="sm" variant="ghost" icon={active && player.playing ? Pause : Play}
                     label={active && player.playing ? t("player.pause") : t("library.playTrack", { title: tr.title })}
-                    disabled={!playable} onClick={() => active ? player.toggle() : play(matchesOnly ? matched : available, tr.id)} />
+                    disabled={!playable} onClick={() => active ? player.toggle() : play(subset && matchesOnly ? matched : available, tr.id)} />
                   <div className="record-title">
                     <button className="block max-w-full text-left hover:underline" onClick={() => inspect(tr.id)}>{tr.title}</button>
                     {tr.artist && tr.artist !== a.artist && <span className="record-muted block">
                       <Credits names={tr.tags.ARTIST ?? [tr.artist]} />
                     </span>}
-                    {filtered && tr.matched && <Badge tone="info">{t("library.match")}</Badge>}
+                    {subset && tr.matched && <Badge tone="info">{t("library.match")}</Badge>}
                     {!playable && <Badge tone="warn" className="whitespace-normal">{tr.issue ? t(`library.issue.${tr.issue}`) : t("library.offline")}</Badge>}
                   </div>
                   <span className="record-format record-muted">{trackQuality(tr.playback ?? tr, true)}</span>
@@ -224,10 +236,13 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
             })}</ol>
           </section>)}
         </>}
+        {tab === "metadata" && <PublicationDetails indexed={a.publication} />}
         {tab === "metadata" && <LibraryAlbumMetadata data={data} inspect={inspect} />}
+        {tab === "files" && editions.secondary && controls}
         {tab === "files" && <LibraryFiles data={data} album={a} extras={metadata.data?.extras ?? []} inspect={inspect} />}
       </section>
       {selected && <LibraryTrackPanel row={selected} data={data} inspect={inspect} />}
     </div>
+    </TabPanel>
   </article>;
 }
