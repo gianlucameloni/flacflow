@@ -61,3 +61,11 @@ def test_store_track_id_never_matches_an_album_id():
     a = track(1, QOBUZ_TRACK_ID=["55"])
     assert align([a], [track(2, "Other", QOBUZ_TRACK_ID=["55"])]) == {1: (2, "provider")}
     assert not align([a], [track(2, "Other", QOBUZ_ALBUM_NUMERIC_ID=["55"])])
+
+
+def test_local_store_recording_requires_consensus():
+    one = track(1, QOBUZ_TRACK_ISRC=["USSM12504031"])
+    two = track(2, "Other", ISRC=["USSM12504031"])
+    assert align([one], [two]) == {1: (2, "ISRC")}
+    conflict = track(1, ISRC=["USSM12504031"], QOBUZ_TRACK_ISRC=["USSM12504032"])
+    assert align([conflict], [two]) == {1: (None, "uncertain")}

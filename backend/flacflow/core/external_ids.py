@@ -76,3 +76,17 @@ def update(session: Session, folder_id: int, targets):
         )
     if batch:
         session.execute(insert(LibraryEvidence), batch)
+
+
+def from_track(track):
+    """Consult original catalog fields locally even after a whitelist rule."""
+    result = dict(track.current_tags)
+    for field in (*REGISTRY, *CATALOG_FIELDS):
+        if not tags.get_values(result, field) and (values := tags.get_values(track.original_tags, field)):
+            result[field] = values
+    return result
+
+
+def numeric(values, field):
+    raw = single(values, field)
+    return int(raw) if raw.isascii() and raw.isdigit() and 0 < len(raw) <= 7 and int(raw) else None

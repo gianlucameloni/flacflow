@@ -185,7 +185,8 @@ def summary_findings(
     from .track_coverage import coverage
 
     report = coverage(tracks)
-    if any(row["state"] == "partial" and row["missing"] for row in report["rows"]):
+    if ((report["store_count"] or 0) > len(tracks)
+            or any(row["state"] == "partial" and row["missing"] for row in report["rows"])):
         out.append(make("partial:" + _digest(report), tiers.NOTE, Msg("finding.partial")))
     for f in format_items(tracks, date_precision):  # always on, like the disc total: it needs no rule (DESIGN 18.17)
         tag = f["tag"]

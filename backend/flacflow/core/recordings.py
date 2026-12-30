@@ -41,6 +41,12 @@ def identifiers(values: dict) -> tuple[dict[str, str], bool]:
     invalid = False
     for key in ("MUSICBRAINZ_TRACKID", "ISRC"):
         raw = [v for v in tags.get_values(values, key) if v.strip()]
+        if key == "ISRC":
+            aliases = [v for v in tags.get_values(values, "QOBUZ_TRACK_ISRC") if v.strip()]
+            if not raw:
+                raw = aliases
+            elif aliases and (len(aliases) > 1 or tag_formats.canonical(key, aliases[0]) != tag_formats.canonical(key, raw[0])):
+                invalid = True
         if not raw:
             continue
         value = tag_formats.canonical(key, raw[0])

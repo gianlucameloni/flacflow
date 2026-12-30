@@ -9,7 +9,7 @@ from sqlmodel import Session, col, select
 from ..db.models import Album, AlbumRelease, LibraryAlbum, LibraryFolder, LibraryTrack, Track
 from ..i18n import fail
 from ..settings import Settings
-from . import publication_view, recordings, sources, summary
+from . import external_ids, publication_view, recordings, sources, summary
 from . import tags as T
 from .library import Access
 from .library_matches import _identity
@@ -73,7 +73,7 @@ def compare(session: Session, settings: Settings, album: Album, other_id: int, *
                           tags={**old.album_tags, **(old.browse_tags or {}), "TITLE": [old.title], "ARTIST": [old.artist]}))
     available = bool(left and right) and all(t["available"] for t in left + right)
     matches = recordings.align(
-        [recordings.recording(item, audio_key(row.audio_md5, row.sample_rate, row.bit_depth, row.channels)
+        [recordings.recording({**item, "tags": external_ids.from_track(row)}, audio_key(row.audio_md5, row.sample_rate, row.bit_depth, row.channels)
                               if not row.lossy else None)
          for row, item in zip(incoming, left, strict=True) if item["available"]],
         [recordings.recording(item, row.audio_key)
@@ -115,7 +115,7 @@ def compare(session: Session, settings: Settings, album: Album, other_id: int, *
                 except (OSError, ValueError, mutagen.MutagenError, lossy.LossyError):
                     item["incomplete"] = True
         result["publication"] = {
-            "incoming": publication_view.summary([t["tags"] for t in left]),
+            "incoming": publication_view.summary([external_ids.from_track(t) for t in incoming]),
             "indexed": publication_view.summary([t["tags"] for t in right]),
         }
         result["cover"] = bool(other.cover_path or other.cover_audio)

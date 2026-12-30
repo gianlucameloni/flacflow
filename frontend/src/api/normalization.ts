@@ -13,7 +13,7 @@ export interface ExportDestinationSummary {
 }
 
 type PublicationHints = Record<string, {
-  ids: number[]; value: string | null; conflict: boolean; sources: Record<string, string[]>;
+  tag?: string; ids: number[]; value: string | null; conflict: boolean; sources: Record<string, string[]>;
 }>;
 
 export interface RulePreview {
