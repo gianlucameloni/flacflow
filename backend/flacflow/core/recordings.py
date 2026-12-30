@@ -58,6 +58,8 @@ def identifiers(values: dict) -> tuple[dict[str, str], bool]:
 def _keys(row: Recording, kind: str) -> set:
     if kind == "audio":
         return {row.audio} if row.audio else set()
+    if kind == "title":
+        return set(row.titles)
     if kind == "metadata":
         return {(row.position, name) for name in row.titles} if row.position[1] else set()
     return {row.ids[kind]} if kind in row.ids else set()
@@ -79,20 +81,21 @@ def align(left: list[Recording], right: list[Recording]) -> dict[int, tuple[int 
         a = _index(left, kind)
         b = _index(right, kind)
         if kind == "audio":
-            # Repeated silence or intros may share PCM. Require a unique position and title too.
+            # Repeated silence or intros may share PCM. Use a unique title if numbering is missing.
             for key in a.keys() & b.keys():
                 if len(a[key]) == len(b[key]) == 1:
                     continue
-                x, y = _index(a[key], "metadata"), _index(b[key], "metadata")
+                tie = "metadata" if all(t.position[1] for t in a[key] + b[key]) else "title"
+                x, y = _index(a[key], tie), _index(b[key], tie)
                 for row in a[key]:
-                    keys = _keys(row, "metadata") & y.keys()
+                    keys = _keys(row, tie) & y.keys()
                     candidates = {y[k][0].id for k in keys if len(y[k]) == 1}
                     if len(candidates) != 1 or any(len(y[k]) != 1 for k in keys):
                         continue
                     target = y[next(iter(keys))][0]
                     if any(
                         k in x and (len(x[k]) != 1 or x[k][0] != row)
-                        for k in _keys(target, "metadata")
+                        for k in _keys(target, tie)
                     ):
                         continue
                     result[row.id] = (target.id, "audio")

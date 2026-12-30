@@ -48,3 +48,10 @@ def test_repeated_pcm_requires_unambiguous_metadata():
     for rows in ([a, b], [b, a]):
         assert align(rows, [c]) == {1: (3, "audio")}
     assert align([a, track(4, audio="abc")], [c]) == {1: (None, "uncertain"), 4: (None, "uncertain")}
+
+
+def test_repeated_pcm_with_missing_numbers_requires_a_unique_title():
+    left = [track(1, "Opening", 1, "abc"), track(2, "Static", 2, "abc")]
+    right = [track(3, "Static", None, "abc"), track(4, "Opening", None, "abc")]
+    assert align(left, right) == {1: (4, "audio"), 2: (3, "audio")}
+    assert align(left, right + [track(5, "Static", None, "abc")])[2] == (None, "uncertain")
