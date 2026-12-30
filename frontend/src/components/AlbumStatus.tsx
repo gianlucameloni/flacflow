@@ -277,6 +277,9 @@ export function AlbumInfo({ album, coverInfo, onSpectrogram, onFocusTag }: { alb
         {album.coverage && <details className="mb-3 text-sm" open={album.coverage.rows.some(r => r.state === "partial") || undefined}>
           <summary>{t("trackCoverage.title")}</summary>
           <p>{t("trackCoverage.discs", { before: album.coverage.discs.join(", ") || "–", now: album.coverage.current_discs.join(", ") || "–" })}</p>
+          {album.coverage.store_count && <p>{t("trackCoverage.storeCount", { local: album.track_count, declared: album.coverage.store_count })}</p>}
+          {album.coverage.store_duration && <p>{t("trackCoverage.storeDuration", { local: Math.round(album.duration), declared: album.coverage.store_duration })}</p>}
+          {!!album.coverage.different_duration?.length && <p>{t("trackCoverage.timings", { n: album.coverage.different_duration.length })}</p>}
           {album.coverage.rows.map(row => <div key={row.disc} className="mt-2">
             <strong>{t("trackCoverage.row", { disc: row.disc, n: row.count })} · {t(`trackCoverage.${row.state}` as const)}</strong>
             <p>{t("trackCoverage.totals", { before: row.original.join(", ") || "–", now: row.current.join(", ") || "–" })}</p>

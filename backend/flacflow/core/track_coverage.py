@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 
+from . import external_ids
 from . import tags as T
 
 
@@ -99,4 +100,16 @@ def coverage(tracks):
             )
         )
         offset += len(group)
-    return dict(discs=sorted(discs), current_discs=sorted(current_discs), rows=rows)
+    catalog = [external_ids.from_track(t) for t in tracks]
+
+    def common(field):
+        values = {external_ids.numeric(t, field) for t in catalog}
+        return next(iter(values)) if len(values) == 1 else None
+
+    count = common("QOBUZ_ALBUM_TRACKS_COUNT")
+    duration = common("QOBUZ_ALBUM_DURATION")
+    different = [t.id for t, values in zip(tracks, catalog, strict=True)
+                 if (seconds := external_ids.numeric(values, "QOBUZ_TRACK_DURATION"))
+                 and t.duration and abs(seconds - t.duration) > 2]
+    return dict(discs=sorted(discs), current_discs=sorted(current_discs), rows=rows,
+                store_count=count, store_duration=duration, different_duration=different)

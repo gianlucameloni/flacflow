@@ -7,7 +7,7 @@ FIELDS = ("EDITION", "DATE", "ORIGINALDATE", "LABEL", *RELEASE_FIELDS, *ALBUM_ID
 
 
 def identifiers(rows: list[dict]) -> dict[str, str | None]:
-    barcode = evidence(rows, "BARCODE")["value"]
+    barcode = evidence(rows, "BARCODE", store=True)["value"]
     return {"barcode_key": value_key("BARCODE", barcode) if barcode and barcode.strip("0 -") else None,
             "discogs_id": evidence(rows, "DISCOGS_RELEASE_ID")["value"]}
 
@@ -15,7 +15,7 @@ def identifiers(rows: list[dict]) -> dict[str, str | None]:
 def summary(rows: list[dict]) -> dict:
     result = {}
     for key in FIELDS:
-        item = evidence(rows, key)
+        item = evidence(rows, key, store=True)
         if not item["sources"]:
             continue
         status = "conflict" if item["conflict"] else "complete" if item["value"] else "partial"

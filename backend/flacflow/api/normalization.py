@@ -112,12 +112,18 @@ def _edition_hint(tracks: list[Track]) -> str | None:
 
 
 def _publication_review(tracks: list[Track], schema: tag_schema.Schema) -> dict:
+    from ..core import store_hints
+
     hints = {}
-    tags = [t.current_tags for t in tracks]
+    tags = [store_hints.local_tags(t) for t in tracks]
     title = _edition_hint(tracks)
     allowed = set(tag_schema.whitelist_tags(schema))
-    for key, aliases in publication.ALIASES.items():
-        info = publication.evidence(tags, key)
+    hints.update(store_hints.recording_hints(tracks, allowed))
+    for key in dict.fromkeys([*publication.ALIASES, *publication.STORE_ALIASES]):
+        if key == "ISRC":
+            continue
+        aliases = (*publication.ALIASES.get(key, ()), *publication.STORE_ALIASES.get(key, ()))
+        info = publication.evidence(tags, key, store=True)
         sources = info["sources"]
         if not any(k in sources for k in aliases):
             continue
@@ -248,11 +254,16 @@ def append_local(
     edits: list[LocalEdit], mine: dict[int, Track], schema: tag_schema.Schema, precision: str,
     ops: dict[int, list[overlay.TagOp]], seen: set[tuple[int, str]],
 ) -> None:
+    hints = (_publication_review(list(mine.values()), schema)["publication"]
+             if any(edit.source == "alias" for edit in edits) else {})
     for edit in edits:
         tag = edit.tag.upper()
         alias = edit.source == "alias"
         if alias:
-            hint = _publication_review(list(mine.values()), schema)["publication"].get(tag)
+            key = f"ISRC:{edit.track_ids[0]}" if tag == "ISRC" and len(edit.track_ids) == 1 else tag
+            hint = hints.get(key)
+            if hint and hint.get("tag", tag) != tag:
+                raise fail(409, "edition.preview_changed")
             if (not hint or edit.value != hint["value"] or sorted(edit.track_ids) != sorted(hint["ids"])):
                 raise fail(409, "edition.preview_changed")
         if (not alias and tag != "EDITION" and not online_fill.in_schema(tag, schema)) or tag in T.UNWRITTEN_KEYS or tag.endswith(("_INTL", "_ORIGINAL")):

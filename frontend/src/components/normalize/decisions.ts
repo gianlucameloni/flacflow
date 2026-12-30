@@ -135,11 +135,13 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
   const removed = (ids: number[], tag: string) => ids.some((id) => ctx.removed?.[id]?.includes(tag));
   const filled = (id: number, tag: string) => values(id, tag).some((v) => v.trim());
   const aliases = new Set<string>();
-  for (const [tag, hint] of Object.entries(ctx.publication ?? {})) {
-    const source = Object.entries(hint.sources).map(([k, values]) => k + " · " + values.join(" / ")).join(" · ");
+  for (const [field, hint] of Object.entries(ctx.publication ?? {})) {
+    const tag = hint.tag ?? field;
+    const name = hint.tag ? values(hint.ids[0]!, "TITLE")[0] ?? tracks.find(track => track.id === hint.ids[0])?.filename : undefined;
+    const source = (name ? name + " · " : "") + Object.entries(hint.sources).map(([k, values]) => k + " · " + values.join(" / ")).join(" · ");
     aliases.add(tag);
     const ids = hint.value ? hint.ids : [];
-    add({ key: idOf(tag, ids), tag, ids, current: hint.value ? "" : source, value: hint.value ?? "",
+    add({ key: idOf(tag, hint.ids), tag, ids, current: hint.value ? "" : source, value: hint.value ?? "",
       required: required.includes(tag), selected: false, alias: source, conflict: hint.conflict, scope: "album" });
   }
   if (ctx.edition_hint !== undefined && !aliases.has("EDITION") && all.length && !removed(all, "EDITION") && all.every(id => !filled(id, "EDITION"))) {

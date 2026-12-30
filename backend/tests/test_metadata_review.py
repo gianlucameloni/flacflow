@@ -847,3 +847,42 @@ def test_publication_values_need_consistent_evidence():
     assert evidence([{"ALBUMVERSION": ["Expanded"]}, {}], "EDITION")["value"] is None
     assert evidence([{"UPC": ["012345678904"]}], "BARCODE")["value"] is None
     assert evidence([{"COUNTRY": ["US"]}], "RELEASECOUNTRY")["value"] is None
+
+
+def test_store_aliases_keep_track_boundaries_and_original_titles(client, draft):
+    url, _, ids = draft
+    context = url.replace("metadata-review", "normalization")
+    first = ids[0]
+    assert client.patch("/api/tracks/tags", json={"track_ids": [first], "ops": [
+        {"op": "set", "key": "QOBUZ_TRACK_ISRC", "values": ["USSM12504031"]},
+    ]}).is_success
+    ctx = client.get(context).json(raw=True)
+    hint = ctx["publication"][f"ISRC:{first}"]
+    assert hint["ids"] == [first] and hint["value"] == "USSM12504031"
+    edit = {"tag": "ISRC", "value": hint["value"], "source": "alias", "track_ids": ids}
+    body = {"revision": ctx["review_revision"], "matrix": True, "draft_version": ctx["version"], "local_edits": [edit]}
+    assert client.post(url + "/preview", json=body).status_code == 409
+    edit["track_ids"] = [first]
+    assert client.post(url + "/apply", json=body).is_success
+    assert tags_of(client, first)["ISRC"] == ["USSM12504031"]
+    assert "ISRC" not in tags_of(client, ids[1])
+
+
+def test_catalog_data_after_whitelist():
+    from flacflow.api.normalization import _publication_review
+    from flacflow.core.tag_schema import default_schema
+    from flacflow.core.track_coverage import coverage
+    from flacflow.db.models import Track
+
+    original = {"QOBUZ_ALBUM_UPC": ["0196873722672"], "QOBUZ_ALBUM_TRACKS_COUNT": ["15"],
+                "QOBUZ_TRACK_DURATION": ["243"], "QOBUZ_ALBUM_LABEL": ["Columbia"], "LABEL": ["Columbia"],
+                "QOBUZ_ALBUM_RELEASE_DATE_ORIGINAL": ["2025-11-07"], "QOBUZ_ALBUM_MEDIA_COUNT": ["1"]}
+    row = Track(id=42, current_tags={"TITLE": ["Night"], "TITLE_ORIGINAL": ["夜"]}, original_tags=original, duration=245)
+    hints = _publication_review([row], default_schema())["publication"]
+    assert hints["BARCODE"]["value"] == "0196873722672"
+    assert hints["LABEL"]["value"] is None
+    assert hints["ORIGINALDATE"]["value"] == "2025-11-07"
+    assert hints["DISCTOTAL"]["value"] == "1"
+    assert "TRACKTOTAL" not in hints and "EDITION" not in hints
+    assert coverage([row])["store_count"] == 15
+    assert not coverage([row])["different_duration"]

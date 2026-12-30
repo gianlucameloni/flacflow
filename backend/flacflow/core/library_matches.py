@@ -73,7 +73,7 @@ def matches(session: Session, access: Access, ws: Workspace | None) -> dict[str,
     for aid, rows in tracks.items():
         artist = common([T.get_first(t.current_tags, "ALBUMARTIST") or T.get_first(t.current_tags, "ARTIST") for t in rows])
         title = common([T.get_first(t.current_tags, "ALBUM") for t in rows])
-        values = [t.current_tags for t in rows]
+        values = [external_ids.from_track(t) for t in rows]
         for key in external_ids.keys(values):
             evidence["external"][key].add(aid)
         codes[aid] = _codes(values)

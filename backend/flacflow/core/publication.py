@@ -31,6 +31,8 @@ def value_key(tag: str, raw: str) -> str:
     value = canonical(tag, raw)
     if not value:
         return ""
+    if tag == "DISCTOTAL" and value.isascii() and value.isdigit() and len(value) <= 4:
+        return value.lstrip("0")
     if tag == "BARCODE":
         return value.zfill(13) if value.isascii() and value.strip("0") else ""
     if tag == "DISCOGS_RELEASE_ID" and not (value.isascii() and value.isdigit() and value.strip("0")):
@@ -38,11 +40,20 @@ def value_key(tag: str, raw: str) -> str:
     return " ".join(value.casefold().split())
 
 
-def evidence(rows: list[dict], tag: str) -> dict:
+STORE_ALIASES = {
+    "BARCODE": ("QOBUZ_ALBUM_UPC",),
+    "LABEL": ("QOBUZ_ALBUM_LABEL",),
+    "ORIGINALDATE": ("QOBUZ_ALBUM_RELEASE_DATE_ORIGINAL",),
+    "DISCTOTAL": ("QOBUZ_ALBUM_MEDIA_COUNT",),
+    "ISRC": ("QOBUZ_TRACK_ISRC",),
+}
+
+
+def evidence(rows: list[dict], tag: str, *, store: bool = False) -> dict:
     """Require one consistent value per track, preserving source names for review."""
     from .tags import get_values
 
-    names = (tag, *ALIASES.get(tag, ()))
+    names = (tag, *ALIASES.get(tag, ()), *(STORE_ALIASES.get(tag, ()) if store else ()))
     sources = {}
     seen = set()
     complete = True
