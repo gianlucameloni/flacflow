@@ -60,7 +60,7 @@ function ReviewTable({ tracks, scope, proposals, choices, setChoices, precision,
   const paired = new Set(pairs.values());
   const pendingField = (p: Proposal) => {
     const pick = selection(p, choices);
-    return !pick.checked && (p.conflict || (p.ids.length > 0 && p.current !== pick.value) ||
+    return !pick.checked && ((p.barcodeStatus && p.barcodeStatus !== "verified") || p.conflict || (p.ids.length > 0 && p.current !== pick.value) ||
       (!p.current && !p.intl));
   };
   const rows = fields.filter((p) => {
@@ -189,7 +189,7 @@ function ReviewTable({ tracks, scope, proposals, choices, setChoices, precision,
                   >
                     <td>
                       {!editable ? (
-                        p.conflict ? (
+                        p.conflict || (p.barcodeStatus && p.barcodeStatus !== "verified") ? (
                           "—"
                         ) : (
                           <span className="norm-ok" aria-label={t("norm.matches")}>
@@ -216,7 +216,11 @@ function ReviewTable({ tracks, scope, proposals, choices, setChoices, precision,
                       </small>}
                       {p.disc && <small>{t("norm.forDisc", { disc: p.disc, n: p.ids.length })}</small>}
                       {p.required && <small className="norm-required">{t("norm.required")}</small>}
-                      {(p.conflict || (p.current && editable && p.current !== pick.value)) && (
+                      {p.barcodeStatus ? (
+                        <small className={p.barcodeStatus === "verified" ? "norm-ok" : "text-amber-800 dark:text-amber-300"}>
+                          {t(`norm.barcode.${p.barcodeStatus}`)}
+                        </small>
+                      ) : (p.conflict || (p.current && editable && p.current !== pick.value)) && (
                         <small className="text-amber-800 dark:text-amber-300">{t("metadata.conflicts")}</small>
                       )}
                       {!editable && !p.conflict && !p.alias && <small className="norm-ok">{t("norm.matches")}</small>}
@@ -233,7 +237,7 @@ function ReviewTable({ tracks, scope, proposals, choices, setChoices, precision,
                     </td>
                     <td>
                       {!editable && p.alias ? (
-                        t(p.conflict ? "metadata.conflicts" : "norm.checkPublication")
+                        p.barcodeStatus ? t(`norm.barcodeHelp.${p.barcodeStatus}`) : t(p.conflict ? "metadata.conflicts" : "norm.checkPublication")
                       ) : !editable ? (
                         p.current
                       ) : (

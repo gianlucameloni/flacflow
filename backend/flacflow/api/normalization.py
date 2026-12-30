@@ -143,7 +143,15 @@ def _publication_review(
         aliases = (*publication.ALIASES.get(key, ()), *publication.STORE_ALIASES.get(key, ()))
         info = publication.evidence(tags, key, store=True)
         sources = info["sources"]
-        if not any(k in sources for k in aliases):
+        has_alias = any(k in sources for k in aliases)
+        if key == "BARCODE" and sources:
+            status = tag_formats.barcode_status(sources)
+            if status != "verified" or (has_alias and info["value"] and all(
+                    not online_fill.blank(t.current_tags, key) for t in tracks)):
+                hints[key] = {**info, "value": None, "ids": [], "barcode_status": status,
+                              "conflict": status == "different"}
+                continue
+        if not has_alias:
             continue
         if key == "EDITION" and title and info["value"] and title.casefold() != info["value"].casefold():
             info["conflict"] = True
