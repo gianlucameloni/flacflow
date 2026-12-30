@@ -55,3 +55,9 @@ def test_repeated_pcm_with_missing_numbers_requires_a_unique_title():
     right = [track(3, "Static", None, "abc"), track(4, "Opening", None, "abc")]
     assert align(left, right) == {1: (4, "audio"), 2: (3, "audio")}
     assert align(left, right + [track(5, "Static", None, "abc")])[2] == (None, "uncertain")
+
+
+def test_store_track_id_never_matches_an_album_id():
+    a = track(1, QOBUZ_TRACK_ID=["55"])
+    assert align([a], [track(2, "Other", QOBUZ_TRACK_ID=["55"])]) == {1: (2, "provider")}
+    assert not align([a], [track(2, "Other", QOBUZ_ALBUM_NUMERIC_ID=["55"])])

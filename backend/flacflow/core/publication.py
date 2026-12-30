@@ -23,8 +23,11 @@ KEEP = (
 
 def value_key(tag: str, raw: str) -> str:
     """Compare equivalent UPC-A and EAN-13 values without changing stored digits."""
+    from .external_ids import REGISTRY, key
     from .tag_formats import canonical
 
+    if tag in REGISTRY:
+        return key(tag, raw.strip()) or ""
     value = canonical(tag, raw)
     if not value:
         return ""

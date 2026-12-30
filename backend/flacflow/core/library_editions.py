@@ -12,6 +12,7 @@ from ..db.models import (
     EditionFavorite,
     EditionRejection,
     LibraryAlbum,
+    LibraryEvidence,
     LibraryFolder,
     LibraryTrack,
 )
@@ -127,6 +128,9 @@ def describe(session: Session, access: Access, album: LibraryAlbum, profile: int
     by_id = {c.album_id: c for c in members if c.album_id}
     pref = session.get(EditionFavorite, (profile, anchor.family)) if anchor else None
     filters = [col(LibraryAlbum.id).in_([album.id, *by_id])]
+    hints = session.exec(select(LibraryEvidence.value).where(LibraryEvidence.album_id == album.id)).all()
+    if hints:
+        filters.append(col(LibraryAlbum.id).in_(select(LibraryEvidence.album_id).where(col(LibraryEvidence.value).in_(hints))))
     if album.family_key:
         filters.append(LibraryAlbum.family_key == album.family_key)
     if album.release_group_id:

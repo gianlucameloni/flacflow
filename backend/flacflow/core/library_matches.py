@@ -9,8 +9,16 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
-from ..db.models import AlbumRelease, LibraryAlbum, LibraryFolder, LibraryTrack, Track, Workspace
-from . import publication_view, recordings
+from ..db.models import (
+    AlbumRelease,
+    LibraryAlbum,
+    LibraryEvidence,
+    LibraryFolder,
+    LibraryTrack,
+    Track,
+    Workspace,
+)
+from . import external_ids, publication_view, recordings
 from . import tags as T
 from .editions import family_key, split_title
 from .library import Access, album_view, common, metadata_key
@@ -57,7 +65,7 @@ def matches(session: Session, access: Access, ws: Workspace | None) -> dict[str,
     selected = {row.album_id: row.release for row in session.exec(
         select(AlbumRelease).where(AlbumRelease.workspace_id == ws.id)
     )}
-    evidence: dict[str, dict[str, set[int]]] = {k: defaultdict(set) for k in ("audio", "release", "group", "tags", "family", "barcode_key", "discogs_id")}
+    evidence: dict[str, dict[str, set[int]]] = {k: defaultdict(set) for k in ("external", "audio", "release", "group", "tags", "family", "barcode_key", "discogs_id")}
     workspace_audio: dict[int, Counter[str]] = {}
     editions = {}
     publications = {}
@@ -66,6 +74,8 @@ def matches(session: Session, access: Access, ws: Workspace | None) -> dict[str,
         artist = common([T.get_first(t.current_tags, "ALBUMARTIST") or T.get_first(t.current_tags, "ARTIST") for t in rows])
         title = common([T.get_first(t.current_tags, "ALBUM") for t in rows])
         values = [t.current_tags for t in rows]
+        for key in external_ids.keys(values):
+            evidence["external"][key].add(aid)
         codes[aid] = _codes(values)
         publications[aid] = publication_view.summary(values)
         editions[aid] = publications[aid].get("EDITION", {}).get("value") or split_title(title or "")[1]
@@ -86,7 +96,9 @@ def matches(session: Session, access: Access, ws: Workspace | None) -> dict[str,
     candidates: dict[int, dict[int, set[str]]] = defaultdict(lambda: defaultdict(set))
     for basis, keys in evidence.items():
         for batch in _chunks(list(keys)):
-            if basis == "audio":
+            if basis == "external":
+                query = select(LibraryEvidence.album_id, LibraryEvidence.value).where(col(LibraryEvidence.value).in_(batch))
+            elif basis == "audio":
                 query = select(LibraryTrack.album_id, LibraryTrack.audio_key).distinct().where(col(LibraryTrack.audio_key).in_(batch))
             else:
                 column = {"barcode_key": col(LibraryAlbum.barcode_key), "discogs_id": col(LibraryAlbum.discogs_id),
@@ -95,7 +107,7 @@ def matches(session: Session, access: Access, ws: Workspace | None) -> dict[str,
                 query = select(LibraryAlbum.id, column).where(column.in_(batch))
             for library_id, key in session.exec(query):
                 for aid in keys[key]:
-                    candidates[library_id][aid].add(basis)
+                    candidates[library_id][aid].add("family" if basis == "external" and key.startswith("family:") else basis)
 
     roots: dict[int, Path | None] = {}
     results: dict[int, list[dict[str, Any]]] = defaultdict(list)

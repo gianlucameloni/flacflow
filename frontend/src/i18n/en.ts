@@ -94,6 +94,8 @@ export const en: Record<MessageKey, Message> = {
   "trackCoverage.inconsistent": "Check numbering",
   "trackCoverage.continuous": "Continuous numbering",
   "trackCoverage.missing": "Missing positions (up to 10) · {numbers}",
+  "align.product": "Same catalog ID at the same store",
+  "align.provider": "Same track ID at the same store",
   "publication.details": "Release details",
   "publication.field": "Tag",
   "publication.conflicting": "Conflicting or invalid values",

@@ -94,6 +94,8 @@ export const it = {
   "trackCoverage.inconsistent": "Verifica la numerazione",
   "trackCoverage.continuous": "Numerazione continua",
   "trackCoverage.missing": "Posizioni mancanti (fino a 10) · {numbers}",
+  "align.product": "Stesso ID album nello stesso negozio",
+  "align.provider": "Stesso ID traccia nello stesso negozio",
   "publication.details": "Dati della pubblicazione",
   "publication.field": "Tag",
   "publication.conflicting": "Valori discordanti o non validi",

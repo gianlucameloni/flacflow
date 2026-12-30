@@ -16,6 +16,7 @@ from ..settings import Settings
 from . import artist_credits, covers, intl_compose, overlay, sources, versions
 from . import tags as T
 from .export.profiles import get_intl_format
+from .external_ids import CATALOG_FIELDS, REGISTRY
 from .paths import UnsafePathError
 from .publication import KEEP
 from .summary import effective_disc
@@ -35,7 +36,7 @@ _AUDIO_TAGS = {
     "ENCODER_SETTINGS",
 }
 _EDITION_TAGS = {
-    *KEEP, "LABEL", "PUBLISHER", "DATE", "YEAR", "ALBUMDATE", "RELEASEDATE", "ORIGINALDATE",
+    *REGISTRY, *CATALOG_FIELDS, *KEEP, "LABEL", "PUBLISHER", "DATE", "YEAR", "ALBUMDATE", "RELEASEDATE", "ORIGINALDATE",
     "ORIGINALYEAR", "EDITION",
 }
 _DURATION_TOLERANCE = 2.0

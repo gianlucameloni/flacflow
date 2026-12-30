@@ -147,6 +147,8 @@ and files untouched. Use the *Missing* filter to find incomplete tags or missing
 
 ### Editions and preferred copies
 
+FlacFlow checks original and international album names when looking for related copies. A shared store album ID can also suggest a comparison. The first supported store fields are QOBUZ_ALBUM_ID, QOBUZ_ALBUM_NUMERIC_ID and QOBUZ_TRACK_ID. Each ID has its own scope. An album ID must agree across all tracks. These comparisons run locally, without contacting the store. A later scan can recover only what remains in the exported files.
+
 After upgrading, refresh indexed folders to read publication tags from existing files. *Release details* shows each source tag, including aliases. A missing value on some tracks or conflicting values remain visible. In Workspace, *Compare purchase* puts the two releases side by side. A shared barcode or Discogs release ID suggests a comparison without joining albums.
 
 Use *Compare track lists* inside *Manage editions* or *Compare purchase*. Match audio first, then recording IDs and ISRCs, then position and compatible titles. Original and international spellings count even when the displayed titles differ. A shared ISRC can span different masters. Check uncertain rows and tracks on just one side before deciding whether to link the albums. In a purchase, use *Pair tracks* to accept a suggestion. The comparison in Library is read-only.

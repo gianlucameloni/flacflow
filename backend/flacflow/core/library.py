@@ -24,7 +24,7 @@ from sqlmodel import Session, col, select
 from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack, LibraryTrackValue, utcnow
 from ..i18n import LocalizedError, Msg, error_msg
 from ..settings import Settings
-from . import publication_view
+from . import external_ids, publication_view
 from . import tags as T
 from .editions import family_key
 from .events import EventBus
@@ -567,6 +567,7 @@ class LibraryIndex:
                 folder.track_count -= 1
                 affected[album.id] = (album, folder)
             session.flush()
+            refreshed = defaultdict(list)
             for album, folder in affected.values():
                 kept = session.exec(select(LibraryTrack).where(LibraryTrack.album_id == album.id)
                                     .order_by(col(LibraryTrack.id))).all()
@@ -575,6 +576,9 @@ class LibraryIndex:
                     folder.album_count -= 1
                     continue
                 _summarize(album, list(kept))
+                refreshed[folder.id].append((album.id, [{**t.album_tags, **(t.browse_tags or {})} for t in kept]))
+            for fid, groups in refreshed.items():
+                external_ids.update(session, fid, groups)
             session.commit()
         self.bus.publish("library.changed", {})
         return {"removed": len(missing)}
@@ -720,6 +724,10 @@ class LibraryIndex:
                     if len(facets) >= 256:
                         write_values()
             write_values()  # attach existing tracks to their new album before cascading old albums
+            external_ids.update(session, folder_id, (
+                (a.id, [] if absent.get(a.id) else [{**r["album_tags"], **(r.get("browse_tags") or {})} for r in rows])
+                for a, rows, _ in targets
+            ))
             for album, rows, _ in targets:
                 album.track_count = len(rows) + len(absent.pop(album.id, []))
             for album in albums.values():

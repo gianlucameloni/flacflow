@@ -133,7 +133,7 @@ export function LibraryNotice({ hints, albums, review }: {
             <div key={m.album.id} className="mt-1 flex flex-wrap items-center gap-2">
               <Badge tone="info">{m.kind === "audio"
                 ? t(m.partial ? "library.partial" : "library.audio", { n: m.matched_tracks, total: m.workspace_tracks, other: m.library_tracks })
-                : t(m.kind === "release" ? "library.release" : m.basis.includes("discogs_id") ? "publication.discogs"
+                : t(m.kind === "release" ? "library.release" : m.basis.includes("external") ? "align.product" : m.basis.includes("discogs_id") ? "publication.discogs"
                   : m.basis.includes("barcode_key") ? "publication.barcode" : m.basis.includes("group") ? "library.sameGroup"
                   : m.basis.includes("tags") ? "library.metadata" : "library.sameFamily")}</Badge>
               {!!m.isrc_common && <Badge>{t("align.codes", { common: m.isrc_common, a: m.isrc_incoming ?? 0, b: m.isrc_existing ?? 0 })}</Badge>}
