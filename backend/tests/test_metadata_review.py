@@ -953,3 +953,71 @@ def test_barcode_review_diagnoses_without_rewriting(code, alias, status):
     if status in {"format", "checksum"}:
         assert online_fill.local_barcode({42: tags}) is None
         assert publication_view.identifiers([tags])["barcode_key"] is None
+
+
+@pytest.mark.parametrize(("flag", "label"), [
+    (" Deluxe ", "Deluxe Edition"), ("expanded", "Expanded Edition"),
+    ("super-deluxe", "Super Deluxe Edition"), ("anniversary", "Anniversary Edition"),
+    ("REMASTERED", "Remastered"),
+])
+def test_local_release_flag_survives_cleanup_as_suggestion_only(flag, label):
+    from flacflow.api.normalization import _publication_review
+    from flacflow.core.tag_schema import default_schema
+
+    current = {"ALBUM": ["Neighborhoods"], "TITLE": ["Wind"], "TITLE_ORIGINAL": ["風"]}
+    original = {**current, "QOBUZ_ALBUM_RELEASE_TAGS": [flag]}
+    tracks = [Track(id=i, current_tags=current, original_tags=original) for i in range(1, 15)]
+    hint = _publication_review(tracks, default_schema())["publication"]["EDITION"]
+    assert hint["value"] == label and hint["ids"] == list(range(1, 15))
+    assert hint["editable"] and not hint["conflict"]
+    assert all(t.current_tags == current and "EDITION" not in t.current_tags for t in tracks)
+
+
+def test_release_flags_require_consensus_and_respect_decisions():
+    from flacflow.api.normalization import _publication_review
+    from flacflow.core.tag_schema import default_schema
+
+    key = "QOBUZ_ALBUM_RELEASE_TAGS"
+
+    def review(*rows, removed=False):
+        tracks = [Track(id=i, current_tags=row, original_tags={"EDITION": ["My Edition"]} if removed else row)
+                  for i, row in enumerate(rows)]
+        return _publication_review(tracks, default_schema())["publication"].get("EDITION")
+
+    deluxe = {key: ["deluxe"]}
+    assert review(deluxe, {}) is None
+    assert review({key: ["live", "not-deluxe"]}) is None
+    assert review({**deluxe, "EDITION": ["Japanese Edition"]}) is None
+    assert review(deluxe, removed=True) is None
+    for hint in (review(deluxe, {key: ["expanded"]}), review({key: ["deluxe", "remastered"]}),
+                 review({**deluxe, "ALBUM": ["Neighborhoods (Expanded Edition)"]}),
+                 review({**deluxe, "ALBUMVERSION": ["Japanese Edition"]})):
+        assert hint["conflict"] and hint["value"] is None
+    assert review({**deluxe, "ALBUM": ["Neighborhoods (Deluxe Edition)"]})["value"] == "Deluxe Edition"
+
+
+def test_release_tag_proposal_rechecked_before_apply_and_undo(client, draft):
+    url, _, ids = draft
+    context = url.replace("metadata-review", "normalization")
+    key = "QOBUZ_ALBUM_RELEASE_TAGS"
+    assert client.patch("/api/tracks/tags", json={"track_ids": ids, "ops": [
+        {"op": "set", "key": "ALBUM", "values": ["Neighborhoods"]},
+        {"op": "set", "key": key, "values": ["deluxe"]},
+    ]}).is_success
+    ctx = client.get(context).json(raw=True)
+    rules = ctx["rule_preview"]
+    assert key not in rules["tags"][str(ids[0])]
+    assert rules["publication"]["EDITION"]["value"] == "Deluxe Edition"
+    edit = {"tag": "EDITION", "value": "Expanded Edition", "source": "alias", "track_ids": ids}
+    body = {"include_rules": True, "revision": rules["review_revision"], "matrix": True,
+            "draft_version": ctx["version"], "local_edits": [edit]}
+    assert client.post(url + "/preview", json=body).status_code == 409
+    edit["value"] = "Deluxe Edition"
+    assert client.post(url + "/preview", json=body).is_success
+    assert "EDITION" not in tags_of(client, ids[0])
+    assert client.post(url + "/apply", json=body).is_success
+    for tid in ids:
+        tags = tags_of(client, tid)
+        assert tags["EDITION"] == ["Deluxe Edition"] and tags["ALBUM"] == ["Neighborhoods"] and key not in tags
+    assert client.post("/api/workspace/undo").is_success
+    assert "EDITION" not in tags_of(client, ids[0]) and tags_of(client, ids[0])[key] == ["deluxe"]

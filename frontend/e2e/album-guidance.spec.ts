@@ -262,3 +262,26 @@ test("matching barcodes with an invalid check digit are not labeled as conflicti
   await expect(row).not.toContainText("Conflict");
   await expect(row.getByRole("checkbox")).toHaveCount(0);
 });
+
+test("the release flag offers an optional editable edition after cleanup", async ({ page, api }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const { tracks } = await api.json<AlbumTracks>("get", `/api/albums/${album!.id}/tracks`);
+  await api.json("post", "/api/tracks/edit", {
+    items: tracks.map(track => ({ track_id: track.id,
+      ops: [{ op: "set", key: "QOBUZ_ALBUM_RELEASE_TAGS", values: ["deluxe"] }] })),
+  });
+  await page.goto("/#/album/" + album!.id);
+  await page.getByTestId("normalize-album").click();
+  const next = page.getByTestId("norm-next");
+  await next.click();
+  await next.click();
+  await next.click();
+  const row = page.getByTestId("normalization").getByRole("row").filter({ hasText: "QOBUZ_ALBUM_RELEASE_TAGS" });
+  await expect(row.getByRole("checkbox")).not.toBeChecked();
+  const input = row.locator("input.input");
+  await expect(input).toHaveValue("Deluxe Edition");
+  await input.fill("Japanese Edition");
+  await expect(page.getByTestId("normalization").getByRole("checkbox", { name: /EDITION/ })).toBeChecked();
+});

@@ -31,6 +31,7 @@ export interface Proposal {
   consensus?: boolean;
   fromTitle?: boolean;
   alias?: string;
+  editableAlias?: boolean;
   safe?: boolean;
   conflict?: boolean;
   barcodeStatus?: BarcodeStatus;
@@ -141,9 +142,9 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
     const name = hint.tag ? values(hint.ids[0]!, "TITLE")[0] ?? tracks.find(track => track.id === hint.ids[0])?.filename : undefined;
     const source = (name ? name + " · " : "") + Object.entries(hint.sources).map(([k, values]) => k + " · " + values.join(" / ")).join(" · ");
     aliases.add(tag);
-    const ids = hint.value ? hint.ids : [];
-    add({ key: idOf(tag, hint.ids), tag, ids, current: hint.value ? "" : source, value: hint.value ?? "",
-      required: required.includes(tag), selected: false, alias: source, barcodeStatus: hint.barcode_status, conflict: hint.conflict, scope: "album" });
+    const ids = hint.value || hint.editable ? hint.ids : [];
+    add({ key: idOf(tag, hint.ids), tag, ids, current: hint.value || hint.editable ? "" : source, value: hint.value ?? "",
+      required: required.includes(tag), selected: false, alias: source, editableAlias: hint.editable, barcodeStatus: hint.barcode_status, conflict: hint.conflict, scope: "album" });
   }
   if (ctx.edition_hint !== undefined && !aliases.has("EDITION") && all.length && !removed(all, "EDITION") && all.every(id => !filled(id, "EDITION"))) {
     add({ key: idOf("EDITION", all), tag: "EDITION", ids: all, current: "", value: ctx.edition_hint ?? "",
@@ -358,7 +359,7 @@ export function compile(rows: Proposal[], choices: Choices) {
         tag: p.tag,
         track_ids: p.ids,
         value,
-        source: p.alias ? "alias" : p.consensus && !choice.manual ? "consensus" : "manual",
+        source: p.alias && !(p.editableAlias && choice.manual) ? "alias" : p.consensus && !choice.manual ? "consensus" : "manual",
       });
     }
   }

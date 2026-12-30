@@ -15,6 +15,7 @@ export interface ExportDestinationSummary {
 export type BarcodeStatus = "different" | "verified" | "format" | "checksum";
 
 type PublicationHints = Record<string, {
+  editable?: boolean;
   barcode_status?: BarcodeStatus;
   tag?: string; ids: number[]; value: string | null; conflict: boolean; sources: Record<string, string[]>;
 }>;

@@ -244,8 +244,8 @@ function ReviewTable({ tracks, scope, proposals, choices, setChoices, precision,
                         <>
                           <input
                             aria-label={label}
-                            readOnly={!!p.alias}
-                            list={p.tag === "EDITION" && !p.alias ? "edition-values" : undefined}
+                            readOnly={!!p.alias && !p.editableAlias}
+                            list={p.tag === "EDITION" && (!p.alias || p.editableAlias) ? "edition-values" : undefined}
                             className="input w-full min-w-40"
                             value={pick.value}
                             onChange={(e) => update(e.target.value, true)}
@@ -256,7 +256,7 @@ function ReviewTable({ tracks, scope, proposals, choices, setChoices, precision,
                                 set(p, { ...pick, value: year, checked: pick.checked && year !== p.current });
                             }}
                           />
-                          {p.tag === "EDITION" && !p.alias && <>
+                          {p.tag === "EDITION" && (!p.alias || p.editableAlias) && <>
                             <datalist id="edition-values">
                               {editions.map(name =>
                                 <option key={name} value={name} />)}

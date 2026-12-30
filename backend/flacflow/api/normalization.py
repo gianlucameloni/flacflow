@@ -123,6 +123,7 @@ def _publication_review(
         prior = {t.id: t.current_tags for t in before}
         keys = {key for group in (publication.ALIASES, publication.STORE_ALIASES)
                 for aliases in group.values() for key in aliases}
+        keys.add(store_hints.RELEASE_TAGS)
         evidence = []
         for track in tracks:
             row = dict(track.current_tags)
@@ -142,6 +143,14 @@ def _publication_review(
             continue
         aliases = (*publication.ALIASES.get(key, ()), *publication.STORE_ALIASES.get(key, ()))
         info = publication.evidence(tags, key, store=True)
+        if key == "EDITION" and tracks and all(
+            online_fill.blank(t.current_tags, key) and online_fill.blank(t.original_tags, key)
+            for t in tracks
+        ) and not any(not online_fill.blank(t.current_tags, key) for t in before or []):
+            suggestion = store_hints.edition_hint(tags, info, title)
+            if suggestion:
+                hints[key] = {**suggestion, "ids": [t.id for t in tracks], "editable": True}
+                continue
         sources = info["sources"]
         has_alias = any(k in sources for k in aliases)
         if key == "BARCODE" and sources:
