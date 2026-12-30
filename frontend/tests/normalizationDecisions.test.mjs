@@ -416,3 +416,16 @@ test("an explicit empty edition hint enables manual entry without a default edit
   assert.equal(edition.selected, false);
   assert.deepEqual(compile(rows, {}), compile(propose(ctx, tracks), {}));
 });
+
+test("release flags require confirmation and permit a manual edition instead", () => {
+  const hint = { ids: [1,2], value: "Deluxe Edition", editable: true, sources: { QOBUZ_ALBUM_RELEASE_TAGS: ["deluxe"] } };
+  const rows = propose({ ...ctx, publication: { EDITION: hint }, edition_hint: null }, tracks);
+  const edition = rows.find(row => row.tag === "EDITION");
+  assert.equal(edition.selected, false);
+  assert.match(edition.alias, /QOBUZ_ALBUM_RELEASE_TAGS/);
+  assert.equal(compile([edition], {}).local_edits.length, 0);
+  const selected = { ...selection(edition, {}), checked: true };
+  assert.equal(compile([edition], { [edition.key]: selected }).local_edits[0].source, "alias");
+  const manual = { ...selected, value: "Japanese Edition", manual: true };
+  assert.equal(compile([edition], { [edition.key]: manual }).local_edits[0].source, "manual");
+});

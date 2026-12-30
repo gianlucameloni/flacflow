@@ -354,6 +354,18 @@ tags. The schema whitelist keeps `EDITION` without requiring it on every album.
 
 Open *Album info* and expand *Track coverage* to compare local counts with original and current totals per disc. Totals computed from local files alone cannot confirm a complete purchase. A partial purchase can be kept as is. The check lists up to ten missing positions and leaves ambiguous numbering for review. It does not expect bonus tracks from other editions.
 
+If every track has the same recognized `QOBUZ_ALBUM_RELEASE_TAGS` value, **Edition and release** suggests a label. The guide reads this field before cleanup, so you can keep `EDITION` even if your rules remove the store tag.
+
+| Release tag | Suggested `EDITION` |
+| --- | --- |
+| `deluxe` | Deluxe Edition |
+| `expanded` | Expanded Edition |
+| `super-deluxe` | Super Deluxe Edition |
+| `anniversary` | Anniversary Edition |
+| `remastered` | Remastered |
+
+Check the suggestion to use it, edit it or leave it unchecked. If recognized values disagree with each other, the title or an edition alias, the guide shows the sources and leaves the proposal empty. An existing or deliberately removed `EDITION` takes precedence. Unknown flags alone produce no suggestion.
+
 FlacFlow can read selected Qobuz fields from the original tags even after rules filter them. Check the album UPC, label, original date and disc count in the local suggestions. Each track ISRC applies to that track alone. A conflict stays visible and a removed standard tag stays removed. Album info compares the catalog track count and durations with local files. A catalog total covers the whole album and never supplies a per-disc track total.
 
 Expand *Edition and release* to enter a label or choose *Set as Standard Edition*. An empty tag means the edition is unknown. A choice changes the workspace only after you confirm the preview.
