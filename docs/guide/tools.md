@@ -145,6 +145,10 @@ Choose *Check indexed files* to see paths that have changed or gone offline and
 possible duplicates with matching FLAC audio signatures. The check leaves the index
 and files untouched. Use the *Missing* filter to find incomplete tags or missing artwork.
 
+### Credits
+
+In Library, open *Metadata* and expand *Credits* to see artists and engineers by role. Names shared by the whole album appear once. Expand a name with a track count to see where it appears, or open a single track for its credits. The panel reads local tags on demand. A mastering engineer credit alone cannot identify a remaster. For separate credit values use FLAC or ID3v2.4. The ID3v2.3 export joins multiple names with a slash.
+
 ### Editions and preferred copies
 
 FlacFlow checks original and international album names when looking for related copies. A shared store album ID can also suggest a comparison. The first supported store fields are QOBUZ_ALBUM_ID, QOBUZ_ALBUM_NUMERIC_ID and QOBUZ_TRACK_ID. Each ID has its own scope. An album ID must agree across all tracks. These comparisons run locally, without contacting the store. A later scan can recover only what remains in the exported files.
