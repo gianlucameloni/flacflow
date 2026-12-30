@@ -5,6 +5,7 @@ import { usePersistentState } from "../hooks/usePersistentState";
 import { useT } from "../i18n";
 import { fmtSize, formatDuration } from "../lib";
 import { type AlbumRow, type AlbumTags, filename, position } from "./libraryAlbumTags";
+import { ReleaseCredits } from "./ReleaseCredits";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
@@ -57,6 +58,7 @@ export function LibraryAlbumMetadata({ data, inspect }: { data: AlbumTags; inspe
   const visible = selected.length ? selected : fields.slice(0, 4);
   const results = rows.filter(r => visible.some(f => includes(f.key) || r.tags[f.key]?.some(includes)));
   return <div className="space-y-4">
+    <ReleaseCredits rows={rows} />
     <div className="flex flex-wrap justify-between gap-3">
       <input type="search" className="input w-full sm:max-w-xs" placeholder={t("record.search")} aria-label={t("record.search")}
         value={search} onChange={e => setSearch(e.target.value)} />
@@ -168,6 +170,7 @@ export function LibraryTrackPanel({ row, data, inspect }: { row: AlbumRow; data:
     <Segmented buttons size="sm" className="my-3" label={tr.title ?? t("common.track")} value={tab} onChange={setTab}
       items={(["tags", "audio", "file"] as const).map(value => ({ value, label: t(`record.${value}`) }))} />
     {tab === "tags" ? <>
+      <ReleaseCredits rows={[row]} />
       {row.partial && <Alert tone="warn">{t("purchase.incomplete")}</Alert>}
       <label className="flex gap-2 text-sm"><input type="checkbox" checked={diff} onChange={e => setDiff(e.target.checked)} />
         {t("record.hideCommon")}</label>

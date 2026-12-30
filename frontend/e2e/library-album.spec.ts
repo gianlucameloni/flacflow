@@ -20,6 +20,8 @@ test("album page inspects actual tags, keeps the selected track address and retu
     "    track['TRACKNUMBER'] = str(i % 3 + 1)",
     "    track['ALBUMARTIST'] = ['Alan Sparhawk', 'Trampled by Turtles']",
     "    track['ARTIST'] = ['Guest', 'AC/DC', 'Duo, Inc.'] if i == 2 else 'Yuki'",
+    "    track['MASTERINGENGINEER'] = ['Duo, Inc.', '山田']",
+    "    if i == 0: track['MIXER'] = ['Lee', 'Mori']",
     "    track['GENRE'] = 'Pop' if i else 'Jazz'",
     "    if i: track['LABEL'] = 'Label A'",
     "    else:",
@@ -48,6 +50,12 @@ test("album page inspects actual tags, keeps the selected track address and retu
     expect(reads).toBe(0);
     await page.getByTestId("record-metadata").click();
     await expect(detail).toContainText("MY_RATING");
+    const credits = detail.getByTestId("release-credits");
+    await credits.locator("summary").first().click();
+    await expect(credits.getByText("Duo, Inc.", { exact: true })).toBeVisible();
+    await expect(credits.getByText("山田", { exact: true })).toBeVisible();
+    await expect(credits.locator("summary").filter({ hasText: "Mori" })).toContainText("1 track");
+    await credits.locator("summary").first().click();
     await detail.getByRole("button", { name: "Incomplete", exact: true }).click();
     await detail.locator("summary").filter({hasText:"LABEL"}).click();
     await expect(detail).toContainText("Missing");
@@ -59,6 +67,8 @@ test("album page inspects actual tags, keeps the selected track address and retu
     await detail.getByRole("button", { name: /Jazz/ }).click();
     const panel = page.getByTestId("library-track-panel");
     await expect(panel).toContainText("Guest, Inc.");
+    await panel.getByTestId("release-credits").locator("summary").first().click();
+    await expect(panel.getByTestId("release-credits")).toContainText("Mastering engineer");
     await expect(page).toHaveURL(/library\/album\/\d+\?.*track=\d+/);
     await page.reload();
     await expect(panel).toContainText("MY_RATING");

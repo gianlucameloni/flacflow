@@ -1181,3 +1181,20 @@ def test_read_failure_identifies_source_folder(client, library, settings):
     failed, = [w for w in warnings if w["code"] == "workspace.read_failed"]
     assert failed["params"]["name"] == "Acquisti/Nested/Rina/Blue/04.flac"
     assert failed["params"]["error"]
+
+
+def test_edition_preserves_japanese_original_and_credit_boundaries(tmp_path, make_flac):
+    src = make_flac(tmp_path / "source" / "night.flac", [("TITLE", "夜")])
+    dest = tmp_path / "out" / "night.flac"
+    tags = {"TITLE": ["Night"], "TITLE_ORIGINAL": ["夜"], "EDITION": ["Japanese Edition"],
+            "MASTERINGENGINEER": ["Duo, Inc.", "山田"], "QOBUZ_TRACK_ID": ["367340011"]}
+    write_flac(src, dest, tags, [], CoverOptions("source"))
+    exported = FLAC(dest)
+    for k, values in tags.items():
+        assert exported[k] == values
+    assert FLAC(src)["TITLE"] == ["夜"]
+    frames = build_id3(tags, None)
+    assert frames["TXXX:MASTERINGENGINEER"].text == ["Duo, Inc.", "山田"]
+    assert frames["TXXX:TITLE_ORIGINAL"].text == ["夜"]
+    assert frames["TIT2"].text == ["Night"]
+    assert build_id3(tags, None, "2.3")["TXXX:MASTERINGENGINEER"].text == ["Duo, Inc./山田"]
