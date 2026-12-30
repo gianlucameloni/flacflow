@@ -667,3 +667,8 @@ class EditionFavorite(SQLModel, table=True):
     profile_id: int = Field(primary_key=True, foreign_key="listeningprofile.id", ondelete="CASCADE")
     family: str = Field(primary_key=True)
     copy_id: str
+
+
+class LibraryEvidence(SQLModel, table=True):
+    album_id: int = Field(primary_key=True, foreign_key="libraryalbum.id", ondelete="CASCADE")
+    value: str = Field(primary_key=True, index=True)

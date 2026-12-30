@@ -43,7 +43,7 @@ export function TrackComparison({ data, choose, taken = [] }: {
       {track(a)}{track(b)}
       <div className="col-span-2 flex flex-wrap items-center gap-2 text-xs">
         {t(reason === "audio" ? "purchase.audio" : reason === "ISRC" ? "align.isrc" :
-          reason === "MUSICBRAINZ_TRACKID" ? "align.mb" : reason === "metadata" ? "align.title" :
+          reason === "provider" ? "align.provider" : reason === "MUSICBRAINZ_TRACKID" ? "align.mb" : reason === "metadata" ? "align.title" :
           reason === "uncertain" ? "purchase.uncertain" : "purchase.unpaired")}
         {suggested && a && b && choose && <Button size="sm" disabled={taken.includes(b.id)}
           onClick={() => choose(a.id, b.id)}>{t("align.use")}</Button>}

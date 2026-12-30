@@ -1,8 +1,9 @@
 """Album-level evidence for local comparisons. No automatic edition decisions."""
 
+from .external_ids import ALBUM_IDS
 from .publication import RELEASE_FIELDS, evidence, value_key
 
-FIELDS = ("EDITION", "DATE", "ORIGINALDATE", "LABEL", *RELEASE_FIELDS, "MASTERING", "REMASTERDATE")
+FIELDS = ("EDITION", "DATE", "ORIGINALDATE", "LABEL", *RELEASE_FIELDS, *ALBUM_IDS, "MASTERING", "REMASTERDATE")
 
 
 def identifiers(rows: list[dict]) -> dict[str, str | None]:

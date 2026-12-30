@@ -22,13 +22,14 @@ from PIL import Image, ImageOps
 from . import tags as T
 from .convert import _mp4_covers
 from .export.lossy_encoder import atoms_to_tags
+from .external_ids import CATALOG_FIELDS, REGISTRY
 from .library_metadata import read_tags
 from .lossy import _id3_tags
 from .publication import KEEP
 from .replaygain import R128_KEYS, RG_KEYS
 from .versions import normalized
 
-HEADER_REVISION = 4
+HEADER_REVISION = 5
 AUDIO_MIME = {
     ".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac",
     ".opus": "audio/ogg", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".wav": "audio/wav",
@@ -38,7 +39,7 @@ _MAX_IMAGE_BYTES = 16 * 1024**2
 _MUSICBRAINZ = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _AUDIO_MD5 = re.compile(r"[0-9a-f]{32}")
 _ALBUM_TAGS = {
-    *KEEP, "ORIGINALDATE",
+    *REGISTRY, *CATALOG_FIELDS, *KEEP, "ORIGINALDATE",
     "ALBUM", "ALBUMARTIST", "DATE", "LABEL", "CATALOGNUMBER", "MEDIA", "EDITION", "RELEASECOUNTRY", "COMPILATION",
     "MUSICBRAINZ_ALBUMID", "MUSICBRAINZ_RELEASEGROUPID", "PROVIDER", "SOURCE", "DISCNUMBER",
 }

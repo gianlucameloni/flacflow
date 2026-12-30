@@ -69,3 +69,27 @@ def test_publication_index_preserves_ids_and_explains_partial_fields(client, set
     assert "BARCODE" not in matches[0]["publication_differences"]
     data = client.get(f"/api/library/matches/{aid}/{other['id']}").json()
     assert data["publication"]["indexed"]["MEDIA"]["status"] == "partial"
+
+
+def test_local_catalog_and_translated_album_keys(client, settings, make_flac):
+    from test_library import open_ws
+
+    from flacflow.core.external_ids import keys
+    from flacflow.db.models import LibraryEvidence
+
+    root = settings.export_flac / "Collection"
+    tagged(make_flac, root / "1.flac", album="Night", ALBUM_ORIGINAL="夜", QOBUZ_ALBUM_ID="ab123")
+    tagged(make_flac, settings.source / "Acquisti" / "New" / "a.flac", album="夜", QOBUZ_ALBUM_ID="ab123")
+    fid = add(client, root)
+    open_ws(client)
+    [[candidate]] = client.get("/api/library/matches").json()["albums"].values()
+    assert {"family", "external"} <= set(candidate["basis"])
+    assert not keys([{"QOBUZ_ALBUM_ID": ["ab123"]}, {}])
+    assert not keys([{"QOBUZ_ALBUM_ID": ["../ab"]}])
+    assert keys([{"QOBUZ_ALBUM_NUMERIC_ID": ["123"]}]) != keys([{"QOBUZ_ALBUM_ID": ["123"]}])
+    assert refresh(client, fid)["status"] == "done"
+    with Session(client.app.state.engine) as s:
+        assert len(s.exec(select(LibraryEvidence)).all()) == 3
+    assert client.delete(f"/api/library/folders/{fid}").is_success
+    with Session(client.app.state.engine) as s:
+        assert not s.exec(select(LibraryEvidence)).all()
