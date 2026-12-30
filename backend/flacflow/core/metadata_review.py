@@ -160,6 +160,12 @@ class Offers:
                     # A standalone language review can have no committed edition.
                     for anchor in {None, result.get("chosen")}:
                         keys[self._intl_key(edit, anchor)] = candidate.get("release")
+        self._store(revision, keys)
+
+    def remember_genres(self, revision: str, keys: list[str]) -> None:
+        self._store(revision, dict.fromkeys(keys))
+
+    def _store(self, revision: str, keys: dict[str, str | None]) -> None:
         with self._lock:
             for key, ref in keys.items():
                 self._items[revision, key] = (time.monotonic(), ref)

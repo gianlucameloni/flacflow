@@ -98,7 +98,7 @@ export function EditionPreparation({ request, release, ctx, album, credits, init
     const rows = occurrences(artists.data?.credits ?? [], edits);
     return editionVariants(rows, artistVariants(rows, intl?.artist_credits), release, "defaults", ctx.removed) ?? edits;
   };
-  const rawOffers = propose(ctx, album.tracks, metadata, intl);
+  const rawOffers = propose(ctx, album.tracks, metadata, intl).filter(p => p.tag !== "GENRE");
   const allOffers = withNameEditors(ctx, album.tracks, rawOffers, intl);
   const fields = new Set(rawOffers.filter((p) => p.online && p.scope === "album").map((p) => p.tag));
   const titles = new Set(

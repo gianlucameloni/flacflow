@@ -106,6 +106,13 @@ each search also sends artist names to Last.fm, never plays. Every result names 
 services that contributed to its rank. Anyone who opted in to filling short lists
 must turn this option on again before sending names on every search.
 
+In album normalization, collectors can look up genres independently of their
+edition choice. Only an explicit genre search sends the displayed artist and
+album title to the selected services. Last.fm requires its own opt-in for this
+search, separate from artist suggestions and scrobbling. Each genre names its
+sources. The collector chooses which values to add or replace before applying
+the draft. No playback data or audio leaves the device for a genre search.
+
 Two cases qualify the usual review path.
 
 - [Automatic mode](guide/automation.md#automatic-mode) lets a collector

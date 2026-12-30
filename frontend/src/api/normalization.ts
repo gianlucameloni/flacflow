@@ -25,6 +25,7 @@ export type RuleMode = boolean | "keep";
 export interface RulePreview {
   risks?: Partial<Record<"publication" | "recording" | "stores" | "names", string[]>>;
   retained?: RulePreview;
+  genre_subject?: [string, string];
   publication?: PublicationHints;
   edition_hint?: string | null;
   review_revision: string;
@@ -43,6 +44,7 @@ export interface AlbumContext {
   online_fillable?: string[];
   intl_format?: string;
   export_destinations?: ExportDestinationSummary[];
+  genre_subject?: [string, string];
   publication?: PublicationHints;
   edition_hint?: string | null;
   review_revision: string;
@@ -59,6 +61,7 @@ export interface AlbumContext {
 }
 
 export type Decision = ReviewCommit & {
+  genres?: GenreSelection;
   draft_version: string;
   include_rules?: RuleMode;
   local_edits: { tag: string; value: string; track_ids: number[]; source: "manual" | "consensus" | "alias" }[];
@@ -71,3 +74,18 @@ export type Matrix = IntlExportProjection & {
   tracks: { id: number; before: Tags; after: Tags; rules: Tags }[];
   before: IntlExportProjection["destinations"];
 };
+
+export type GenreProvider = "musicbrainz" | "discogs" | "lastfm";
+export interface GenreItem {
+  value: string;
+  sources: ("mbRelease" | "mbGroup" | "discogsStyle" | "discogsGenre" | "lastfm" | "manual")[];
+  library: boolean;
+}
+export interface GenreSelection {
+  mode: "add" | "replace";
+  items: GenreItem[];
+}
+export interface GenreResults {
+  items: (GenreItem & { broad: boolean })[];
+  status: Partial<Record<GenreProvider, "ok" | "empty" | "credentials" | "error">>;
+}

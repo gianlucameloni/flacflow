@@ -28,7 +28,7 @@ export function missingOnlineTags(album: AlbumTracks, required: string[] = []) {
     }
   }
   return [...tags].flatMap((tag) => {
-    if (dismissed.has(tag)) return [];
+    if (tag === "GENRE" || dismissed.has(tag)) return [];
     const n = album.tracks.filter((track) => !lookup(track.tags, tag)?.some((v) => v.trim())).length;
     return n ? [{ tag, n }] : [];
   });

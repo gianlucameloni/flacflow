@@ -375,3 +375,45 @@ test("radios without a choice stay empty and a mixed checkbox keeps its mark", a
     expect(picked[1], name).toEqual(empty[1]);
   });
 });
+
+test("album genres are independent, opt-in and readable across themes", async ({ api, page }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const requests: string[] = [];
+  page.on("request", r => { if (r.url().endsWith("/metadata-review/genres")) requests.push(r.postData() ?? ""); });
+  await page.goto("/#/album/" + album!.id);
+  await page.getByTestId("normalize-album").click();
+  const next = page.getByTestId("norm-next");
+  await next.click();
+  await next.click();
+  await next.click();
+  const panel = page.getByTestId("genre-review");
+  await expect(panel).toBeVisible();
+  expect(requests).toHaveLength(0);
+  const reference = await page.getByTestId("review-sources").innerText();
+  await page.getByTestId("genre-search").click();
+  const option = panel.getByRole("checkbox", { name: /Pop Punk/i });
+  await expect(option).not.toBeChecked();
+  expect(JSON.parse(requests[0]!).providers).toEqual(["musicbrainz", "discogs"]);
+  await option.focus();
+  await page.keyboard.press("Space");
+  await expect(option).toBeChecked();
+  await expect(page.getByTestId("review-sources")).toHaveText(reference);
+  await page.getByTestId("norm-section-undo").click();
+  await expect(option).not.toBeChecked();
+  await option.check();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await eachSkin(page, async name => {
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1), name).toBeTruthy();
+    await expect(panel.getByRole("radio", { name: /Add to each/ })).toBeChecked();
+  });
+  await page.getByTestId("norm-save").click();
+  await expect(page.getByTestId("normalization")).toContainText("Draft saved");
+  await page.reload();
+  await expect(option).toBeChecked();
+  expect(requests).toHaveLength(1);
+  await next.click();
+  await expect(page.getByTestId("review-sources")).toContainText("Pop Punk");
+  await expect(page.getByTestId("review-sources")).toContainText("MusicBrainz release group");
+});

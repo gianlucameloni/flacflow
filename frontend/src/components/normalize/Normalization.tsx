@@ -20,6 +20,7 @@ import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Spinner } from "../ui/Spinner";
 import { EditionPreparation, useEditionData } from "./EditionPreparation";
+import { GenreReview, ReviewSources } from "./GenreReview";
 import { FieldReview } from "./FieldReview";
 import { Identify, requiredOnlineTags, shouldConfirmLocal } from "./Identify";
 import { LocalConfirmation, ProviderIssues } from "./ReviewAlerts";
@@ -39,6 +40,7 @@ const stages = guideStages.map(([, label]) => label);
 const SUMMARY_STEP = stages.length - 1; // 3
 
 interface Draft {
+  genres?: Decision["genres"];
   format: 1;
   step: number;
   local_confirmed?: boolean;
@@ -220,7 +222,11 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   const album = fill.data;
   const lang = names.data?.chosen === reference ? names.data : undefined;
   const active = album?.chosen === reference ? album : undefined;
-  const allProposals = withNameEditors(ctx, data.tracks, propose(ctx, data.tracks, active, lang), lang);
+  // Keep old single-field draft choices reviewable until explicitly cleared.
+  const legacyGenre = Object.keys(choices).some(k => k.startsWith("GENRE:") && choices[k]?.checked);
+  const genreReview = !legacyGenre && [...ctx.schema.required, ...ctx.schema.recommended].includes("GENRE");
+  const allProposals = withNameEditors(ctx, data.tracks, propose(ctx, data.tracks, active, lang), lang)
+    .filter(p => !genreReview || p.tag !== "GENRE");
   const availableCredits = (edits: CreditEdit[], fills: CreditEdit[]) => {
     const supplied = new Set(fills.flatMap((c) => c.track_ids.map((tid) => JSON.stringify([c.tag, tid, c.original]))));
     return edits.flatMap((c) => {
@@ -271,6 +277,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   changes.intl_edits.push(...paired);
   const body: Decision = {
     ...changes,
+    genres: draft.genres,
     include_rules: includeRules,
     revision: ctx.review_revision,
     release: remote ? reference : null,
@@ -283,6 +290,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
     ruleCount +
     changes.edits.length +
     changes.local_edits.length +
+    Number(!!draft.genres) +
     changes.intl_edits.length +
     credits.length +
     Number(!!cover) +
@@ -741,6 +749,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
           </small>
           <h2>{t(step < 0 ? "norm.prepare" : stages[step]!)}</h2>
           <p>{t(step < 0 ? "norm.prepareHint" : stepHints[step]!)}</p>
+          {step === 0 && !revision && <p className="text-sm">{t("genres.identity")}</p>}
           {error && <Alert tone="error">{error.message}</Alert>}
           {revision ? (
             <div className="space-y-3">
@@ -807,7 +816,9 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
               )}
               {matrix.error && step === SUMMARY_STEP && (
                 <Alert tone="error">
-                  {matrix.error.message} <Button onClick={() => void matrix.refetch()}>{t("norm.retry")}</Button>
+                  {matrix.error.message}
+                  {draft.genres && <p>{t("genres.expired")} <Button size="sm" onClick={() => update({ genres: undefined })}>{t("genres.clear")}</Button></p>}
+                  <Button onClick={() => void matrix.refetch()}>{t("norm.retry")}</Button>
                 </Alert>
               )}
               {invalid ? (
@@ -825,6 +836,9 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                 </div>
               ) : (
                 <>
+                  {step >= 1 && <ReviewSources body={body} reference={reference} summary={step === SUMMARY_STEP}
+                    proposals={proposals} choices={choices} provider={preview?.provider.name}
+                    release={active?.release_candidates.find(r => r.id === reference)} />}
                   {step >= 1 && step <= 2 && !revision && (
                     <div className="flex flex-wrap gap-2">
                       <Button
@@ -870,6 +884,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                         if (
                           credits.length ||
                           cover ||
+                          draft.genres ||
                           Object.keys(choices).length ||
                           reference !== (base.saved_release ?? "none")
                         )
@@ -945,6 +960,9 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                   )}
                   {step === 2 && (
                     <div className="space-y-6">
+                      {genreReview && <GenreReview id={id} ctx={ctx} includeRules={includeRules}
+                        selection={draft.genres} disabled={locked || !!revision}
+                        change={genres => section.recordPatch({ genres })} />}
                       <FieldReview
                         key="data"
                         scope="data"
@@ -1167,6 +1185,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                 ),
               ].join(" · ")}
             </p>
+            {draft.genres && <p>{t("genres.preserved")}</p>}
             {cover && (
               <p>
                 {t("metadata.art")} · {cover.provider}

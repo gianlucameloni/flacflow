@@ -102,6 +102,10 @@ class Source:
                                 "suggestion_key" if code in CREDENTIALS else "unavailable")
         return answer
 
+    def album_tags(self, artist: str, album: str) -> list[str]:
+        rows = _rows(self._call("album.getTopTags", artist=artist, album=album), "toptags", "tag")
+        return [name for row in rows if (name := _name(row))]
+
     def similar_artists(self, artist: str) -> list[tuple[str, str | None]]:
         """Names, most similar first, with the MusicBrainz ID Last.fm has on record. It can belong to a namesake."""
         rows = _rows(self._call("artist.getSimilar", artist=artist, limit="30"), "similarartists", "artist")

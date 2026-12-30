@@ -519,6 +519,10 @@ export const api = {
   normalization: (id: number) => request<import("./normalization").AlbumContext>(`api/albums/${id}/normalization`),
   saveNormalization: (id: number, version: string, revision: string, decisions: string | null, includeRules: RuleMode = false) =>
     request<{ version: string }>(`api/albums/${id}/normalization`, { method: "PUT", ...json({ version, revision, decisions, include_rules: includeRules }) }),
+  genreSearch: (id: number, revision: string, include_rules: RuleMode, providers: import("./normalization").GenreProvider[], prefer_library: boolean) =>
+    request<import("./normalization").GenreResults>(`api/albums/${id}/metadata-review/genres`, {
+      method: "POST", ...json({ revision, include_rules, providers, prefer_library }),
+    }),
   normalizationMatrix: (id: number, body: import("./normalization").Decision, signal: AbortSignal) =>
     request<import("./normalization").Matrix>(`api/albums/${id}/metadata-review/preview`, { method: "POST", ...json({ ...body, matrix: true }), signal }),
   albumCredits: (albumId: number, includeRules: RuleMode = false, signal?: AbortSignal) => request<AlbumCredits>(`api/albums/${albumId}/metadata-review/credits${includeRules ? `?include_rules=${includeRules}` : ""}`, { signal }),
