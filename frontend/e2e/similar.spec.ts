@@ -105,6 +105,7 @@ test("album suggestions survive a failed retry and stop quietly on navigation", 
     });
     await page.goto("/#/library");
     await page.getByTestId("library-album").first().click();
+    await page.getByTestId("record-similar").tap();
     const s = page.getByTestId("similar-albums");
     await s.getByRole("button", { name: "Find similar albums" }).tap();
     await expect(s).toContainText("ListenBrainz took too long");

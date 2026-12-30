@@ -119,8 +119,8 @@ const libraryAlbumRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/library/album/$albumId",
   validateSearch: (s: Record<string, unknown>) => ({
-    ...(s.tab === "metadata" || s.tab === "files" ? { tab: s.tab as "metadata" | "files" } : {}),
-    ...(Number.isSafeInteger(Number(s.track)) && Number(s.track) > 0 ? { track: Number(s.track) } : {}),
+    ...(s.tab === "metadata" || s.tab === "files" || s.tab === "similar" ? { tab: s.tab as "metadata" | "files" | "similar" } : {}),
+    ...(s.tab !== "similar" && Number.isSafeInteger(Number(s.track)) && Number(s.track) > 0 ? { track: Number(s.track) } : {}),
   }),
   component: function LibraryAlbumRoute() {
     const { albumId } = libraryAlbumRoute.useParams();

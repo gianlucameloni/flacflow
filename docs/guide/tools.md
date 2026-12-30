@@ -153,11 +153,11 @@ In Library, open *Metadata* and expand *Credits* to see artists and engineers by
 
 FlacFlow checks original and international album names when looking for related copies. A shared store album ID can also suggest a comparison. The first supported store fields are QOBUZ_ALBUM_ID, QOBUZ_ALBUM_NUMERIC_ID and QOBUZ_TRACK_ID. Each ID has its own scope. An album ID must agree across all tracks. These comparisons run locally, without contacting the store. A later scan can recover only what remains in the exported files.
 
-After upgrading, refresh indexed folders to read publication tags from existing files. *Release details* shows each source tag, including aliases. A missing value on some tracks or conflicting values remain visible. In Workspace, *Compare purchase* puts the two releases side by side. A shared barcode or Discogs release ID suggests a comparison without joining albums.
+After upgrading, refresh indexed folders to read publication tags from existing files. In an album, open *Metadata → Release details* to see each source tag, including aliases. A missing value on some tracks or conflicting values remain visible. In Workspace, *Compare purchase* puts the two releases side by side. A shared barcode or Discogs release ID suggests a comparison without joining albums.
 
 Use *Compare track lists* inside *Manage editions* or *Compare purchase*. Match audio first, then recording IDs and ISRCs, then position and compatible titles. Original and international spellings count even when the displayed titles differ. A shared ISRC can span different masters. Check uncertain rows and tracks on just one side before deciding whether to link the albums. In a purchase, use *Pair tracks* to accept a suggestion. The comparison in Library is read-only.
 
-Open an album and expand *Manage editions* to see related titles from the index. Check the folders and track lists before linking them. Choose *Add as another edition* for a release with a different track list or master, such as an Expanded Edition. Use *Same edition, different copy* for a second resolution or format of the same release. A higher sample rate alone says nothing about the master. *Different album* hides a suggestion. You can restore it later or use *Separate album* to undo a link.
+Open an album and choose *Review* beside possible editions, or *Manage editions* for an existing group. When the only suggestions are formats already available for playback or previously dismissed matches, open *Files and information* to compare copies or restore suggestions. Switching formats leaves grouping unchanged. Check the folders and track lists before linking them. Choose *Add as another edition* for a release with a different track list or master, such as an Expanded Edition. Use *Same edition, different copy* for a second resolution or format of the same release. A higher sample rate alone says nothing about the master. *Different album* hides a suggestion. You can restore it later or use *Separate album* to undo a link.
 
 Turn on *Group editions* in the album browser to see one card per confirmed group. Turn it off to browse individual albums again. Search results use a matching edition, so a bonus track can take you straight to the expanded release. Switching editions changes the artwork, tags and complete track list. When copies of an edition have different mastering notes, choose *Mastering* before choosing the resolution and format. The notes come from `MASTERING`, `REMASTERDATE` or an explicit remaster label in the edition or album title. An unknown mastering stays unspecified.
 
@@ -532,7 +532,7 @@ blocks new requests. A stream already in progress may finish.
 
 ### Find similar music
 
-Choose *Find similar albums* under the album heading, or go to Library › *Artists* › *Main artists*, pick a main
+Choose *Similar albums → Find similar albums* on the album page, or go to Library › *Artists* › *Main artists*, pick a main
 artist and choose *Find similar artists* under their name. You can cancel while waiting. A request
 already sent to a service may finish. Leaving the page also cancels the search. Press Escape within
 the panel to close it or cancel a retry.

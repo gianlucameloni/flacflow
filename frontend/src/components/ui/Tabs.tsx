@@ -54,6 +54,7 @@ export function Tabs<T extends string>({ items, value, onChange, label, idPrefix
             }}
             type="button"
             role="tab"
+            data-testid={it.testId}
             id={`${idPrefix}-tab-${it.value}`}
             aria-selected={active}
             aria-controls={`${idPrefix}-panel-${it.value}`}
