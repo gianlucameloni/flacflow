@@ -274,6 +274,16 @@ export function AlbumInfo({ album, coverInfo, onSpectrogram, onFocusTag }: { alb
           </Button>
         }
       >
+        {album.coverage && <details className="mb-3 text-sm" open={album.coverage.rows.some(r => r.state === "partial") || undefined}>
+          <summary>{t("trackCoverage.title")}</summary>
+          <p>{t("trackCoverage.discs", { before: album.coverage.discs.join(", ") || "–", now: album.coverage.current_discs.join(", ") || "–" })}</p>
+          {album.coverage.rows.map(row => <div key={row.disc} className="mt-2">
+            <strong>{t("trackCoverage.row", { disc: row.disc, n: row.count })} · {t(`trackCoverage.${row.state}` as const)}</strong>
+            <p>{t("trackCoverage.totals", { before: row.original.join(", ") || "–", now: row.current.join(", ") || "–" })}</p>
+            {row.continuous && <p>{t("trackCoverage.continuous")}</p>}
+            {row.missing.length > 0 && <p>{t("trackCoverage.missing", { numbers: row.missing.join(", ") })}</p>}
+          </div>)}
+        </details>}
         {/* a finding's action (focus a field, open a review) leaves the dialog: it is modal, so it must not stay over what the action opens */}
         <div onClick={(e) => (e.target as HTMLElement).closest('[data-testid^="finding-action"]') && close()}>
           <Details

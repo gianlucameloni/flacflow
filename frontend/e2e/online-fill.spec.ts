@@ -71,6 +71,7 @@ test("«Suggest from online» on a missing tag: the field comes first, only the 
 
   await page.goto(`/#/album/${a.id}`);
   await page.getByTestId("details-toggle").click(); // the recommended-tag notes are listed in Album info
+  await expect(page.getByText("Completezza delle tracce", { exact: true })).toBeVisible();
   const item = page.locator('[data-testid="status-item"][data-key="tag_recommended:GENRE"]');
   await expect(item).toHaveCount(1);
   await expect(item.getByTestId("finding-action")).toHaveAttribute("data-action-type", "focus"); // the first action is unchanged

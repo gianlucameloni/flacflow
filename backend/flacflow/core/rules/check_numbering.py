@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from ...i18n import Msg
 from .. import tags as T
+from ..track_coverage import continuous_numbers
 from .base import AlbumContext, RuleResult, RuleType, RuleWarning, TrackState, clone_tracks
 from .compute_totals import disc_of
 
@@ -26,6 +27,7 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
         if n is None:
             w.append(RuleWarning(t.id, "check_numbering", Msg("rule.num_missing")))
     multi = len(by_disc) > 1
+    continuous = continuous_numbers({d: [n for n, _ in items] for d, items in by_disc.items()})
     for disc, items in sorted(by_disc.items()):
         prefix: Any = Msg("rule.disc_prefix", disc=disc) if multi else ""
         nums = [n for n, _ in items if n is not None]
@@ -37,7 +39,7 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
                 )
             if n is not None:
                 seen.add(n)
-        if nums:
+        if nums and not continuous:
             missing = [i for i in range(1, max(nums) + 1) if i not in seen]
             if missing:
                 w.append(
@@ -55,7 +57,7 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
         }
         if len(totals) > 1:
             w.append(RuleWarning(None, "check_numbering", Msg("rule.tracktotal_inconsistent", prefix=prefix)))
-        elif totals and next(iter(totals)) != len(items):
+        elif totals and next(iter(totals)) != len(items) and not (continuous and totals == {len(ctx.tracks)}):
             w.append(
                 RuleWarning(
                     None,
