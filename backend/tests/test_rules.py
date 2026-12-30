@@ -47,7 +47,7 @@ def run(rule: str, ctx: AlbumContext, **params):
 
 def test_registry_has_all_types_and_schemas():
     expected = {
-        "canonicalize_genres",
+        "canonicalize_genres", "split_values",
         "tag_from_path", "normalize_keys", "split_total", "strip_patterns", "tag_whitelist",
         "tag_blacklist", "tag_replace", "tag_case", "tag_set", "compute_totals", "pad_numbers",
         "picture_policy", "check_required", "check_numbering", "normalize_unicode", "parse_work_movement",
@@ -502,3 +502,30 @@ def test_genres_opt_in_literal_aliases_and_split():
 def test_genres_reject_ambiguous_aliases(aliases):
     with pytest.raises(ValueError):
         run("canonicalize_genres", album(track(1)), aliases=aliases)
+
+
+def test_split_selected_values_roundtrip(tmp_path):
+    import numpy as np
+    import synth
+
+    from flacflow.core.export.flac_writer import write_flac
+    from flacflow.core.export.images import CoverOptions
+    from flacflow.core.tags import get_values, read_flac
+
+    assert not any(rule["type"] == "split_values" for rule in SEED_COMMON)
+    ctx = album(track(1, {"Genre": ["Pop, Rock", "Jazz", "Pop"], "COMPOSER": ["Last, First; Someone"],
+                          "TITLE_ORIGINAL": ["風, 空"], "TITLE_INTL": ["Wind, Sky"]}))
+    result = run("split_values", ctx, tags=["genre", "TITLE_ORIGINAL", "TITLE_INTL"], separator="comma")
+    assert result.tracks[0].tags == {**ctx.tracks[0].tags, "Genre": ["Pop", "Rock", "Jazz"]}
+    assert run("split_values", album(*result.tracks), separator="comma") == result
+    assert run("split_values", ctx, tags=["COMPOSER"]).tracks[0].tags["COMPOSER"] == ["Last, First", "Someone"]
+    assert run("split_values", album(track(1, {"GENRE": ["Pop/Rock"]}))).tracks[0].tags["GENRE"] == ["Pop/Rock"]
+    src = synth.write_flac(tmp_path / "source.flac", np.zeros((4410, 2)), 44100)
+    out = tmp_path / "export.flac"
+    write_flac(src, out, result.tracks[0].tags, [], CoverOptions("source"))
+    assert get_values(read_flac(out).tags, "GENRE") == ["Pop", "Rock", "Jazz"]
+
+
+def test_whitelist_protects_both_name_variants():
+    tags = {"Title_Original": ["風"], "TITLE_INTL": ["Wind"]}
+    assert run("tag_whitelist", album(track(1, tags)), tags=[]).tracks[0].tags == tags

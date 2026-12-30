@@ -214,3 +214,30 @@ test("ready albums keep one export action and a compact accessible guide at 390p
   await expect(page.getByTestId("album-guide-options")).toBeFocused();
   await expect(page.getByTestId("track-grid")).toBeVisible();
 });
+
+test("keeping release identifiers only affects the selected draft", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const id = album!.id;
+  const { tracks } = await api.json<AlbumTracks>("get", `/api/albums/${id}/tracks`);
+  const settings = "/api/settings/general";
+  const getSchema = async () => (await api.json<{ tag_schema: { keep: string[] } }>("get", settings)).tag_schema;
+  const original = await getSchema();
+  try {
+    await api.json("put", settings, { tag_schema: { ...original, keep: original.keep.filter(k => k !== "BARCODE") } });
+    await api.json("post", "/api/tracks/edit", {
+      items: tracks.map(track => ({ track_id: track.id, ops: [{ op: "set", key: "BARCODE", values: ["0196873722672"] }] })),
+    });
+    await page.goto("/#/album/" + id);
+    await page.getByTestId("normalize-album").click();
+    const warning = page.getByTestId("norm-rule-risk");
+    await expect(warning).toContainText("BARCODE");
+    await warning.getByRole("checkbox").check();
+    await expect(page.getByTestId("norm-rule-baseline").locator("dl")).not.toContainText("BARCODE");
+    await page.getByTestId("norm-save").click();
+    await expect.poll(async () => (await api.json<{ draft?: { include_rules: string } }>("get", `/api/albums/${id}/normalization`)).draft?.include_rules).toBe("keep");
+    expect((await getSchema()).keep).not.toContain("BARCODE");
+  } finally {
+    await api.json("put", settings, { tag_schema: original });
+  }
+});

@@ -41,6 +41,15 @@ KEEP_GROUPS = {
     "description": ("DESCRIPTION",),
 }
 
+# Only these fields can opt out of cleanup for a single guided review.
+REVIEW_GROUPS = {
+    "publication": (*KEEP_GROUPS["publication"], "LABEL", "ORIGINALDATE", "EDITION"),
+    "recording": RECORDING_TAGS,
+    "stores": tuple(REGISTRY),
+    "names": (*T.ORIGINAL_KEYS, *T.INTL_KEYS, *T.INTL_LIST_KEYS),
+}
+REVIEW_KEYS = frozenset(tag for fields in REVIEW_GROUPS.values() for tag in fields)
+
 SETTING_TAG_SCHEMA = "tag_schema"
 SETTING_ALBUM_FIELDS = "album_fields"  # legacy: read only when the schema has no ``album`` list
 

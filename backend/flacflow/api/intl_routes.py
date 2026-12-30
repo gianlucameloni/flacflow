@@ -43,7 +43,7 @@ def lookup(
     album_id: int,
     q: str = "",
     release: str = "",
-    include_rules: bool = False,
+    include_rules: guided.RuleMode = False,
     selected_only: bool = False,
     store: str = "",
     ws: Workspace = Depends(require_workspace),

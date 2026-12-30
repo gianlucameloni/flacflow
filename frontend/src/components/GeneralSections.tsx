@@ -363,7 +363,20 @@ function TagsForm({ d }: { d: GeneralSettings }) {
           return <div key={group} className="my-2 flex flex-wrap items-center gap-2 border-t pt-2">
             <div className="min-w-0 flex-1 basis-64">
               <strong className="text-sm">{t(`keep.${group}` as const)}</strong>
-              <p className={hint + " wrap-anywhere"}>{fields.join(", ")}</p>
+              <span className="ml-2 text-sm">{fields.length - missing.length}/{fields.length}</span>
+              {(["publication", "recording", "stores"] as string[]).includes(group) && missing.length > 0 &&
+                <p className={hint}>{t("keep.risk")}</p>}
+              <details className={hint}>
+                <summary className="cursor-pointer">{t("keep.customize")}</summary>
+                <div className="flex flex-wrap gap-3 py-2">
+                  {fields.map(tag => <label key={tag} className="flex items-center gap-1">
+                    <input type="checkbox" checked={!missing.includes(tag)}
+                      disabled={schema.required.includes(tag) || schema.recommended.includes(tag)}
+                      onChange={event => place(tag, event.target.checked ? "keep" : null)} />
+                    {tag}
+                  </label>)}
+                </div>
+              </details>
             </div>
             <Button size="sm" data-testid={`keep-group-${group}`} disabled={!missing.length}
               onClick={() => setSchema(s => ({ ...s, keep: [...s.keep, ...missing] }))}>

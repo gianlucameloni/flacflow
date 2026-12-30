@@ -1,3 +1,4 @@
+import type { RuleMode } from "../api/normalization";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Check, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -18,7 +19,7 @@ import { Segmented } from "./ui/Tabs";
 
 interface Props {
   editionReview?: EditionReview;
-  includeRules?: boolean;
+  includeRules?: RuleMode;
   simulatedTracks?: TrackView[];
   edition?: string;
   albumId: number;
@@ -263,7 +264,7 @@ export function editionVariants(
   return changes.size ? updateCredits(rows, changes) : undefined;
 }
 
-export function useAlbumCredits(albumId: number, includeRules = false, enabled = true) {
+export function useAlbumCredits(albumId: number, includeRules: RuleMode = false, enabled = true) {
   return useQuery({
     queryKey: ["album-credits", albumId, includeRules],
     queryFn: ({ signal }) => api.albumCredits(albumId, includeRules, signal),

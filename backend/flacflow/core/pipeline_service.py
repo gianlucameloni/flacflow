@@ -25,7 +25,7 @@ from .rules import AlbumContext, RuleWarning, TrackState
 from .rules.pipeline import RuleSpec, RuleTrace, changed_facets, diff_track, run_pipeline
 from .summary import album_cover
 from .tag_formats import get_date_precision
-from .tag_schema import get_schema
+from .tag_schema import REVIEW_KEYS, get_schema
 from .tiers import check_tier
 
 
@@ -170,6 +170,7 @@ def make_plan(
     *,
     trace: bool = False,
     impact: bool = False,
+    retain_metadata: bool = False,
 ) -> Plan:
     """Run each affected album's pipeline; keep only the changes of the selected tracks.
 
@@ -211,7 +212,8 @@ def make_plan(
         selected = {t.id for t in tracks if album.id in set(album_ids) or t.id in wanted_tracks}
         rules = book.pipeline_for(eff)
         res = run_pipeline(
-            ctx, rules, trace_tracks=selected if trace else None, protect_originals=ws.intl_import_status != "done",
+            ctx, rules, trace_tracks=selected if trace else None,
+            retain=REVIEW_KEYS if retain_metadata else frozenset(), protect_originals=ws.intl_import_status != "done",
         )
         warnings = [w for w in res.warnings if w.track_id is None or w.track_id in selected]
         before = {t.id: t for t in ctx.tracks}
@@ -420,7 +422,12 @@ def album_extras(
                     if not check_impact:
                         break
             if (a.normalization_draft or {}).get("include_rules"):
-                simulations[a.id] = (eff, normalization_state.project(tracks, full.tracks))
+                simulated = full.tracks
+                if a.normalization_draft["include_rules"] == "keep":
+                    simulated = run_pipeline(ctx, rules, protect_originals=protect_originals, retain=REVIEW_KEYS).tracks
+                    for t in simulated:
+                        t.tags = overlay.align_alternatives(before[t.id].tags, t.tags)
+                simulations[a.id] = (eff, normalization_state.project(tracks, simulated))
             pending = bool(diffs)
             filled = sorted(
                 key for key in missing

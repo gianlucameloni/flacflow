@@ -48,6 +48,7 @@ def format_validation_error(exc: ValidationError) -> Msg:
 def run_pipeline(
     ctx: AlbumContext, rules: list[RuleSpec], *, only_checks: bool = False,
     trace_tracks: set[int] | None = None, protect_originals: bool = False,
+    retain: frozenset[str] = frozenset(),
 ) -> PipelineResult:
     """Apply the rules sequentially; each sees the previous output.
 
@@ -91,6 +92,12 @@ def run_pipeline(
                     keys = {key.lower() for key in originals}
                     track.tags = {key: values for key, values in track.tags.items() if key.lower() not in keys}
                     track.tags.update(originals)
+        if retain and not rt.is_check:
+            previous = {t.id: t.tags for t in current.tracks}
+            for track in res.tracks:
+                for key, values in previous[track.id].items():
+                    if key.upper() in retain and T.find_key(track.tags, key) is None:
+                        track.tags[key] = list(values)
         warnings.extend(res.warnings)
         if not rt.is_check:
             if trace is not None and trace_tracks:

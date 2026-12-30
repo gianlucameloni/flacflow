@@ -1,3 +1,4 @@
+import type { RuleMode } from "../api/normalization";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { editionRows } from "./editionRows";
@@ -112,7 +113,7 @@ export function LocalTrackPreview({ album }: { album: AlbumTracks }) {
 export function RemoteTrackPreview({ albumId, release, includeRules }: {
   albumId: number;
   release: IntlRelease;
-  includeRules?: boolean;
+  includeRules?: RuleMode;
 }) {
   const t = useT();
   const { tracks, loading, error, retry } = useEditionEvidence(albumId, release, includeRules);
@@ -128,7 +129,7 @@ export function RemoteTrackPreview({ albumId, release, includeRules }: {
   );
 }
 
-function useEditionEvidence(albumId: number, candidate: IntlRelease | undefined, includeRules?: boolean) {
+function useEditionEvidence(albumId: number, candidate: IntlRelease | undefined, includeRules?: RuleMode) {
   const candidateId = candidate?.id ?? "";
   const evidence = useQuery({
     queryKey: ["edition-evidence", albumId, candidateId, candidate?.store, includeRules],
@@ -264,7 +265,7 @@ function TrackLists({ left, right, leftLabel, rightLabel, alignment }: {
 
 export function EditionMatch({ albumId, includeRules, comparison, candidates, matched, confirmed, workspace, workspaceError, onChoose, onClose }: {
   albumId: number;
-  includeRules?: boolean;
+  includeRules?: RuleMode;
   comparison: EditionComparison;
   candidates: IntlRelease[];
   matched: IntlRelease | undefined;
