@@ -1,0 +1,42 @@
+from flacflow.core.recordings import align, recording
+
+
+def track(i, title="Night", number=1, audio=None, seconds=100, **tags):
+    return recording(
+        dict(id=i, title=title, number=number, duration=seconds, disc=1, tags=tags), audio
+    )
+
+
+def test_audio_wins_globally():
+    a, b = track(1), track(2, "Other", 2, "abc")
+    for rows in ([a, b], [b, a]):
+        assert align(rows, [track(3, audio="abc")]) == {1: (None, "uncertain"), 2: (3, "audio")}
+
+
+def test_cross_script_without_translation_or_rewriting():
+    a = track(1, TITLE_ORIGINAL=["夜"])
+    b = track(2, "夜")
+    assert align([a], [b]) == {1: (2, "metadata")}
+    assert align([track(3, "夜", TITLE_INTL=["Night"])], [track(4)]) == {3: (4, "metadata")}
+    assert align([a], [track(2, "夜", seconds=150)]) == {1: (None, "uncertain")}
+    assert align([a], [b, track(3)]) == {1: (None, "uncertain")}
+
+
+def test_unique_isrc_and_conflicts():
+    a = track(1, ISRC=["us-sm1-25-04031"])
+    b = track(2, "夜 (Remastered)", 2, ISRC=["USSM12504031"])
+    assert align([a], [b]) == {1: (2, "ISRC")}
+    assert align([a], [b, track(3, ISRC=["USSM12504031"])]) == {1: (None, "uncertain")}
+    for values in (["USSM12504032"], ["ABCDEFGHIJKL"], ["USSM12504031", "USSM12504032"]):
+        assert align([a], [track(4, ISRC=values)]) == {1: (None, "uncertain")}
+
+
+def test_recording_id_not_release_track_id():
+    mid = ["497ae150-78fc-4ed8-b85c-570a6f1b83fa"]
+    assert align(
+        [track(1, MUSICBRAINZ_TRACKID=mid)], [track(2, "Other", MUSICBRAINZ_TRACKID=mid)]
+    ) == {1: (2, "MUSICBRAINZ_TRACKID")}
+    assert not align(
+        [track(1, MUSICBRAINZ_RELEASETRACKID=mid)],
+        [track(2, "Other", MUSICBRAINZ_RELEASETRACKID=mid)],
+    )
