@@ -37,7 +37,7 @@ const cell = "px-3 py-2";
 function AlbumFormats({ album }: { album: LibraryAlbumResult }) {
   const t = useT();
   const formats = album.variants?.length ? album.variants.map(v =>
-    v.tracks && v.tracks < album.track_count ? `${v.codec} ${v.tracks}/${album.track_count}` : v.codec
+    v.tracks && v.tracks < album.track_count ? `${v.codec} ${v.tracks}/${album.track_count}` : v.format ?? v.codec
   ) : album.formats;
   return <span className="inline-flex max-w-full flex-wrap items-center gap-1">
     {album.copy_count && <Badge tone="info">{t("editions.count", { n: album.edition_count ?? 1, total: album.copy_count })}</Badge>}
@@ -53,6 +53,8 @@ function AlbumCardMetadata({ album }: { album: LibraryAlbumResult }) {
   if (date && date[1] === album.year) parts.shift();
   const edition = [...parts, album.provider].filter(Boolean).join(" · ");
   return <>
+    {album.edition_tag && !album.title.includes(album.edition_tag) &&
+      <span className="line-clamp-2 w-full wrap-anywhere text-xs font-semibold">{album.edition_tag}</span>}
     {edition && <span className={`line-clamp-2 w-full break-words ${muted}`}>{edition}</span>}
     <span className={`flex w-full flex-wrap items-center gap-1 ${muted}`}>
       {album.year && <span>{album.year} · </span>}<AlbumFormats album={album} />
@@ -114,7 +116,7 @@ export function LibraryAlbumResults({ albums, grid, open, selected, toggle, size
             {!a.available && <div><Badge tone="warn">{t("library.offline")}</Badge></div>}
           </td>
           <td className={cell}>{a.artist || t("listening.unknownArtist")}</td>
-          <td className={cell}>{[a.edition, a.provider].filter(Boolean).join(" · ")}</td>
+          <td className={cell}>{[a.edition_tag, a.edition, a.provider].filter(Boolean).join(" · ")}</td>
           <td className={cell}><AlbumFormats album={a} /></td>
           <td className={cell}>{t("library.matchCount", { n: a.matched_tracks, total: a.track_count })}</td>
         </tr>)}

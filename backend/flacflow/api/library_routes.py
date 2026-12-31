@@ -538,6 +538,8 @@ def build_playlist(
 
 
 class EditionDecision(BaseModel):
+    formats: list[int] | None = Field(None, max_length=6)
+    other_formats: list[int] | None = Field(None, max_length=6)
     action: Literal["edition", "quality", "separate", "reject", "restore", "prefer", "clear"]
     other: int = Field(gt=0)
 
@@ -557,5 +559,6 @@ def edition_choice(
     album_id: int, body: EditionDecision, profile: int = Depends(listener),
     session: Session = Depends(get_session),
 ) -> dict:
-    library_editions.choose(session, album_id, body.other, body.action, profile)
+    library_editions.choose(session, album_id, body.other, body.action, profile,
+                            formats=body.formats, other_formats=body.other_formats)
     return {"ok": True}

@@ -17,7 +17,7 @@ from ..db.models import (
     LibraryTrack,
 )
 from ..i18n import fail
-from . import mastering
+from . import library_formats, mastering
 from .editions import split_title
 from .library import Access
 
@@ -74,7 +74,38 @@ def _pair(left: str, right: str) -> tuple[str, str]:
     return min(left, right), max(left, right)
 
 
-def choose(session: Session, aid: int, other: int, action: str, profile: int) -> None:
+def choose(session: Session, aid: int, other: int, action: str, profile: int, *,
+           formats: list[int] | None = None, other_formats: list[int] | None = None) -> None:
+    if formats is None and other_formats is None:
+        _choose(session, aid, other, action, profile)
+    else:
+        if action in ("prefer", "clear") or not formats or not other_formats:
+            raise fail(409, "purchase.stale")
+        groups = _format_sets(session, formats + other_formats)
+        if (formats != groups.get(aid, [aid]) or other_formats != groups.get(other, [other])
+                or set(formats).intersection(other_formats)):
+            raise fail(409, "purchase.stale")
+        # A previous dismissal between any two copies must not be silently undone.
+        for left in formats:
+            for right in other_formats:
+                pair = _pair(_copy(session, left).id, _copy(session, right).id)
+                if bool(session.get(EditionRejection, pair)) != (action == "restore"):
+                    raise fail(409, "purchase.stale")
+        if action in ("reject", "restore", "separate"):
+            for left in formats:
+                for right in other_formats:
+                    op = "reject" if action == "separate" and left != formats[0] else action
+                    _choose(session, left, right, op, profile)
+        else:
+            _choose(session, aid, other, action, profile)
+            for primary, copies in ((aid, formats), (other, other_formats)):
+                for copy in copies:
+                    if copy != primary:
+                        _choose(session, primary, copy, "quality", profile)
+    session.commit()
+
+
+def _choose(session: Session, aid: int, other: int, action: str, profile: int) -> None:
     anchor = _copy(session, aid)
     target = _copy(session, other)
     pair = _pair(anchor.id, target.id)
@@ -119,7 +150,20 @@ def choose(session: Session, aid: int, other: int, action: str, profile: int) ->
             target.edition = anchor.edition
         elif target.edition == anchor.edition:
             target.edition = str(uuid4())
-    session.commit()
+    session.flush()
+
+
+def _format_sets(session: Session, ids: list[int]) -> dict[int, list[int]]:
+    """Only offer complete, interchangeable formats with compatible manual decisions."""
+    keys = select(LibraryAlbum.metadata_key).where(col(LibraryAlbum.id).in_(ids))
+    groups = library_formats.grouped(session, [col(LibraryAlbum.metadata_key).in_(keys)], "FLAC")
+    result = {}
+    for group in groups.values():
+        members = [v.id for v in group]
+        if len({v.track_count for v in group}) == 1 and set(members).issubset(ids):
+            for i in members:
+                result[i] = members
+    return result
 
 
 def describe(session: Session, access: Access, album: LibraryAlbum, profile: int) -> dict:
@@ -160,6 +204,12 @@ def describe(session: Session, access: Access, album: LibraryAlbum, profile: int
                       "edition": member.edition if member else None, "state": state,
                       "preferred": bool(pref and member and pref.copy_id == member.id),
                       "available": bool(tracks[a.id]) and all(access.file(root, t.path, t.signature) for t in tracks[a.id])})
+    sets = _format_sets(session, ids)
+    indexed = {row["id"]: row for row in items}
+    for row in items:
+        group = sets.get(row["id"])
+        if group and len({indexed[i]["state"] for i in group if i != album.id}) <= 1:
+            row["format_ids"] = group
     for member in members:
         if not member.album_id:
             items.append({"id": None, "title": member.label, "edition": member.edition, "state": "member",
@@ -167,7 +217,9 @@ def describe(session: Session, access: Access, album: LibraryAlbum, profile: int
     return {"items": items, "family": anchor.family if anchor else None}
 
 
-def representatives(session: Session, conditions: list, profile: int) -> tuple[dict, list[int]]:
+def representatives(
+    session: Session, conditions: list, profile: int, preferred: str,
+) -> tuple[dict, list[int], dict[int, list[library_formats.Variant]]]:
     """Restrict candidates to matching albums before choosing a family representative."""
     matched = set(session.exec(
         select(LibraryTrack.album_id).join(LibraryAlbum).where(
@@ -180,14 +232,26 @@ def representatives(session: Session, conditions: list, profile: int) -> tuple[d
     favorites = {f.family: f.copy_id for f in session.exec(
         select(EditionFavorite).where(EditionFavorite.profile_id == profile)
     )}
-    cards, hidden = {}, []
+    # The listening profile selects an exact copy. Otherwise apply the device
+    # preference only within the representative's interchangeable formats.
+    formats = {}
+    if preferred and matched:
+        groups = library_formats.grouped(session, [
+            *conditions, col(LibraryAlbum.id).in_(library_formats.selected_ids(list(matched))),
+        ], preferred)
+        formats = {v.id: group for group in groups.values() for v in group}
+    cards, hidden, displayed = {}, [], {}
     for family, members in families.items():
         candidates = [m for m in members if m.album_id in matched]
         if len(members) < 2 or not candidates:
             continue
         favorite = next((m for m in members if m.id == favorites.get(family)), None)
         first = favorite if favorite in candidates else min(candidates, key=lambda m: m.album_id)
+        if group := formats.get(first.album_id):
+            if favorite not in candidates:
+                first = next(m for m in candidates if m.album_id == group[0].id)
+            displayed[first.album_id] = group
         hidden.extend(m.album_id for m in candidates if m != first)
         cards[first.album_id] = {"edition_count": len({m.edition for m in members}), "copy_count": len(members),
                                  "favorite_missing": bool(favorite and favorite.album_id is None)}
-    return cards, hidden
+    return cards, hidden, displayed

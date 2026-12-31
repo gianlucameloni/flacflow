@@ -2497,7 +2497,8 @@ export interface LibraryScan {
   error: MsgText | null;
 }
 export interface LibraryAlbum {
-  variants?: { id: number; codec: string; tracks?: number }[];
+  edition_tag?: string | null;
+  variants?: { id: number; codec: string; format?: string; tracks?: number }[];
   source: string | null;
   id: number;
   folder_id: number;
@@ -2555,6 +2556,7 @@ export interface LibraryMetadata {
   extras: { path: string; size: number }[];
 }
 export interface EditionOption {
+  format_ids?: number[];
   id: number | null;
   title: string;
   state: "member" | "suggestion" | "rejected";

@@ -94,3 +94,55 @@ test("one row per track, device preference and explicit copies", async ({ api, p
     await api.json("delete", `/api/library/folders/${scan.folder_id}`);
   }
 });
+
+test("one decision links both formats of each LUX edition", async ({ api, page, state }) => {
+  const root = path.join(state.exportFlac, "Editions");
+  const source = path.join(state.source, "Acquisti/2026-12 OTOTOY/Night Signals/1_01_Opening.flac");
+  for (const [label, count] of [["Standard Edition", 1], ["Complete Works", 2]] as const) {
+    for (const format of ["flac", "mp3"]) {
+      const dir = path.join(root, format, label);
+      fs.mkdirSync(dir, { recursive: true });
+      for (let i = 1; i <= count; i++) {
+        execFileSync("ffmpeg", ["-v", "error", "-i", source, "-map", "0:a", "-metadata", "album=LUX",
+          "-metadata", "edition=" + label, "-metadata", "track=" + i, "-metadata", "title=Song " + i,
+          path.join(dir, i + "." + format)]);
+      }
+    }
+  }
+  const scan = await api.json<{ folder_id: number }>("post", "/api/library/folders", { path: root });
+  try {
+    await expect.poll(async () => (await api.json<{ status: string }>("get", "/api/library/scan")).status).toBe("done");
+    await page.goto("/#/library");
+    const cards = page.getByTestId("library-album");
+    await expect(cards).toHaveCount(2);
+    await expect(cards.filter({ hasText: "Complete Works" })).toContainText(/FLAC .*48 kHz.*16 bit.*MP3/);
+    await cards.filter({ hasText: "Standard Edition" }).press("Enter");
+    const editions = page.getByTestId("library-editions");
+    await expect(editions).toContainText("Possible editions · 1");
+    await editions.getByRole("button", { name: "Review", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("Standard Edition");
+    await expect(dialog).toContainText("Complete Works");
+    const together = dialog.getByRole("checkbox", { name: /Apply the decision/ });
+    await expect(together).toBeChecked();
+    await together.uncheck();
+    await expect(dialog.getByRole("button", { name: "Compare track lists" })).toHaveCount(3);
+    await together.check();
+    await expect(dialog.getByRole("button", { name: "Compare track lists" })).toHaveCount(1);
+    await checkMobileThemes(page, async () => {
+      await expect(dialog.getByRole("button", { name: "Add as another edition" })).toBeVisible();
+      expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    });
+    await dialog.getByRole("button", { name: "Add as another edition" }).tap();
+    const selector = editions.getByRole("combobox");
+    await expect(selector).toHaveCount(1);
+    await selector.selectOption({ index: await selector.evaluate((s: HTMLSelectElement) => 1 - s.selectedIndex) });
+    await expect(page.getByTestId("library-detail")).toContainText("Song 2");
+    await page.getByTestId("library-back").click();
+    await page.getByRole("checkbox", { name: "Group editions" }).check();
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText("2 editions · 4 copies");
+  } finally {
+    await api.json("delete", `/api/library/folders/${scan.folder_id}`);
+  }
+});
