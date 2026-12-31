@@ -18,7 +18,7 @@ from ..i18n import LocalizedValueError, Msg
 from . import library_editions, library_media, library_stats, publication_view, tag_schema
 from .library import Access, album_view, confirmed_missing, track_view
 from .library_credits import ROLE_FIELDS
-from .library_formats import Variant, grouped, selected_ids, track_choices
+from .library_formats import Variant, grouped, linked_families, selected_ids, track_choices
 from .scan import natural_key
 from .versions import normalized
 
@@ -157,7 +157,9 @@ def _format_groups(session: Session, conditions: list, query: Browse) -> dict[in
     # Do not let implicit codec matching hide an explicitly selected edition.
     format_conditions = conditions
     if getattr(query, "edition_profile", None):
-        linked = select(EditionCopy.album_id).where(col(EditionCopy.album_id).is_not(None))
+        linked = select(EditionCopy.album_id).where(
+            col(EditionCopy.album_id).is_not(None), col(EditionCopy.family).in_(linked_families()),
+        )
         format_conditions = [*conditions, col(LibraryAlbum.id).not_in(linked)]
     groups = grouped(session, format_conditions, query.preferred_format)
     hidden = [variant.id for variants in groups.values() for variant in variants[1:]]
@@ -168,9 +170,11 @@ def _format_groups(session: Session, conditions: list, query: Browse) -> dict[in
 
 def albums(session: Session, access: Access, query: Page) -> dict[str, Any]:
     conditions = _conditions(session, query)
-    cards = {}
+    cards, displayed = {}, {}
     if query.edition_profile and not query.metric:
-        cards, hidden = library_editions.representatives(session, conditions, query.edition_profile)
+        cards, hidden, displayed = library_editions.representatives(
+            session, conditions, query.edition_profile, query.preferred_format,
+        )
         if hidden:
             conditions.append(col(LibraryAlbum.id).not_in(selected_ids(hidden)))
     groups = _format_groups(session, conditions, query)
@@ -193,6 +197,7 @@ def albums(session: Session, access: Access, query: Page) -> dict[str, Any]:
     ).all()
     total = rows[0][3] if rows else (session.exec(count_query).one() if query.offset else 0)
     ids = [row[0].id for row in rows]
+    groups.update(displayed)
     roots: dict[int | None, Path | None] = {}
     available = set()
     for track, album, folder in session.exec(_track_rows().where(*conditions, col(LibraryAlbum.id).in_(ids))):
@@ -200,7 +205,7 @@ def albums(session: Session, access: Access, query: Page) -> dict[str, Any]:
             available.add(album.id)
     return {"items": [
         {**cards.get(album.id, {}), **album_view(album, folder, album.id in available), "matched_tracks": count, "year": album_year,
-         "variants": [{"id": v.id, "codec": v.codec, "tracks": v.track_count} for v in groups.get(album.id, [])]}
+         "variants": [{"id": v.id, "codec": v.codec, "format": v.display, "tracks": v.track_count} for v in groups.get(album.id, [])]}
         for album, folder, count, _, album_year in rows
     ], "total": total}
 
@@ -379,7 +384,7 @@ def detail(session: Session, access: Access, album: LibraryAlbum, folder: Librar
                          query.preferred_format or "FLAC")
         if album.id in groups and query.preferred_format:
             choices = track_choices({album.id: groups[album.id]}, query.preferred_format)
-        variants = [{"id": v.id, "codec": v.codec, "tracks": v.track_count} for group in groups.values()
+        variants = [{"id": v.id, "codec": v.codec, "format": v.display, "tracks": v.track_count} for group in groups.values()
                     if any(item.id == album.id for item in group) for v in group]
 
     def issue(track: LibraryTrack) -> str | None:
@@ -497,7 +502,9 @@ def queue(session: Session, access: Access, query: Queue) -> dict[str, Any]:
     conditions = _conditions(session, query)
     blocked = []
     if query.edition_profile and not query.metric and query.track_ids is None:
-        cards, hidden = library_editions.representatives(session, conditions, query.edition_profile)
+        cards, hidden, _ = library_editions.representatives(
+            session, conditions, query.edition_profile, query.preferred_format,
+        )
         blocked = [aid for aid, info in cards.items() if info["favorite_missing"]
                    and (query.album_ids is None or aid in query.album_ids)]
         if hidden or blocked:

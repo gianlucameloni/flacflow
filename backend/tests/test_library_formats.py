@@ -138,3 +138,87 @@ def test_audio_quality_keeps_only_common_fields_per_copy(client, settings, libra
         session.commit()
     incomplete = client.get(f"{ALBUMS}/{mp3}").json()["quality"][str(mp3)]
     assert incomplete["sample_rate"] is None and incomplete["bitrate_mode"] is None
+
+
+def test_lux_two_editions_and_two_formats(client, settings, make_flac):
+    import subprocess
+
+    from test_library import index, refresh
+
+    from flacflow.core.subsonic_catalog import catalog
+
+    root = settings.export_flac
+    for label, count in (("Standard Edition", 15), ("Complete Works", 18)):
+        for i in range(1, count + 1):
+            source = tagged(make_flac, root / "flac" / label / f"{i}.flac", album="LUX", title=f"Song {i}",
+                            TRACKNUMBER=str(i), ALBUMARTIST="ROSALÍA", ARTIST="ROSALÍA", LABEL="Columbia",
+                            EDITION=label, DATE="2025")
+            mp3 = root / "mp3" / label / f"{i}.mp3"
+            mp3.parent.mkdir(exist_ok=True, parents=True)
+            subprocess.run(["ffmpeg", "-v", "error", "-i", str(source), str(mp3)], check=True)
+        if count == 15:
+            folder = add(client, root)
+            assert index(client)["total"] == 1
+        else:
+            refresh(client, folder)
+    assert index(client, preferred_format="")["total"] == 4
+    for codec in ("FLAC", "MP3"):
+        cards = index(client, q="Columbia", preferred_format=codec)["items"]
+        assert sorted(c["track_count"] for c in cards) == [15, 18]
+        assert all(len(c["variants"]) == 2 and c["variants"][0]["codec"] == codec for c in cards)
+    stats = client.get("/api/library/statistics").json()
+    assert (stats["tracks"], stats["files"]) == (33, 66)
+    with Session(client.app.state.engine) as session:
+        for codec in ("FLAC", "MP3"):
+            result = catalog(session, settings, "getAlbumList2", {"type": "newest"}, codec)
+            assert len(result["albumList2"]["album"]) == 2
+    standard, complete = sorted(index(client)["items"], key=lambda a: a["track_count"])
+    url = f"{ALBUMS}/{standard['id']}/editions"
+    rows = {r["id"]: r for r in client.get(url).json()["items"]}
+    left, right = (rows[c["id"]]["format_ids"] for c in (standard, complete))
+    body = {"other": complete["id"], "formats": left, "other_formats": right}
+    assert client.post(url, json={**body, "action": "edition", "other_formats": right[::-1]}).status_code == 409
+    for action in ("reject", "restore", "edition"):
+        assert client.post(url, json={**body, "action": action}).is_success
+        assert index(client, edition_profile=1)["total"] == (1 if action == "edition" else 2)
+    assert index(client)["total"] == 2
+    [card] = index(client, edition_profile=1)["items"]
+    assert (card["edition_count"], card["copy_count"], len(card["variants"])) == (2, 4, 2)
+    rows = {r["id"]: r for r in client.get(url).json()["items"]}
+    assert rows[left[0]]["edition"] == rows[left[1]]["edition"] != rows[right[0]]["edition"] == rows[right[1]]["edition"]
+    [mp3] = index(client, edition_profile=1, preferred_format="MP3")["items"]
+    assert mp3["formats"] == ["MP3"]
+    assert client.post(url, json={"other": left[0], "action": "prefer"}).is_success
+    [favorite] = index(client, edition_profile=1, preferred_format="MP3")["items"]
+    assert favorite["id"] == left[0]
+    queue = client.post("/api/library/queue", json={"edition_profile": 1, "preferred_format": "MP3"}).json()
+    assert len(queue["items"]) == 15 and all(item["format"].startswith("FLAC") for item in queue["items"])
+    for params, count in (({}, 33), ({"edition_profile": 1, "q": "Song 18"}, 18)):
+        queue = client.post("/api/library/queue", json={"scope": "albums", **params}).json()
+        assert len(queue["items"]) == count
+    assert client.post(url, json={**body, "action": "separate"}).is_success
+    assert index(client, edition_profile=1)["total"] == 2
+
+
+def test_equal_length_editions_respect_mastering_and_manual_decisions(client, settings, make_flac):
+    import subprocess
+
+    from test_library import index
+
+    root = settings.export_flac
+    for label in ("Standard Edition", "Complete Works", "Tour Edition"):
+        source = tagged(make_flac, root / "flac" / label / "01.flac", album="LUX", EDITION=label)
+        mp3 = root / "mp3" / label / "01.mp3"
+        mp3.parent.mkdir(parents=True)
+        args = ["-metadata", "MASTERING=Different"] if label == "Tour Edition" else []
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(source), *args, str(mp3)], check=True)
+    add(client, root)
+    cards = index(client)["items"]
+    assert len(cards) == 4
+    assert {c["edition_tag"] for c in cards if c["variants"]} == {"Standard Edition", "Complete Works"}
+    standard = next(c for c in cards if c["edition_tag"] == "Standard Edition")
+    url = f"{ALBUMS}/{standard['id']}/editions"
+    other = standard["variants"][1]["id"]
+    for action, expected in (("reject", 5), ("restore", 4), ("edition", 5)):
+        assert client.post(url, json={"other": other, "action": action}).is_success
+        assert index(client)["total"] == expected

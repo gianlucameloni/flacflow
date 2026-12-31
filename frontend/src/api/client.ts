@@ -339,8 +339,8 @@ export const api = {
   },
   libraryEditions: (id: number, profile: number) =>
     request<{ items: import("./types").EditionOption[] }>(`api/library/albums/${id}/editions?profile_id=${profile}`, { cache: "no-store" }),
-  chooseEdition: (id: number, profile: number, other: number, action: string) =>
-    request(`api/library/albums/${id}/editions?profile_id=${profile}`, { method: "POST", ...json({ other, action }) }),
+  chooseEdition: (id: number, profile: number, other: number, action: string, formats?: number[], other_formats?: number[]) =>
+    request(`api/library/albums/${id}/editions?profile_id=${profile}`, { method: "POST", ...json({ other, action, formats, other_formats }) }),
   libraryAlbum: (id: number) => request<{ album: LibraryAlbum; tracks: LibraryTrack[] }>(`api/library/albums/${id}`),
   libraryBrowseAlbum: (id: number, query: URLSearchParams, signal: AbortSignal) =>
     request<{ album: LibraryAlbumResult; tracks: LibraryAlbumTrack[]; quality: Record<number, LibraryQuality> }>(
