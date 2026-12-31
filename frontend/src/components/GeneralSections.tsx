@@ -294,7 +294,9 @@ function TagsForm({ d }: { d: GeneralSettings }) {
   const t = useT();
   const [schema, setSchema] = useState(d.tag_schema);
   const [newAlbum, setNewAlbum] = useState("");
-  const reset = () => setSchema(d.tag_schema);
+  const savedSuffixes = (d.edition_suffixes ?? []).join("\n");
+  const [suffixes, setSuffixes] = useState(savedSuffixes);
+  const reset = () => { setSchema(d.tag_schema); setSuffixes(savedSuffixes); };
   useEffect(reset, [d]); // eslint-disable-line react-hooks/exhaustive-deps
   const managed = d.managed_tags;
   const place = (tag: string, level: SchemaLevel | null) =>
@@ -339,9 +341,9 @@ function TagsForm({ d }: { d: GeneralSettings }) {
   useGeneralForm({
     id: "general:tags",
     label: t("settingsNav.tags"),
-    dirty: JSON.stringify(schema) !== JSON.stringify(d.tag_schema),
+    dirty: JSON.stringify(schema) !== JSON.stringify(d.tag_schema) || suffixes !== savedSuffixes,
     valid: true,
-    body: () => ({ tag_schema: schema }),
+    body: () => ({ tag_schema: schema, edition_suffixes: suffixes.split("\n").map(v => v.trim()).filter(Boolean) }),
     reset,
   });
   return (
@@ -420,6 +422,10 @@ function TagsForm({ d }: { d: GeneralSettings }) {
           </div>
         </Field>
       </section>
+      <Field label={t("settings.editionSuffixes")} hint={t("settings.editionSuffixesHint")}>
+        <textarea className="input w-full" rows={3} value={suffixes} aria-label={t("settings.editionSuffixes")}
+          data-testid="edition-suffixes" onChange={e => setSuffixes(e.target.value)} />
+      </Field>
       <ManagedTags tags={d.managed_tags} testId="schema-managed" />
       <div>
         <ResetButton onClick={() => setSchema(d.default_tag_schema)} disabled={same} testId="schema-defaults" />

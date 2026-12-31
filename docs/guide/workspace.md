@@ -363,10 +363,23 @@ The edition in **Identification** remains the reference for titles and artists. 
 
 **Save draft** stores the decisions for this album in the workspace. Reopen Normalize album to resume. Changing the edition clears dependent catalog choices and artwork after confirmation. A changed workspace can make a draft obsolete. Review the affected tracks and recover manual corrections and rejections on unchanged fields when the saved information allows it, or discard the draft. Changing rule definitions or export profiles refreshes the previews on reopening. Changing the assigned provider can require review. Use **Advanced tools → Open a step** to reach a specific step in the same draft.
 
-If all tracks share a title such as *Spectrum (Expanded Edition)* and none has an `EDITION`
-tag, the data step suggests *Expanded Edition*. Check the field to include it or edit the
-suggestion. The title stays intact. The suggestion stays off by default and respects removed
-tags. The schema whitelist keeps `EDITION` without requiring it on every album.
+### Separate the edition from the album title
+
+When every track has the same album title and no edition, **Data and cover** can suggest
+a trailing edition name. For *LUX (Complete Works)*, choose **Separate edition from album title**
+to set `ALBUM=LUX` and `EDITION=Complete Works` together. To keep the full title and add only
+the edition, use the `EDITION` field instead. Both choices start unchecked. Check the preview
+before confirming. A single Undo restores the previous values.
+
+The guide checks trailing parentheses, square brackets and a dash surrounded by spaces.
+Examples include *Expanded Edition*, *Complete Works*, *Tour Edition* and *Director’s Cut*.
+A title like *Complete Works* on its own stays intact. The guide skips the paired change
+when the schema excludes album editing, an edition was removed, sources disagree or another
+album name edit is selected. It leaves original and international title tags intact.
+
+Under **Settings → Albums and tags → Tags**, enter additional edition names one per line.
+These names affect normalization suggestions. They do not regroup existing library folders.
+Once confirmed, the stored tags work in Library and in export profiles that include edition suffixes.
 
 Open *Album info* and expand *Track coverage* to compare local counts with original and current totals per disc. Totals computed from local files alone cannot confirm a complete purchase. A partial purchase can be kept as is. The check lists up to ten missing positions and leaves ambiguous numbering for review. It does not expect bonus tracks from other editions.
 

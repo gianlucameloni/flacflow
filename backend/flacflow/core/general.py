@@ -11,11 +11,31 @@ from sqlmodel import Session
 
 from ..i18n import LocalizedValueError, Msg
 from ..settings import Settings
-from . import fanart, intl_compose, intl_import, markets, tag_formats, tag_schema
+from . import editions, fanart, intl_compose, intl_import, markets, tag_formats, tag_schema
 from .export import destinations as dst
 from .export import profiles as prof
 from .online import DEFAULT_DURATION_PERCENT
 from .scan import COVER_NAMES, disc_number
+
+SETTING_EDITION_SUFFIXES = "edition_suffixes"
+
+
+def validate_suffixes(values: Any) -> list[str]:
+    def valid(value):
+        return (isinstance(value, str) and 0 < len(value.strip()) <= 80 and value.isprintable()
+                and not value.strip().isnumeric() and not any(ch in value for ch in "()[]"))
+
+    if not isinstance(values, list) or len(values) > 100 or not all(map(valid, values)):
+        raise LocalizedValueError(Msg("general.edition_suffix_invalid"))
+    unique = {}
+    for value in values:
+        unique.setdefault(editions.label_key(value), value.strip())
+    return list(unique.values())
+
+
+def edition_suffixes(session: Session) -> tuple[str, ...]:
+    return tuple(prof.get_setting(session, SETTING_EDITION_SUFFIXES, []))
+
 
 SETTING_MAX_ENCODERS = "max_encoders"
 MAX_AUDIO_WORKERS = 32
@@ -290,6 +310,7 @@ def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> di
         "edition_markets": edition_markets(session),
         "edition_countries": markets.COUNTRIES,
         "edition_duration_percent": duration_percent(session),
+        "edition_suffixes": list(edition_suffixes(session)),
         "intl_preference": get_intl_preference(session),
         "fanart_api_key": fanart_key(session)[1],
         "discogs_token": discogs_token(session)[1],  # never the value: "env" | "setting" | "none"

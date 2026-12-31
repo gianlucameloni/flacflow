@@ -1121,3 +1121,66 @@ def test_lastfm_album_tags_only_send_album_and_artist(monkeypatch):
 
     monkeypatch.setattr(Source, "_call", send)
     assert Source("key", "dev").album_tags("Yuki", "Night") == ["jazz"]
+
+
+def test_split_edition_atomic_review_and_undo(client, draft):
+    url, _, ids = draft
+    context = url.replace("metadata-review", "normalization")
+    initial = {"ALBUM": "LUX (Complete Works)", "ALBUM_ORIGINAL": "光", "TITLE_ORIGINAL": "原題"}
+    assert client.patch("/api/tracks/tags", json={
+        "track_ids": ids, "ops": [{"op": "set", "key": k, "values": [v]} for k, v in initial.items()],
+    }).is_success
+    ctx = client.get(context).json(raw=True)
+    split = {"album": "LUX", "edition": "Complete Works"}
+    assert ctx["edition_split"] == split
+    body = {"revision": ctx["review_revision"], "matrix": True, "draft_version": ctx["version"],
+            "split_edition": split}
+    assert client.post(url + "/preview", json={**body, "split_edition": {**split, "album": "Other"}}).status_code == 409
+    for tag in ("ALBUM", "EDITION"):
+        edit = {"tag": tag, "value": "Other", "source": "manual", "track_ids": ids}
+        assert client.post(url + "/preview", json={**body, "local_edits": [edit]}).status_code == 409
+    preview = client.post(url + "/preview", json=body)
+    assert preview.is_success, preview.text
+    for row in preview.json(raw=True)["tracks"]:
+        assert row["after"]["ALBUM"] == ["LUX"]
+        assert row["after"]["EDITION"] == ["Complete Works"]
+    assert tags_of(client, ids[0])["ALBUM"] == [initial["ALBUM"]]
+    result = client.post(url + "/apply", json=body)
+    assert result.is_success, result.text
+    for tid in ids:
+        tags = tags_of(client, tid)
+        assert tags["ALBUM"] == ["LUX"] and tags["EDITION"] == ["Complete Works"]
+        assert tags["ALBUM_ORIGINAL"] == ["光"] and tags["TITLE_ORIGINAL"] == ["原題"]
+    assert client.post("/api/workspace/undo").is_success
+    assert tags_of(client, ids[0])["ALBUM"] == [initial["ALBUM"]]
+    assert "EDITION" not in tags_of(client, ids[0])
+
+
+def test_custom_edition_requires_consensus_and_current_settings(client, draft):
+    url, _, ids = draft
+    context = url.replace("metadata-review", "normalization")
+
+    def change(target, key, value):
+        assert client.patch("/api/tracks/tags", json={
+            "track_ids": target, "ops": [{"op": "set", "key": key, "values": [value]}],
+        }).is_success
+
+    def review():
+        return client.get(context).json(raw=True)
+
+    change(ids, "ALBUM", "光 [夜の版]")
+    assert review()["edition_split"] is None
+    settings = "/api/settings/general"
+    assert client.put(settings, json={"edition_suffixes": ["夜の版"]}).is_success
+    ctx = review()
+    assert ctx["edition_split"] == {"album": "光", "edition": "夜の版"}
+    assert client.put(settings, json={"edition_suffixes": []}).is_success
+    assert client.post(url + "/preview", json={"revision": ctx["review_revision"],
+                       "split_edition": ctx["edition_split"]}).status_code == 409
+    change(ids[:1], "ALBUM", "LUX (Complete Works)")
+    assert review()["edition_split"] is None
+    change(ids, "ALBUM", "LUX (Complete Works)")
+    change(ids, "ALBUMVERSION", "Deluxe")
+    assert review()["edition_split"] is None
+    change(ids, "EDITION", "Standard Edition")
+    assert review()["edition_split"] is None

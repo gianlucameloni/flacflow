@@ -644,6 +644,7 @@ export const api = {
     intl_format?: string;
     intl_import_mode?: IntlImportMode;
     edition_markets?: GeneralSettings["edition_markets"];
+    edition_suffixes?: string[];
     edition_duration_percent?: number;
     intl_preference?: IntlPreference;
     album_fields?: string[];

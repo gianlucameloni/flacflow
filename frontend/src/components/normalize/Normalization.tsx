@@ -40,6 +40,7 @@ const stages = guideStages.map(([, label]) => label);
 const SUMMARY_STEP = stages.length - 1; // 3
 
 interface Draft {
+  split_edition?: Decision["split_edition"];
   genres?: Decision["genres"];
   format: 1;
   step: number;
@@ -270,6 +271,11 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
     },
   };
   const changes = compile(proposals, choices);
+  const split = draft.split_edition ?? ctx.edition_split;
+  const splitBlocked = [...changes.edits, ...changes.local_edits, ...changes.intl_edits]
+    .some(edit => ["ALBUM", "ALBUM_INTL", "EDITION"].includes(edit.tag));
+  const splitConflict = !!draft.split_edition && (splitBlocked ||
+    draft.split_edition.album !== ctx.edition_split?.album || draft.split_edition.edition !== ctx.edition_split?.edition);
   const pairingArtists = (draft.scope?.artist ?? draft.mode) === "pair" && !!active;
   const paired = pairingArtists
     ? pairSoloCredits(ctx, artists.data?.credits ?? [], credits, proposals, choices)
@@ -277,6 +283,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   changes.intl_edits.push(...paired);
   const body: Decision = {
     ...changes,
+    split_edition: draft.split_edition,
     genres: draft.genres,
     include_rules: includeRules,
     revision: ctx.review_revision,
@@ -290,6 +297,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
     ruleCount +
     changes.edits.length +
     changes.local_edits.length +
+    (draft.split_edition ? 2 : 0) +
     Number(!!draft.genres) +
     changes.intl_edits.length +
     credits.length +
@@ -307,7 +315,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   const matrix = useQuery({
     queryKey: ["norm-matrix", id, body, refresh],
     queryFn: ({ signal }) => api.normalizationMatrix(id, body, signal),
-    enabled: step === SUMMARY_STEP && !busy && !invalid && !stale && !revision,
+    enabled: step === SUMMARY_STEP && !splitConflict && !busy && !invalid && !stale && !revision,
     ...keep,
   });
   const exporter = useQuery({
@@ -375,7 +383,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   const finalCount = step === SUMMARY_STEP && !matrix.isFetching ? matrix.data?.changed_tracks : undefined;
   const summaryCount = finalCount != null ? t("norm.affected", { n: finalCount }) : t("norm.count", { n: total });
   const canApply =
-    !coverExpired &&
+    !coverExpired && !splitConflict &&
     total > 0 &&
     (finalCount !== 0 || body.save_identity) &&
     !!matrix.data &&
@@ -779,6 +787,11 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                   <Button onClick={() => setModal("restart")}>{t("norm.restart")}</Button>
                 </Alert>
               )}
+              {splitConflict && !invalid && !busy && <Alert tone="warn">
+                {t("norm.splitConflict")} <Button size="sm" disabled={locked} onClick={() => update({ split_edition: undefined })}>
+                  {t("norm.cancelSplit")}
+                </Button>
+              </Alert>}
               {stale && <Alert tone="warn">{t("metadata.stale")}</Alert>}
               {busy && !(step === 0 && lookup.isFetching) && <Loading />}
               {step >= 0 && !invalid && unavailable && <Alert tone="warn">{t("metadata.unavailable")}</Alert>}
@@ -884,7 +897,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                         if (
                           credits.length ||
                           cover ||
-                          draft.genres ||
+                          draft.genres || draft.split_edition ||
                           Object.keys(choices).length ||
                           reference !== (base.saved_release ?? "none")
                         )
@@ -960,14 +973,26 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                   )}
                   {step === 2 && (
                     <div className="space-y-6">
+                      {split && <div className="norm-card space-y-2 wrap-anywhere">
+                        <label className="flex items-start gap-2">
+                          <input type="checkbox" data-testid="norm-split-edition" checked={!!draft.split_edition}
+                            disabled={locked || !!revision || (splitBlocked && !draft.split_edition)}
+                            onChange={e => section.recordPatch({ split_edition: e.target.checked ? split : undefined })} />
+                          <span><strong>{t("norm.splitEdition")}</strong>
+                            <span className="block">{t("norm.splitValues", split)}</span>
+                          </span>
+                        </label>
+                        {!draft.split_edition && <p className="text-sm">{t(splitBlocked ? "norm.splitConflict" : "norm.splitHelp")}</p>}
+                      </div>}
                       {genreReview && <GenreReview id={id} ctx={ctx} includeRules={includeRules}
                         selection={draft.genres} disabled={locked || !!revision}
                         change={genres => section.recordPatch({ genres })} />}
                       <FieldReview
                         key="data"
+                        editionLabels={ctx.edition_labels}
                         scope="data"
                         tracks={data.tracks}
-                        proposals={proposals}
+                        proposals={draft.split_edition ? proposals.filter(p => p.tag !== "EDITION") : proposals}
                         choices={choices}
                         setChoices={section.changeChoices}
                         precision={ctx.precision}

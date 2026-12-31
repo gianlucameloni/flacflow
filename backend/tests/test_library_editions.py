@@ -113,3 +113,18 @@ def test_spectrum_three_editions_four_copies(client, settings, make_flac):
     assert choices[ids["HD"]]["quality"] == ["24/96"]
     assert choices[ids["CD"]]["quality"] == ["16/44.1"]
     assert choices[ids["HD"]]["edition"] == choices[ids["CD"]]["edition"]
+
+
+def test_exact_edition_phrases_keep_the_original_spelling():
+    from flacflow.core.editions import family_key, split_title
+
+    for suffix in ("Complete Works", "Tour Edition", "Director’s Cut", "Extended Edition", "Bonus Track Version",
+                   "Platinum Edition", "Ultimate Edition", "Definitive Edition", "Anniversary Deluxe Edition"):
+        for title in (f"= ({suffix})", f"= [{suffix}]", f"= – {suffix}"):
+            assert split_title(title) == ("=", suffix)
+            assert family_key("Artist", title) == family_key("Artist", "=")
+    assert split_title("A – B (Tour Edition)") == ("A – B", "Tour Edition")
+    assert split_title("A – B – Fan-Mix", ("Fan-Mix",)) == ("A – B", "Fan-Mix")
+    for title in ("Complete Works", "Director’s Cut", "LUX (2025)", "Piano (Complete Works for Piano)",
+                  "Bach: Complete Works", "LUX (Complete Works) Vol. II", "LUX (Live)"):
+        assert split_title(title) == (title, "")

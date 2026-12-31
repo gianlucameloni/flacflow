@@ -66,6 +66,7 @@ def genres(
 
 
 class Review(BaseModel):
+    split_edition: normalization.EditionSplit | None = None
     genres: genre_review.Selection | None = None
     include_rules: guided.RuleMode = False
     revision: str
@@ -135,9 +136,23 @@ def _changes(
                 ops.setdefault(tid, []).extend(artist_ops)
             else:
                 ops.setdefault(tid, []).append(overlay.TagOp("set", T.find_key(t.current_tags, tag) or tag, [value]))
+    custom = general.edition_suffixes(session)
+    if split := body.split_edition:
+        hint = normalization._publication_review(
+            list(mine.values()), schema, input_base.actual if body.include_rules else None,
+            retain=body.include_rules == "keep", custom=custom,
+        )["edition_split"]
+        if hint != split.model_dump() or any(intl_routes._base_tag(e.tag) == "ALBUM" for e in body.intl_edits):
+            raise fail(409, "edition.preview_changed")
+        for tid, track in mine.items():
+            for tag, value in (("ALBUM", split.album), ("EDITION", split.edition)):
+                if (tid, tag) in seen:
+                    raise fail(409, "edition.preview_changed")
+                seen.add((tid, tag))
+                ops.setdefault(tid, []).append(overlay.TagOp("set", T.find_key(track.current_tags, tag) or tag, [value]))
     normalization.append_local(
         body.local_edits, mine, schema, precision, ops, seen,
-        before=input_base.actual if body.include_rules else None, retain=body.include_rules == "keep",
+        before=input_base.actual if body.include_rules else None, retain=body.include_rules == "keep", custom=custom,
     )
     if body.genres:
         genre_review.append(body.genres, body.revision, offers, schema, mine, ops, seen)
@@ -247,6 +262,7 @@ def apply(
                 "normalization": body.draft_version is not None,
                 **({"include_rules": True, "rules_provider": base.provider, "rule_types": base.plan.rule_types}
                    if base.plan else {}),
+                **({"split_edition": body.split_edition.model_dump()} if body.split_edition else {}),
                 **({"genres": body.genres.model_dump()} if body.genres else {}),
                 "local_edits": [e.model_dump() for e in body.local_edits],
                 "album_id": album_id, "operation": operation, "tags_written": count,
@@ -333,6 +349,8 @@ def preview(
             **intl_routes._destinations(session, proposed, None, lossy),
         }
     names = {e.tag.upper() for e in body.edits}
+    if body.split_edition:
+        names.update(("ALBUM", "EDITION"))
     if body.genres:
         names.add("GENRE")
     for e in body.intl_edits:

@@ -1,10 +1,11 @@
 import { useRef, useState } from "react";
 import type { CreditEdit } from "../../api/artistCredits";
-import type { GenreSelection, NameMode, NameScope } from "../../api/normalization";
+import type { EditionSplit, GenreSelection, NameMode, NameScope } from "../../api/normalization";
 import { type Choices, type PickValue, type Proposal, selection } from "./decisions";
 import { isNameTag } from "./nameMode";
 
 export interface SectionContent {
+  split_edition?: EditionSplit;
   genres?: GenreSelection;
   choices: Choices;
   credits: CreditEdit[];
@@ -18,6 +19,7 @@ export interface SectionContent {
 }
 
 interface Entry {
+  split_edition?: EditionSplit;
   genres?: GenreSelection;
   label?: string;
   before: Map<string, PickValue | undefined>;
@@ -86,6 +88,7 @@ export function useSectionUndo(
     }
     remember({
       label,
+      ...("split_edition" in patch && { split_edition: draft.split_edition }),
       ...("genres" in patch && { genres: draft.genres }),
       before,
       ...(patch.credits !== undefined && { credits, reviewNames }),
@@ -109,6 +112,7 @@ export function useSectionUndo(
     }
     update({
       choices: next,
+      ...("split_edition" in entry && { split_edition: entry.split_edition }),
       ...("genres" in entry && { genres: entry.genres }),
       ...(entry.credits !== undefined && { credits: entry.credits, reviewNames: entry.reviewNames }),
       ...(entry.mode !== undefined && { mode: entry.mode }),
@@ -128,7 +132,7 @@ export function useSectionUndo(
       else delete next[p.key];
     }
     remember({
-      ...(step === 2 && { genres: draft.genres }),
+      ...(step === 2 && { split_edition: draft.split_edition, genres: draft.genres }),
       credits: step === 1 ? credits : undefined,
       reviewNames: step === 1 ? reviewNames : undefined,
       mode,
@@ -139,7 +143,7 @@ export function useSectionUndo(
     });
     update({
       choices: next,
-      ...(step === 2 && { genres: undefined }),
+      ...(step === 2 && { split_edition: undefined, genres: undefined }),
       ...(step === 1 && { credits: [], reviewNames: false, scope: {}, swap_all: false, decisions: {} }),
     });
   }
@@ -160,7 +164,7 @@ export function useSectionUndo(
     canUndo: stack.length > 0,
     lastUndoLabel: stack.at(-1)?.label,
     canClear:
-      (step === 2 && !!draft.genres) ||
+      (step === 2 && (!!draft.genres || !!draft.split_edition)) ||
       (step === 1 && (credits.length > 0 || Object.keys(decisions ?? {}).length > 0)) ||
       fields.some((p) => selection(p, choices).checked || choices[p.key]?.manual),
     hasIntl: intl.length > 0,

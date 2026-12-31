@@ -48,7 +48,7 @@ def _edition_key(value: str) -> str:
     return " ".join(value.casefold().replace("-", " ").split()).removesuffix(" edition")
 
 
-def edition_hint(rows: list[tags.Tags], info: dict, title: str | None) -> dict | None:
+def edition_hint(rows: list[tags.Tags], info: dict, title: str | None, custom: tuple[str, ...] = ()) -> dict | None:
     """Compare local release flags with the album title and explicit aliases."""
     flags = [
         {v.strip().casefold() for v in tags.get_values(row, RELEASE_TAGS)} & _EDITION_LABELS.keys()
@@ -60,7 +60,7 @@ def edition_hint(rows: list[tags.Tags], info: dict, title: str | None) -> dict |
     sources = dict(info["sources"])
     sources[RELEASE_TAGS] = recognized
     titles = sorted({suffix for row in rows for name in tags.get_values(row, "ALBUM")
-                     if (suffix := split_title(name.strip())[1])})
+                     if (suffix := split_title(name.strip(), custom)[1])})
     if titles:
         sources["ALBUM"] = titles
     labels = {_edition_key(v) for values in sources.values() for v in values}

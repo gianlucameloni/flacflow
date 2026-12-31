@@ -1223,6 +1223,7 @@ IT: dict[str, Any] = {
     "format.export_running": "Export in corso: attendi la fine prima di correggere un formato",
     "format.nothing_to_fix": "{tag} non ha nulla da correggere",
     "label.normalize_format": "Correggi il formato di {tag}",
+    "general.edition_suffix_invalid": "Inserisci fino a 100 nomi di edizione da 1 a 80 caratteri, senza parentesi o voci composte solo da numeri.",
     "general.date_precision_invalid": "precisione della data non valida: usare year, full o keep",
     "finding.act.crop": "Ritaglia in quadrato",
     "finding.act.crop_hint": "Il quadrato più grande al centro della copertina",

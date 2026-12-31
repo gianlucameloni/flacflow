@@ -454,3 +454,16 @@ def test_market_settings_round_trip(client: TestClient):
     assert client.get(url).json()[key] == config
     document["general"][key] = {"global": ["XX"]}
     assert not client.post("/api/settings/file/preview", json=payload).json()["valid"]
+
+
+def test_edition_suffix_round_trip(client: TestClient):
+    url = "/api/settings/general"
+    key = "edition_suffixes"
+    for invalid in (["2025"], ["[Bonus]"], ["a\nb"], ["a" * 81], ["a"] * 101):
+        assert client.put(url, json={key: invalid}).status_code in (400, 422)
+    assert client.put(url, json={key: [" Archive Mix ", "archive mix"]}).json()[key] == ["Archive Mix"]
+    document = client.get("/api/settings/file").json()
+    assert document["general"][key] == ["Archive Mix"]
+    assert client.put(url, json={key: []}).json()[key] == []
+    assert client.post("/api/settings/file/import", json={"document": document, "mode": "merge"}).is_success
+    assert client.get(url).json()[key] == ["Archive Mix"]

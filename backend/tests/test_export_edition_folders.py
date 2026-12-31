@@ -222,3 +222,26 @@ def test_automatic_suffix_rejects_multiple_editions_on_one_track():
                   bit_depth=16, sample_rate=44100, lossy=False)
     labels, error = _source_labels([track], "", DestinationConfig(edition_folders="compact"), tpl.SanitizeConfig())
     assert not labels and error is not None
+
+
+def test_complete_works_export_has_one_label_before_or_after_split(client, library):
+    open_ws(client)
+    aid = next(a["id"] for a in client.get("/api/albums").json() if a["name"] == "Night")
+    profile = std_profile(client)
+    assert client.put(f"/api/export-profiles/{profile['id']}", json={
+        **profile, "flac": {**profile["flac"], "edition_folders": "compact"},
+    }).is_success
+    ids = [t["id"] for t in client.get(f"/api/albums/{aid}/tracks").json()["tracks"]]
+    for title, edition in (("LUX (Complete Works)", None), ("LUX", "Complete Works")):
+        ops = [{"op": "set", "key": "ALBUM", "values": [title]}]
+        if edition:
+            ops.append({"op": "set", "key": "EDITION", "values": [edition]})
+        assert client.patch("/api/tracks/tags", json={"track_ids": ids, "ops": ops}).is_success
+        preview = client.post("/api/export/plan", json={
+            "profile_id": profile["id"], "destinations": ["flac"], "album_ids": [aid],
+        }).json()
+        assert preview["ok"], preview
+        folder = preview["edition_folders"][str(aid)]["flac"][0]
+        assert folder.count("Complete Works") == 1
+        if edition:
+            assert "LUX [Complete Works]" in folder

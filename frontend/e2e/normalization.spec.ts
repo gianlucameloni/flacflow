@@ -615,3 +615,40 @@ test("standard edition requires an explicit action and a local alias is optional
   await next.click();
   await expect(page.getByTestId("norm-matrix")).toContainText("Standard Edition");
 });
+
+test("separate an edition in one reversible choice and resume the draft", async ({ api, page }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/HDtracks");
+  await api.applyPipeline();
+  const [album] = await api.albums();
+  const url = "/api/albums/" + album!.id;
+  const { tracks } = await api.json<{ tracks: { id: number }[] }>("get", url + "/tracks");
+  await api.json("patch", "/api/tracks/tags", {
+    track_ids: tracks.map(t => t.id), ops: [{ op: "set", key: "ALBUM", values: ["LUX (Complete Works)"] }],
+  });
+  await page.goto("/#/album/" + album!.id + "?review=normalize");
+  const next = page.getByTestId("norm-next");
+  await expect(next).toBeEnabled();
+  if (await page.getByTestId("norm-include-rules").isVisible()) {
+    await page.getByTestId("norm-include-rules").uncheck();
+    await next.click();
+  }
+  await page.getByTestId("norm-use-local").check();
+  await next.click();
+  if (await page.getByTestId("norm-local-continue").isVisible()) await page.getByTestId("norm-local-continue").click();
+  await next.click();
+  const split = page.getByTestId("norm-split-edition");
+  await expect(split).not.toBeChecked();
+  await split.press("Space");
+  await expect(split).toBeChecked();
+  await page.getByTestId("norm-section-undo").click();
+  await expect(split).not.toBeChecked();
+  await split.check();
+  await page.getByTestId("norm-save").click();
+  await expect(page.getByTestId("normalization")).toContainText("Draft saved");
+  await page.reload();
+  await expect(split).toBeChecked();
+  await next.click();
+  await expect(page.getByTestId("review-sources")).toContainText("ALBUM → LUX · EDITION → Complete Works");
+  await expect(page.getByTestId("norm-matrix")).toContainText("Complete Works");
+});
