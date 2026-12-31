@@ -159,12 +159,12 @@ export function LibraryBrowseDetail({ albumId, tab, trackId }: { albumId: number
         {tracks.some(tr => !tr.available) && <LibraryMissing scope="albums" ids={[a.id]}
           onRemoved={() => void navigate({ to: "/library", replace: true })} />}
         {!editions.secondary && controls}
-        {!!a.variants?.length && <div className="record-copies">
-          <span className="record-muted">{t("library.copies")}</span>
+        {!!a.variants?.length && <div className="record-copies" role="group" aria-label={t("library.copies")}>
+          <span className="record-muted basis-full">{t("library.copies")}</span>
           {a.variants.map(v => {
             const partial = v.tracks && v.tracks < a.track_count;
             const count = partial ? `${v.tracks}/${a.track_count}` : "";
-            return <Button key={v.id} size="sm" aria-pressed={playingCopy === v.id} onClick={() => {
+            return <Button key={v.id} aria-pressed={playingCopy === v.id} onClick={() => {
               setOverride(v.codec);
               show(tab, undefined, partial && query.preferred_format !== "" ? a.id : v.id);
             }}>
