@@ -94,11 +94,12 @@ export function LibraryEditions({ data, open }: {
     ? t("editions.reviewCopies") : t("editions.compareCopies");
   const prompt = members.length === 1 && suggestions.length > 0;
   return <section className={`flex min-w-0 flex-wrap gap-2 text-sm ${members.length > 1 ? "items-end" : "items-center"}`} data-testid="library-editions">
-    {other && <Dialog open title={t("align.compare")} size="lg" onClose={() => compare(undefined)}>
-      <div className="grid grid-cols-2 gap-2 text-sm wrap-anywhere"><strong>{name(current)} · {current.folder}</strong><strong>{name(other)} · {other.folder}</strong></div>
+    {other && <Dialog open title={t("align.compare")} size="xl" onClose={() => compare(undefined)}
+      footer={<Button onClick={() => compare(undefined)}>{t("common.close")}</Button>}>
       {comparison.isPending && t("common.loading")}
       {comparison.error && <Alert tone="error">{comparison.error.message}</Alert>}
-      {comparison.data && <TrackComparison data={comparison.data} />}
+      {comparison.data && <TrackComparison key={albumId + "-" + other.id} data={comparison.data}
+        labels={[current.label || current.title, other.label || other.title]} folders={[current.folder, other.folder]} />}
     </Dialog>}
     {members.length > 1 && <>
       {select(t("library.edition"), editions.map(key => key === current.edition ? current :

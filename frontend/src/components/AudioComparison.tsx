@@ -25,6 +25,7 @@ type Props = {
   onClose: () => void;
   embedded?: boolean;
   profileName?: string;
+  tracks?: [string, string];
   onEditEq?: () => void;
   /** The player tab keeps the main transport available until the listener starts a loop. */
   onLoopChange?: (active: boolean) => void;
@@ -71,7 +72,7 @@ function ReferenceSelect({choose,reference}:{choose:(preset:SavedPreset|null)=>v
   </label>
 }
 
-export function AudioComparison({ url, title, duration, channels, initialStart = 0, source, onClose, embedded = false, profileName, onEditEq, onBlindChange, onLoopChange }: Props) {
+export function AudioComparison({ url, title, duration, channels, initialStart = 0, source, onClose, embedded = false, tracks, profileName, onEditEq, onBlindChange, onLoopChange }: Props) {
   const t = useT();
   const { sampleRate, holdForComparison, volume, now, setEqSettings, setListenMode } = usePlayer();
   const manual = !!onLoopChange;
@@ -311,8 +312,8 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
   }
 
   const labels = {
-    A: reference ? (blind ? "A" : "A · "+reference.name) : t("comparison.a"),
-    B: eq ? t("comparison.bEq") + (!blind && profileName ? " · " + profileName : "")
+    A: tracks ? "A · " + tracks[0] : reference ? (blind ? "A" : "A · "+reference.name) : t("comparison.a"),
+    B: tracks ? "B · " + tracks[1] : eq ? t("comparison.bEq") + (!blind && profileName ? " · " + profileName : "")
       : t("comparison.bEncoded", { codec: info?.codec ?? "" }),
     X: "X",
   };
@@ -412,7 +413,7 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
         </label>}
         {loading ? <Button onClick={stopLoop}>{t("comparison.cancel")}</Button>
           : (!manual || !info) && <Button type="submit" icon={manual ? Play : undefined} className="whitespace-normal" variant={info ? "secondary" : "primary"} disabled={!valid || !!runningTest || !!info}>
-            {t(manual ? "comparison.startLoop" : "comparison.prepare")}
+            {t(manual || tracks ? "comparison.startLoop" : "comparison.prepare")}
           </Button>}
       </div>
       {!valid && <p className="text-sm text-amber-700 dark:text-amber-300">{t("comparison.range", { max: fmtNumber(maxLength, 1) })}</p>}
@@ -447,7 +448,7 @@ export function AudioComparison({ url, title, duration, channels, initialStart =
     {info && <p className="text-xs text-zinc-600 dark:text-zinc-400">{t("comparison.keys")}</p>}
   </section>;
 
-  return <Dialog open className={eq ? "max-w-2xl!" : ""} title={t(eq ? "comparison.eq" : "comparison.export")} subtitle={title} testId="audio-comparison"
+  return <Dialog open className={eq ? "max-w-2xl!" : ""} title={t(tracks ? "align.listen" : eq ? "comparison.eq" : "comparison.export")} subtitle={title} testId="audio-comparison"
     onClose={close} footer={<Button onClick={close}>{t("common.close")}</Button>}>
     {body}
   </Dialog>;

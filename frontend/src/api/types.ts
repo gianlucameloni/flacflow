@@ -271,6 +271,9 @@ export type PurchaseChoice = {
   pairs: Record<number, number | null>; library_id?: number;
 };
 export type PurchaseTrack = {
+  channels?: number | null;
+  review?: boolean;
+  comparison?: { id: number; reason: "likely" | "alternate"; evidence: ("exact" | "base" | "similar" | "position" | "sequence" | "artist" | "duration" | "conflict")[] };
   suggestion?: number | null;
   id: number; title: string; disc: number; number: number | null; duration: number;
   format: string; cover: boolean; incomplete?: boolean; available: boolean; tags: Record<string, string[]>;

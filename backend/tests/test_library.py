@@ -847,3 +847,29 @@ def test_family_match_is_advisory_and_does_not_depend_on_track_titles(client, se
     assert match["basis"] == ["family"] and match["different_edition"] and match["different_resolution"]
     assert match["matched_tracks"] == 0
     assert match["kind"] == "metadata"
+
+
+def test_purchase_alternate_is_advisory_until_explicitly_paired(client, settings, make_flac):
+    import subprocess
+
+    voices = settings.source / "Acquisti" / "New purchase"
+    tagged(make_flac, voices / "01.flac", title="Night (Acoustic Version)")
+    root = settings.export_flac / "Collection"
+    root.mkdir(exist_ok=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=770:duration=1",
+                    "-metadata", "album=Études", "-metadata", "artist=Künstler", "-metadata", "albumartist=Künstler",
+                    "-metadata", "title=Night", "-metadata", "track=1", str(root / "01.flac")], check=True)
+    add(client, root)
+    open_ws(client)
+    [aid] = client.get("/api/library/matches").json()["albums"]
+    [candidate] = index(client)["items"]
+    url = f"/api/library/matches/{aid}/{candidate['id']}"
+    data = client.get(url).json()
+    [left], [right] = data["left"], data["right"]
+    assert left["target"] is None and "suggestion" not in left
+    assert left["comparison"]["id"] == right["id"] and left["comparison"]["reason"] == "alternate"
+    for target in (None, right["id"], None):
+        pairs = {str(left["id"]): target}
+        response = client.post(url, json=dict(token=data["token"], action="review", pairs=pairs, suffix=""))
+        assert response.is_success, response.text
+        assert client.get(url).json()["choice"]["pairs"] == pairs

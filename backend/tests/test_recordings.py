@@ -69,3 +69,51 @@ def test_local_store_recording_requires_consensus():
     assert align([one], [two]) == {1: (2, "ISRC")}
     conflict = track(1, ISRC=["USSM12504031"], QOBUZ_TRACK_ISRC=["USSM12504032"])
     assert align([conflict], [two]) == {1: (None, "uncertain")}
+
+
+def _compare(left, right, artists=None):
+    from flacflow.core.track_comparison import annotate
+
+    def item(t):
+        return {"id": t.id, "tags": {"ARTIST": [(artists or {}).get(t.id, "ROSALÍA")]}}
+
+    a, b = list(map(item, left)), list(map(item, right))
+    matches = align(left, right)
+    annotate(a, b, left, right, matches)
+    return a, b, matches
+
+
+def test_lux_suggests_version_despite_different_recording_ids_without_assigning():
+    name = "Dios Es Un Stalker"
+    a, b, matches = _compare([
+        track(1, "Intro", 9, "first"),
+        track(2, name + " (versión Francotiradora)", 10, seconds=250, ISRC=["USSM12504031"]),
+        track(3, "La Yugular", 11, "last"),
+        track(4, "Jeanne", 14),
+    ], [track(5, "Intro", 9, "first"), track(6, name, 10, seconds=214, ISRC=["USSM12504032"]),
+        track(7, "La Yugular", 11, "last")])
+    assert matches == {1: (5, "audio"), 3: (7, "audio")}
+    assert a[1]["comparison"] == {"id": 6, "reason": "alternate",
+                                   "evidence": ["base", "position", "sequence", "artist", "conflict"]}
+    assert "comparison" not in a[3] and not any("review" in row for row in b)
+
+
+def test_advisory_variants_moved_titles_and_ambiguity():
+    for title in ("Song (2024 Remaster)", "Song [Acoustic Version]", "Song – 再録", "歌 (再録)"):
+        rows, _, _ = _compare([track(1, title)], [track(2, "Song", TITLE_ORIGINAL=["歌"])])
+        assert rows[0]["comparison"]["reason"] == "alternate"
+    for title, other in [("Don't Stop", "Don’t Stop"), ("A beautiful morning", "A beautifuul morning"),
+                         ("Ocean feat. Ana", "Ocean"), ("Ocean", "Ocean")]:
+        rows, _, _ = _compare([track(1, title)], [track(2, other, 2 if title == other else 1)])
+        assert rows[0]["comparison"]["reason"] == "likely"
+    a, b, _ = _compare([track(1, "Ocean (Live)")], [track(2, "Ocean"), track(3, "Ocean", 4)])
+    assert all(t["review"] and "comparison" not in t for t in a + b)
+    for first, second in [("Piano concerto II", "Piano concerto III"), ("Symphony No. 12", "Symphony No. 13"),
+                          ("Overture (Part I)", "Overture"), ("Home", "Homecoming")]:
+        assert "comparison" not in _compare([track(1, first)], [track(2, second)])[0][0]
+    for other in (track(2, "Ocean", 2, seconds=0), track(2, "Ocean", 2, seconds=150)):
+        assert "comparison" not in _compare([track(1, "Ocean")], [other])[0][0]
+    assert "comparison" not in _compare([track(1, "Ocean (Live)")], [track(2, "Ocean")], {2: "Other"})[0][0]
+    a, b, _ = _compare([track(1, "Intro", audio="match"), track(2, "Intro (Live)")],
+                       [track(3, "Intro", audio="match")])
+    assert "comparison" not in a[1]
