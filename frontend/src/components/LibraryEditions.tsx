@@ -63,8 +63,8 @@ export function LibraryEditions({ data, open }: {
   const editionCopies = members.filter(row => row.edition === current.edition);
   const masters = [...new Set(editionCopies.map(row => row.mastering || ""))];
   const copies = editionCopies.filter(row => (row.mastering || "") === (current.mastering || ""));
-  function name(row: EditionOption, copy = false) {
-    const title = row.label && row.title.includes(row.label) ? row.label : [row.title, row.label].filter(Boolean).join(" · ");
+  function name(row: EditionOption, copy = false, omitTitle = false) {
+    const title = row.label && (omitTitle || row.title.includes(row.label)) ? row.label : [row.title, row.label].filter(Boolean).join(" · ");
     const format = row.formats?.join(" / ");
     return [copy ? format : title, !copy && row.tracks && t("count.track", { n: row.tracks }),
       row.preferred && t("editions.favorite"), !row.available && t("library.offline")].filter(Boolean).join(" · ");
@@ -77,32 +77,34 @@ export function LibraryEditions({ data, open }: {
   }
   function select(label: string, values: EditionOption[], copy = false) {
     if (values.length < 2) return null;
-    return <label className="flex min-w-0 flex-col gap-1">{label}
+    const sharedTitle = values.every(row => row.title === values[0]?.title);
+    const names = values.map(row => name(row, copy, sharedTitle));
+    return <label className="flex min-w-0 max-w-full flex-col gap-1"><span className="record-muted">{label}</span>
       <select className="select max-w-full" value={albumId} onChange={(e) => open(Number(e.target.value))}>
         {values.map((row, i) => <option key={row.id ?? -i} value={row.id ?? ""} disabled={!row.id}>
-          {name(row, copy)}{values.some(other => other !== row && name(other, copy) === name(row, copy)) && row.folder && ` · ${row.folder}`}
+          {names[i]}{names.some((text, j) => i !== j && text === names[i]) && row.folder && ` · ${row.folder}`}
         </option>)}
       </select>
     </label>;
   }
-  function button(row: EditionOption, action: string, label: string) {
-    return <Button size="sm" disabled={choice.isPending} onClick={() => choice.mutate({ row, action })}>{label}</Button>;
+  function button(row: EditionOption, action: string, label: string, size: "md" | "sm" = "sm") {
+    return <Button size={size} disabled={choice.isPending} onClick={() => choice.mutate({ row, action })}>{label}</Button>;
   }
   const title = !secondary ? t("editions.manage") : rows.some(row => row.state === "rejected")
     ? t("editions.reviewCopies") : t("editions.compareCopies");
   const prompt = members.length === 1 && suggestions.length > 0;
-  return <section className="flex min-w-0 flex-wrap items-center gap-2 text-sm" data-testid="library-editions">
+  return <section className={`flex min-w-0 flex-wrap gap-2 text-sm ${members.length > 1 ? "items-end" : "items-center"}`} data-testid="library-editions">
     {other && <Dialog open title={t("align.compare")} size="lg" onClose={() => compare(undefined)}>
       <div className="grid grid-cols-2 gap-2 text-sm wrap-anywhere"><strong>{name(current)} · {current.folder}</strong><strong>{name(other)} · {other.folder}</strong></div>
       {comparison.isPending && t("common.loading")}
       {comparison.error && <Alert tone="error">{comparison.error.message}</Alert>}
       {comparison.data && <TrackComparison data={comparison.data} />}
     </Dialog>}
-    {members.length > 1 && <div className="flex min-w-0 flex-wrap items-end gap-3">
+    {members.length > 1 && <>
       {select(t("library.edition"), editions.map(key => key === current.edition ? current :
         members.find(row => row.edition === key && row.available && row.formats?.[0]?.split(" ")[0] === current.formats?.[0]?.split(" ")[0]) ??
         members.find(row => row.edition === key && row.available) ?? members.find(row => row.edition === key)!))}
-      {masters.length > 1 && <label className="flex min-w-0 flex-col gap-1">{t("exportSettings.mastering")}
+      {masters.length > 1 && <label className="flex min-w-0 max-w-full flex-col gap-1"><span className="record-muted">{t("exportSettings.mastering")}</span>
         <select className="select max-w-full" value={current.mastering || ""} onChange={(e) => {
           const candidates = editionCopies.filter(row => (row.mastering || "") === e.target.value);
           const target = candidates.find(row => row.available) ?? candidates.find(row => row.id);
@@ -115,13 +117,13 @@ export function LibraryEditions({ data, open }: {
         </select>
       </label>}
       {copies.some(row => row.id && !current.format_ids?.includes(row.id)) && select(t("editions.copy"), copies, true)}
-      {current.preferred ? button(current, "clear", t("editions.clear")) : button(current, "prefer", t("editions.prefer"))}
-    </div>}
+      {current.preferred ? button(current, "clear", t("editions.clear"), "md") : button(current, "prefer", t("editions.prefer"), "md")}
+    </>}
     {members.some(row => row.preferred && !row.available) && <Alert tone="warn">
       {t("editions.offline")} {!current.preferred && button(current, "clear", t("editions.clear"))}
     </Alert>}
     {prompt && <span className="record-muted">{t("editions.possible", { n: suggestions.length })}</span>}
-    <Button size="sm" onClick={() => { choice.reset(); setManage(true); }}>
+    <Button size={secondary ? "sm" : "md"} onClick={() => { choice.reset(); setManage(true); }}>
       {prompt ? t("editions.review") : title}
     </Button>
     {manage && <Dialog open title={title} size="lg" busy={choice.isPending} onClose={() => setManage(false)}

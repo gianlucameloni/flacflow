@@ -136,6 +136,29 @@ test("one decision links both formats of each LUX edition", async ({ api, page, 
     await dialog.getByRole("button", { name: "Add as another edition" }).tap();
     const selector = editions.getByRole("combobox");
     await expect(selector).toHaveCount(1);
+    const actions = page.locator(".record-actions");
+    const geometry = () => actions.evaluate(el => {
+      const boxes = (selector: string) => Array.from(el.querySelectorAll(selector), node => node.getBoundingClientRect());
+      return {
+        heights: boxes("button, select").map(rect => rect.height),
+        editionTops: boxes('[data-testid="library-editions"] select, [data-testid="library-editions"] button').map(rect => rect.top),
+        overflow: el.scrollWidth - el.clientWidth,
+      };
+    });
+    const desktop = await geometry();
+    expect(desktop.heights).toEqual(Array(desktop.heights.length).fill(desktop.heights[0]));
+    expect(desktop.editionTops).toEqual(Array(3).fill(desktop.editionTops[0]));
+    await expect(selector.locator("option:checked")).toHaveText("Standard Edition · 1 track");
+    await expect(selector).not.toContainText("LUX");
+    // A long alternate edition affects the intrinsic width of the native select.
+    await selector.locator("option:not(:checked)").evaluate(option => {
+      option.textContent = "Complete Works · International Anniversary Collector’s Edition · 18 tracks";
+    });
+    await checkMobileThemes(page, async () => {
+      const mobile = await geometry();
+      expect(mobile.overflow).toBeLessThanOrEqual(1);
+      expect(Math.min(...mobile.heights)).toBeGreaterThanOrEqual(mobile.heights[0]);
+    });
     await selector.selectOption({ index: await selector.evaluate((s: HTMLSelectElement) => 1 - s.selectedIndex) });
     await expect(page.getByTestId("library-detail")).toContainText("Song 2");
     await page.getByTestId("library-back").click();
