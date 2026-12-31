@@ -1833,6 +1833,7 @@ export interface GeneralSettings {
   default_intl_format: string;
   edition_markets: Partial<Record<ReleaseSource | "global", string[]>> & { strict?: boolean };
   edition_countries: Record<string, string>;
+  edition_suffixes: string[];
   edition_duration_percent: number;
   intl_preference: IntlPreference;
   /** Discogs token: never the value, only where it comes from */

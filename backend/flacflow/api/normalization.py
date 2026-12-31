@@ -10,6 +10,7 @@ from sqlmodel import Session, col, select
 
 from ..core import (
     album_credits,
+    general,
     genre_review,
     guided,
     metadata_review,
@@ -21,7 +22,7 @@ from ..core import (
     tag_schema,
 )
 from ..core import tags as T
-from ..core.editions import split_title
+from ..core.editions import EXTRA_LABELS, split_title
 from ..core.export import profiles as export_profiles
 from ..db.models import Album, ExportProfile, Track, Workspace
 from ..i18n import Msg, fail
@@ -57,7 +58,13 @@ class CoverChoice(BaseModel, extra="forbid"):
 NameMode = Literal["pair", "style", "adopt", "fill"]
 
 
+class EditionSplit(BaseModel, extra="forbid"):
+    album: str
+    edition: str
+
+
 class Decisions(BaseModel, extra="forbid"):
+    split_edition: EditionSplit | None = None
     genres: genre_review.Selection | None = None
     format: Literal[1]
     step: int = Field(ge=-1, le=5)
@@ -100,7 +107,7 @@ def removed(track: Track) -> list[str]:
                    if not online_fill.blank(track.original_tags, key) and online_fill.blank(track.current_tags, key)})
 
 
-def _edition_hint(tracks: list[Track]) -> str | None:
+def _edition_hint(tracks: list[Track], custom: tuple[str, ...] = ()) -> str | None:
     titles = set()
     for track in tracks:
         values = T.get_values(track.current_tags, "ALBUM")
@@ -110,11 +117,12 @@ def _edition_hint(tracks: list[Track]) -> str | None:
         titles.add(values[0].strip())
     if len(titles) != 1:
         return None
-    return split_title(titles.pop())[1] or None
+    return split_title(titles.pop(), custom)[1] or None
 
 
 def _publication_review(
     tracks: list[Track], schema: tag_schema.Schema, before: list[Track] | None = None, *, retain: bool = False,
+    custom: tuple[str, ...] = (),
 ) -> dict:
     from ..core import store_hints
 
@@ -135,7 +143,7 @@ def _publication_review(
             evidence.append(track.model_copy(update={"current_tags": row}))
         tracks = evidence
     tags = [store_hints.local_tags(t) for t in tracks]
-    title = _edition_hint(tracks)
+    title = _edition_hint(tracks, custom)
     allowed = set(tag_schema.whitelist_tags(schema))
     if retain:
         allowed.update(tag_schema.REVIEW_KEYS)
@@ -149,7 +157,7 @@ def _publication_review(
             online_fill.blank(t.current_tags, key) and online_fill.blank(t.original_tags, key)
             for t in tracks
         ) and not any(not online_fill.blank(t.current_tags, key) for t in before or []):
-            suggestion = store_hints.edition_hint(tags, info, title)
+            suggestion = store_hints.edition_hint(tags, info, title, custom)
             if suggestion:
                 hints[key] = {**suggestion, "ids": [t.id for t in tracks], "editable": True}
                 continue
@@ -174,7 +182,16 @@ def _publication_review(
                 or info["conflict"] or not info["value"]):
             info["value"] = None
         hints[key] = {**info, "ids": missing}
-    return {"publication": hints, "edition_hint": None if "EDITION" in hints else title}
+    split = None
+    # The coordinated edit is optional even when the ordinary edition hint is available.
+    if (title and online_fill.in_schema("ALBUM", schema)
+            and hints.get("EDITION", {}).get("value", title) == title
+            and not any(not online_fill.blank(t.current_tags, "EDITION") for t in before or [])):
+        raw = T.get_first(tracks[0].current_tags, "ALBUM") or ""
+        base, _ = split_title(raw.strip(), custom)
+        if not split_title(base, custom)[1]:
+            split = {"album": base, "edition": title}
+    return {"publication": hints, "edition_hint": None if "EDITION" in hints else title, "edition_split": split}
 
 
 def _current_cover(
@@ -202,6 +219,7 @@ def context(
     from .pipeline_routes import plan_album_view
 
     schema = tag_schema.get_schema(session)
+    custom = general.edition_suffixes(session)
 
     def preview(base: guided.Base, *, retain: bool = False) -> dict[str, Any]:
         assert base.plan is not None
@@ -210,7 +228,7 @@ def context(
             "decision_revision": base.snapshot["decision_revision"],
             "genre_subject": genre_review.subject(base.tracks),
             "plan": plan_album_view(session, base.plan), "provider": base.provider,
-            **_publication_review(base.tracks, schema, base.actual, retain=retain),
+            **_publication_review(base.tracks, schema, base.actual, retain=retain, custom=custom),
             "tags": {t.id: T.writable(t.current_tags) for t in base.tracks},
             "removed": {t.id: removed(t) for t in base.tracks},
             **normalization_state.recovery(album, base.tracks, simulated=True),
@@ -250,7 +268,8 @@ def context(
         if cfg.enabled
     ]
     return {
-        **_publication_review(tracks, schema),
+        **_publication_review(tracks, schema, custom=custom),
+        "edition_labels": [*EXTRA_LABELS, *custom],
         "current_cover": _current_cover(session, settings, album, tracks),
         "genre_subject": genre_review.subject(tracks),
         "rule_preview": rule_preview,
@@ -305,8 +324,9 @@ def save(
 def append_local(
     edits: list[LocalEdit], mine: dict[int, Track], schema: tag_schema.Schema, precision: str,
     ops: dict[int, list[overlay.TagOp]], seen: set[tuple[int, str]], *, before: list[Track] | None, retain: bool,
+    custom: tuple[str, ...] = (),
 ) -> None:
-    hints = (_publication_review(list(mine.values()), schema, before, retain=retain)["publication"]
+    hints = (_publication_review(list(mine.values()), schema, before, retain=retain, custom=custom)["publication"]
              if any(edit.source == "alias" for edit in edits) else {})
     for edit in edits:
         tag = edit.tag.upper()

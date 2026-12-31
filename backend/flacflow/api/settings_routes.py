@@ -61,6 +61,7 @@ class GeneralIn(BaseModel):
     intl_format: str | None = None
     intl_import_mode: str | None = None
     edition_markets: dict[str, list[str] | StrictBool] | None = None
+    edition_suffixes: list[str] | None = None
     edition_duration_percent: StrictFloat | None = None
     intl_preference: str | None = None
     album_fields: list[str] | None = None
@@ -139,6 +140,7 @@ def put_general(
         new_intl_import = None if body.intl_import_mode is None else intl_import.validate_mode(body.intl_import_mode)
         if body.edition_markets is not None:
             markets.validate(body.edition_markets)
+        suffixes = None if body.edition_suffixes is None else general.validate_suffixes(body.edition_suffixes)
         percent = body.edition_duration_percent
         if percent is not None:
             general.validate_duration_percent(percent)
@@ -182,6 +184,8 @@ def put_general(
         prof.set_setting(session, intl_import.SETTING, new_intl_import)
     if new_preference is not None:
         prof.set_setting(session, general.SETTING_INTL_PREFERENCE, new_preference)
+    if suffixes is not None:
+        prof.set_setting(session, general.SETTING_EDITION_SUFFIXES, suffixes)
     if new_precision is not None:
         prof.set_setting(session, tag_formats.SETTING_DATE_PRECISION, new_precision)
     if new_tag_schema is not None:

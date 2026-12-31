@@ -35,6 +35,8 @@ def decision_config(session: Session) -> list[Any]:
     percent = general.duration_percent(session)
     if percent != general.DEFAULT_DURATION_PERCENT:
         config.append({general.SETTING_DURATION_PERCENT: percent})
+    if suffixes := general.edition_suffixes(session):
+        config.append({general.SETTING_EDITION_SUFFIXES: suffixes})
     return config
 
 

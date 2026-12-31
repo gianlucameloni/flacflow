@@ -22,11 +22,14 @@ type PublicationHints = Record<string, {
 
 export type RuleMode = boolean | "keep";
 
+export type EditionSplit = { album: string; edition: string };
+
 export interface RulePreview {
   risks?: Partial<Record<"publication" | "recording" | "stores" | "names", string[]>>;
   retained?: RulePreview;
   genre_subject?: [string, string];
   publication?: PublicationHints;
+  edition_split?: EditionSplit | null;
   edition_hint?: string | null;
   review_revision: string;
   decision_revision: string;
@@ -39,6 +42,7 @@ export interface RulePreview {
 }
 
 export interface AlbumContext {
+  edition_labels?: string[];
   current_cover?: { width: number; height: number; size: number } | null;
   rule_preview?: RulePreview | null;
   online_fillable?: string[];
@@ -46,6 +50,7 @@ export interface AlbumContext {
   export_destinations?: ExportDestinationSummary[];
   genre_subject?: [string, string];
   publication?: PublicationHints;
+  edition_split?: EditionSplit | null;
   edition_hint?: string | null;
   review_revision: string;
   decision_revision?: string;
@@ -61,6 +66,7 @@ export interface AlbumContext {
 }
 
 export type Decision = ReviewCommit & {
+  split_edition?: EditionSplit;
   genres?: GenreSelection;
   draft_version: string;
   include_rules?: RuleMode;

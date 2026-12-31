@@ -158,6 +158,7 @@ def export_document(
             "intl_import_mode": intl_import.get_mode(session),
             "edition_markets": general.edition_markets(session),
             "edition_duration_percent": general.duration_percent(session),
+            "edition_suffixes": list(general.edition_suffixes(session)),
             "intl_preference": general.get_intl_preference(session),
             "album_fields": general.get_album_fields(session),
             "date_precision": tag_formats.get_date_precision(session),
@@ -316,6 +317,8 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     out["intl_import_mode"] = intl_import.validate_mode(g["intl_import_mode"])
                 if "edition_markets" in g:
                     out["edition_markets"] = markets.validate(g["edition_markets"])
+                if "edition_suffixes" in g:
+                    out["edition_suffixes"] = general.validate_suffixes(g["edition_suffixes"])
                 if "edition_duration_percent" in g:
                     out["edition_duration_percent"] = general.validate_duration_percent(g["edition_duration_percent"])
                 if "intl_preference" in g:
@@ -887,6 +890,7 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
             "intl_import_mode": intl_import.SETTING,
             "edition_markets": markets.KEY,
             "edition_duration_percent": general.SETTING_DURATION_PERCENT,
+            "edition_suffixes": general.SETTING_EDITION_SUFFIXES,
             "intl_preference": general.SETTING_INTL_PREFERENCE,
             "date_precision": tag_formats.SETTING_DATE_PRECISION,
             "tag_schema": tag_schema.SETTING_TAG_SCHEMA,

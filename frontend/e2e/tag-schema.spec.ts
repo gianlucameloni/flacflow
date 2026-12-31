@@ -141,3 +141,20 @@ test("schema controls stay aligned with and without the keep action", async ({ p
   await aligned();
   await checkMobileThemes(page, aligned);
 });
+
+test("additional edition labels survive a settings reload", async ({ page, api }) => {
+  const url = "/api/settings/general";
+  const original = (await api.json<{ edition_suffixes: string[] }>("get", url)).edition_suffixes;
+  try {
+    await page.goto("/#/settings?tab=albums&section=tags");
+    const names = page.getByTestId("edition-suffixes");
+    await names.fill("Archive Mix\n夜の版");
+    await page.getByTestId("unsaved-save").click();
+    await expect.poll(async () => (await api.json<{ edition_suffixes: string[] }>("get", url)).edition_suffixes)
+      .toEqual(["Archive Mix", "夜の版"]);
+    await page.reload();
+    await expect(names).toHaveValue("Archive Mix\n夜の版");
+  } finally {
+    await api.json("put", url, { edition_suffixes: original });
+  }
+});

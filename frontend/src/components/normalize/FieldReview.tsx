@@ -9,6 +9,7 @@ import { numberOf } from "./MatrixReview";
 import { unreviewedField, optionalOffers, plainDate, selectable, selection, sourceOf, type Choices, type PickValue, type Proposal } from "./decisions";
 
 interface Props {
+  editionLabels?: string[];
   tracks: TrackView[];
   scope: Proposal["scope"] | "data";
   proposals: Proposal[];
@@ -46,7 +47,7 @@ export function FieldReview(props: Props) {
   </>;
 }
 
-function ReviewTable({ tracks, scope, proposals, choices, setChoices, precision, publication }: Props & { publication?: boolean }) {
+function ReviewTable({ editionLabels, tracks, scope, proposals, choices, setChoices, precision, publication }: Props & { publication?: boolean }) {
   const t = useT();
   const [pending, setPending] = useState(false);
   const [editing, setEditing] = useState<string>();
@@ -258,7 +259,7 @@ function ReviewTable({ tracks, scope, proposals, choices, setChoices, precision,
                           />
                           {p.tag === "EDITION" && (!p.alias || p.editableAlias) && <>
                             <datalist id="edition-values">
-                              {editions.map(name =>
+                              {[...new Set([...editions, ...editionLabels ?? []])].map(name =>
                                 <option key={name} value={name} />)}
                             </datalist>
                             {!pick.value && <button className="link" type="button" onClick={() => update(editions[0], true)}>

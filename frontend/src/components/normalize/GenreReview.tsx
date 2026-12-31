@@ -148,6 +148,7 @@ export function ReviewSources({ body, reference, release, summary, proposals, ch
         <summary className="cursor-pointer">{t("genres.byField")}</summary>
         {[...fields].map(([origin, tags]) => <p key={origin}><strong>{[...tags].join(", ")}</strong> · {origin}</p>)}
       </details>}
+      {body.split_edition && <p><strong>{t("norm.splitEdition")}</strong> · {t("norm.splitValues", body.split_edition)}</p>}
       {body.genres && <div><strong>{t("genres.title")} · {t(`genres.${body.genres.mode}`)}</strong>
         {body.genres.items.map(item => <p key={item.value}><GenreLabel item={item} /></p>)}</div>}
       <p>{t("metadata.art")} · {body.cover?.provider ?? t("genres.unchanged")}</p>
