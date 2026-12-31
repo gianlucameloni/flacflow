@@ -161,7 +161,28 @@ FlacFlow checks original and international album names when looking for related 
 
 After upgrading, refresh indexed folders to read publication tags from existing files. In an album, open *Metadata → Release details* to see each source tag, including aliases. A missing value on some tracks or conflicting values remain visible. In Workspace, *Compare purchase* puts the two releases side by side. A shared barcode or Discogs release ID suggests a comparison without joining albums.
 
-Use *Compare track lists* inside *Manage editions* or *Compare purchase*. Match audio first, then recording IDs and ISRCs, then position and compatible titles. Original and international spellings count even when the displayed titles differ. A shared ISRC can span different masters. Check uncertain rows and tracks on just one side before deciding whether to link the albums. In a purchase, use *Pair tracks* to accept a suggestion. The comparison in Library is read-only.
+Open *Compare track lists* inside *Manage editions* or *Compare purchase*. The two columns
+show the track order, duration and format of each copy. A positive time difference means
+the track on side B is longer. Filter by *Renumbered* to find tracks that moved, or by
+*Musical differences* to skip changes in numbering and format alone.
+
+FlacFlow checks FLAC header signatures, recording and store IDs, then position and title.
+Original and international titles count too. An ISRC can span different masters.
+When a title adds a version name, such as *Night (Acoustic Version)*, FlacFlow can suggest
+a comparison with *Night*. It checks artists, duration and nearby matches for context.
+Two tracks can share a base title and still be different recordings. Open *Evidence and
+pairing* to inspect identifiers, mastering notes and credits. Ambiguous candidates stay
+under *Needs review*.
+
+Use *Listen A/B* to compare the same time range on both sides. Choose a start and length,
+then start the loop. If the recordings have different lead-ins, the music can be out of
+sync. Closing the player releases the loop and resumes the previous queue if it was playing.
+
+Suggestions stay separate from the paired count until you choose *Pair tracks*.
+To correct a pair, open *Evidence and pairing* and choose another track. Unpair a track
+first if you need it for a different row. In Library, corrections last until you reset
+or close the comparison. In Workspace, check the selected tracks before *Save pairing*.
+A suggestion alone never selects a file for replacement.
 
 In *Albums*, *Group formats* shows compatible exports of each edition on one card.
 For example, *LUX* has 15 tracks on *Standard Edition* and 18 on *Complete Works*.

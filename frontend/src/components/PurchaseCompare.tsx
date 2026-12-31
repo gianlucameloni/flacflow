@@ -13,7 +13,7 @@ import { Dialog } from "./ui/Dialog";
 export function PurchaseCompare({ id, other, close }: { id: number; other: LibraryAlbum; close: () => void }) {
   const t = useT();
   const result = useQuery({ queryKey: ["albums", "compare", id, other.id], queryFn: () => api.purchaseCompare(id, other.id), retry: false });
-  return <Dialog open title={t("purchase.compare")} subtitle={other.folder} size="lg" onClose={close}>
+  return <Dialog open title={t("purchase.compare")} subtitle={other.folder} size="xl" onClose={close}>
     {result.isPending && t("common.loading")}
     {result.error && <Alert tone="error">{result.error.message}</Alert>}
     {result.data && <Comparison key={result.data.token} data={result.data} writable={other.kind === "export"} close={close} />}
@@ -24,6 +24,11 @@ function Comparison({ data, writable, close }: { writable: boolean; data: Purcha
   const t = useT();
   const qc = useQueryClient();
   const [pairs, pair] = useState<Record<number, number | null>>(() => data.choice?.pairs ?? Object.fromEntries(data.left.map(x => [x.id, x.target])));
+  const [edited, setEdited] = useState<Set<number>>(() => new Set(data.choice ? data.left.map(track => track.id) : []));
+  function choose(id: number, target: number | null) {
+    setEdited(previous => new Set(previous).add(id));
+    pair(previous => ({ ...previous, [id]: target }));
+  }
   const [suffix, change] = useState(data.choice?.suffix ?? "");
   const save = useMutation({
     mutationFn: (action: PurchaseChoice["action"]) => api.savePurchase(data.album_id, data.library_id, { token: data.token, action, pairs, suffix }),
@@ -45,9 +50,10 @@ function Comparison({ data, writable, close }: { writable: boolean; data: Purcha
         <p>{data.existing.join(", ")}</p></div>
     </div>
     {data.publication && <PublicationDetails {...data.publication} />}
-    {data.available && <details open={data.left.some(a => a.suggestion) || undefined}>
+    {data.available && <details open={data.left.some(a => a.suggestion || a.comparison) || undefined}>
       <summary>{t("align.compare")}</summary>
-      <TrackComparison data={data} taken={targets} choose={(id, target) => pair({ ...pairs, [id]: target })} />
+      <TrackComparison data={data} labels={[t("common.workspace"), t("purchase.library")]}
+        purchase={{ pairs, edited, choose, blocked }} />
     </details>}
     {data.left.map(a => {
       const b = data.right.find(x => x.id === pairs[a.id]);
@@ -58,12 +64,12 @@ function Comparison({ data, writable, close }: { writable: boolean; data: Purcha
         </div>
         <div>
           <select className="select w-full" aria-label={a.title} disabled={blocked} value={pairs[a.id] ?? ""}
-            onChange={event => pair({ ...pairs, [a.id]: Number(event.target.value) || null })}>
+            onChange={event => choose(a.id, Number(event.target.value) || null)}>
             <option value="">{t("purchase.unpaired")}</option>
             {data.right.map(x => <option key={x.id} value={x.id} disabled={targets.includes(x.id) && pairs[a.id] !== x.id}>{x.disc}.{x.number ?? "–"} {x.title}</option>)}
           </select>
           {b && <p className="text-xs">{b.format} · {formatDuration(b.duration)} {b.cover && t("purchase.cover")}</p>}
-          <span className="text-xs">{!data.available ? t("library.missing") : pairs[a.id] !== a.target ? t("purchase.manual") :
+          <span className="text-xs">{!data.available ? t("library.missing") : !b ? t(a.reason === "uncertain" ? "purchase.uncertain" : "purchase.unpaired") : pairs[a.id] !== a.target ? t("purchase.manual") :
             t(a.reason === "audio" ? "purchase.audio" : a.reason === "metadata" ? "purchase.metadata" : a.reason === "uncertain" ? "purchase.uncertain" : "purchase.unpaired")}</span>
         </div>
         {b?.incomplete && <p className="col-span-2">{t("purchase.incomplete")}</p>}

@@ -9,7 +9,7 @@ from sqlmodel import Session, col, select
 from ..db.models import Album, AlbumRelease, LibraryAlbum, LibraryFolder, LibraryTrack, Track
 from ..i18n import fail
 from ..settings import Settings
-from . import external_ids, publication_view, recordings, sources, summary
+from . import external_ids, publication_view, recordings, sources, summary, track_comparison
 from . import tags as T
 from .library import Access
 from .library_matches import _identity
@@ -72,13 +72,18 @@ def compare(session: Session, settings: Settings, album: Album, other_id: int, *
                           duration=old.duration, available=p is not None, cover=old.embedded_cover,
                           tags={**old.album_tags, **(old.browse_tags or {}), "TITLE": [old.title], "ARTIST": [old.artist]}))
     available = bool(left and right) and all(t["available"] for t in left + right)
-    matches = recordings.align(
-        [recordings.recording({**item, "tags": external_ids.from_track(row)}, audio_key(row.audio_md5, row.sample_rate, row.bit_depth, row.channels)
-                              if not row.lossy else None)
-         for row, item in zip(incoming, left, strict=True) if item["available"]],
-        [recordings.recording(item, row.audio_key)
-         for row, item in zip(indexed, right, strict=True) if item["available"]],
-    )
+    a = [
+        recordings.recording(
+            {**item, "tags": external_ids.from_track(row)},
+            audio_key(row.audio_md5, row.sample_rate, row.bit_depth, row.channels) if not row.lossy else None,
+        )
+        for row, item in zip(incoming, left, strict=True) if item["available"]
+    ]
+    b = [
+        recordings.recording(item, row.audio_key)
+        for row, item in zip(indexed, right, strict=True) if item["available"]
+    ]
+    matches = recordings.align(a, b)
     by_id = {x["id"]: x for x in right}
     suggestions = {}
     for item in left:
@@ -114,6 +119,11 @@ def compare(session: Session, settings: Settings, album: Album, other_id: int, *
                         item["tags"] = lossy.read_lossy(path)[1]
                 except (OSError, ValueError, mutagen.MutagenError, lossy.LossyError):
                     item["incomplete"] = True
+        for track, item in zip(incoming, left, strict=True):
+            item["channels"] = track.channels
+        for track, item in zip(indexed, right, strict=True):
+            item["channels"] = track.channels
+        track_comparison.annotate(left, right, a, b, matches)
         result["publication"] = {
             "incoming": publication_view.summary([external_ids.from_track(t) for t in incoming]),
             "indexed": publication_view.summary([t["tags"] for t in right]),
@@ -147,7 +157,7 @@ def compare_editions(session: Session, settings: Settings, first: int, second: i
         if not rows or any(not access.file(root, t.path, t.signature) for t in rows):
             raise fail(409, "purchase.stale")
         items = [dict(id=t.id, disc=t.disc or 1, number=t.track, duration=t.duration, title=t.title, format=t.format, available=True, cover=t.embedded_cover,
-                      tags={**t.album_tags, **(t.browse_tags or {})}) for t in rows]
+                      channels=t.channels, tags={"ARTIST": [t.artist], **t.album_tags, **(t.browse_tags or {})}) for t in rows]
         return items, [recordings.recording(item, row.audio_key) for item, row in zip(items, rows, strict=True)]
 
     left, a = side(first)
@@ -155,4 +165,5 @@ def compare_editions(session: Session, settings: Settings, first: int, second: i
     matches = recordings.align(a, b)
     for item in left:
         item["target"], item["reason"] = matches.get(item["id"], (None, "unmatched"))
+    track_comparison.annotate(left, right, a, b, matches)
     return {"left": left, "right": right}

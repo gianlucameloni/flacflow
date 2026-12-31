@@ -169,3 +169,62 @@ test("one decision links both formats of each LUX edition", async ({ api, page, 
     await api.json("delete", `/api/library/folders/${scan.folder_id}`);
   }
 });
+
+test("compare alternate versions, adjust suggestions and listen without replacing the queue", async ({ api, page, state }) => {
+  const root = path.join(state.exportFlac, "Compare");
+  for (const edition of ["Complete Works", "Standard Edition"]) {
+    const dir = path.join(root, edition);
+    fs.mkdirSync(dir, { recursive: true });
+    const tracks = edition === "Complete Works"
+      ? ["Opening", "Dios Es Un Stalker (versión Francotiradora)", "Jeanne", "Finale"]
+      : ["Opening", "Dios Es Un Stalker", "Finale"];
+    tracks.forEach((title, index) => {
+      execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "sine=frequency=" + (300 + title.charCodeAt(0) + title.length) + ":duration=6",
+        "-metadata", "album=LUX", "-metadata", "artist=ROSALÍA", "-metadata", "albumartist=ROSALÍA",
+        "-metadata", "edition=" + edition, "-metadata", "title=" + title, "-metadata", "track=" + (index + 1),
+        path.join(dir, index + ".flac")]);
+    });
+  }
+  const scan = await api.json<{folder_id: number}>("post", "/api/library/folders", {path: root});
+  try {
+    await expect.poll(async () => (await api.json<{status: string}>("get", "/api/library/scan")).status).toBe("done");
+    await page.goto("/#/library");
+    await page.getByTestId("library-album").filter({hasText:"Complete Works"}).click();
+    await page.getByRole("button", {name:"Play album", exact:true}).click();
+    await expect(page.getByTestId("player-title")).toContainText("Opening");
+    await page.getByTestId("library-editions").getByRole("button", {name:"Review", exact:true}).click();
+    await page.getByRole("button", {name:"Compare track lists"}).click();
+    const view = page.getByTestId("track-comparison");
+    await expect(view).toContainText("2 paired · 1 suggested");
+    await expect(view.locator("mark").first()).toContainText("versión Francotiradora");
+    const filter = view.getByRole("combobox", { name: "Show", exact: true });
+    await filter.selectOption("moved");
+    await expect(view).toContainText("Finale");
+    await filter.selectOption("extra");
+    await expect(view).toContainText("Jeanne");
+    await filter.selectOption("alternate");
+    await view.getByRole("button", {name:"Listen A/B"}).click();
+    const audio = page.getByTestId("audio-comparison");
+    await audio.getByRole("button", {name:"Start A/B loop"}).click();
+    await audio.getByRole("button", {name:"B · Standard Edition"}).click();
+    await expect(audio.getByRole("button", {name:"Pause loop"})).toBeVisible();
+    await expect(page.getByTestId("player-toggle")).toHaveAttribute("aria-label", "Play");
+    await audio.getByRole("button", {name:"Close", exact:true}).click();
+    await expect(page.getByTestId("player-toggle")).toHaveAttribute("aria-label", "Pause");
+    await view.getByRole("button", {name:"Pair tracks"}).click();
+    await expect(view).toContainText("3 paired · 0 suggested");
+    await view.getByRole("button", {name:"Evidence and pairing"}).click();
+    await view.getByRole("button", {name:"Unpair"}).click();
+    await expect(view).toContainText("2 paired · 0 suggested");
+    await view.getByRole("button", {name:"Reset"}).click();
+    await expect(view).toContainText("2 paired · 1 suggested");
+    await filter.selectOption("all");
+    await checkMobileThemes(page, async () => {
+      expect(await view.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    });
+    await page.keyboard.press("Escape");
+    await expect(view).toHaveCount(0);
+  } finally {
+    await api.json("delete", `/api/library/folders/${scan.folder_id}`);
+  }
+});
